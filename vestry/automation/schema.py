@@ -158,6 +158,31 @@ CREATE TABLE IF NOT EXISTS memory.automation_local_migrations (
     completed_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM memory.automation_local_migrations
+        WHERE name = 'automation-run-result-publication-shape-v2'
+    ) THEN
+        UPDATE memory.automation_runs
+        SET result = (result - 'title' - 'summary' - 'verified') || jsonb_build_object(
+            'schema_version', 2,
+            'title', NULL,
+            'summary', NULL,
+            'publication_availability', 'unavailable',
+            'publication_verification_status', 'unavailable',
+            'source', 'verified_answer_output'
+        )
+        WHERE result IS NOT NULL
+          AND result ? 'verified';
+
+        INSERT INTO memory.automation_local_migrations (name)
+        VALUES ('automation-run-result-publication-shape-v2');
+    END IF;
+END
+$$;
+
 CREATE OR REPLACE FUNCTION pg_temp.upgrade_dream_tool_config(config JSONB)
 RETURNS JSONB
 LANGUAGE SQL
@@ -446,6 +471,85 @@ CREATE TABLE IF NOT EXISTS memory.automation_event_deliveries (
     matched_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (automation_id, event_id)
 );
+
+CREATE OR REPLACE FUNCTION memory.publish_automation_projection_change()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = memory, pg_temp
+AS $$
+DECLARE
+    projection_user_id TEXT;
+    projection_automation_id UUID;
+    projection_updated_at TIMESTAMPTZ;
+    changed_row RECORD;
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        changed_row := OLD;
+    ELSE
+        changed_row := NEW;
+    END IF;
+
+    IF TG_TABLE_NAME = 'automations' THEN
+        projection_user_id := changed_row.user_id;
+        projection_automation_id := changed_row.id;
+        projection_updated_at := COALESCE(changed_row.updated_at, NOW());
+    ELSIF TG_TABLE_NAME = 'automation_runs' THEN
+        projection_user_id := changed_row.user_id;
+        projection_automation_id := changed_row.automation_id;
+        projection_updated_at := COALESCE(changed_row.updated_at, NOW());
+    ELSIF TG_TABLE_NAME = 'automation_run_attempts' THEN
+        projection_user_id := changed_row.user_id;
+        SELECT run.automation_id
+        INTO projection_automation_id
+        FROM memory.automation_runs AS run
+        WHERE run.id = changed_row.run_id;
+        projection_updated_at := COALESCE(changed_row.updated_at, NOW());
+    END IF;
+
+    IF projection_user_id IS NOT NULL AND projection_automation_id IS NOT NULL THEN
+        PERFORM pg_notify(
+            'vestry_automation_projection_updates',
+            json_build_object(
+                'user_id', projection_user_id,
+                'update', json_build_object(
+                    'schema_version', 1,
+                    'event', 'automation_projection_changed',
+                    'automation_id', projection_automation_id,
+                    'updated_at', projection_updated_at
+                )
+            )::TEXT
+        );
+    END IF;
+
+    IF TG_OP = 'DELETE' THEN
+        RETURN OLD;
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+DROP TRIGGER IF EXISTS automations_projection_change ON memory.automations;
+CREATE TRIGGER automations_projection_change
+AFTER INSERT OR UPDATE OR DELETE ON memory.automations
+FOR EACH ROW EXECUTE FUNCTION memory.publish_automation_projection_change();
+
+DROP TRIGGER IF EXISTS automation_runs_projection_change ON memory.automation_runs;
+CREATE TRIGGER automation_runs_projection_change
+AFTER INSERT OR DELETE OR UPDATE OF
+    status, reviewed_at, error, result, attempt_count, coalesced_count,
+    available_at, scheduled_for, started_at, completed_at,
+    instruction_snapshot, config_snapshot, grants_snapshot,
+    trigger_evidence_snapshot, contributing_event_ids, definition_version
+ON memory.automation_runs
+FOR EACH ROW EXECUTE FUNCTION memory.publish_automation_projection_change();
+
+DROP TRIGGER IF EXISTS automation_attempts_projection_change
+    ON memory.automation_run_attempts;
+CREATE TRIGGER automation_attempts_projection_change
+AFTER INSERT OR DELETE OR UPDATE OF
+    status, error, memory_status, memory_error, memory_entry_at, completed_at
+ON memory.automation_run_attempts
+FOR EACH ROW EXECUTE FUNCTION memory.publish_automation_projection_change();
 
 CREATE INDEX IF NOT EXISTS idx_automations_owner_status_next
     ON memory.automations (user_id, status, next_run_at);

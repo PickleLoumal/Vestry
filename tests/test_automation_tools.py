@@ -22,6 +22,11 @@ from vestry.orchestrator.tool_pool import (
     ToolRegistry,
     compile_tool_execution_snapshot,
 )
+from vestry.orchestrator.tool_runtime_context import (
+    reset_active_tool_runtime_state,
+    set_active_tool_runtime_state,
+)
+from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 
 
@@ -281,30 +286,110 @@ async def test_chat_create_preserves_canonical_capability_name() -> None:
 
 
 @pytest.mark.asyncio
-async def test_memory_append_uses_current_attempt_identity_only() -> None:
+async def test_finalize_stages_memory_and_independent_publication_metadata() -> None:
     service = AsyncMock()
     service.stage_memory_update.return_value.id = UUID(
         "00000000-0000-0000-0000-000000000777"
     )
     service.stage_memory_update.return_value.memory_status.value = "staged"
-    _query, _manage, memory = _defs(service)
-    handler = memory.custom_handler
+    _query, _manage, finalize = _defs(service)
+    handler = finalize.custom_handler
     assert handler is not None
+    state = ToolRuntimeState()
+    state_token = set_active_tool_runtime_state(state)
 
-    with set_runtime_identity(
-        user_id="user-1",
-        session_id="attempt-chat-1",
-        run_id="chat-run-1",
-        automation_id="automation-1",
-        automation_attempt_id="attempt-1",
-    ):
-        await handler({"bullets": ["Reconciled the cash-flow forecast."]})
+    try:
+        with set_runtime_identity(
+            user_id="user-1",
+            session_id="attempt-chat-1",
+            run_id="chat-run-1",
+            automation_id="automation-1",
+            automation_attempt_id="attempt-1",
+        ):
+            result = await handler(
+                {
+                    "title": "Cash runway improved",
+                    "summary": "Lower discretionary spending extended the runway.",
+                    "body_markdown": "The complete standalone report.",
+                    "memory_bullets": ["Reconciled the cash-flow forecast."],
+                }
+            )
+            with pytest.raises(
+                ValueError,
+                match="Automation finalization was already submitted",
+            ):
+                await handler(
+                    {
+                        "title": "Cash runway improved",
+                        "summary": (
+                            "Lower discretionary spending extended the runway."
+                        ),
+                        "body_markdown": "The complete standalone report.",
+                        "memory_bullets": ["Duplicate finalization."],
+                    }
+                )
+            with pytest.raises(
+                ValueError,
+                match="Automation finalization was already submitted",
+            ):
+                await handler(
+                    {
+                        "title": "A conflicting headline",
+                        "summary": "This conflicting summary must not stage memory.",
+                        "body_markdown": "This conflicting report must not publish.",
+                        "memory_bullets": ["This update must not be staged."],
+                    }
+                )
+    finally:
+        reset_active_tool_runtime_state(state_token)
 
     service.stage_memory_update.assert_awaited_once_with(
         chat_run_id="chat-run-1",
         bullets=["Reconciled the cash-flow forecast."],
     )
-    assert set(memory.input_schema["properties"]) == {"bullets"}
+    assert state.automation_finalization is not None
+    assert state.automation_finalization.title == "Cash runway improved"
+    assert state.automation_finalization.summary == (
+        "Lower discretionary spending extended the runway."
+    )
+    assert state.automation_finalization.body_markdown == (
+        "The complete standalone report."
+    )
+    assert result["finalization"] == {
+        "title": "Cash runway improved",
+        "summary": "Lower discretionary spending extended the runway.",
+        "body_markdown": "The complete standalone report.",
+    }
+    assert finalize.results.validate_output is not None
+    assert finalize.results.model_projector is not None
+    assert finalize.results.model_projector(result) == {
+        "summary": "Finalized this Automation report and memory update.",
+        "publication": {
+            "title": "Cash runway improved",
+            "summary": "Lower discretionary spending extended the runway.",
+        },
+        "memory_status": "staged",
+    }
+    restored_state = ToolRuntimeState.from_dict(state.to_dict())
+    assert restored_state.automation_finalization == state.automation_finalization
+    assert finalize.name == "automation_finalize"
+    assert set(finalize.input_schema["properties"]) == {
+        "title",
+        "summary",
+        "body_markdown",
+        "memory_bullets",
+    }
+    assert finalize.input_schema["properties"]["summary"]["maxLength"] == 400
+    assert (
+        "Report the finding, not the Automation's activity"
+        in (finalize.input_schema["properties"]["title"]["description"])
+    )
+    assert (
+        "add information instead of repeating it"
+        in (finalize.input_schema["properties"]["summary"]["description"])
+    )
+    assert "only and final tool call" in finalize.render_description()
+    assert finalize.catalog.contract_version == "3"
 
 
 @pytest.mark.asyncio

@@ -120,7 +120,8 @@ def build_automation_event_listener(
                             chat_run_id=record.run_id,
                             event_type=lifecycle_event,
                             result=build_automation_run_result(
-                                terminal.output.document
+                                terminal.output.document,
+                                publication=terminal.output.publication,
                             ),
                         )
                     else:

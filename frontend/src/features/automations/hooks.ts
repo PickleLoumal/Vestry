@@ -1,9 +1,11 @@
+import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import {
-  CHAT_SESSION_LIST_INVALIDATED_EVENT,
-  invalidateChatSessionList,
-} from '@/features/chat/sessionListLifecycle'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect } from 'react'
+  type QueryClient,
+  useMutation,
+  useQueries,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import {
   createAutomation,
   deleteAutomation,
@@ -34,20 +36,22 @@ export const automationKeys = {
   tools: () => [...automationKeys.all, 'tools'] as const,
 }
 
-async function invalidateAutomationData(queryClient: ReturnType<typeof useQueryClient>) {
+async function invalidateAutomationData(queryClient: QueryClient) {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: automationKeys.list() }),
     queryClient.invalidateQueries({ queryKey: automationKeys.unreadRunCount() }),
   ])
 }
 
-async function invalidateAutomationDetail(
-  queryClient: ReturnType<typeof useQueryClient>,
+export async function invalidateAutomationProjection(
+  queryClient: QueryClient,
   automationId: string
 ) {
   await Promise.all([
     invalidateAutomationData(queryClient),
     queryClient.invalidateQueries({ queryKey: automationKeys.detail(automationId) }),
+    queryClient.invalidateQueries({ queryKey: automationKeys.runs(automationId) }),
+    queryClient.invalidateQueries({ queryKey: automationKeys.memory(automationId) }),
   ])
 }
 
@@ -56,8 +60,15 @@ export function useAutomations() {
     queryKey: automationKeys.list(),
     queryFn: listAutomations,
     staleTime: 10_000,
-    refetchInterval: 60_000,
   })
+}
+
+export function automationRunsQueryOptions(automationId: string) {
+  return {
+    queryKey: automationKeys.runs(automationId),
+    queryFn: () => listAutomationRuns(automationId),
+    enabled: Boolean(automationId),
+  }
 }
 
 export function useAutomation(automationId: string) {
@@ -74,18 +85,15 @@ export function useAutomation(automationId: string) {
 }
 
 export function useAutomationRuns(automationId: string) {
-  return useQuery({
-    queryKey: automationKeys.runs(automationId),
-    queryFn: () => listAutomationRuns(automationId),
-    enabled: Boolean(automationId),
-    refetchInterval: (query) => {
-      const runs = query.state.data
-      if (runs?.some((run) => run.status === 'queued' || run.status === 'running')) {
-        return 5_000
-      }
-      return runs?.some((run) => run.status === 'needs_approval') ? 15_000 : 60_000
-    },
-  })
+  return useQuery(automationRunsQueryOptions(automationId))
+}
+
+export function useAutomationRunQueries(automationIds: string[]) {
+  return useQueries({ queries: automationIds.map(automationRunsQueryOptions) })
+}
+
+export function invalidateAutomationState(queryClient: QueryClient) {
+  return queryClient.invalidateQueries({ queryKey: automationKeys.all })
 }
 
 export function useAutomationMemory(automationId: string) {
@@ -105,24 +113,12 @@ export function useResetAutomationMemory() {
   })
 }
 
-export function useUnreadAutomationRunCount(options?: { refetchInterval?: number | false }) {
-  const queryClient = useQueryClient()
-  const query = useQuery({
+export function useUnreadAutomationRunCount() {
+  return useQuery({
     queryKey: automationKeys.unreadRunCount(),
     queryFn: getUnreadAutomationRunCount,
     staleTime: 5_000,
-    refetchInterval: options?.refetchInterval ?? 30_000,
   })
-  useEffect(() => {
-    const refreshUnreadRuns = () => {
-      void queryClient.invalidateQueries({ queryKey: automationKeys.unreadRunCount() })
-    }
-    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refreshUnreadRuns)
-    return () => {
-      window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refreshUnreadRuns)
-    }
-  }, [queryClient])
-  return query
 }
 
 export function useAutomationSkills(options?: { enabled?: boolean }) {
@@ -156,12 +152,7 @@ export function useUpdateAutomation() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: AutomationUpsertInput }) =>
       updateAutomation(id, input),
-    onSuccess: async (_result, variables) => {
-      await Promise.all([
-        invalidateAutomationData(queryClient),
-        queryClient.invalidateQueries({ queryKey: automationKeys.detail(variables.id) }),
-      ])
-    },
+    onSuccess: (_result, variables) => invalidateAutomationProjection(queryClient, variables.id),
   })
 }
 
@@ -169,7 +160,7 @@ export function useDeleteAutomation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: deleteAutomation,
-    onSuccess: () => invalidateAutomationData(queryClient),
+    onSuccess: (_result, automationId) => invalidateAutomationProjection(queryClient, automationId),
   })
 }
 
@@ -177,9 +168,9 @@ export function useRunAutomationNow() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: runAutomationNow,
-    onSuccess: () => {
+    onSuccess: (_result, automationId) => {
       invalidateChatSessionList()
-      return invalidateAutomationData(queryClient)
+      return invalidateAutomationProjection(queryClient, automationId)
     },
   })
 }
@@ -188,7 +179,7 @@ export function usePauseAutomation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: pauseAutomation,
-    onSuccess: (_result, automationId) => invalidateAutomationDetail(queryClient, automationId),
+    onSuccess: (_result, automationId) => invalidateAutomationProjection(queryClient, automationId),
   })
 }
 
@@ -196,7 +187,7 @@ export function useResumeAutomation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: resumeAutomation,
-    onSuccess: (_result, automationId) => invalidateAutomationDetail(queryClient, automationId),
+    onSuccess: (_result, automationId) => invalidateAutomationProjection(queryClient, automationId),
   })
 }
 
@@ -204,9 +195,9 @@ export function useMarkAutomationRunReviewed() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: markAutomationRunReviewed,
-    onSuccess: () => {
+    onSuccess: (run) => {
       invalidateChatSessionList()
-      return queryClient.invalidateQueries({ queryKey: [...automationKeys.all, 'runs'] })
+      return invalidateAutomationProjection(queryClient, run.automation_id)
     },
   })
 }

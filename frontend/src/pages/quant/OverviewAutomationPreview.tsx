@@ -23,9 +23,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { automationCreateAiPrefill } from '@/features/automations/AutomationCreateMenu'
-import { listAutomationRuns } from '@/features/automations/api'
 import {
-  automationKeys,
+  useAutomationRunQueries,
   useAutomations,
   useMarkAutomationRunReviewed,
 } from '@/features/automations/hooks'
@@ -35,7 +34,6 @@ import { cn } from '@/lib/utils'
 import { useBudgetPlan } from '@/shared/api/budgetPlan'
 import { PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useQueries } from '@tanstack/react-query'
 import { formatDistanceToNow } from 'date-fns'
 import { type ReactNode, useMemo, useRef } from 'react'
 import { Link, useNavigate } from 'react-router'
@@ -268,7 +266,9 @@ function expertCardTitle(
   run: AutomationRun | null,
   preview: AutomationRunPreview | null
 ) {
-  if (preview?.title.trim()) return preview.title.trim()
+  if (preview?.publication_availability === 'available' && preview.title?.trim()) {
+    return preview.title.trim()
+  }
   if (run?.status === 'running' || run?.status === 'queued') {
     return 'Review in progress'
   }
@@ -572,7 +572,10 @@ function ExpertAutomationCard({
   onOpen?: (item: OverviewAutomationExpert) => void
 }) {
   const title = expertCardTitle(item.automation, item.run, item.preview)
-  const summary = item.preview?.summary.trim() || null
+  const publicationAvailable = item.preview?.publication_availability === 'available'
+  const summary = publicationAvailable ? item.preview?.summary?.trim() || null : null
+  const publicationUnavailable = item.run?.status === 'succeeded' && !publicationAvailable
+  const memoryFailed = item.run?.attempts.at(-1)?.memory_status === 'failed'
 
   if (item.isLoading) {
     return (
@@ -634,6 +637,15 @@ function ExpertAutomationCard({
               {summary ? (
                 <p className="mt-2 line-clamp-3 text-[13px] leading-[1.45] tracking-[-0.01em] text-pretty text-zinc-500">
                   {summary}
+                </p>
+              ) : publicationUnavailable ? (
+                <p className="mt-2 text-[13px] leading-[1.45] text-zinc-500">
+                  Quick preview unavailable. Open the full report for details.
+                </p>
+              ) : null}
+              {memoryFailed ? (
+                <p className="mt-2 text-[12px] leading-[1.4] text-amber-700">
+                  Report ready · memory was not updated
                 </p>
               ) : null}
             </>
@@ -872,14 +884,7 @@ function useOverviewExpertTeamState() {
   const automationsQuery = useAutomations()
   const automations = automationsQuery.data ?? []
 
-  const runQueries = useQueries({
-    queries: automations.map((automation) => ({
-      queryKey: automationKeys.runs(automation.id),
-      queryFn: () => listAutomationRuns(automation.id),
-      enabled: Boolean(automation.id),
-      refetchInterval: 60_000,
-    })),
-  })
+  const runQueries = useAutomationRunQueries(automations.map((automation) => automation.id))
   const runs = runQueries.map((query) => latestRun(query.data))
   const expertItems: OverviewAutomationExpert[] = automations.map((automation, index) => {
     const run = runs[index] ?? null

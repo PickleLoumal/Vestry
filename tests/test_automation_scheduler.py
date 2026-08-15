@@ -242,7 +242,6 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
                 "skill_ids": ["financial-review"],
                 "enabled_tool_names": ["get_net_worth"],
             },
-            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
         queued = await service.run_now(
             user_id=user_id,
@@ -763,6 +762,13 @@ async def test_persisted_activity_extends_attempt_lease_before_recovery(
     )
     request = await scheduler.run_once()
     assert request is not None
+    with ledger_owner_scope(user_id):
+        running_before_heartbeat = (
+            await service.list_runs(
+                user_id=user_id,
+                automation_id=automation.id,
+            )
+        )[0]
     current["value"] = datetime(2026, 7, 10, 0, 4, tzinfo=timezone.utc)
     with ledger_owner_scope(user_id):
         renewed = await service.touch_attempt(
@@ -780,6 +786,11 @@ async def test_persisted_activity_extends_attempt_lease_before_recovery(
             automation_id=automation.id,
         )
     assert runs[0].status == "running"
+    assert runs[0].updated_at == running_before_heartbeat.updated_at
+    assert (
+        runs[0].attempts[0].updated_at
+        == running_before_heartbeat.attempts[0].updated_at
+    )
 
 
 @pytest.mark.asyncio
@@ -870,7 +881,6 @@ async def test_claim_cancels_a_racing_stale_definition_snapshot(
                 }
             ),
             execution_config={"enabled_tool_names": ["get_net_worth"]},
-            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
         old_snapshot = await service.run_now(
             user_id=user_id,
@@ -879,7 +889,7 @@ async def test_claim_cancels_a_racing_stale_definition_snapshot(
         await service.update_automation(
             user_id=user_id,
             automation_id=automation.id,
-            changes={"grants": []},
+            changes={"execution_config": {"enabled_tool_names": []}},
         )
         stale_id = uuid4()
         await store.enqueue_run(

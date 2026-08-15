@@ -15,7 +15,7 @@ _INTERNAL_AUTOMATION_TOOL_NAMES = frozenset(
     {
         "Skill",
         "automation_manage",
-        "automation_memory_append",
+        "automation_finalize",
         "automation_query",
         "tool_result_fetch",
         "tool_search",

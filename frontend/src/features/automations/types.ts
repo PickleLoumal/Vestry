@@ -1,4 +1,8 @@
-import type { EvidenceObservation } from '@/shared/api/generated/model'
+import type {
+  AutomationRunResultResponse,
+  AutomationToolCatalogItem,
+  EvidenceObservation,
+} from '@/shared/api/generated/model'
 
 export type AutomationStatus = 'active' | 'paused' | 'completed'
 
@@ -121,21 +125,11 @@ export type AutomationAttempt = {
 
 export type AutomationTriggerEvidence = EvidenceObservation
 
-export type AutomationRunResult = {
-  schema_version: 1
-  title: string
-  summary: string
-  full_text: string
-  document_id: string
-  document_digest: string
-  source: 'answer_document_extract'
-  verified: true
-}
+export type AutomationRunResult = AutomationRunResultResponse
 
 export type AutomationRun = {
   id: string
   automation_id: string
-  automation_name: string | null
   user_id: string
   trigger: 'scheduled' | 'event' | 'manual'
   status: AutomationRunStatus
@@ -177,12 +171,4 @@ export type AutomationSkill = {
   allowed_tools: string[]
 }
 
-export type AutomationToolCapability = {
-  name: string
-  display_name: string
-  description: string
-  group: string
-  is_read_only: boolean
-  requires_user_interaction: boolean
-  is_executable: boolean
-}
+export type AutomationToolCapability = AutomationToolCatalogItem

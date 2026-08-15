@@ -359,6 +359,7 @@ def create_app() -> FastAPI:
     app.include_router(search.router, prefix="/search", tags=["Search"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(automations.router, tags=["Automations"])
+    app.include_router(automations.updates_router, tags=["Automations"])
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
     app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
@@ -419,6 +420,14 @@ def create_app() -> FastAPI:
 
             await initialize_required_rag_services()
             app.state.rag_schema_ok = True
+            from vestry.presentation.dependencies.providers import (
+                get_automation_update_bus,
+            )
+
+            automation_updates = get_automation_update_bus()
+            if automation_updates is None:
+                raise RuntimeError("Automation update transport is unavailable")
+            await automation_updates.verify_transport()
             if settings.subscription_auto_post_enabled:
                 app.state.subscription_auto_post_task = asyncio.create_task(
                     _subscription_auto_post_loop()
@@ -569,6 +578,15 @@ def create_app() -> FastAPI:
 
             with contextlib.suppress(Exception):
                 await get_csv_review_resolution_event_bus().close()
+
+            from vestry.presentation.dependencies.providers import (
+                get_automation_update_bus,
+            )
+
+            with contextlib.suppress(Exception):
+                automation_updates = get_automation_update_bus()
+                if automation_updates is not None:
+                    await automation_updates.close()
 
             await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")

@@ -9,12 +9,18 @@ from uuid import uuid4
 
 import pytest
 
-from vestry.attribution.contracts import AnswerDocument, AttributionGraphSnapshot
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributionGraphSnapshot,
+    AttributionRunSnapshot,
+)
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.chat_bridge import (
     build_automation_event_listener,
     build_automation_heartbeat,
 )
+from vestry.automation.publication import AutomationPublication
 from vestry.automation.scheduler import AutomationDispatchRequest
 from vestry.runtime.chat_run_events import ChatRunEventRecord
 from vestry.runtime.contracts import RunCompletedEvent, RunOutput
@@ -83,10 +89,33 @@ async def test_persisted_terminal_projects_verified_result_before_completion() -
         issues=(),
         metrics=(),
     )
+    publication_snapshot = AttributionRunSnapshot(
+        run_id=run_id,
+        session_id="automation:automation-1",
+    )
+    publication_title = AnswerAttributor.compile_model_draft(
+        raw_markdown="Weekly cash-flow outlook",
+        evidence=publication_snapshot,
+        document_id=f"{run_id}:publication:title",
+    )
+    publication_summary = AnswerAttributor.compile_model_draft(
+        raw_markdown="Cash flow remains healthy.",
+        evidence=publication_snapshot,
+        document_id=f"{run_id}:publication:summary",
+    )
+    publication = AutomationPublication.from_attributed_fields(
+        title=publication_title,
+        summary=publication_summary,
+        verification_status="passed",
+    )
     terminal = RunCompletedEvent(
         run_id=run_id,
         sequence=4,
-        output=RunOutput(document=document, attribution=attribution),
+        output=RunOutput(
+            document=document,
+            attribution=attribution,
+            publication=publication,
+        ),
     )
     record = ChatRunEventRecord(
         global_seq=5,
@@ -107,9 +136,66 @@ async def test_persisted_terminal_projects_verified_result_before_completion() -
     result = call.kwargs["result"]
     assert result.title == "Weekly cash-flow outlook"
     assert result.summary == "Cash flow remains healthy."
+    assert result.publication_availability == "available"
+    assert result.publication_verification_status == "passed"
     assert result.full_text == document.plain_text
     assert result.document_digest == document.digest
-    assert result.verified is True
+
+
+def test_run_output_rejects_publication_metadata_from_another_run() -> None:
+    body_run_id = "automation-attempt:body"
+    session_id = "automation:automation-1"
+    document = AnswerDocument.create(
+        document_id="automation-document-body",
+        revision=1,
+        visibility="user",
+        blocks=(),
+        plain_text="The complete report.",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="automation-graph-body",
+        run_id=body_run_id,
+        session_id=session_id,
+        document_id=document.document_id,
+        revision=document.revision,
+        sources=(),
+        evidence=(),
+        evidence_spans=(),
+        claims=(),
+        answer_spans=(),
+        edges=(),
+        assessments=(),
+        formulas=(),
+        issues=(),
+        metrics=(),
+    )
+    other_snapshot = AttributionRunSnapshot(
+        run_id="automation-attempt:other",
+        session_id=session_id,
+    )
+    publication = AutomationPublication.from_attributed_fields(
+        title=AnswerAttributor.compile_model_draft(
+            raw_markdown="Another run's headline",
+            evidence=other_snapshot,
+            document_id="automation-attempt:other:publication:title",
+        ),
+        summary=AnswerAttributor.compile_model_draft(
+            raw_markdown="Another run's summary.",
+            evidence=other_snapshot,
+            document_id="automation-attempt:other:publication:summary",
+        ),
+        verification_status="passed",
+    )
+
+    with pytest.raises(
+        ValueError,
+        match="publication metadata must belong to the answer run",
+    ):
+        RunOutput(
+            document=document,
+            attribution=attribution,
+            publication=publication,
+        )
 
 
 @pytest.mark.asyncio

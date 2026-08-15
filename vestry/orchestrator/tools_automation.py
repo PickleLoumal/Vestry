@@ -14,6 +14,17 @@ from typing import Any
 from uuid import UUID
 
 from vestry.automation.models import Automation, AutomationRun
+from vestry.automation.publication import (
+    AUTOMATION_FINALIZATION_BODY_DESCRIPTION,
+    AUTOMATION_FINALIZE_TOOL_DESCRIPTION,
+    AUTOMATION_FINALIZE_TOOL_NAME,
+    AUTOMATION_PUBLICATION_SUMMARY_DESCRIPTION,
+    AUTOMATION_PUBLICATION_SUMMARY_MAX_CHARS,
+    AUTOMATION_PUBLICATION_TITLE_DESCRIPTION,
+    AUTOMATION_PUBLICATION_TITLE_MAX_CHARS,
+    AutomationFinalizationDraft,
+    AutomationFinalizationReceipt,
+)
 from vestry.automation.service import (
     AutomationConflictError,
     AutomationService,
@@ -40,15 +51,16 @@ from vestry.orchestrator.tool_contract import (
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
+    ToolResultSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision, ToolPermissionContext
 from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.runtime.skills.registry import get_skill_registry
 
 AUTOMATION_QUERY_TOOL_NAME = "automation_query"
 AUTOMATION_MANAGE_TOOL_NAME = "automation_manage"
-AUTOMATION_MEMORY_APPEND_TOOL_NAME = "automation_memory_append"
 _DEFAULT_QUERY_LIMIT = 20
 _MAX_QUERY_LIMIT = 100
 _DEFAULT_MEMORY_PAGE_CHARS = 12_000
@@ -116,6 +128,18 @@ def _automation_summary_payload(automation: Automation) -> dict[str, Any]:
 
 def _run_payload(run: AutomationRun) -> dict[str, Any]:
     return _json_value(asdict(run))
+
+
+def _project_finalization_receipt_for_model(output: Any) -> dict[str, Any]:
+    receipt = AutomationFinalizationReceipt.model_validate(output)
+    return {
+        "summary": receipt.summary,
+        "publication": {
+            "title": receipt.finalization.title,
+            "summary": receipt.finalization.summary,
+        },
+        "memory_status": receipt.memory_status,
+    }
 
 
 def _bounded_int(
@@ -275,16 +299,16 @@ def _prepare_manage_permission(arguments: dict[str, Any]) -> dict[str, Any]:
     return prepared
 
 
-def _memory_tool_enabled(request: ToolPoolRequest) -> bool:
+def _finalize_tool_enabled(request: ToolPoolRequest) -> bool:
     return request.mode == "automation" and request.automation_id is not None
 
 
-def _memory_permission(context: ToolPermissionContext) -> PermissionDecision:
-    if _memory_tool_enabled(context.request_ctx):
+def _finalize_permission(context: ToolPermissionContext) -> PermissionDecision:
+    if _finalize_tool_enabled(context.request_ctx):
         return PermissionDecision.allow()
     return PermissionDecision.deny(
-        reason="Automation memory is only available inside an active attempt.",
-        rule_id="automation-memory-runtime-only",
+        reason="Automation finalization is only available inside an active attempt.",
+        rule_id="automation-finalize-runtime-only",
     )
 
 
@@ -1010,26 +1034,39 @@ def make_automation_tool_defs(
             return {"summary": "Deleted Automation and archived its memory."}
         raise ValueError(f"unsupported automation_manage action: {action}")
 
-    async def memory_handler(arguments: dict[str, Any]) -> dict[str, Any]:
+    async def finalize_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         runtime_automation_id = get_runtime_automation_id()
         chat_run_id = get_runtime_run_id()
         if not runtime_automation_id or not chat_run_id:
-            raise RuntimeError(
-                "Automation memory can only be updated by an active attempt"
-            )
-        bullets = arguments.get("bullets")
-        if not isinstance(bullets, list):
-            raise ValueError("bullets must be an array of strings")
+            raise RuntimeError("Automation can only be finalized by an active attempt")
+        runtime_state = get_active_tool_runtime_state()
+        if runtime_state is None:
+            raise RuntimeError("Automation finalization requires active tool state")
+        finalization = AutomationFinalizationDraft.model_validate(
+            {
+                "title": arguments.get("title"),
+                "summary": arguments.get("summary"),
+                "body_markdown": arguments.get("body_markdown"),
+            }
+        )
+        bullets = arguments.get("memory_bullets")
+        if not isinstance(bullets, list) or any(
+            not isinstance(item, str) for item in bullets
+        ):
+            raise ValueError("memory_bullets must be an array of strings")
+        runtime_state.assert_automation_finalization_can_be_submitted()
         attempt = await service.stage_memory_update(
             chat_run_id=chat_run_id,
-            bullets=[str(item) for item in bullets],
+            bullets=bullets,
         )
-        return {
-            "summary": "Staged this attempt's Automation memory update.",
-            "automation_id": runtime_automation_id,
-            "attempt_id": str(attempt.id),
-            "memory_status": attempt.memory_status.value,
-        }
+        runtime_state.record_automation_finalization(finalization)
+        return AutomationFinalizationReceipt(
+            summary="Finalized this Automation report and memory update.",
+            automation_id=runtime_automation_id,
+            attempt_id=str(attempt.id),
+            memory_status=attempt.memory_status.value,
+            finalization=finalization,
+        ).model_dump(mode="json")
 
     common_properties: dict[str, Any] = {
         "action": {
@@ -1213,12 +1250,29 @@ def make_automation_tool_defs(
             result_kind="approval",
         ),
     )
-    memory = ToolDef(
-        name=AUTOMATION_MEMORY_APPEND_TOOL_NAME,
+    finalize = ToolDef(
+        name=AUTOMATION_FINALIZE_TOOL_NAME,
         input_schema={
             "type": "object",
             "properties": {
-                "bullets": {
+                "title": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": AUTOMATION_PUBLICATION_TITLE_MAX_CHARS,
+                    "description": AUTOMATION_PUBLICATION_TITLE_DESCRIPTION,
+                },
+                "summary": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": AUTOMATION_PUBLICATION_SUMMARY_MAX_CHARS,
+                    "description": AUTOMATION_PUBLICATION_SUMMARY_DESCRIPTION,
+                },
+                "body_markdown": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": AUTOMATION_FINALIZATION_BODY_DESCRIPTION,
+                },
+                "memory_bullets": {
                     "type": "array",
                     "items": {"type": "string"},
                     "minItems": 1,
@@ -1226,41 +1280,43 @@ def make_automation_tool_defs(
                     "description": (
                         "Concise facts about what this attempt did and learned."
                     ),
-                }
+                },
             },
-            "required": ["bullets"],
+            "required": ["title", "summary", "body_markdown", "memory_bullets"],
             "additionalProperties": False,
         },
-        handler=memory_handler,
-        description_builder=(
-            "Required final step for every Automation attempt. Stage concise bullets "
-            "for this Automation's own memory.md before giving the final answer. Do "
-            "not present the requested deliverable before this call; after it returns, "
-            "give the complete standalone deliverable rather than a completion status "
-            "or recap."
-        ),
+        handler=finalize_handler,
+        description_builder=AUTOMATION_FINALIZE_TOOL_DESCRIPTION,
         semantics=ToolSemanticsSpec(
-            is_enabled=_memory_tool_enabled,
+            is_enabled=_finalize_tool_enabled,
+        ),
+        results=ToolResultSpec(
+            output_schema=AutomationFinalizationReceipt.model_json_schema(),
+            validate_output=AutomationFinalizationReceipt.model_validate,
+            model_projector=_project_finalization_receipt_for_model,
         ),
         catalog=ToolCatalogSpec(
             namespace="automation",
+            contract_version="3",
             permission_class="write",
-            resource_claims=(ResourceClaim("automation_memory", "*", "write"),),
+            resource_claims=(
+                ResourceClaim("automation_attempt_finalization", "*", "write"),
+            ),
         ),
-        permissions=ToolPermissionSpec(check_permissions=_memory_permission),
+        permissions=ToolPermissionSpec(check_permissions=_finalize_permission),
         display=ToolDisplaySpec(
-            user_facing_name="Automation memory",
+            user_facing_name="Automation finalization",
             group="automation",
             capability_kind="action",
             collapse_kind="default",
         ),
     )
-    return query, manage, memory
+    return query, manage, finalize
 
 
 __all__ = [
+    "AUTOMATION_FINALIZE_TOOL_NAME",
     "AUTOMATION_MANAGE_TOOL_NAME",
-    "AUTOMATION_MEMORY_APPEND_TOOL_NAME",
     "AUTOMATION_QUERY_TOOL_NAME",
     "make_automation_tool_defs",
 ]

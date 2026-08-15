@@ -7,6 +7,10 @@ from uuid import uuid4
 
 import pytest
 
+from vestry.automation.capabilities import (
+    AutomationCapability,
+    AutomationCapabilityCatalog,
+)
 from vestry.automation.events import AutomationDomainEvent
 from vestry.automation.models import AutomationRunStatus
 from vestry.automation.service import AutomationService
@@ -14,11 +18,21 @@ from vestry.automation.triggers import schedule_trigger
 from vestry.ledger.tenancy import ledger_owner_scope
 
 
+def _service_with_net_worth(store, *, now: datetime) -> AutomationService:
+    return AutomationService(
+        store=store,
+        clock=lambda: now,
+        capability_catalog_provider=lambda: AutomationCapabilityCatalog(
+            (AutomationCapability(name="get_net_worth", is_read_only=False),)
+        ),
+    )
+
+
 @pytest.mark.asyncio
 async def test_postgres_store_persists_owner_scoped_automation(automation_db) -> None:
     _memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
-    service = AutomationService(store=store, clock=lambda: now)
+    service = _service_with_net_worth(store, now=now)
 
     with ledger_owner_scope(user_id):
         created = await service.create_automation(
@@ -32,8 +46,10 @@ async def test_postgres_store_persists_owner_scoped_automation(automation_db) ->
                     "timezone": "Asia/Hong_Kong",
                 }
             ),
-            execution_config={"model": "gemini-3.5-flash"},
-            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
+            execution_config={
+                "model": "gemini-3.5-flash",
+                "enabled_tool_names": ["get_net_worth"],
+            },
         )
         listed = await service.list_automations(user_id=user_id)
 
@@ -46,7 +62,7 @@ async def test_postgres_store_persists_owner_scoped_automation(automation_db) ->
 async def test_manual_runs_coalesce_into_one_pending_snapshot(automation_db) -> None:
     _memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
-    service = AutomationService(store=store, clock=lambda: now)
+    service = _service_with_net_worth(store, now=now)
 
     with ledger_owner_scope(user_id):
         automation = await service.create_automation(
@@ -60,8 +76,10 @@ async def test_manual_runs_coalesce_into_one_pending_snapshot(automation_db) -> 
                     "timezone": "Asia/Hong_Kong",
                 }
             ),
-            execution_config={"model": "gemini-3.5-flash"},
-            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
+            execution_config={
+                "model": "gemini-3.5-flash",
+                "enabled_tool_names": ["get_net_worth"],
+            },
         )
         first = await service.run_now(
             user_id=user_id,
@@ -128,9 +146,7 @@ async def test_legacy_automation_session_projects_title_without_source_metadata(
 ) -> None:
     memory, _store, user_id = automation_db
     session_id = f"automation:{uuid4()}:run:{uuid4()}:attempt:1"
-    stored_title = (
-        "Dream profile consolidation · 2026-07-13 03:00 HKT · Attempt 1"
-    )
+    stored_title = "Dream profile consolidation · 2026-07-13 03:00 HKT · Attempt 1"
 
     async with memory._connection() as conn:
         await conn.execute(
@@ -247,10 +263,12 @@ async def test_unscoped_discovery_returns_only_owner_ids_with_runnable_work(
 
 
 @pytest.mark.asyncio
-async def test_grant_update_and_pause_cancel_queued_snapshots(automation_db) -> None:
+async def test_capability_update_and_pause_cancel_queued_snapshots(
+    automation_db,
+) -> None:
     _memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
-    service = AutomationService(store=store, clock=lambda: now)
+    service = _service_with_net_worth(store, now=now)
     with ledger_owner_scope(user_id):
         automation = await service.create_automation(
             user_id=user_id,
@@ -263,7 +281,7 @@ async def test_grant_update_and_pause_cancel_queued_snapshots(automation_db) -> 
                     "timezone": "Asia/Hong_Kong",
                 }
             ),
-            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
+            execution_config={"enabled_tool_names": ["get_net_worth"]},
         )
         first = await service.run_now(
             user_id=user_id,
@@ -272,7 +290,7 @@ async def test_grant_update_and_pause_cancel_queued_snapshots(automation_db) -> 
         updated = await service.update_automation(
             user_id=user_id,
             automation_id=automation.id,
-            changes={"grants": []},
+            changes={"execution_config": {"enabled_tool_names": []}},
         )
         after_update = await service.list_runs(
             user_id=user_id,
@@ -304,7 +322,7 @@ async def test_stale_definition_update_cannot_overwrite_newer_state(
 ) -> None:
     _memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
-    service = AutomationService(store=store, clock=lambda: now)
+    service = _service_with_net_worth(store, now=now)
     with ledger_owner_scope(user_id):
         created = await service.create_automation(
             user_id=user_id,
@@ -355,7 +373,7 @@ async def test_new_definition_trigger_replaces_a_racing_stale_queued_run(
 ) -> None:
     _memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
-    service = AutomationService(store=store, clock=lambda: now)
+    service = _service_with_net_worth(store, now=now)
     with ledger_owner_scope(user_id):
         automation = await service.create_automation(
             user_id=user_id,
@@ -368,7 +386,7 @@ async def test_new_definition_trigger_replaces_a_racing_stale_queued_run(
                     "timezone": "Asia/Hong_Kong",
                 }
             ),
-            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
+            execution_config={"enabled_tool_names": ["get_net_worth"]},
         )
         old_snapshot = await service.run_now(
             user_id=user_id,
@@ -377,7 +395,7 @@ async def test_new_definition_trigger_replaces_a_racing_stale_queued_run(
         updated = await service.update_automation(
             user_id=user_id,
             automation_id=automation.id,
-            changes={"grants": []},
+            changes={"execution_config": {"enabled_tool_names": []}},
         )
         stale_id = uuid4()
         await store.enqueue_run(
