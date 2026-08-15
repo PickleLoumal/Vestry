@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import type { SessionSummary, SessionTitleStatus } from '@/shared/api/generated/model'
 import { CHAT_SESSION_TAG_FILTERS, ChatSessionSidebar } from '../ChatSessionSidebar'
+import { ChatTranscriptStore } from '../chatTranscriptStore'
 
 function sessionSummary({
   id,
@@ -67,14 +68,21 @@ function titleStatus(status: 'pending' | 'ready'): SessionTitleStatus {
 const apiMocks = vi.hoisted(() => ({
   customFetch: vi.fn(),
 }))
+const chatStreamMocks = vi.hoisted(() => ({
+  current: null as { store: ChatTranscriptStore } | null,
+}))
 
 vi.mock('@/shared/api', () => ({
   customFetch: apiMocks.customFetch,
+}))
+vi.mock('@/components/chat/ChatStreamProvider', () => ({
+  useOptionalChatStream: () => chatStreamMocks.current,
 }))
 
 describe('ChatSessionSidebar', () => {
   beforeEach(() => {
     apiMocks.customFetch.mockReset()
+    chatStreamMocks.current = null
     vi.useRealTimers()
   })
 
@@ -248,6 +256,26 @@ describe('ChatSessionSidebar', () => {
 
     await waitFor(() => expect(screen.getByText('Automation run')).toBeInTheDocument())
     expect(screen.getAllByRole('status', { name: 'Session running' })).toHaveLength(1)
+  })
+
+  it('lets a hydrated resident transcript clear stale persisted processing state', async () => {
+    const residentStore = new ChatTranscriptStore()
+    residentStore.reset('finished-session')
+    chatStreamMocks.current = { store: residentStore }
+    apiMocks.customFetch.mockResolvedValue([
+      sessionSummary({
+        id: 'finished-session',
+        title: 'Finished analysis',
+        isProcessing: true,
+      }),
+    ])
+
+    render(
+      <ChatSessionSidebar currentSessionId="" onSessionSelect={vi.fn()} onNewSession={vi.fn()} />
+    )
+
+    await waitFor(() => expect(screen.getByText('Finished analysis')).toBeInTheDocument())
+    expect(screen.queryByRole('status', { name: 'Session running' })).not.toBeInTheDocument()
   })
 
   it('renames a session in place without rendering a boxed form input', async () => {

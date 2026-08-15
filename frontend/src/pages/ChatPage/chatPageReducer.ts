@@ -1,6 +1,7 @@
 import {
   type AnswerDocument,
   type AttributionGraphSnapshot,
+  type MaterializedToolEvidence,
   parseAttributedAnswer,
 } from '@/shared/api/attribution'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
@@ -65,6 +66,11 @@ export type ChatPageAction =
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
   | {
+      type: 'upsert_live_evidence'
+      messageId: number
+      evidence: MaterializedToolEvidence[]
+    }
+  | {
       type: 'set_message_feedback'
       messageId: number
       feedback: ChatMessage['feedback']
@@ -125,6 +131,18 @@ const mergeArtifacts = (
   const current = existing ?? []
   const knownIds = new Set(current.map((artifact) => artifact.artifact_id))
   return [...current, ...(next ?? []).filter((artifact) => !knownIds.has(artifact.artifact_id))]
+}
+
+const upsertLiveEvidence = (
+  existing: MaterializedToolEvidence[] | undefined,
+  incoming: MaterializedToolEvidence[]
+): MaterializedToolEvidence[] => {
+  if (incoming.length === 0) return existing ?? []
+  const byReference = new Map((existing ?? []).map((entry) => [entry.model_ref, entry]))
+  incoming.forEach((entry) => byReference.set(entry.model_ref, entry))
+  return Array.from(byReference.values()).sort(
+    (left, right) => Number(left.model_ref.slice(1)) - Number(right.model_ref.slice(1))
+  )
 }
 
 const commitAssistantDone = (
@@ -252,6 +270,14 @@ export const chatPageActions = {
     type: 'upsert_tool_permission',
     messageId,
     permission,
+  }),
+  upsertLiveEvidence: (
+    messageId: number,
+    evidence: MaterializedToolEvidence[]
+  ): ChatPageAction => ({
+    type: 'upsert_live_evidence',
+    messageId,
+    evidence,
   }),
   setMessageFeedback: (
     messageId: number,
@@ -401,6 +427,12 @@ export const chatPageReducer = (
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
         toolPermissions: upsertToolPermissions(message.toolPermissions, action.permission),
+      }))
+
+    case 'upsert_live_evidence':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        liveEvidence: upsertLiveEvidence(message.liveEvidence, action.evidence),
       }))
 
     case 'set_message_feedback':

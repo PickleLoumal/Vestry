@@ -56,6 +56,7 @@ import {
   type ClaimAssessment,
   type EvidenceItem,
   type InlineNode,
+  type MaterializedToolEvidence,
   ProtocolViolation,
   parseAttributedAnswer,
 } from '@/shared/api/attribution'
@@ -65,8 +66,19 @@ import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { answerPresentation } from './answerPresentation'
 import { EVIDENCE_DETAIL_PILL_CLASS } from './evidenceDetailStyles'
 
+type EvidenceGraphContext = Pick<
+  AttributionGraphSnapshot,
+  | 'sources'
+  | 'evidence_spans'
+  | 'claims'
+  | 'sentence_spans'
+  | 'citation_groups'
+  | 'edges'
+  | 'formulas'
+>
+
 type RenderContext = {
-  attribution: AttributionGraphSnapshot
+  attribution: EvidenceGraphContext
   evidenceById: Map<string, EvidenceItem>
   assessmentByClaimId: Map<string, ClaimAssessment>
   verifiedConfidenceByEvidenceId: Map<string, 0 | 1>
@@ -92,6 +104,7 @@ export interface AttributedAnswerRendererProps {
   /** Opens the matching production evidence popover on first render, for embedded demos. */
   initialOpenEvidenceId?: string
   className?: string
+  renderRoot?: boolean
 }
 
 const confidenceLevel = (confidence: number): MatchConfidence => {
@@ -1586,6 +1599,78 @@ const EvidencePopover = ({
   </Popover>
 )
 
+export const LiveEvidenceInline = memo(function LiveEvidenceInline({
+  kind,
+  references,
+}: {
+  kind: 'value' | 'cite'
+  references: MaterializedToolEvidence[]
+}) {
+  const evidence = useMemo(() => references.map((reference) => reference.item), [references])
+  const context = useMemo<RenderContext>(
+    () => ({
+      attribution: {
+        sources: [],
+        evidence_spans: [],
+        claims: [],
+        sentence_spans: [],
+        citation_groups: [],
+        edges: [],
+        formulas: [],
+      },
+      evidenceById: new Map(evidence.map((item) => [item.evidence_id, item])),
+      assessmentByClaimId: new Map(),
+      verifiedConfidenceByEvidenceId: new Map(),
+      postHocCheckedEvidenceIds: new Set(),
+      postHocVerifiedEvidenceIds: new Set(),
+      verifyingEvidenceIds: new Set(),
+      postHocVerificationPending: false,
+      artifactsById: new Map(),
+    }),
+    [evidence]
+  )
+
+  if (evidence.length === 0) return null
+  const label = evidence.map((item) => evidenceDisplayLabel(item)).join(', ')
+  if (kind === 'value') {
+    const item = evidence[0]
+    return (
+      <EvidencePopover
+        evidence={[item]}
+        context={context}
+        sentence={label}
+        label={`Inspect evidence for ${evidenceDisplayLabel(item)}`}
+        title={`Evidence for ${evidenceDisplayLabel(item)}`}
+        triggerClassName={cn(
+          'inline rounded-sm tabular-nums underline decoration-1 decoration-dotted underline-offset-2 transition-colors',
+          evidenceValueTextClass(undefined, false),
+          evidenceValueDecorationClass(undefined)
+        )}
+        allowInitialOpen={false}
+      >
+        <span data-evidence-id={item.evidence_id} data-claim-status="pending">
+          {item.display_value}
+        </span>
+      </EvidencePopover>
+    )
+  }
+
+  return (
+    <EvidencePopover
+      evidence={evidence}
+      context={context}
+      sentence={label}
+      label={`Inspect ${evidence.length} ${evidence.length === 1 ? 'evidence item' : 'evidence items'}`}
+      title="Evidence for this statement"
+      allowInitialOpen={false}
+    >
+      <sup className="ml-1 mr-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-zinc-100 p-0 text-[10px] font-medium leading-none tabular-nums text-zinc-500 transition-[background-color,color] duration-150 ease-out hover:bg-zinc-900 hover:text-white">
+        {evidence.length}
+      </sup>
+    </EvidencePopover>
+  )
+})
+
 const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => {
   if (inline.type === 'text') {
     return (
@@ -1936,6 +2021,7 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
   postHocVerificationPending = false,
   initialOpenEvidenceId,
   className,
+  renderRoot = true,
 }: AttributedAnswerRendererProps) {
   const parsed = useMemo<AttributedAnswer>(() => parseAttributedAnswer(answer), [answer])
   const verifyingEvidenceIds = useMemo(
@@ -1989,6 +2075,9 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
 
   if (parsed.document.visibility === 'transient') return null
 
+  const content = parsed.document.blocks.map((block) => renderBlock(block, context))
+  if (!renderRoot) return <>{content}</>
+
   return (
     <article
       className={cn('attributed-answer', answerPresentation.article, className)}
@@ -1997,7 +2086,7 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
       data-posthoc-verification={postHocVerificationPending ? 'running' : undefined}
       aria-busy={postHocVerificationPending || undefined}
     >
-      {parsed.document.blocks.map((block) => renderBlock(block, context))}
+      {content}
     </article>
   )
 })

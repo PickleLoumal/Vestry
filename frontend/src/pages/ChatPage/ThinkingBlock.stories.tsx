@@ -228,14 +228,20 @@ function ExampleWorkingChainPreview() {
               collapseOnComplete={false}
               renderRunItem={(item, context) => {
                 if (item.kind === 'thinking') {
-                  return <ThinkingTimelineRow item={item} isActive={context.isActive} />
+                  return <ThinkingTimelineRow item={item} runActive={context.timelineActive} />
                 }
                 if (
                   item.kind === 'tool' ||
                   item.kind === 'activity' ||
                   item.kind === 'verification'
                 ) {
-                  return <ToolActivityRow step={item.step} isActive={context.isActive} />
+                  return (
+                    <ToolActivityRow
+                      step={item.step}
+                      details={item.kind === 'tool' ? item.details : undefined}
+                      isActive={context.isActive}
+                    />
+                  )
                 }
                 return null
               }}

@@ -5,6 +5,7 @@ from dataclasses import replace
 import pytest
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolDisplaySpec
+from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
 
 
@@ -104,9 +105,7 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
     ).freeze()
     context = replace(
         _turn_context(),
-        rollout_response_items=(
-            {"type": "function_call", "call_id": "call-ledger"},
-        ),
+        rollout_response_items=({"type": "function_call", "call_id": "call-ledger"},),
     )
     service = AgentTurnExecutor(
         tool_registry=_snapshot("ledger_transactions_query"),
@@ -125,8 +124,7 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
         for item in loop_input
     )
     assert all(
-        "Do not call tools" not in str(item.get("content"))
-        for item in loop_input
+        "Do not call tools" not in str(item.get("content")) for item in loop_input
     )
     assert isinstance(result, AgentOutcome)
     assert result.attribution_snapshot != snapshot
@@ -177,9 +175,7 @@ async def test_agent_turn_projects_runtime_work_update_as_distinct_public_event(
     )(context)
 
     update = next(
-        event
-        for event in context.emitter.events
-        if isinstance(event, WorkUpdateEvent)
+        event for event in context.emitter.events if isinstance(event, WorkUpdateEvent)
     )
     expected_sequence = context.emitter.events.index(update)
     assert update.sequence == expected_sequence
@@ -266,6 +262,11 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
                 is_native=False,
                 summary="First check complete",
                 output={"summary": "First check complete"},
+                outcome=ToolOutcome.succeeded_result(
+                    tool_name="first_tool",
+                    output={"summary": "First check complete"},
+                    read_only=True,
+                ),
                 duration_ms=2,
                 execution_group=RuntimeToolExecutionGroup(
                     id="tool-group:call-1",
@@ -291,6 +292,11 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
                 is_native=False,
                 summary="Second check complete",
                 output={"summary": "Second check complete"},
+                outcome=ToolOutcome.succeeded_result(
+                    tool_name="second_tool",
+                    output={"summary": "Second check complete"},
+                    read_only=True,
+                ),
                 duration_ms=3,
             )
             yield RuntimeTextDelta(text="Final ")

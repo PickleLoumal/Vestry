@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ReactNode } from 'react'
+import { type ReactNode, createElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 
 let shimmerMountCount = 0
@@ -13,9 +13,9 @@ vi.mock('framer-motion', () => {
       get: (_target, prop) => {
         const key = String(prop)
         if (!cache.has(key)) {
-          cache.set(key, ({ children, ...props }: { children?: ReactNode }) => (
-            <div {...props}>{children}</div>
-          ))
+          cache.set(key, ({ children, ...props }: { children?: ReactNode }) =>
+            createElement(key, props, children)
+          )
         }
         return cache.get(key)
       },
@@ -80,7 +80,7 @@ describe('ThinkingBlock', () => {
       text: 'First line',
       completedAtMs: null,
     }
-    const { container, rerender } = render(<ThinkingTimelineRow item={initialItem} isActive />)
+    const { container, rerender } = render(<ThinkingTimelineRow item={initialItem} runActive />)
     const scrollContainer = container.querySelector<HTMLDivElement>(
       '[data-thinking-scroll-container]'
     )
@@ -103,7 +103,7 @@ describe('ThinkingBlock', () => {
     })
 
     rerender(
-      <ThinkingTimelineRow item={{ ...initialItem, text: 'First line\nSecond line' }} isActive />
+      <ThinkingTimelineRow item={{ ...initialItem, text: 'First line\nSecond line' }} runActive />
     )
     expect(scrollContainer.scrollTop).toBe(300)
 
@@ -114,7 +114,7 @@ describe('ThinkingBlock', () => {
     rerender(
       <ThinkingTimelineRow
         item={{ ...initialItem, text: 'First line\nSecond line\nThird line' }}
-        isActive
+        runActive
       />
     )
     expect(scrollContainer.scrollTop).toBe(100)
@@ -126,10 +126,451 @@ describe('ThinkingBlock', () => {
     rerender(
       <ThinkingTimelineRow
         item={{ ...initialItem, text: 'First line\nSecond line\nThird line\nFourth line' }}
-        isActive
+        runActive
       />
     )
     expect(scrollContainer.scrollTop).toBe(600)
+  })
+
+  it('expands a user-facing tool result without exposing invocation JSON', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed quant_get_balance',
+          metadata: { tool: 'quant_get_balance', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          arguments: { months: 3 },
+          summary: 'Loaded current balances',
+          output: {
+            balance: {
+              net_worth: 420,
+              liquid_assets: 300,
+              total_assets: 500,
+              total_liabilities: 80,
+              currency: 'HKD',
+            },
+          },
+          durationMs: 18,
+        }}
+      />
+    )
+
+    const disclosure = screen.getByRole('button', {
+      name: /Executed quant_get_balance/,
+    })
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    expect(disclosure).toHaveClass('vcw-tool-row-header')
+    const panel = document.getElementById(disclosure.getAttribute('aria-controls')!)
+    expect(panel).toHaveAttribute('aria-hidden', 'true')
+    expect(panel).toHaveAttribute('inert')
+
+    await user.click(disclosure)
+
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true')
+    expect(panel).toHaveAttribute('aria-hidden', 'false')
+    expect(panel).not.toHaveAttribute('inert')
+    expect(screen.queryByText('Loaded current balances')).not.toBeInTheDocument()
+    expect(screen.getByText('Net Worth').closest('tr')).toHaveTextContent(/420\s*HKD/)
+    expect(screen.queryByText('Input')).not.toBeInTheDocument()
+    expect(screen.queryByText('Output')).not.toBeInTheDocument()
+    expect(screen.queryByText(/"net_worth"/)).not.toBeInTheDocument()
+  })
+
+  it('renders formula outputs as named user-facing results', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed quant_eval_formula',
+          metadata: { tool: 'quant_eval_formula', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          summary: 'Formula evaluation',
+          output: {
+            results: [
+              {
+                label: 'Amount over budget',
+                formula: 'actual_spending - user_budget',
+                ok: true,
+                computed: '7282.12',
+                unit: 'currency',
+                currency: 'HKD',
+              },
+              {
+                label: 'Budget used',
+                formula: 'actual_spending / user_budget',
+                ok: true,
+                computed: '145.51325',
+                unit: 'percentage',
+              },
+            ],
+            context_snapshot: { actual_spending: '23282.12', user_budget: '16000' },
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed quant_eval_formula/ }))
+
+    const formulaTable = screen.getByRole('table', { name: 'Formula results' })
+    expect(formulaTable.parentElement).toHaveClass('vestry-data-table-shell')
+    expect(screen.getByText('Amount over budget')).toBeVisible()
+    expect(screen.getByText('HKD 7,282.12')).toBeVisible()
+    expect(screen.getByText('Budget used')).toBeVisible()
+    expect(screen.getByText('145.51%')).toBeVisible()
+    expect(screen.queryByText('actual_spending - user_budget')).not.toBeInTheDocument()
+    expect(screen.queryByText(/context_snapshot/)).not.toBeInTheDocument()
+  })
+
+  it('renders grouped financial indicators through the standard table and MoneyParts', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed risk_analyze_drawdown',
+          metadata: { tool: 'risk_analyze_drawdown', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          output: {
+            indicator_values: [
+              {
+                indicator: 'Portfolio Value',
+                value: 98450.75,
+                currency: 'HKD',
+                group: 'risk',
+              },
+              {
+                indicator: 'Maximum Drawdown',
+                value: '-12.4%',
+                group: 'risk',
+              },
+            ],
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed risk_analyze_drawdown/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Financial metrics' }))
+    expect(table.getByRole('columnheader', { name: 'Group' })).toBeVisible()
+    expect(table.getByText('Structure')).toBeVisible()
+    expect(table.getByLabelText('98,450.75 HKD')).toBeVisible()
+  })
+
+  it('renders ticker results through the standard quote table and MoneyParts', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed market_snapshot',
+          metadata: { tool: 'market_snapshot', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          output: {
+            ticker_values: [
+              {
+                ticker: 'AAPL',
+                price: 231.42,
+                currency: 'USD',
+                change_percent: 1.25,
+                source: 'https://finance.example.com/aapl',
+              },
+            ],
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed market_snapshot/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Market quotes' }))
+    expect(table.getByRole('rowheader', { name: 'AAPL' })).toBeVisible()
+    expect(table.getByLabelText('231.42 USD')).toBeVisible()
+    expect(table.getByText('+1.25%')).toBeVisible()
+    expect(table.getByText('finance.example.com')).toBeVisible()
+  })
+
+  it('renders ledger transaction query rows as a user-facing result table', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed ledger_transactions_query',
+          metadata: { tool: 'ledger_transactions_query', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          summary: 'Ledger Transactions Query returned 1 matching row',
+          output: {
+            items: [
+              {
+                transaction_id: 'tx-1',
+                transaction_date: '2026-08-15',
+                description: 'MTR fare',
+                category: '交通',
+                account_name: 'HSBC',
+                amount: '12.50',
+                currency: 'HKD',
+              },
+            ],
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed ledger_transactions_query/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Ledger transactions' }))
+    expect(table.getByRole('rowheader', { name: 'MTR fare' })).toBeVisible()
+    expect(table.getByText('2026-08-15')).toBeVisible()
+    expect(table.getByText('交通')).toBeVisible()
+    expect(table.getByText('HSBC')).toBeVisible()
+    expect(table.getByLabelText('12.50 HKD')).toBeVisible()
+    expect(screen.queryByText(/returned 1 matching row/)).not.toBeInTheDocument()
+  })
+
+  it('preserves canonical deep-scan details when activity metadata has its own summary', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed quant_deep_scan',
+          metadata: {
+            tool: 'quant_deep_scan',
+            status: 'success',
+            summary: 'Completed quant_deep_scan',
+          },
+        }}
+        details={{
+          status: 'success',
+          summary: 'Completed quant_deep_scan',
+          output: {
+            reporting_currency: 'HKD',
+            summary: {
+              net_worth: 125000,
+              liquid_assets: 42000,
+              avg_burn: 6800,
+              net_burn_runway_months: 6.2,
+              net_burn_runway_state: 'finite',
+              savings_rate_percent: 18.4,
+            },
+            health: { status: 'healthy' },
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed quant_deep_scan/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Financial metrics' }))
+    expect(table.getByRole('rowheader', { name: 'Net Worth' }).closest('tr')).toHaveTextContent(
+      /125,000\s*HKD/
+    )
+    expect(table.getByRole('rowheader', { name: 'Net-Burn Runway' })).toBeVisible()
+    expect(table.getByText('6 months')).toBeVisible()
+    expect(table.getByText('18.4%')).toBeVisible()
+    expect(screen.queryByText('Completed quant_deep_scan')).not.toBeInTheDocument()
+    expect(screen.queryByText('Health: healthy')).not.toBeInTheDocument()
+  })
+
+  it('renders the complete runway result instead of only the base summary', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed cashflow_project_runway',
+          metadata: { tool: 'cashflow_project_runway', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          summary: 'Income-Stable Runway not depleting',
+          output: {
+            reporting_currency: 'HKD',
+            status: 'SAFE',
+            base_scenario_months: null,
+            base_scenario_state: 'not_depleting',
+            optimistic_scenario_months: null,
+            optimistic_scenario_state: 'not_depleting',
+            pessimistic_scenario_months: 18.5,
+            pessimistic_scenario_state: 'finite',
+            input_snapshot: {
+              liquid_assets: { value: 120000, source: 'ledger' },
+              monthly_income: { value: 30000, source: 'ledger' },
+              monthly_expense: { value: 22000, source: 'ledger' },
+              monthly_net_burn: { value: 0, source: 'derived' },
+            },
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed cashflow_project_runway/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Financial metrics' }))
+    expect(table.getByRole('rowheader', { name: 'Status' })).toBeVisible()
+    expect(table.getByText('Safe')).toBeVisible()
+    expect(table.getByRole('rowheader', { name: 'Optimistic Runway' })).toBeVisible()
+    expect(table.getAllByText('not depleting')).toHaveLength(2)
+    expect(table.getByRole('rowheader', { name: 'Pessimistic Runway' })).toBeVisible()
+    expect(table.getByText('18.5 months')).toBeVisible()
+    expect(table.getByRole('rowheader', { name: 'Liquid Assets' }).closest('tr')).toHaveTextContent(
+      /120,000\s*HKD/
+    )
+    expect(screen.queryByText('Income-Stable Runway not depleting')).not.toBeInTheDocument()
+  })
+
+  it('renders ledger account rows instead of the returned-row summary', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed ledger_accounts_read',
+          metadata: { tool: 'ledger_accounts_read', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          summary: 'Ledger Accounts Read returned 2 rows',
+          output: {
+            accounts: [
+              {
+                id: 'account-1',
+                name: 'HSBC Everyday',
+                type: 'checking',
+                currency_code: 'HKD',
+                current_balance: 28450.25,
+                account_role: 'operating',
+                include_net_worth: true,
+                last_activity_date: '2026-08-15',
+              },
+              {
+                id: 'account-2',
+                name: 'Visa Signature',
+                type: 'credit_card',
+                currency_code: 'HKD',
+                current_balance: -1520,
+                account_role: 'liability',
+                include_net_worth: true,
+                last_activity_date: '2026-08-14',
+              },
+            ],
+            count: 2,
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed ledger_accounts_read/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Ledger accounts' }))
+    expect(table.getByRole('rowheader', { name: 'HSBC Everyday' }).closest('tr')).toHaveTextContent(
+      /28,450\.25\s*HKD/
+    )
+    expect(table.getByText('Checking')).toBeVisible()
+    expect(
+      table.getByRole('rowheader', { name: 'Visa Signature' }).closest('tr')
+    ).toHaveTextContent(/-1,520\s*HKD/)
+    expect(screen.queryByText('Ledger Accounts Read returned 2 rows')).not.toBeInTheDocument()
+  })
+
+  it('renders tool search matches as a capability table instead of a count summary', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed tool_search',
+          metadata: { tool: 'tool_search', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          summary: 'Found 1 callable capabilities.',
+          output: {
+            results: [
+              {
+                tool_ref: 'goal_portfolio_read@1',
+                name: 'goal_portfolio_read',
+                namespace: 'goal',
+                permission_class: 'read',
+                readiness: 'ready',
+              },
+            ],
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed tool_search/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Callable capabilities' }))
+    expect(table.getByRole('rowheader', { name: 'Goal Portfolio Read' })).toBeVisible()
+    expect(table.getByText('Goal')).toBeVisible()
+    expect(table.getByText('Ready')).toBeVisible()
+    expect(screen.queryByText('Found 1 callable capabilities.')).not.toBeInTheDocument()
+  })
+
+  it('renders Goal portfolio rows instead of the tool summary', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed goal_portfolio_read',
+          metadata: { tool: 'goal_portfolio_read', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          summary: 'Reading Goal portfolio',
+          output: {
+            tool_name: 'goal_portfolio_read',
+            reporting_currency: 'HKD',
+            goals: [
+              {
+                id: 'goal-1',
+                lifecycle_state: 'active',
+                definition: { title: 'Norway aurora trip', priority: 'high' },
+                assessment: { health: 'critical' },
+                funding: { current_amount: '0.00' },
+              },
+            ],
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed goal_portfolio_read/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Goal portfolio' }))
+    expect(table.getByRole('rowheader', { name: 'Norway aurora trip' })).toBeVisible()
+    expect(table.getByText('Active')).toBeVisible()
+    expect(table.getByText('Critical')).toBeVisible()
+    expect(table.getByText('High')).toBeVisible()
+    expect(table.getByLabelText('0.00 HKD')).toBeVisible()
+    expect(screen.queryByText('Reading Goal portfolio')).not.toBeInTheDocument()
   })
 
   it('expands a resolved question row into read-only question and stable-id answer details', async () => {
@@ -169,7 +610,8 @@ describe('ThinkingBlock', () => {
 
     const disclosure = screen.getByRole('button', { name: /Asked 1 question/ })
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
-    expect(screen.queryByText('Which account?')).not.toBeInTheDocument()
+    const collapsedQuestion = screen.getByText('Which account?')
+    expect(collapsedQuestion.closest('.vcw-disclosure')).toHaveAttribute('aria-hidden', 'true')
 
     await user.click(disclosure)
 
@@ -262,6 +704,47 @@ describe('ThinkingBlock', () => {
     expect(finishLayoutChange).toHaveBeenCalledTimes(2)
   })
 
+  it('lets the user collapse and reopen the Working timeline while the run is active', async () => {
+    const user = userEvent.setup()
+    const beginLayoutChange = vi.fn()
+    const finishLayoutChange = vi.fn()
+
+    render(
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <ThinkingBlock
+          steps={[
+            {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Started model analysis',
+              timestamp: 1,
+              elapsed_ms: 1000,
+              metadata: {},
+            },
+          ]}
+          startTime={Date.now()}
+          isComplete={false}
+        />
+      </ChatScrollLayoutProvider>
+    )
+
+    const toggle = screen.getByRole('button', { name: /^Working/ })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
+
+    await user.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
+
+    await user.click(toggle)
+
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
+    expect(beginLayoutChange).toHaveBeenCalledTimes(2)
+    expect(finishLayoutChange).toHaveBeenCalledTimes(2)
+  })
+
   it('automatically collapses an expanded work block when it becomes complete', () => {
     const activity = {
       type: 'log' as const,
@@ -327,7 +810,8 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.queryByText('quant_scan')).not.toBeInTheDocument()
+    const collapsedTool = screen.getByText('quant_scan')
+    expect(collapsedTool.closest('.vcw-disclosure')).toHaveAttribute('aria-hidden', 'true')
 
     await user.click(screen.getByRole('button', { name: /Worked for 3s/ }))
 
@@ -505,10 +989,10 @@ describe('ThinkingBlock', () => {
     )
 
     const timeline = within(screen.getByRole('region', { name: 'Work timeline' }))
-    expect(screen.getByRole('button', { name: /Working/ })).toBeInTheDocument()
+    expect(screen.getByText('Working')).toHaveAttribute('data-thinking-summary')
     expect(timeline.getByText('Searching')).toBeInTheDocument()
     expect(timeline.getByText('Tool Search')).toBeInTheDocument()
-    expect(timeline.getByText('the tool catalog')).toBeInTheDocument()
+    expect(timeline.queryByText('the tool catalog')).not.toBeInTheDocument()
     expect(screen.queryByText('Calling tool_search')).not.toBeInTheDocument()
   })
 
@@ -538,10 +1022,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByText('Working for 0s')).not.toHaveAttribute(
-      'data-testid',
-      'thinking-shimmer'
-    )
+    expect(screen.getByText('Working')).not.toHaveAttribute('data-testid', 'thinking-shimmer')
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Loading')
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Loading')
     expect(screen.getByText('2 tools, reading 1 book')).toBeInTheDocument()
@@ -588,7 +1069,7 @@ describe('ThinkingBlock', () => {
             )
           }
           if (item.kind === 'thinking') {
-            return <ThinkingTimelineRow item={item} isActive={context.isActive} />
+            return <ThinkingTimelineRow item={item} runActive={context.timelineActive} />
           }
           return null
         }}
@@ -677,7 +1158,7 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(screen.getByRole('button', { name: /Working/ })).toBeInTheDocument()
+    expect(screen.getByText('Working')).toHaveAttribute('data-thinking-summary')
     expect(shimmerMountCount).toBe(1)
   })
 
@@ -739,13 +1220,14 @@ describe('ThinkingBlock', () => {
       />
     )
 
-    expect(
-      screen.getAllByText('Found a strong recent match on 汇丰One(3197)').length
-    ).toBeGreaterThan(0)
-    await user.click(screen.getAllByRole('button')[1])
+    await user.click(screen.getByRole('button', { name: 'Loading Transaction Match' }))
 
-    expect(screen.getByText('晚餐麦当劳')).toBeInTheDocument()
-    expect(screen.getByText('2026-04-12 · 汇丰One(3197) · 餐饮')).toBeInTheDocument()
+    const matches = within(screen.getByRole('table', { name: 'Recent transaction matches' }))
+    expect(matches.getByRole('rowheader', { name: '晚餐麦当劳' })).toBeInTheDocument()
+    expect(matches.getByText('2026-04-12')).toBeInTheDocument()
+    expect(matches.getByText('汇丰One(3197)')).toBeInTheDocument()
+    expect(matches.getByText('餐饮')).toBeInTheDocument()
+    expect(matches.getByLabelText('58.00 HKD')).toBeInTheDocument()
     expect(screen.getByText('0.91')).toBeInTheDocument()
     expect(screen.getByText('recent rows / text similarity')).toBeInTheDocument()
     expect(screen.getByText('麦当劳, 晚餐')).toBeInTheDocument()
@@ -777,7 +1259,7 @@ describe('ThinkingBlock', () => {
     expect(screen.getByTestId('thinking-shimmer')).toHaveTextContent('Matching')
     expect(screen.getByTestId('thinking-shimmer')).not.toHaveClass('w-20')
     expect(screen.getByText('2').parentElement).toHaveTextContent('2 skills')
-    await user.click(screen.getAllByRole('button')[1])
+    await user.click(screen.getAllByRole('button')[0])
 
     expect(screen.getByText('Skills')).toBeInTheDocument()
     expect(screen.getByText('inv-stock-eval')).toBeInTheDocument()
@@ -860,7 +1342,7 @@ describe('ThinkingBlock', () => {
     await user.click(timeline.getByRole('button', { name: /Executing quant_get_expenses/ }))
 
     const tableElement = timeline.getByRole('table', { name: 'Expense breakdown' })
-    expect(tableElement.parentElement).toHaveClass('w-full')
+    expect(tableElement.parentElement).toHaveClass('vestry-data-table-shell')
     expect(tableElement.parentElement).not.toHaveClass('max-w-2xl')
 
     const table = within(tableElement)
@@ -870,7 +1352,7 @@ describe('ThinkingBlock', () => {
       'Total expense',
     ])
     expect(table.getByRole('rowheader', { name: 'Total expense' })).toBeInTheDocument()
-    expect(table.getByText('14,795.19')).toBeInTheDocument()
+    expect(table.getByLabelText('14,795.19 HKD')).toBeInTheDocument()
     const currencyTokens = table.getAllByText('HKD')
     expect(currencyTokens.length).toBeGreaterThanOrEqual(3)
     expect(currencyTokens[0]).toHaveClass('text-[0.78em]')

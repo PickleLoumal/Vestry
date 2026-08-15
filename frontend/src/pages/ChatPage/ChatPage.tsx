@@ -326,6 +326,7 @@ export default function ChatPage({
     sessionId,
     sessionRefreshTrigger,
     chatHistory,
+    contextWindowUsage,
     isProcessing,
     turnQueueSnapshot,
     isSessionHistoryLoading,
@@ -973,6 +974,7 @@ export default function ChatPage({
             composerPlaceholderVariant={composerPlaceholderVariant}
             composerPlaceholder={composerPlaceholder}
             agentActivityState={agentActivityState}
+            contextWindowUsage={contextWindowUsage}
           />
         </div>
       ) : null}
@@ -1163,7 +1165,7 @@ export default function ChatPage({
                     onPointerDown={handleTranscriptScrollIntent}
                     data-chat-scroll-container
                     className={cn(
-                      'absolute inset-0 overflow-y-auto scrollbar-hide',
+                      'absolute inset-0 overflow-y-auto scrollbar-hide [overflow-anchor:none]',
                       transcriptView !== 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
                     )}
                   >
@@ -1203,65 +1205,53 @@ export default function ChatPage({
                             </motion.section>
                           ) : (
                             <div>
-                              <AnimatePresence initial={false}>
-                                {chatHistory.map((msg, index) => (
-                                  <motion.div
-                                    key={msg.id}
-                                    data-chat-message-role={msg.role}
-                                    initial={prefersReducedMotion ? false : { opacity: 0 }}
-                                    animate={{ opacity: 1 }}
-                                    transition={{
-                                      duration: prefersReducedMotion ? 0 : 0.12,
-                                      ease: [0.23, 1, 0.32, 1],
-                                    }}
-                                    className={cn(
-                                      index > 0 &&
-                                        (msg.role === 'strategist' &&
-                                        chatHistory[index - 1]?.role === 'user'
-                                          ? 'mt-8 md:mt-10'
-                                          : 'mt-16 md:mt-24')
-                                    )}
+                              {chatHistory.map((msg, index) => (
+                                <div
+                                  key={msg.id}
+                                  data-chat-message-role={msg.role}
+                                  className={cn(
+                                    index > 0 &&
+                                      (msg.role === 'strategist' &&
+                                      chatHistory[index - 1]?.role === 'user'
+                                        ? 'mt-8 md:mt-10'
+                                        : 'mt-16 md:mt-24')
+                                  )}
+                                >
+                                  <div
+                                    ref={
+                                      index === latestTurnAnchorIndex
+                                        ? handleActiveMessageRef
+                                        : undefined
+                                    }
                                   >
-                                    <div
-                                      ref={
-                                        index === latestTurnAnchorIndex
-                                          ? handleActiveMessageRef
-                                          : undefined
-                                      }
-                                    >
-                                      {msg.role === 'strategist' ? (
-                                        <StructuredStrategistRow
-                                          msg={msg}
-                                          dockedToolPermissionCallId={
-                                            pendingToolPermission?.permission.callId
-                                          }
-                                          dockedProposalGroupId={
-                                            latestComposerProposal?.proposalGroup.group_id
-                                          }
-                                          onApproveProposalGroup={handleApproveProposalGroup}
-                                          onApproveProposalGroupItem={
-                                            handleApproveProposalGroupItem
-                                          }
-                                          onRejectProposalGroup={handleRejectProposalGroup}
-                                          onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                                          onEditProposalGroupItem={handleEditProposalGroupItem}
-                                          onFeedback={handleMessageFeedback}
-                                          onToolPermissionDecision={handleToolPermissionDecision}
-                                          onRegenerate={isOnboarding ? undefined : handleRegenerate}
-                                          showLogo={false}
-                                        />
-                                      ) : (
-                                        <TranscriptRow
-                                          msg={msg}
-                                          onEditMessage={
-                                            isOnboarding ? undefined : handleEditMessage
-                                          }
-                                        />
-                                      )}
-                                    </div>
-                                  </motion.div>
-                                ))}
-                              </AnimatePresence>
+                                    {msg.role === 'strategist' ? (
+                                      <StructuredStrategistRow
+                                        msg={msg}
+                                        dockedToolPermissionCallId={
+                                          pendingToolPermission?.permission.callId
+                                        }
+                                        dockedProposalGroupId={
+                                          latestComposerProposal?.proposalGroup.group_id
+                                        }
+                                        onApproveProposalGroup={handleApproveProposalGroup}
+                                        onApproveProposalGroupItem={handleApproveProposalGroupItem}
+                                        onRejectProposalGroup={handleRejectProposalGroup}
+                                        onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                                        onEditProposalGroupItem={handleEditProposalGroupItem}
+                                        onFeedback={handleMessageFeedback}
+                                        onToolPermissionDecision={handleToolPermissionDecision}
+                                        onRegenerate={isOnboarding ? undefined : handleRegenerate}
+                                        showLogo={false}
+                                      />
+                                    ) : (
+                                      <TranscriptRow
+                                        msg={msg}
+                                        onEditMessage={isOnboarding ? undefined : handleEditMessage}
+                                      />
+                                    )}
+                                  </div>
+                                </div>
+                              ))}
                             </div>
                           )}
                           <div ref={messagesEndRef} />

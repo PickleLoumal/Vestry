@@ -2,6 +2,8 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { RunActivityTimeline } from '../RunActivityTimeline'
+import type { RunTimelineRenderContext } from '../RunActivityTimeline'
+import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
 import type { RunTimelineItem } from '../types'
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
@@ -64,9 +66,13 @@ const tool = ({
   }
 }
 
-const renderTimelineItem = (item: Exclude<RunTimelineItem, { kind: 'commentary' }>) =>
+const renderTimelineItem = (
+  item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+  context: RunTimelineRenderContext
+) =>
   item.kind === 'tool' ? (
     <div data-testid={`tool-row-${item.callId}`}>
+      {context.leadingVisual}
       {item.callId}:{item.step.action}:{String(item.step.metadata?.duration_ms ?? '')}
     </div>
   ) : null
@@ -109,8 +115,10 @@ describe('RunActivityTimeline tool groups', () => {
     )
 
     const toggle = screen.getByRole('button', { name: /Loaded 2 tools/i })
-    expect(toggle).toHaveClass('items-center')
-    expect(toggle.querySelector('[data-tool-group-summary]')).toHaveClass('items-center')
+    expect(toggle).toHaveClass('vcw-group-header')
+    expect(toggle.querySelector('[data-tool-group-summary]')).toHaveClass(
+      'vcw-group-summary-with-icon'
+    )
   })
 
   it('collapses adjacent completed tools into one expandable group', async () => {
@@ -162,7 +170,7 @@ describe('RunActivityTimeline tool groups', () => {
     ).toEqual(['tool-row-command-1', 'tool-row-command-2', 'tool-row-read-1'])
   })
 
-  it('keeps a serial tool group open between completed calls while the run is active', () => {
+  it('keeps a live serial tool group open through completion', () => {
     const completedItems = [
       tool({
         callId: 'read-1',
@@ -232,7 +240,7 @@ describe('RunActivityTimeline tool groups', () => {
 
     expect(
       screen.getByRole('button', { name: /Read 1 book, searched 1 source, ran 1 command/i })
-    ).toHaveAttribute('aria-expanded', 'false')
+    ).toHaveAttribute('aria-expanded', 'true')
   })
 
   it('marks only the latest running item active and ignores stale or terminal rows', () => {
@@ -277,6 +285,111 @@ describe('RunActivityTimeline tool groups', () => {
         ['thinking-1', true],
       ])
     )
+  })
+
+  it('keeps an unfinished thinking disclosure open while a tool owns foreground activity', () => {
+    const thinking: RunTimelineItem = {
+      kind: 'thinking',
+      itemId: 'thinking-before-tool',
+      text: 'Inspecting the relevant records',
+      completedAtMs: null,
+    }
+    const renderThinkingAndTools = (
+      item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+      context: RunTimelineRenderContext
+    ) => {
+      if (item.kind === 'thinking') {
+        return <ThinkingTimelineRow item={item} runActive={context.timelineActive} />
+      }
+      if (item.kind === 'tool') {
+        return <div data-testid={`tool-${item.callId}`}>{item.toolName}</div>
+      }
+      return null
+    }
+
+    const { rerender } = render(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-thinking-tool-handoff"
+        items={[thinking]}
+        renderItem={renderThinkingAndTools}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Thinking' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+
+    rerender(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-thinking-tool-handoff"
+        items={[
+          thinking,
+          tool({
+            callId: 'foreground-tool',
+            label: 'Calling ledger',
+            collapseKind: 'read',
+            capabilityKind: 'read',
+            state: 'running',
+          }),
+        ]}
+        renderItem={renderThinkingAndTools}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Thinking' })).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+
+    rerender(
+      <RunActivityTimeline
+        messageScopeId="message-thinking-tool-handoff"
+        items={[
+          thinking,
+          tool({
+            callId: 'foreground-tool',
+            label: 'Read ledger',
+            collapseKind: 'read',
+            capabilityKind: 'read',
+          }),
+        ]}
+        renderItem={renderThinkingAndTools}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Thinking' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+  })
+
+  it('keeps a completed work activity group open while the run continues', () => {
+    const completedActivity: RunTimelineItem = {
+      kind: 'work_activity',
+      itemId: 'work:run-1:preparing',
+      activityKey: 'preparing',
+      status: 'completed',
+      durationMs: 12,
+      metadata: {},
+    }
+
+    render(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-completed-work-group"
+        items={[completedActivity]}
+        renderItem={() => <div>Prepared your request</div>}
+      />
+    )
+
+    const toggle = screen.getByRole('button', { name: 'Prepared model analysis' })
+    expect(toggle).toHaveAttribute('aria-expanded', 'true')
+    const panelId = toggle.getAttribute('aria-controls')
+    expect(panelId).toBeTruthy()
+    expect(document.getElementById(panelId ?? '')).toBeInTheDocument()
   })
 
   it('moves activity past a completed parallel group to the latest streaming thought', () => {
@@ -345,11 +458,11 @@ describe('RunActivityTimeline tool groups', () => {
     const toggle = screen.getByRole('button', { name: /Learned 3 skills/i })
     expect(toggle).not.toHaveTextContent(/Ran 3 tools/i)
     expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
 
     await user.click(toggle)
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
-    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
+    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeInTheDocument()
   })
 
   it('does not call a mixed Skill batch tools in its fallback summary', () => {
@@ -383,7 +496,7 @@ describe('RunActivityTimeline tool groups', () => {
     const toggle = screen.getByRole('button', { name: /Learned 1 skill, ran 1 command/i })
     expect(toggle).not.toHaveTextContent(/Ran 2 tools/i)
     expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
   })
 
   it('collapses a completed parallel group and expands every call in original order', async () => {
@@ -417,20 +530,20 @@ describe('RunActivityTimeline tool groups', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false')
     const panelId = toggle.getAttribute('aria-controls')
     expect(panelId).toBeTruthy()
-    const panel = document.getElementById(panelId!)
-    expect(panel).toHaveAttribute('hidden')
+    expect(document.getElementById(panelId!)).not.toBeInTheDocument()
     expect(screen.getByTestId('parallel-tool-group-parallel-1')).toHaveAttribute(
       'data-run-timeline-item',
       'tool_group'
     )
     expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
 
     await user.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(panel).not.toHaveAttribute('hidden')
-    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
+    const panel = document.getElementById(panelId!)
+    expect(panel).toBeInTheDocument()
+    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeInTheDocument()
     const visibleRows = within(panel!)
     expect(visibleRows.getByTestId('tool-row-call-1')).toHaveTextContent(
       'call-1:Completed tool_call-1:12'
@@ -474,9 +587,9 @@ describe('RunActivityTimeline tool groups', () => {
     })
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(toggle.querySelector('[data-tool-group-active]')).toBeInTheDocument()
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
-    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
+    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeInTheDocument()
 
     await user.click(toggle)
     await user.click(toggle)
@@ -511,7 +624,7 @@ describe('RunActivityTimeline tool groups', () => {
     )
   })
 
-  it('auto-collapses on completion only when the user has not chosen a state', () => {
+  it('keeps a live group open on completion unless the user chose otherwise', () => {
     const active = tool({
       callId: 'call-1',
       label: 'Calling Account Search',
@@ -558,11 +671,11 @@ describe('RunActivityTimeline tool groups', () => {
 
     expect(screen.getByRole('button', { name: /Searched 2 sources/i })).toHaveAttribute(
       'aria-expanded',
-      'false'
+      'true'
     )
   })
 
-  it('uses non-tool items as group boundaries and keeps legacy or sequential tools as rows', () => {
+  it('uses non-tool items as group boundaries and groups adjacent sequential tools', () => {
     const grouped = (callId: string, index: number): ToolItem =>
       tool({
         callId,
@@ -610,7 +723,8 @@ describe('RunActivityTimeline tool groups', () => {
     )
 
     expect(container.querySelector('[data-parallel-tool-group]')).not.toBeInTheDocument()
-    expect(container.querySelectorAll('[data-run-timeline-item="tool"]')).toHaveLength(2)
+    expect(container.querySelectorAll('[data-run-timeline-item="tool"]')).toHaveLength(0)
+    expect(container.querySelector('[data-consecutive-tool-group]')).toBeInTheDocument()
   })
 
   it('seals incomplete historical groups at later timeline boundaries', () => {
@@ -730,10 +844,10 @@ describe('RunActivityTimeline tool groups', () => {
     const toggle = screen.getByRole('button', { name: /Loaded 1 tool, read 1 book/i })
     expect(toggle.querySelector('[data-tool-group-summary]')).toBeInTheDocument()
     expect(toggle.querySelector('[data-tool-group-summary-verb]')).toHaveTextContent('Loaded')
-    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeNull()
+    expect(toggle.querySelector('[data-tool-group-summary-icon]')).toBeInTheDocument()
     await user.click(toggle)
     const panel = document.getElementById(toggle.getAttribute('aria-controls')!)
     expect(panel).not.toHaveClass('pl-6')
-    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeNull()
+    expect(panel?.querySelector('[data-tool-group-child-icon]')).toBeInTheDocument()
   })
 })

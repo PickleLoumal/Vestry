@@ -219,11 +219,20 @@ export const WorkActivityEventSchema = RuntimeEventBaseSchema.extend({
     'assembling_context',
     'preparing_verification',
     'starting_analysis',
+    'context_compaction',
   ]),
-  status: z.enum(['started', 'completed']),
+  status: z.enum(['started', 'completed', 'failed']),
   duration_ms: z.number().int().min(0).nullable().optional().default(null),
   metadata: JsonObjectSchema.optional().default({}),
   source: z.literal('orchestrator').default('orchestrator'),
+})
+
+export const ContextWindowUsageEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('context_window_usage'),
+  active_context_tokens: z.number().int().min(0),
+  model_context_window: z.number().int().positive(),
+  provider_model: z.string().min(1),
+  source: z.enum(['provider', 'compaction']),
 })
 
 export const RetrievalEventSchema = RuntimeEventBaseSchema.extend({
@@ -345,6 +354,35 @@ export const ToolPermissionResolvedEventSchema = RuntimeEventBaseSchema.extend({
   display: ToolDisplayPayloadSchema.nullable().optional().default(null),
 })
 
+export const ToolInvocationOutcomeSchema = z.object({
+  schema_version: z.literal(1),
+  kind: z.enum([
+    'succeeded',
+    'blocked',
+    'deferred',
+    'input_rejected',
+    'preparation_failed',
+    'handler_failed',
+    'output_rejected',
+    'dependency_unavailable',
+    'timed_out',
+    'cancelled',
+    'execution_uncertain',
+    'publication_suppressed',
+  ]),
+  execution_state: z.enum(['not_started', 'started', 'completed', 'uncertain']),
+  side_effect_state: z.enum(['none', 'possible', 'uncertain']),
+  publication_state: z.enum(['published', 'suppressed']),
+  response_action: z.enum([
+    'continue',
+    'repair_call',
+    'continue_without_result',
+    'retry_runtime',
+    'reconcile',
+  ]),
+  error_code: z.string().nullable().optional().default(null),
+})
+
 export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('tool_result'),
   call_id: z.string().min(1),
@@ -353,6 +391,7 @@ export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   output_index: z.number().int().min(0).nullable().optional().default(null),
   provider_turn: z.number().int().min(0).nullable().optional().default(null),
   status: z.enum(['success', 'error']),
+  outcome: ToolInvocationOutcomeSchema.nullable().optional().default(null),
   summary: z.string().nullable().optional().default(null),
   output: JsonValueSchema.nullable().optional().default(null),
   artifacts: z.array(ArtifactPayloadSchema).default([]),
@@ -425,6 +464,7 @@ export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message'),
   item_id: z.string().min(1),
   phase: z.enum(['commentary', 'final_answer']).nullable(),
+  status: z.enum(['completed', 'retracted']).default('completed'),
   output_index: z.number().int().min(0).default(0),
   text: NonBlankStringSchema,
 })
@@ -465,6 +505,7 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   RunStartedEventSchema,
   WorkUpdateEventSchema,
   WorkActivityEventSchema,
+  ContextWindowUsageEventSchema,
   RetrievalEventSchema,
   ToolCallEventSchema,
   ToolPermissionRequestEventSchema,
@@ -488,6 +529,19 @@ const validateRuntimeEventLinkage = (event: RuntimeStreamEvent): RuntimeStreamEv
   let issues: z.ZodIssue[] = []
 
   switch (event.event) {
+    case 'tool_result': {
+      if (event.outcome) {
+        const expectedStatus = event.outcome.kind === 'succeeded' ? 'success' : 'error'
+        if (event.status !== expectedStatus) {
+          issues.push({
+            code: z.ZodIssueCode.custom,
+            message: 'Tool result status must match its typed outcome',
+            path: ['status'],
+          })
+        }
+      }
+      break
+    }
     case 'answer_document': {
       const parsed = AttributedAnswerSchema.safeParse({
         document: event.document,
@@ -546,6 +600,7 @@ export const parseRuntimeStreamEvent = (value: unknown): RuntimeStreamEvent => {
 export type RunStartedEvent = z.infer<typeof RunStartedEventSchema>
 export type WorkUpdateEvent = z.infer<typeof WorkUpdateEventSchema>
 export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>
+export type ContextWindowUsageEvent = z.infer<typeof ContextWindowUsageEventSchema>
 export type RetrievalEvent = z.infer<typeof RetrievalEventSchema>
 export type ToolCallEvent = z.infer<typeof ToolCallEventSchema>
 export type ToolPermissionRequestEvent = z.infer<typeof ToolPermissionRequestEventSchema>
@@ -592,6 +647,7 @@ export interface RuntimeEventHandlers {
   onRunStarted?: (payload: RunStartedEvent) => void
   onWorkUpdate?: (payload: WorkUpdateEvent) => void
   onWorkActivity?: (payload: WorkActivityEvent) => void
+  onContextWindowUsage?: (payload: ContextWindowUsageEvent) => void
   onRetrieval?: (payload: RetrievalEvent) => void
   onToolCall?: (payload: ToolCallEvent) => void
   onToolPermissionRequest?: (payload: ToolPermissionRequestEvent) => void

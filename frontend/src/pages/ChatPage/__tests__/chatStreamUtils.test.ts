@@ -125,6 +125,26 @@ describe('runtime timeline projection', () => {
     })
   })
 
+  it('parses a failed context checkpoint as a terminal work activity', () => {
+    expect(
+      parseRuntimeStreamEvent({
+        event: 'work_activity',
+        run_id: 'run-1',
+        sequence: 3,
+        item_id: 'work:run-1:context-compaction:cw_1',
+        activity_key: 'context_compaction',
+        status: 'failed',
+        duration_ms: null,
+        metadata: { window_id: 'cw_1' },
+        source: 'orchestrator',
+      })
+    ).toMatchObject({
+      activity_key: 'context_compaction',
+      status: 'failed',
+      metadata: { window_id: 'cw_1' },
+    })
+  })
+
   it('completes a provisional work activity in place without duplicating the row', () => {
     const merged = mergeRunTimelineItems(
       [

@@ -211,6 +211,39 @@ export const EvidenceItemSchema = z
     }
   })
 
+export const EvidenceHandleSchema = z
+  .object({
+    alias: z.string().regex(/^e_[a-f0-9]{20}$/),
+    evidence_id: Id,
+    display_value: Id,
+  })
+  .strict()
+
+/**
+ * Current-run evidence reference carried by a completed tool result. The
+ * opaque `vN` token is only a stream-local authoring reference; `item` remains
+ * the canonical evidence identity and is promoted into the final graph later.
+ */
+export const MaterializedToolEvidenceSchema = z
+  .object({
+    model_ref: z.string().regex(/^v[1-9][0-9]*$/),
+    handle: EvidenceHandleSchema,
+    item: EvidenceItemSchema,
+  })
+  .strict()
+
+export type MaterializedToolEvidence = z.infer<typeof MaterializedToolEvidenceSchema>
+
+export const materializedEvidenceFromToolOutput = (output: unknown): MaterializedToolEvidence[] => {
+  if (!output || typeof output !== 'object' || Array.isArray(output)) return []
+  const evidence = (output as Record<string, unknown>).evidence
+  if (!Array.isArray(evidence)) return []
+  return evidence.flatMap((candidate) => {
+    const parsed = MaterializedToolEvidenceSchema.safeParse(candidate)
+    return parsed.success ? [parsed.data] : []
+  })
+}
+
 export const TextEvidenceSpanSchema = z
   .object({
     kind: z.literal('text'),

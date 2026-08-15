@@ -212,6 +212,7 @@ export function useChatPageController({
   )
   const turnQueueSnapshot = useSyncExternalStore(turnQueue.subscribe, getTurnQueueSnapshot)
   const chatHistory = snapshot.messages
+  const contextWindowUsage = snapshot.contextWindowUsage
   const isProcessing = snapshot.isProcessing
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
@@ -419,6 +420,7 @@ export function useChatPageController({
     scrollTranscriptToBottom,
   } = useChatScroll({
     chatHistory,
+    contextWindowUsage,
     isProcessing,
   })
 

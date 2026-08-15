@@ -34,6 +34,7 @@ from vestry.runtime.chat_turn_control import (
 _SIDECAR_METHODS = {
     "work_update": "vestry/work/update",
     "work_activity": "vestry/work/activity",
+    "context_window_usage": "vestry/contextWindow/usageUpdated",
     "retrieval": "vestry/retrieval",
     "tool_permission_request": "vestry/toolPermission/requested",
     "tool_permission_resolved": "vestry/toolPermission/resolved",
@@ -93,6 +94,7 @@ def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "type": "dynamicToolCall",
         "id": payload.get("item_id") or call_id,
+        "callId": call_id,
         "namespace": None,
         "tool": tool_name,
         "arguments": payload.get("arguments") or {},
@@ -389,7 +391,8 @@ class ChatProtocolProjector:
             # item and deltas, but verification owns the single authoritative
             # completion. If verification fails, the partial item deliberately
             # remains incomplete when the turn fails.
-            if payload.get("phase") != "commentary":
+            status = payload.get("status", "completed")
+            if status != "retracted" and payload.get("phase") != "commentary":
                 return ()
             return (
                 _record_write(
@@ -402,6 +405,7 @@ class ChatProtocolProjector:
                             "id": item_id,
                             "text": text,
                             "phase": payload.get("phase"),
+                            "status": status,
                             "memoryCitation": None,
                         },
                         "atMs": at_ms,
@@ -438,6 +442,7 @@ class ChatProtocolProjector:
             summary = payload.get("summary")
             item.update(
                 {
+                    "callId": call_id,
                     "status": "completed" if success else "failed",
                     "contentItems": (
                         [{"type": "inputText", "text": summary}]
@@ -456,25 +461,13 @@ class ChatProtocolProjector:
                     payload={"item": item, "atMs": at_ms},
                 )
             ]
-            display = payload.get("display")
-            output = payload.get("output")
-            proposal_group = (
-                output.get("proposal_group") if isinstance(output, dict) else None
-            )
-            if (
-                success
-                and isinstance(display, dict)
-                and display.get("interaction_kind") == "proposal"
-                and isinstance(proposal_group, dict)
-                and isinstance(proposal_group.get("group_id"), str)
-            ):
-                writes.append(
-                    _sidecar_write(
-                        record,
-                        offset=1,
-                        method=_SIDECAR_METHODS["tool_result"],
-                    )
+            writes.append(
+                _sidecar_write(
+                    record,
+                    offset=1,
+                    method=_SIDECAR_METHODS["tool_result"],
                 )
+            )
             return tuple(writes)
 
         if event_name == "answer_document":

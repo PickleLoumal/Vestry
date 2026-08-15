@@ -16,7 +16,7 @@ import {
   isChatSessionAttentionEvent,
   isChatTerminalAttentionStatus,
 } from '@/features/chat/sessionListLifecycle'
-import { parseAttributedAnswer } from '@/shared/api/attribution'
+import { materializedEvidenceFromToolOutput, parseAttributedAnswer } from '@/shared/api/attribution'
 import {
   type PostHocVerificationRecord,
   parsePostHocVerificationRecord,
@@ -46,13 +46,22 @@ import {
 } from './chatStreamUtils'
 import type { ChatMention } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
-import type { ChatMessage, MessageFeedback, RunTimelineItem, ThinkingTimelineEvent } from './types'
+import type {
+  ChatMessage,
+  ContextWindowUsage,
+  MessageFeedback,
+  RunTimelineItem,
+  ThinkingTimelineEvent,
+  ToolActivityDetails,
+} from './types'
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
 /** Immutable, view-facing slice exposed through `useSyncExternalStore`. */
 export interface ChatSessionSnapshot {
   messages: ChatMessage[]
+  /** Last provider-observed usage for this session's active context window. */
+  contextWindowUsage: ContextWindowUsage | null
   isProcessing: boolean
   /** True once the canonical event transcript is rebuilt or confirmed empty. */
   historyReady: boolean
@@ -67,6 +76,7 @@ export interface ChatSessionSnapshot {
 
 export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
   messages: [],
+  contextWindowUsage: null,
   isProcessing: false,
   historyReady: false,
   hydrationSource: 'pending',
@@ -85,6 +95,8 @@ interface ActiveTurn {
   thinkingStartTime: number
   sidecarMaxSeq: number
   canonicalItems: Map<string, ChatThreadItem>
+  /** Assistant item currently projected into the answer region. */
+  answerPreviewItemId: string | null
   hasStartedThinking: boolean
   submittedPrompt?: string
   submittedMentions?: ChatMention[]
@@ -131,6 +143,8 @@ interface SessionRuntime {
   nextMessageId: number
   replaying: boolean
   replayFrames: ChatTranscriptFrame[]
+  replayFrameKeys: Set<string>
+  seenFrameKeys: Set<string>
   journal: ChatTranscriptFrame[]
   replaySeq: number
   sessionState: ChatSessionStateMessage | null
@@ -140,12 +154,18 @@ interface SessionRuntime {
   protocolFailedRunIds: Set<string>
 }
 
+const transcriptFrameKey = (frame: ChatTranscriptFrame): string =>
+  frame.kind === 'canonical'
+    ? `canonical:${frame.globalSeq}`
+    : `sidecar:${frame.envelope.globalSeq}`
+
 type ChatSidecarEvent = Extract<
   RuntimeStreamEvent,
   {
     event:
       | 'work_update'
       | 'work_activity'
+      | 'context_window_usage'
       | 'retrieval'
       | 'tool_permission_request'
       | 'tool_permission_resolved'
@@ -173,13 +193,11 @@ export interface StartLocalTurnInput {
 }
 
 const DEFAULT_MAX_SESSIONS = 4
-// Parsing a growing Markdown tail at ~50fps competes with scrolling and the
-// thinking timeline. The first delta still paints immediately; later deltas
-// are coalesced to ~16fps, then flushed synchronously at run boundaries.
-// Reasoning and assistant-message deltas each upsert a timeline item carrying
-// the full accumulated text, so an unthrottled sink re-renders the whole
-// transcript once per token. Coalesced to ~16fps and flushed at run boundaries.
-const RUN_TIMELINE_THROTTLE_MS = 64
+// The empty item start never consumes this budget: the first meaningful delta
+// paints immediately. Later accumulated snapshots coalesce to ~31fps, then
+// flush synchronously at lifecycle boundaries so Markdown work stays bounded
+// without making fast provider streams appear as one terminal replacement.
+const RUN_TIMELINE_THROTTLE_MS = 32
 
 const cloneThreadItem = (item: ChatThreadItem): ChatThreadItem => {
   switch (item.type) {
@@ -193,6 +211,11 @@ const cloneThreadItem = (item: ChatThreadItem): ChatThreadItem => {
       return { ...item }
   }
 }
+
+const canonicalToolDetailStatus = (
+  status: 'inProgress' | 'completed' | 'failed' | 'declined'
+): ToolActivityDetails['status'] =>
+  status === 'inProgress' ? 'inProgress' : status === 'completed' ? 'success' : 'error'
 
 /**
  * A thinking item carries the full accumulated reasoning text and merges by
@@ -257,6 +280,8 @@ export class ChatTranscriptStore {
         nextMessageId: 1,
         replaying: false,
         replayFrames: [],
+        replayFrameKeys: new Set(),
+        seenFrameKeys: new Set(),
         journal: [],
         replaySeq: 0,
         sessionState: null,
@@ -385,6 +410,7 @@ export class ChatTranscriptStore {
       thinkingStartTime,
       sidecarMaxSeq: 0,
       canonicalItems: new Map(),
+      answerPreviewItemId: null,
       hasStartedThinking: false,
       submittedPrompt: input.query,
       submittedMentions: input.mentions,
@@ -576,6 +602,7 @@ export class ChatTranscriptStore {
     }
     runtime.replaying = true
     runtime.replayFrames = []
+    runtime.replayFrameKeys.clear()
     runtime.seenThreadItemIds.clear()
     this.patch(sessionId, { historyReady: false, hydrationSource: 'pending' })
     this.emit()
@@ -591,8 +618,14 @@ export class ChatTranscriptStore {
       return
     }
     runtime.replaying = false
-    const frames = runtime.replayFrames
+    const frames = runtime.replayFrames.sort(
+      (left, right) =>
+        (left.kind === 'canonical' ? left.globalSeq : left.envelope.globalSeq) -
+        (right.kind === 'canonical' ? right.globalSeq : right.envelope.globalSeq)
+    )
     runtime.replayFrames = []
+    runtime.replayFrameKeys.clear()
+    runtime.seenFrameKeys = new Set(frames.map(transcriptFrameKey))
     runtime.journal = frames.map((frame) => structuredClone(frame))
     runtime.replaySeq = seq
     const replayAttentionSeq = frames.reduce((latest, frame) => {
@@ -612,6 +645,7 @@ export class ChatTranscriptStore {
     runtime.seenThreadItemIds.clear()
     this.patch(sessionId, {
       messages: [],
+      contextWindowUsage: null,
       historyReady: false,
       hydrationSource: 'events',
       isProcessing: false,
@@ -660,6 +694,8 @@ export class ChatTranscriptStore {
     runtime.activeRun = null
     runtime.replaying = false
     runtime.replayFrames = []
+    runtime.replayFrameKeys.clear()
+    runtime.seenFrameKeys.clear()
     runtime.journal = []
     runtime.replaySeq = 0
     runtime.sessionState = null
@@ -668,6 +704,7 @@ export class ChatTranscriptStore {
     runtime.nextMessageId = 1
     this.patch(sessionId, {
       messages: [],
+      contextWindowUsage: null,
       isProcessing: false,
       historyReady: true,
       hydrationSource: 'events',
@@ -766,9 +803,16 @@ export class ChatTranscriptStore {
   ): void {
     const runtime = this.ensure(sessionId)
     if (runtime.replaying) {
-      runtime.replayFrames.push({ kind: 'canonical', notification, globalSeq })
+      const frame = { kind: 'canonical' as const, notification, globalSeq }
+      const frameKey = transcriptFrameKey(frame)
+      if (runtime.replayFrameKeys.has(frameKey)) return
+      runtime.replayFrameKeys.add(frameKey)
+      runtime.replayFrames.push(frame)
       return
     }
+    const frameKey = `canonical:${globalSeq}`
+    if (runtime.seenFrameKeys.has(frameKey)) return
+    runtime.seenFrameKeys.add(frameKey)
     runtime.replaySeq = Math.max(runtime.replaySeq, globalSeq)
     runtime.journal.push({
       kind: 'canonical',
@@ -801,6 +845,17 @@ export class ChatTranscriptStore {
 
   importReplica(sessionId: string, replica: ChatTranscriptReplica): void {
     if (!replica.historyReady) return
+    const runtime = this.ensure(sessionId)
+    const snapshot = this.getSnapshot(sessionId)
+    const alreadyRepresented = replica.frames.every((frame) =>
+      runtime.seenFrameKeys.has(transcriptFrameKey(frame))
+    )
+    if (snapshot.historyReady && alreadyRepresented) {
+      if (replica.sessionState) {
+        this.applySessionState(sessionId, structuredClone(replica.sessionState))
+      }
+      return
+    }
     this.beginReplay(sessionId)
     for (const frame of replica.frames) {
       if (frame.kind === 'canonical') {
@@ -916,6 +971,7 @@ export class ChatTranscriptStore {
       thinkingStartTime: Date.now(),
       sidecarMaxSeq: 0,
       canonicalItems: new Map(),
+      answerPreviewItemId: null,
       hasStartedThinking: false,
       thinkingThrottle: this.makeThrottle(sessionId, rows.loadingMessageId),
       timelineThrottle: this.makeTimelineThrottle(sessionId, rows.loadingMessageId),
@@ -990,58 +1046,139 @@ export class ChatTranscriptStore {
         })
         return
       }
-      case 'agentMessage':
-        if (item.phase === 'commentary') {
+      case 'agentMessage': {
+        const isEmptyStart = completedAtMs === null && item.text.length === 0
+        if (item.status === 'retracted') {
+          if (run.answerPreviewItemId === item.id) {
+            run.answerPreviewItemId = null
+            this.dispatchSilent(
+              sessionId,
+              chatPageActions.setCanonicalAssistantText(run.loadingMessageId, '')
+            )
+          }
           run.timelineThrottle.add({
-            kind: 'commentary',
+            kind: 'final_answer',
             itemId: item.id,
-            phase: 'commentary',
             text: item.text,
-            completedAtMs,
+            status: 'retracted',
           })
+          return
+        }
+        if (item.phase === 'commentary') {
+          if (run.answerPreviewItemId === item.id) {
+            run.answerPreviewItemId = null
+            this.dispatchSilent(
+              sessionId,
+              chatPageActions.setCanonicalAssistantText(run.loadingMessageId, '')
+            )
+          }
+          if (!isEmptyStart) {
+            run.timelineThrottle.add({
+              kind: 'commentary',
+              itemId: item.id,
+              phase: 'commentary',
+              text: item.text,
+              completedAtMs,
+            })
+          }
         } else {
+          run.answerPreviewItemId = item.id
+          if (isEmptyStart) return
+          this.dispatchSilent(
+            sessionId,
+            chatPageActions.setCanonicalAssistantText(run.loadingMessageId, item.text)
+          )
           run.timelineThrottle.add({
             kind: 'final_answer',
             itemId: item.id,
             text: item.text,
             status: completedAtMs === null ? 'streaming' : 'completed',
           })
-          this.dispatchSilent(
-            sessionId,
-            chatPageActions.setCanonicalAssistantText(run.loadingMessageId, item.text)
-          )
         }
         return
+      }
       case 'commandExecution':
-        this.upsertCanonicalTool(sessionId, run, item.id, item.command, item.status, {
-          cwd: item.cwd,
-          output: item.aggregatedOutput,
-          exit_code: item.exitCode,
-          duration_ms: item.durationMs,
-        })
+        this.upsertCanonicalTool(
+          sessionId,
+          run,
+          item.id,
+          item.id,
+          item.command,
+          {
+            cwd: item.cwd,
+            output: item.aggregatedOutput,
+            exit_code: item.exitCode,
+            duration_ms: item.durationMs,
+          },
+          {
+            status: canonicalToolDetailStatus(item.status),
+            arguments: { command: item.command, cwd: item.cwd },
+            output: item.aggregatedOutput,
+            durationMs: item.durationMs,
+          }
+        )
         return
       case 'fileChange':
-        this.upsertCanonicalTool(sessionId, run, item.id, 'Apply file changes', item.status, {
-          changes: item.changes,
-        })
+        this.upsertCanonicalTool(
+          sessionId,
+          run,
+          item.id,
+          item.id,
+          'Apply file changes',
+          { changes: item.changes },
+          {
+            status: canonicalToolDetailStatus(item.status),
+            output: item.changes,
+          }
+        )
         return
       case 'mcpToolCall':
-        this.upsertCanonicalTool(sessionId, run, item.id, item.tool, item.status, {
-          server: item.server,
-          arguments: item.arguments,
-          result: item.result,
-          error: item.error,
-          duration_ms: item.durationMs,
-        })
+        this.upsertCanonicalTool(
+          sessionId,
+          run,
+          item.id,
+          item.callId ?? item.id,
+          item.tool,
+          {
+            server: item.server,
+            arguments: item.arguments,
+            result: item.result,
+            error: item.error,
+            duration_ms: item.durationMs,
+          },
+          {
+            status: canonicalToolDetailStatus(item.status),
+            arguments: item.arguments,
+            output: item.result,
+            error: item.error,
+            durationMs: item.durationMs,
+          }
+        )
         return
       case 'dynamicToolCall':
-        this.upsertCanonicalTool(sessionId, run, item.id, item.tool, item.status, {
-          namespace: item.namespace,
-          arguments: item.arguments,
-          content_items: item.contentItems,
-          success: item.success,
-          duration_ms: item.durationMs,
-        })
+        this.upsertCanonicalTool(
+          sessionId,
+          run,
+          item.id,
+          item.callId ?? item.id,
+          item.tool,
+          {
+            namespace: item.namespace,
+            arguments: item.arguments,
+            content_items: item.contentItems,
+            success: item.success,
+            duration_ms: item.durationMs,
+          },
+          {
+            status:
+              item.status === 'completed' && item.success === false
+                ? 'error'
+                : canonicalToolDetailStatus(item.status),
+            arguments: item.arguments,
+            output: item.contentItems,
+            durationMs: item.durationMs,
+          }
+        )
     }
   }
 
@@ -1049,27 +1186,29 @@ export class ChatTranscriptStore {
     _sessionId: string,
     run: ActiveTurn,
     itemId: string,
+    callId: string,
     toolName: string,
-    status: string,
-    metadata: Record<string, unknown>
+    metadata: Record<string, unknown>,
+    details: ToolActivityDetails
   ): void {
-    const terminal = status !== 'inProgress'
+    const terminal = details.status !== 'inProgress'
     run.timelineThrottle.add({
       kind: 'tool',
-      callId: itemId,
+      callId,
       toolName,
       itemId,
       step: {
         type: 'log',
         agent: 'orchestrator',
         action: terminal
-          ? status === 'completed'
+          ? details.status === 'success'
             ? `Completed ${toolName}`
             : `Failed ${toolName}`
           : `Running ${toolName}`,
         timestamp: Date.now(),
-        metadata: { ...metadata, status },
+        metadata: { ...metadata, status: details.status },
       },
+      details,
     })
   }
 
@@ -1142,6 +1281,7 @@ export class ChatTranscriptStore {
     switch (envelope.event.event) {
       case 'work_update':
       case 'work_activity':
+      case 'context_window_usage':
       case 'retrieval':
       case 'tool_permission_request':
       case 'tool_permission_resolved':
@@ -1192,10 +1332,17 @@ export class ChatTranscriptStore {
   ingestSidecarEnvelope(sessionId: string, envelope: RuntimeEnvelope): void {
     const runtime = this.ensure(sessionId)
     if (runtime.replaying) {
-      runtime.replayFrames.push({ kind: 'sidecar', envelope })
+      const frame = { kind: 'sidecar' as const, envelope }
+      const frameKey = transcriptFrameKey(frame)
+      if (runtime.replayFrameKeys.has(frameKey)) return
+      runtime.replayFrameKeys.add(frameKey)
+      runtime.replayFrames.push(frame)
       return
     }
 
+    const frameKey = `sidecar:${envelope.globalSeq}`
+    if (runtime.seenFrameKeys.has(frameKey)) return
+    runtime.seenFrameKeys.add(frameKey)
     runtime.replaySeq = Math.max(runtime.replaySeq, envelope.globalSeq)
     runtime.journal.push({ kind: 'sidecar', envelope: structuredClone(envelope) })
 
@@ -1231,6 +1378,17 @@ export class ChatTranscriptStore {
     const now = Date.now()
     const context = { timestamp: now, elapsedMs: now - run.thinkingStartTime }
     switch (event.event) {
+      case 'context_window_usage':
+        this.patch(sessionId, {
+          contextWindowUsage: {
+            activeContextTokens: event.active_context_tokens,
+            modelContextWindow: event.model_context_window,
+            providerModel: event.provider_model,
+            source: event.source,
+          },
+        })
+        this.emit()
+        return
       case 'work_update':
         run.timelineThrottle.add({
           kind: 'work_update',
@@ -1280,13 +1438,56 @@ export class ChatTranscriptStore {
         return
       }
       case 'tool_result': {
-        if (event.status !== 'success') return
-        const proposalGroup = proposalGroupFromToolOutput(event.tool_name, event.output)
-        if (!proposalGroup) return
-        this.dispatch(
-          sessionId,
-          chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
-        )
+        const display = normalizeToolDisplay(event.display)
+        const liveEvidence = materializedEvidenceFromToolOutput(event.output)
+        if (liveEvidence.length > 0) {
+          this.dispatch(
+            sessionId,
+            chatPageActions.upsertLiveEvidence(run.loadingMessageId, liveEvidence)
+          )
+        }
+        run.timelineThrottle.add({
+          kind: 'tool',
+          callId: event.call_id,
+          toolName: event.tool_name,
+          itemId: event.item_id,
+          outputIndex: event.output_index,
+          providerTurn: event.provider_turn,
+          step: {
+            type: 'log',
+            agent: 'orchestrator',
+            action: `${event.status === 'success' ? 'Completed' : 'Failed'} ${event.tool_name}`,
+            timestamp: now,
+            metadata: {
+              tool: event.tool_name,
+              call_id: event.call_id,
+              status: event.status,
+              summary: event.summary,
+              duration_ms: event.duration_ms,
+              outcome: event.outcome,
+              ...(display ? { display } : {}),
+            },
+          },
+          display,
+          ...(event.execution_group ? { executionGroup: event.execution_group } : {}),
+          details: {
+            status: event.status,
+            summary: event.summary,
+            output: event.output,
+            artifacts: event.artifacts,
+            durationMs: event.duration_ms,
+            outcome: event.outcome,
+          },
+        })
+        if (event.status === 'success') {
+          const proposalGroup = proposalGroupFromToolOutput(event.tool_name, event.output)
+          if (proposalGroup) {
+            this.dispatch(
+              sessionId,
+              chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
+            )
+          }
+        }
         return
       }
       case 'verification': {

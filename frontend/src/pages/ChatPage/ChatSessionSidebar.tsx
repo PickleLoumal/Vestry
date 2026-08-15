@@ -548,16 +548,6 @@ interface ChatSessionSidebarProps {
   runningSessionIds?: ReadonlySet<string>
 }
 
-const EMPTY_RUNNING_SESSION_IDS: ReadonlySet<string> = new Set()
-
-function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
-  if (left.size !== right.size) return false
-  for (const value of left) {
-    if (!right.has(value)) return false
-  }
-  return true
-}
-
 export function ChatSessionSidebar({
   currentSessionId,
   onSessionSelect,
@@ -598,8 +588,7 @@ export function ChatSessionSidebar({
   const [webContextMenu, setWebContextMenu] = useState<SessionContextMenuState | null>(null)
   const [nativeContextSessionId, setNativeContextSessionId] = useState<string | null>(null)
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set())
-  const [storeRunningSessionIds, setStoreRunningSessionIds] =
-    useState<ReadonlySet<string>>(EMPTY_RUNNING_SESSION_IDS)
+  const [storeRevision, setStoreRevision] = useState(0)
 
   const dismissHoverForScroll = useCallback(() => {
     scrollHoverSuppressedRef.current = true
@@ -639,32 +628,20 @@ export function ChatSessionSidebar({
   )
 
   useEffect(() => {
-    if (!transcriptStore) {
-      setStoreRunningSessionIds(EMPTY_RUNNING_SESSION_IDS)
-      return
-    }
-
-    const syncRunningSessions = () => {
-      const next = new Set(
-        sessions
-          .filter((session) => transcriptStore.getSnapshot(session.id).isProcessing)
-          .map((session) => session.id)
-      )
-      setStoreRunningSessionIds((current) => (sameStringSet(current, next) ? current : next))
-    }
-
-    syncRunningSessions()
-    return transcriptStore.subscribe(syncRunningSessions)
-  }, [sessions, transcriptStore])
+    if (!transcriptStore) return
+    return transcriptStore.subscribe(() => setStoreRevision((revision) => revision + 1))
+  }, [transcriptStore])
 
   const runningSessionIds = useMemo(() => {
     if (runningSessionIdsOverride) return runningSessionIdsOverride
-    const next = new Set(storeRunningSessionIds)
+    const next = new Set<string>()
     for (const session of sessions) {
-      if (session.isProcessing) next.add(session.id)
+      const resident = transcriptStore?.getSnapshot(session.id)
+      const isRunning = resident?.historyReady ? resident.isProcessing : session.isProcessing
+      if (isRunning) next.add(session.id)
     }
     return next
-  }, [runningSessionIdsOverride, sessions, storeRunningSessionIds])
+  }, [runningSessionIdsOverride, sessions, storeRevision, transcriptStore])
 
   useEffect(() => {
     if (!onSessionTitleChange) return

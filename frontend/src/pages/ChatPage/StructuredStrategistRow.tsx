@@ -6,6 +6,7 @@ import {
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { AttributedAnswerRenderer } from '@/components/widgets'
+import { answerPresentation } from '@/components/widgets/answerPresentation'
 import { postHocVerificationWaveDurationMs } from '@/lib/postHocVerificationAnimation'
 import { hasPostHocVerifiableNumericEvidence } from '@/lib/postHocVerificationCoverage'
 import { customFetch } from '@/shared/api/fetcher'
@@ -23,13 +24,14 @@ import {
   ThumbsUpIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   type ReactElement,
   type ReactNode,
+  type RefObject,
   memo,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -37,6 +39,7 @@ import {
 import { toast } from 'sonner'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
+import type { RunTimelineRenderContext } from './RunActivityTimeline'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
@@ -52,6 +55,7 @@ const NO_THINKING_STEPS: NonNullable<ChatMessage['thinkingSteps']> = []
 const NO_RUN_TIMELINE: NonNullable<ChatMessage['runTimeline']> = []
 const NO_PROPOSAL_GROUPS: NonNullable<ChatMessage['proposalGroups']> = []
 const NO_TOOL_PERMISSIONS: NonNullable<ChatMessage['toolPermissions']> = []
+const ANSWER_HANDOFF_DURATION_MS = 160
 
 /** Resolved permissions echoed on the *next* assistant message use empty arguments; hide those without dropping the original request card (still has payload). */
 const shouldShowToolPermissionCard = (permission: ToolPermissionState): boolean => {
@@ -212,32 +216,65 @@ const proposalActivityAction = (group: ProposalGroup): string => {
 const workActivityCount = (value: unknown): number | null =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
 
-const workActivityAction = (item: Extract<RunTimelineItem, { kind: 'work_activity' }>): string => {
-  const completed = item.status === 'completed'
-  switch (item.activityKey) {
-    case 'preparing':
-      return completed ? 'Prepared your request' : 'Preparing your request'
-    case 'reviewing_context': {
-      const count = workActivityCount(item.metadata.item_count)
-      if (!completed) return 'Reviewing relevant context'
-      return count !== null && count > 0
-        ? `Reviewed ${count} relevant ${count === 1 ? 'item' : 'items'}`
-        : 'Reviewed relevant context'
+type WorkActivityItem = Extract<RunTimelineItem, { kind: 'work_activity' }>
+
+const WORK_ACTIVITY_COPY: Record<
+  WorkActivityItem['activityKey'],
+  Record<WorkActivityItem['status'], string>
+> = {
+  preparing: {
+    started: 'Preparing your request',
+    completed: 'Prepared your request',
+    failed: 'Could not prepare your request',
+  },
+  reviewing_context: {
+    started: 'Reviewing relevant context',
+    completed: 'Reviewed relevant context',
+    failed: 'Could not review relevant context',
+  },
+  matching_capabilities: {
+    started: 'Matching relevant capabilities',
+    completed: 'Checked relevant capabilities',
+    failed: 'Could not match relevant capabilities',
+  },
+  assembling_context: {
+    started: 'Assembling analysis context',
+    completed: 'Assembled analysis context',
+    failed: 'Could not assemble analysis context',
+  },
+  preparing_verification: {
+    started: 'Preparing source verification',
+    completed: 'Prepared source verification',
+    failed: 'Could not prepare source verification',
+  },
+  starting_analysis: {
+    started: 'Starting model analysis',
+    completed: 'Started model analysis',
+    failed: 'Could not start model analysis',
+  },
+  context_compaction: {
+    started: 'Condensing prior analysis',
+    completed: 'Condensed prior analysis',
+    failed: 'Could not condense prior analysis',
+  },
+}
+
+const workActivityAction = (item: WorkActivityItem): string => {
+  if (item.status !== 'completed') return WORK_ACTIVITY_COPY[item.activityKey][item.status]
+
+  if (item.activityKey === 'reviewing_context') {
+    const count = workActivityCount(item.metadata.item_count)
+    if (count !== null && count > 0) {
+      return `Reviewed ${count} relevant ${count === 1 ? 'item' : 'items'}`
     }
-    case 'matching_capabilities': {
-      const count = workActivityCount(item.metadata.match_count)
-      if (!completed) return 'Matching relevant capabilities'
-      return count !== null && count > 0
-        ? `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`
-        : 'Checked relevant capabilities'
-    }
-    case 'assembling_context':
-      return completed ? 'Assembled analysis context' : 'Assembling analysis context'
-    case 'preparing_verification':
-      return completed ? 'Prepared source verification' : 'Preparing source verification'
-    case 'starting_analysis':
-      return completed ? 'Started model analysis' : 'Starting model analysis'
   }
+  if (item.activityKey === 'matching_capabilities') {
+    const count = workActivityCount(item.metadata.match_count)
+    if (count !== null && count > 0) {
+      return `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`
+    }
+  }
+  return WORK_ACTIVITY_COPY[item.activityKey].completed
 }
 
 const ThinkingSection = memo(function ThinkingSection({
@@ -290,6 +327,10 @@ const ThinkingSection = memo(function ThinkingSection({
       responsePhase === 'final_answer' ||
       hasTerminal ||
       (!hasPendingInteraction && !msg.isLoading && msg.streamComplete !== false)
+    const hasVisibleCompletion =
+      hasCanonicalAnswer ||
+      msg.content.trim().length > 0 ||
+      allRunTimeline.some((item) => item.kind === 'error')
     return (
       <ThinkingBlock
         steps={NO_THINKING_STEPS}
@@ -301,7 +342,7 @@ const ThinkingSection = memo(function ThinkingSection({
         usage={msg.usage}
         pricingModelId={msg.providerModel}
         renderRunItem={renderRunItem}
-        collapseOnComplete={!hasPendingInteraction}
+        collapseOnComplete={!hasPendingInteraction && hasVisibleCompletion}
       />
     )
   }
@@ -340,6 +381,214 @@ const ThinkingSection = memo(function ThinkingSection({
   )
 })
 
+type CanonicalAnswer = {
+  document: NonNullable<ChatMessage['document']>
+  attribution: NonNullable<ChatMessage['attribution']>
+}
+
+type AnswerHandoffPhase = 'preview' | 'staging' | 'revealing' | 'canonical'
+
+const answerHandoffContainerClass = (phase: AnswerHandoffPhase): string =>
+  `grid min-w-0 transition-[height] duration-150 motion-reduce:transition-none ${
+    phase === 'staging' || phase === 'revealing' ? 'overflow-hidden' : ''
+  }`
+
+const answerHandoffLayerClass = (visible: boolean): string =>
+  `col-start-1 row-start-1 min-w-0 transition-opacity duration-150 motion-reduce:transition-none ${
+    visible ? 'opacity-100' : 'pointer-events-none opacity-0'
+  }`
+
+const useCanonicalAnswerHandoff = (
+  canonicalKey: string | null,
+  previewRef: RefObject<HTMLDivElement | null>,
+  canonicalRef: RefObject<HTMLDivElement | null>
+): { phase: AnswerHandoffPhase; height: number | null } => {
+  const previousCanonicalKeyRef = useRef(canonicalKey)
+  const [handoff, setHandoff] = useState<{
+    phase: AnswerHandoffPhase
+    height: number | null
+  }>(() => ({
+    phase: canonicalKey ? 'canonical' : 'preview',
+    height: null,
+  }))
+
+  const enteringCanonical =
+    canonicalKey !== null && previousCanonicalKeyRef.current === null
+
+  useLayoutEffect(() => {
+    const previousCanonicalKey = previousCanonicalKeyRef.current
+    previousCanonicalKeyRef.current = canonicalKey
+
+    if (canonicalKey === null) {
+      setHandoff({ phase: 'preview', height: null })
+      return undefined
+    }
+    if (previousCanonicalKey === canonicalKey) return undefined
+    if (previousCanonicalKey !== null) {
+      setHandoff({ phase: 'canonical', height: null })
+      return undefined
+    }
+
+    const previewHeight = previewRef.current?.getBoundingClientRect().height ?? 0
+    const canonicalHeight = canonicalRef.current?.getBoundingClientRect().height ?? 0
+    setHandoff({
+      phase: 'staging',
+      height: previewHeight > 0 ? previewHeight : null,
+    })
+
+    let settleTimer: number | null = null
+    const revealFrame = window.requestAnimationFrame(() => {
+      setHandoff({
+        phase: 'revealing',
+        height: canonicalHeight > 0 ? canonicalHeight : null,
+      })
+      settleTimer = window.setTimeout(() => {
+        setHandoff({ phase: 'canonical', height: null })
+      }, ANSWER_HANDOFF_DURATION_MS)
+    })
+
+    return () => {
+      window.cancelAnimationFrame(revealFrame)
+      if (settleTimer !== null) window.clearTimeout(settleTimer)
+    }
+  }, [canonicalKey, canonicalRef, previewRef])
+
+  return enteringCanonical ? { phase: 'staging', height: handoff.height } : handoff
+}
+
+type AnswerPreviewSnapshot = {
+  markdown: string
+  liveEvidence: ChatMessage['liveEvidence']
+  isStreaming: boolean
+}
+
+const AnswerPreviewLayer = ({
+  layerRef,
+  preview,
+  visible,
+  canonicalPresent,
+}: {
+  layerRef: RefObject<HTMLDivElement | null>
+  preview: AnswerPreviewSnapshot
+  visible: boolean
+  canonicalPresent: boolean
+}) => (
+  <div
+    aria-hidden={canonicalPresent && !visible ? true : undefined}
+    className={answerHandoffLayerClass(visible)}
+    data-answer-preview
+    inert={canonicalPresent && !visible}
+    ref={layerRef}
+  >
+    <StreamingAgentMessage
+      markdown={preview.markdown}
+      isStreaming={!canonicalPresent && preview.isStreaming}
+      liveEvidence={preview.liveEvidence}
+      renderRoot={false}
+    />
+  </div>
+)
+
+const CanonicalAnswerLayer = ({
+  layerRef,
+  msg,
+  answer,
+  visible,
+  renderProposalRef,
+  postHocVerification,
+  postHocVerificationPending,
+}: {
+  layerRef: RefObject<HTMLDivElement | null>
+  msg: ChatMessage
+  answer: CanonicalAnswer
+  visible: boolean
+  renderProposalRef: (groupId: string) => ReactNode
+  postHocVerification?: PostHocVerificationResult | null
+  postHocVerificationPending: boolean
+}) => (
+  <div
+    aria-hidden={!visible ? true : undefined}
+    className={answerHandoffLayerClass(visible)}
+    data-answer-canonical
+    inert={!visible}
+    ref={layerRef}
+  >
+    <AttributedAnswerRenderer
+      answer={answer}
+      artifacts={msg.artifacts}
+      renderProposalRef={renderProposalRef}
+      postHocVerification={postHocVerification}
+      postHocVerificationPending={postHocVerificationPending}
+      renderRoot={false}
+    />
+  </div>
+)
+
+const CanonicalAnswerHandoff = memo(function CanonicalAnswerHandoff({
+  msg,
+  answer,
+  renderProposalRef,
+  postHocVerification,
+  postHocVerificationPending,
+}: {
+  msg: ChatMessage
+  answer: CanonicalAnswer | null
+  renderProposalRef: (groupId: string) => ReactNode
+  postHocVerification?: PostHocVerificationResult | null
+  postHocVerificationPending: boolean
+}) {
+  const canonicalKey = answer ? `${answer.document.document_id}:${answer.document.revision}` : null
+  const previewLayerRef = useRef<HTMLDivElement>(null)
+  const canonicalLayerRef = useRef<HTMLDivElement>(null)
+  const lastPreviewRef = useRef({
+    markdown: msg.content,
+    liveEvidence: msg.liveEvidence,
+    isStreaming: msg.streamComplete === false || msg.isLoading === true,
+  })
+  const handoff = useCanonicalAnswerHandoff(canonicalKey, previewLayerRef, canonicalLayerRef)
+
+  if (!answer) {
+    lastPreviewRef.current = {
+      markdown: msg.content,
+      liveEvidence: msg.liveEvidence,
+      isStreaming: msg.streamComplete === false || msg.isLoading === true,
+    }
+  }
+
+  const showPreview = answer === null || handoff.phase !== 'canonical'
+  const previewVisible = handoff.phase === 'preview' || handoff.phase === 'staging'
+  const canonicalVisible = handoff.phase === 'revealing' || handoff.phase === 'canonical'
+  const preview = lastPreviewRef.current
+
+  return (
+    <div
+      className={answerHandoffContainerClass(handoff.phase)}
+      data-answer-handoff={handoff.phase}
+      style={handoff.height === null ? undefined : { height: handoff.height }}
+    >
+      {showPreview ? (
+        <AnswerPreviewLayer
+          canonicalPresent={answer !== null}
+          layerRef={previewLayerRef}
+          preview={preview}
+          visible={previewVisible}
+        />
+      ) : null}
+      {answer ? (
+        <CanonicalAnswerLayer
+          answer={answer}
+          layerRef={canonicalLayerRef}
+          msg={msg}
+          postHocVerification={postHocVerification}
+          postHocVerificationPending={postHocVerificationPending}
+          renderProposalRef={renderProposalRef}
+          visible={canonicalVisible}
+        />
+      ) : null}
+    </div>
+  )
+})
+
 const NarrativeSection = memo(function NarrativeSection({
   msg,
   renderProposalRef,
@@ -351,7 +600,6 @@ const NarrativeSection = memo(function NarrativeSection({
   postHocVerification?: PostHocVerificationResult | null
   postHocVerificationPending: boolean
 }) {
-  const shouldReduceMotion = useReducedMotion()
   // A fresh object literal here would re-parse the whole attribution graph on
   // every render, for every past answer in the session.
   const answer = useMemo(
@@ -362,41 +610,6 @@ const NarrativeSection = memo(function NarrativeSection({
     [msg.document, msg.attribution]
   )
 
-  const answerSurface = (
-    kind: 'streaming' | 'canonical',
-    children: ReactNode,
-    className: string
-  ) => (
-    <AnimatePresence initial={false} mode="popLayout">
-      <motion.div
-        key={kind}
-        initial={kind === 'canonical' && !shouldReduceMotion ? { opacity: 0 } : false}
-        animate={{ opacity: 1 }}
-        exit={undefined}
-        transition={{ duration: shouldReduceMotion ? 0 : 0.1, ease: [0.23, 1, 0.32, 1] }}
-        className={`vestry-chat-markdown ${className}`}
-        data-final-answer-body
-        data-answer-surface={kind}
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
-  )
-
-  if (answer) {
-    return answerSurface(
-      'canonical',
-      <AttributedAnswerRenderer
-        answer={answer}
-        artifacts={msg.artifacts}
-        renderProposalRef={renderProposalRef}
-        postHocVerification={postHocVerification}
-        postHocVerificationPending={postHocVerificationPending}
-      />,
-      'mt-4 max-w-5xl'
-    )
-  }
-
   if (!msg.isLoading && msg.content.startsWith('Error:')) {
     return (
       <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
@@ -405,11 +618,32 @@ const NarrativeSection = memo(function NarrativeSection({
     )
   }
 
-  if (msg.content) {
-    return answerSurface(
-      'streaming',
-      <StreamingAgentMessage markdown={msg.content} />,
-      'mt-4 max-w-5xl'
+  if (answer || msg.content) {
+    const isStreaming = !answer && (msg.streamComplete === false || msg.isLoading === true)
+    return (
+      <div
+        className="vestry-chat-markdown mt-4 max-w-5xl"
+        data-final-answer-body
+        data-answer-surface={answer ? 'canonical' : 'streaming'}
+      >
+        <article
+          className={`attributed-answer ${answerPresentation.article}`}
+          data-agent-message
+          data-streaming-agent-message={isStreaming ? 'true' : undefined}
+          data-answer-document={answer ? msg.document?.document_id : undefined}
+          data-answer-revision={answer ? msg.document?.revision : undefined}
+          data-posthoc-verification={answer && postHocVerificationPending ? 'running' : undefined}
+          aria-busy={answer ? postHocVerificationPending || undefined : isStreaming}
+        >
+          <CanonicalAnswerHandoff
+            msg={msg}
+            answer={answer}
+            renderProposalRef={renderProposalRef}
+            postHocVerification={postHocVerification}
+            postHocVerificationPending={postHocVerificationPending}
+          />
+        </article>
+      </div>
     )
   }
 
@@ -1039,8 +1273,12 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   // Identity matters: `ThinkingBlock` compares this prop, so an inline
   // definition would re-render every past turn's timeline on each stream tick.
   const renderTimelineItem = useCallback(
-    (item: Exclude<RunTimelineItem, { kind: 'commentary' }>, context?: { isActive: boolean }) => {
+    (
+      item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+      context?: RunTimelineRenderContext
+    ) => {
       const isActive = context?.isActive ?? false
+      const timelineActive = context?.timelineActive ?? false
       switch (item.kind) {
         case 'work_activity':
           return (
@@ -1057,6 +1295,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
                 },
               }}
               isActive={isActive && item.status === 'started'}
+              leadingVisual={context?.leadingVisual}
             />
           )
 
@@ -1065,12 +1304,21 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           return null
 
         case 'activity':
-        case 'tool':
         case 'verification':
           return <ToolActivityRow step={item.step} isActive={isActive} />
 
+        case 'tool':
+          return (
+            <ToolActivityRow
+              step={item.step}
+              details={item.details}
+              isActive={isActive}
+              leadingVisual={context?.leadingVisual}
+            />
+          )
+
         case 'thinking':
-          return <ThinkingTimelineRow item={item} isActive={isActive} />
+          return <ThinkingTimelineRow item={item} runActive={timelineActive} />
 
         case 'ask_question': {
           const permission = latestPermission(item)

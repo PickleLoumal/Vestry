@@ -3,7 +3,11 @@
 // Import OpenAPI-generated types
 import type { ChatResponse } from '@/shared/api'
 
-import type { AnswerDocument, AttributionGraphSnapshot } from '@/shared/api/attribution'
+import type {
+  AnswerDocument,
+  AttributionGraphSnapshot,
+  MaterializedToolEvidence,
+} from '@/shared/api/attribution'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 // Import streaming types for thinking chain + verification
 import type {
@@ -13,6 +17,7 @@ import type {
   ToolExecutionGroup,
   ToolPermissionRequestEvent,
   ToolPermissionResolvedEvent,
+  ToolResultEvent,
   UsageSummary,
 } from '@/shared/api/streaming'
 import type { ChatMention } from './mentions/types'
@@ -31,6 +36,18 @@ export type ReasoningDeltaEvent = {
 
 export type ThinkingTimelineEvent = LogChunk | ReasoningDeltaEvent
 
+/** Canonical, inspectable invocation details shared by live and restored tool rows. */
+export type ToolActivityDetails = {
+  status: 'inProgress' | 'success' | 'error'
+  arguments?: unknown
+  summary?: string | null
+  output?: unknown
+  error?: unknown
+  artifacts?: ArtifactPayload[]
+  durationMs?: number | null
+  outcome?: ToolResultEvent['outcome']
+}
+
 /** Ordered, replayable user-visible items produced while a run is in progress. */
 export type RunTimelineItem =
   | {
@@ -43,7 +60,8 @@ export type RunTimelineItem =
         | 'assembling_context'
         | 'preparing_verification'
         | 'starting_analysis'
-      status: 'started' | 'completed'
+        | 'context_compaction'
+      status: 'started' | 'completed' | 'failed'
       durationMs?: number | null
       metadata: Record<string, unknown>
     }
@@ -91,6 +109,8 @@ export type RunTimelineItem =
       /** Canonical display contract when the tool owns a visible surface. */
       display?: NormalizedToolDisplay | null
       executionGroup?: ToolExecutionGroup
+      /** Normalized invocation inputs and terminal result for the row disclosure. */
+      details?: ToolActivityDetails
     }
   | {
       kind: 'ask_question'
@@ -119,7 +139,7 @@ export type RunTimelineItem =
       kind: 'final_answer'
       itemId: string
       text: string
-      status: 'streaming' | 'completed'
+      status: 'streaming' | 'completed' | 'retracted'
     }
   | {
       kind: 'error'
@@ -146,6 +166,14 @@ export type ToolPermissionState = {
 
 export type ToolPermissionRuntimeEvent = ToolPermissionRequestEvent | ToolPermissionResolvedEvent
 export type MessageFeedback = 'up' | 'down'
+
+/** Latest active provider context for the selected session. */
+export interface ContextWindowUsage {
+  activeContextTokens: number
+  modelContextWindow: number
+  providerModel: string
+  source: 'provider' | 'compaction'
+}
 
 export interface ChatMessage {
   id: number
@@ -175,6 +203,8 @@ export interface ChatMessage {
   /** Live-only answer text shown in the same region until the canonical document arrives. */
   /** Claim-to-evidence graph bound to {@link document}. */
   attribution?: AttributionGraphSnapshot | null
+  /** Run-local references available before the verified answer graph commits. */
+  liveEvidence?: MaterializedToolEvidence[]
   /** Persisted verification hydrated with session history; null means none exists. */
   postHocVerification?: PostHocVerificationRecord | null
   /** Renderable artifacts referenced inline by the answer document. */

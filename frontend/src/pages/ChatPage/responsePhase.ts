@@ -14,7 +14,10 @@ export const responsePhaseForMessage = (
       hasPrework = true
       continue
     }
-    if (item.kind === 'final_answer') return 'final_answer'
+    if (item.kind === 'final_answer') {
+      if (item.status !== 'retracted') return 'final_answer'
+      continue
+    }
     if (item.kind !== 'error') hasPrework = true
   }
 

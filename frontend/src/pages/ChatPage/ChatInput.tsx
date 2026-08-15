@@ -9,8 +9,10 @@ import { cn } from '@/lib/utils'
 import { AgentActivityPill, type AgentActivityState } from './AgentActivityPill'
 import { ChatInputQueue } from './ChatInputQueue'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
+import { ContextWindowIndicator } from './ContextWindowIndicator'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
 import { type ChatMention, chatMentionsEqual } from './mentions/types'
+import type { ContextWindowUsage } from './types'
 
 /** Matches empty-state suggestion pill layout timing. */
 const COMPOSER_LAYOUT_EASE = [0.23, 1, 0.32, 1] as const
@@ -165,6 +167,8 @@ interface ChatInputProps {
   focusMode?: boolean
   /** Live agent phase rendered directly above the composer. */
   agentActivityState?: AgentActivityState | null
+  /** Latest provider-observed usage for the active session context. */
+  contextWindowUsage?: ContextWindowUsage | null
 }
 
 export const ChatInput = memo(function ChatInput({
@@ -196,6 +200,7 @@ export const ChatInput = memo(function ChatInput({
   composerPlaceholder = null,
   focusMode = false,
   agentActivityState = null,
+  contextWindowUsage = null,
 }: ChatInputProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const prefersReducedMotion = useReducedMotion()
@@ -361,6 +366,9 @@ export const ChatInput = memo(function ChatInput({
 
             {/* Right: Model + Mic + Send */}
             <div className={cn('flex items-center gap-1.5', focusMode && 'ml-auto')}>
+              {contextWindowUsage && !focusMode ? (
+                <ContextWindowIndicator usage={contextWindowUsage} />
+              ) : null}
               <div hidden={focusMode}>
                 <ChatModelEffortPicker
                   model={model}

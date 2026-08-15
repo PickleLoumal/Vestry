@@ -103,6 +103,7 @@ export type {
   AnswerDocumentEvent,
   ArtifactEvent,
   ArtifactPayload,
+  ContextWindowUsageEvent,
   ProvenanceLocator,
   ProvenanceRecord,
   ReasoningDeltaEvent,
