@@ -66,17 +66,25 @@ def _sanitize_chat_mentions(
     for raw in mentions:
         if not isinstance(raw, Mapping):
             continue
-        if raw.get("type") != "account":
+        mention_type = raw.get("type")
+        if mention_type not in {"account", "plugin"}:
             continue
         mention_id = _normalize_optional_str(raw.get("id"))
         label_snapshot = _normalize_optional_str(raw.get("label_snapshot"))
         if mention_id is None or label_snapshot is None:
             continue
         mention: dict[str, JsonValue] = {
-            "type": "account",
+            "type": mention_type,
             "id": mention_id,
             "label_snapshot": label_snapshot,
         }
+        if mention_type == "plugin":
+            skill_name = _normalize_optional_str(raw.get("skill_name"))
+            if skill_name is None:
+                continue
+            mention["skill_name"] = skill_name
+            out.append(mention)
+            continue
         for key in (
             "account_type",
             "currency_code",
@@ -194,11 +202,25 @@ class TurnContextSnapshot:
         digest = sha256(identity.strip().encode("utf-8")).hexdigest()[:12]
         return f"{scope}-{digest}"
 
-    def work_activity_item_id(self, activity_key: str) -> str:
+    def work_activity_item_id(
+        self,
+        activity_key: str,
+        *,
+        instance_key: str | None = None,
+    ) -> str:
         normalized_key = activity_key.strip().replace("_", "-")
         if not normalized_key:
             raise ValueError("work activity key must not be blank")
-        return f"work:{self.run_id}:{self.work_activity_instance_id()}:{normalized_key}"
+        item_id = (
+            f"work:{self.run_id}:{self.work_activity_instance_id()}:{normalized_key}"
+        )
+        if instance_key is None:
+            return item_id
+        normalized_instance = instance_key.strip()
+        if not normalized_instance:
+            raise ValueError("work activity instance key must not be blank")
+        digest = sha256(normalized_instance.encode("utf-8")).hexdigest()[:12]
+        return f"{item_id}:{digest}"
 
     @classmethod
     def from_chat_stream(
@@ -592,6 +614,9 @@ class TurnContextSnapshot:
                 ),
                 provider=self.provider,
                 provider_model=self.provider_model,
+                model_profile_id=_normalize_optional_str(
+                    self.extra_metadata.get("model_profile_id")
+                ),
                 current_route=self.current_route,
             ),
             skill_invocation_scope(

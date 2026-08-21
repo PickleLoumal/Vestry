@@ -16,9 +16,12 @@ from typing import Any, Literal
 
 from vestry.config import settings
 from vestry.infrastructure.clients.openbb_macro import fetch_openbb_macro_payload
+from vestry.infrastructure.clients.response_turn_adapter import (
+    extract_response_delta_text,
+)
 from vestry.infrastructure.clients.responses_types import (
-    ResponseCompleted,
-    ResponseTextDelta,
+    ResponseWebSearchActivity,
+    ResponseWebSearchSource,
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
@@ -364,15 +367,20 @@ class GeminiSearchClient:
             )
 
             content_parts: list[str] = []
-            completed: ResponseCompleted | None = None
+            sources_by_url: dict[str, ResponseWebSearchSource] = {}
             async for event in stream:
-                if isinstance(event, ResponseTextDelta):
-                    content_parts.append(event.text)
-                elif isinstance(event, ResponseCompleted):
-                    completed = event
+                text = extract_response_delta_text(event)
+                if text is not None:
+                    content_parts.append(text)
+                elif (
+                    isinstance(event, ResponseWebSearchActivity)
+                    and event.status == "completed"
+                ):
+                    for source in event.sources:
+                        sources_by_url.setdefault(source.url, source)
 
             content = "".join(content_parts).strip()
-            sources = completed.sources if completed is not None else []
+            sources = list(sources_by_url.values())
             search_results: list[SearchResult] = []
             for index, source in enumerate(sources[:MAX_CITATIONS_TO_PROCESS]):
                 search_results.append(

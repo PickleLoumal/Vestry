@@ -119,6 +119,72 @@ describe('ChatWsClient canonical notifications', () => {
     ])
   })
 
+  it.each([
+    ['missing', undefined],
+    ['null', null],
+    ['unknown', 'analysis'],
+  ])('rejects an agent item whose phase is %s', async (_label, phase) => {
+    const onCanonicalNotification = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onCanonicalNotification, onProtocolViolation })
+    const socket = await drive(client)
+    const item: Record<string, unknown> = {
+      type: 'agentMessage',
+      id: 'answer-1',
+      text: '',
+    }
+    if (phase !== undefined) item.phase = phase
+
+    socket.emit({
+      method: 'item/started',
+      seq: 1,
+      params: {
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        startedAtMs: 1,
+        item,
+      },
+    })
+
+    expect(onCanonicalNotification).not.toHaveBeenCalled()
+    expect(onProtocolViolation).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Invalid item/started contract' }),
+      'turn-1',
+      1
+    )
+    expect(client.getLastSeq()).toBe(0)
+  })
+
+  it('accepts only the two canonical agent phases', async () => {
+    const onCanonicalNotification = vi.fn()
+    const client = new ChatWsClient({ onCanonicalNotification })
+    const socket = await drive(client)
+
+    for (const [index, phase] of ['commentary', 'final_answer'].entries()) {
+      socket.emit({
+        method: 'item/started',
+        seq: index + 1,
+        params: {
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          startedAtMs: index + 1,
+          item: {
+            type: 'agentMessage',
+            id: `assistant-${index}`,
+            text: '',
+            phase,
+          },
+        },
+      })
+    }
+
+    expect(onCanonicalNotification).toHaveBeenCalledTimes(2)
+    expect(onCanonicalNotification.mock.calls.map(([message]) => message.item.phase)).toEqual([
+      'commentary',
+      'final_answer',
+    ])
+  })
+
   it('rejects a reasoning summary-part notification without its canonical index', async () => {
     const onCanonicalNotification = vi.fn()
     const client = new ChatWsClient({ onCanonicalNotification })

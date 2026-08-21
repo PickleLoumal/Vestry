@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { EVIDENCE_WIRE_KEYS_BY_SCHEMA } from '@/shared/api/attribution'
+import { CanonicalQuantitySchema, EVIDENCE_WIRE_KEYS_BY_SCHEMA } from '@/shared/api/attribution'
 import openApiContract from '@/shared/api/openapi.json'
 import { RuntimeStreamEventSchema, safeParseRuntimeStreamEvent } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
@@ -29,6 +29,41 @@ describe('typed answer runtime contract', () => {
     expect(openApiWireKeys).toEqual(EVIDENCE_WIRE_KEYS_BY_SCHEMA)
   })
 
+  it('accepts the live CanonicalQuantity wire including semantic_role', () => {
+    const quantity = {
+      decimal_value: '83683.00',
+      dimension: 'currency',
+      canonical_unit: 'HKD',
+      currency: 'HKD',
+      semantic_role: 'observation',
+    }
+
+    expect(CanonicalQuantitySchema.safeParse(quantity)).toEqual(
+      expect.objectContaining({ success: true })
+    )
+    expect(CanonicalQuantitySchema.parse(quantity).semantic_role).toBe('observation')
+    expect(
+      CanonicalQuantitySchema.parse({
+        decimal_value: '83683.00',
+        dimension: 'currency',
+        canonical_unit: 'HKD',
+        currency: 'HKD',
+      }).semantic_role
+    ).toBe('observation')
+  })
+
+  it('rejects an unknown quantity semantic_role', () => {
+    expect(
+      CanonicalQuantitySchema.safeParse({
+        decimal_value: '83683.00',
+        dimension: 'currency',
+        canonical_unit: 'HKD',
+        currency: 'HKD',
+        semantic_role: 'threshold',
+      }).success
+    ).toBe(false)
+  })
+
   it('accepts final events serialized by the backend with exclude_none', () => {
     const answer = attributedAnswerFixture('Hi!', {
       runId: 'run-hi',
@@ -40,6 +75,13 @@ describe('typed answer runtime contract', () => {
       sequence: 1,
       node: 'finalize',
       document: answer.document,
+      final_response_identity: {
+        response_id: null,
+        item_id: 'answer-hi',
+        output_index: 0,
+        provider_turn: 0,
+        phase: 'final_answer',
+      },
       attribution: {
         ...answer.attribution,
         document_id: answer.document.document_id,
@@ -151,6 +193,7 @@ describe('typed answer runtime contract', () => {
       run_id: 'run-hi',
       sequence: 2,
       node: 'finalize',
+      final_response_identity: answerDocumentEvent.final_response_identity,
       output: {
         document: answerDocumentEvent.document,
         attribution: answerDocumentEvent.attribution,
@@ -184,6 +227,23 @@ describe('typed answer runtime contract', () => {
     expect(safeParseRuntimeStreamEvent(runCompletedEvent)).toEqual(
       expect.objectContaining({ success: true })
     )
+    expect(safeParseRuntimeStreamEvent(runCompletedEvent).data).toEqual(
+      expect.objectContaining({
+        final_response_identity: answerDocumentEvent.final_response_identity,
+      })
+    )
+  })
+
+  it('rejects a completed run without the canonical final response identity', () => {
+    const parsed = RuntimeStreamEventSchema.safeParse({
+      event: 'run_completed',
+      run_id: 'run-missing-identity',
+      sequence: 1,
+      node: 'finalize',
+      output: {},
+    })
+
+    expect(parsed.success).toBe(false)
   })
 
   it('rejects the removed answer_delta transport contract', () => {
@@ -193,6 +253,37 @@ describe('typed answer runtime contract', () => {
         run_id: 'run-typed',
         sequence: 10,
         delta: 'legacy token stream',
+      }).success
+    ).toBe(false)
+  })
+
+  it('rejects live assistant items without an immutable phase', () => {
+    expect(
+      RuntimeStreamEventSchema.safeParse({
+        event: 'assistant_message_started',
+        run_id: 'run-typed',
+        sequence: 1,
+        node: 'model',
+        item_id: 'answer-1',
+        phase: null,
+        output_index: 0,
+      }).success
+    ).toBe(false)
+  })
+
+  it('requires the canonical answer document to identify the final assistant item', () => {
+    const answer = attributedAnswerFixture('Hi!', {
+      runId: 'run-hi',
+      sessionId: 'session-hi',
+    })
+    expect(
+      RuntimeStreamEventSchema.safeParse({
+        event: 'answer_document',
+        run_id: 'run-hi',
+        sequence: 1,
+        node: 'finalize',
+        document: answer.document,
+        attribution: answer.attribution,
       }).success
     ).toBe(false)
   })

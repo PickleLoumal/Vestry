@@ -219,6 +219,47 @@ describe('runtime timeline projection', () => {
     ])
   })
 
+  it('keeps parallel web searches distinct when their item ids differ', () => {
+    const merged = mergeRunTimelineItems(
+      [
+        {
+          kind: 'work_activity',
+          itemId: 'search:run-1:search-a',
+          activityKey: 'web_search',
+          status: 'started',
+          durationMs: null,
+          metadata: {},
+          details: {
+            action: 'search',
+            queries: ['first query'],
+            sources: [],
+          },
+        },
+      ],
+      [
+        {
+          kind: 'work_activity',
+          itemId: 'search:run-1:search-b',
+          activityKey: 'web_search',
+          status: 'completed',
+          durationMs: 120,
+          metadata: {},
+          details: {
+            action: 'search',
+            queries: ['second query'],
+            sources: [],
+          },
+        },
+      ]
+    )
+
+    expect(merged).toHaveLength(2)
+    expect(merged.map((item) => ('itemId' in item ? item.itemId : null))).toEqual([
+      'search:run-1:search-a',
+      'search:run-1:search-b',
+    ])
+  })
+
   it('keeps a completed tool in its first-seen slot and preserves call arguments', () => {
     const existing: RunTimelineItem[] = [
       {
@@ -493,6 +534,7 @@ describe('tool permission contracts', () => {
       output_index: 2,
       provider_turn: 3,
       decision: 'allow',
+      answers: { q1: 'yes', q2: '__vestry_skipped__' },
       reason: 'User approved.',
     })
     if (request.event !== 'tool_permission_request') throw new Error('Expected request')
@@ -511,6 +553,7 @@ describe('tool permission contracts', () => {
       decision: 'allow',
       status: 'allowed',
       itemId: 'item-1',
+      arguments: { answers: { q1: 'yes', q2: '__vestry_skipped__' } },
     })
   })
 
@@ -629,6 +672,8 @@ describe('history reconstruction', () => {
     expect(messages[1]).toMatchObject({
       id: 101,
       role: 'strategist',
+      answerItemId: 'hist-1:persisted-answer',
+      answerRevealOrigin: 'immediate',
       content: 'Runway is 11 months.',
       interactionId: 'hist-1',
       document: answer.document,

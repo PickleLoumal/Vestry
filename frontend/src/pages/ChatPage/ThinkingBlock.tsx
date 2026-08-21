@@ -17,6 +17,7 @@ import type {
   RunTimelineItem,
   ThinkingTimelineEvent,
   ToolActivityDetails,
+  WorkActivityItem,
 } from './types'
 
 type MetadataValue = Record<string, unknown>
@@ -3001,16 +3002,35 @@ const toolResultText = (
   return null
 }
 
+export const webSearchActivityAction = (item: WorkActivityItem): string => {
+  const details = item.details
+  if (item.status === 'failed') {
+    return details?.error ? `Failed web search: ${details.error}` : 'Failed web search'
+  }
+
+  if (item.status === 'started') {
+    const query = details?.query ?? details?.queries[0] ?? null
+    return query ? `Searching: ${query}` : 'Searching the web'
+  }
+
+  const sourceCount = details?.sources.length ?? 0
+  return sourceCount > 0
+    ? `Searched ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}`
+    : 'Searched the web'
+}
+
 /** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
 export const ToolActivityRow = ({
   step,
   isActive = false,
   details: canonicalDetails,
+  webSearchDetails,
   leadingVisual,
 }: {
   step: LogChunk
   isActive?: boolean
   details?: ToolActivityDetails
+  webSearchDetails?: WorkActivityItem['details']
   leadingVisual?: ReactNode
 }) => {
   const [isExpanded, setIsExpanded] = useState(false)
@@ -3080,11 +3100,28 @@ export const ToolActivityRow = ({
   const shockExpenseDisplay =
     shockExpenseIncreasePct != null ? formatPercentValue(shockExpenseIncreasePct * 100) : null
   const hasShockParams = Boolean(shockProfile || shockIncomeDisplay || shockExpenseDisplay)
+  const webSearchQueries = uniqueStrings(
+    webSearchDetails
+      ? [webSearchDetails.query, ...webSearchDetails.queries].filter(
+          (query): query is string => query !== null
+        )
+      : []
+  )
+  const webSearchTarget = webSearchDetails?.url ?? null
+  const webSearchTargetHref = webSearchTarget ? toSourceHref(webSearchTarget) : undefined
+  const webSearchPattern = webSearchDetails?.pattern ?? null
+  const webSearchAction = webSearchDetails?.action ?? null
+  const webSearchError = webSearchDetails?.error ?? null
 
   const sourceItems =
-    sourceUris.length > 0
-      ? sourceUris.map((uri: string) => ({ label: toSourceLabel(uri), href: toSourceHref(uri) }))
-      : sources.map((s: string) => ({ label: s, href: undefined as string | undefined }))
+    webSearchDetails && webSearchDetails.sources.length > 0
+      ? webSearchDetails.sources.map((source) => ({
+          label: source.title ?? toSourceLabel(source.url),
+          href: toSourceHref(source.url),
+        }))
+      : sourceUris.length > 0
+        ? sourceUris.map((uri: string) => ({ label: toSourceLabel(uri), href: toSourceHref(uri) }))
+        : sources.map((s: string) => ({ label: s, href: undefined as string | undefined }))
   const foundSourcesMatch = step.action.match(/Found\s+\d+\s+results\s+from\s+(\d+)\s+sources/)
   const synthesizingMatch = step.action.match(/Synthesizing\s+(\d+)\s+sources/)
   const actionCount = foundSourcesMatch
@@ -3092,7 +3129,11 @@ export const ToolActivityRow = ({
     : synthesizingMatch
       ? Number.parseInt(synthesizingMatch[1], 10)
       : 0
-  const totalSourceCount = actionCount > 0 ? actionCount : sourceCount
+  const totalSourceCount = webSearchDetails
+    ? webSearchDetails.sources.length
+    : actionCount > 0
+      ? actionCount
+      : sourceCount
   const sourceOverflowCount =
     totalSourceCount > sourceItems.length ? totalSourceCount - sourceItems.length : 0
 
@@ -3100,6 +3141,7 @@ export const ToolActivityRow = ({
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0
   const hasMetadata = Boolean(
     details ||
+      webSearchDetails ||
       sourceItems.length ||
       matchedSkills.length ||
       showTickers ||
@@ -3261,6 +3303,43 @@ export const ToolActivityRow = ({
             ))}
           </div>
         )}
+      {webSearchAction &&
+        renderMetaRow(
+          'Action',
+          <span className="text-zinc-500">{webSearchAction.replaceAll('_', ' ')}</span>
+        )}
+      {webSearchQueries.length > 0 &&
+        renderMetaRow(
+          webSearchQueries.length === 1 ? 'Query' : 'Queries',
+          <div className="space-y-1">
+            {webSearchQueries.map((query) => (
+              <div key={query} className="break-words text-zinc-600">
+                {query}
+              </div>
+            ))}
+          </div>
+        )}
+      {webSearchTarget &&
+        renderMetaRow(
+          'Page',
+          webSearchTargetHref ? (
+            <a
+              href={webSearchTargetHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-600 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-800"
+            >
+              {toSourceLabel(webSearchTarget)}
+            </a>
+          ) : (
+            <span className="break-words text-zinc-500">{webSearchTarget}</span>
+          )
+        )}
+      {webSearchPattern &&
+        renderMetaRow(
+          'Pattern',
+          <span className="break-words text-zinc-500">{webSearchPattern}</span>
+        )}
       {sourceItems.length > 0 &&
         renderMetaRow(
           'Sources',
@@ -3287,6 +3366,8 @@ export const ToolActivityRow = ({
             )}
           </div>
         )}
+      {webSearchError &&
+        renderMetaRow('Error', <span className="break-words text-zinc-500">{webSearchError}</span>)}
       {matchedSkills.length > 0 &&
         renderMetaRow(
           'Skills',
@@ -3568,11 +3649,6 @@ const ThinkingBlockComponent = ({
   const layoutChange = useChatScrollLayoutChange()
   const isExpandedRef = useRef(isExpanded)
   isExpandedRef.current = isExpanded
-  useLayoutEffect(() => {
-    if (isComplete && collapseOnComplete && isExpandedRef.current) {
-      setIsExpanded(false)
-    }
-  }, [collapseOnComplete, isComplete])
   useEffect(() => {
     if (!isComplete) {
       return
@@ -3698,6 +3774,12 @@ const ThinkingBlockComponent = ({
   // only for persisted sessions that predate the ordered run timeline.
   const visibleLegacyInterleaved = runTimeline.length === 0 ? interleaved : []
   const hasContent = visibleLegacyInterleaved.length > 0 || runTimeline.length > 0
+  useLayoutEffect(() => {
+    if (!isComplete || !collapseOnComplete || !isExpandedRef.current) return
+    layoutChange.beginLayoutChange()
+    setIsExpanded(false)
+    if (!hasContent) layoutChange.finishLayoutChange()
+  }, [collapseOnComplete, hasContent, isComplete, layoutChange])
   const hasActiveRunTimelineItem = hasActiveRunTimelineCandidate(runTimeline)
   const activeInterleavedIndex =
     !isComplete && !hasActiveRunTimelineItem ? visibleLegacyInterleaved.length - 1 : -1

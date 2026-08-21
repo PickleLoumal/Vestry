@@ -10,7 +10,7 @@
  *   - abort the previous stream on a new request (server serializes turns)
  *   - abort the active run on session switch (b-no-session-switch-interrupt)
  *   - abort the active run on unmount (F2 — the actor owns the run)
- * The "no interrupt on session switch" guarantee is asserted positively below.
+ * Session navigation itself is owned and tested by AppLayout/controller.
  */
 
 import 'fake-indexeddb/auto'
@@ -50,19 +50,7 @@ class TestBroadcastChannel {
   }
 }
 
-interface ChatSessionApi {
-  onSessionSelect: (sessionId: string) => void
-  onNewSession: () => void
-}
-
 type TestChatFrame = CanonicalChatNotification | RuntimeEnvelope
-
-// The session sidebar lives in AppLayout, not ChatPage; the page exposes its
-// session controls through `setChatSessionApi` on the outlet context. Capture
-// that registration so tests can drive session switches directly.
-const routerMocks = vi.hoisted(() => ({
-  chatSessionApi: { current: null as ChatSessionApi | null },
-}))
 
 vi.mock('react-router', () => ({
   useLocation: () => ({ pathname: '/chat', search: '' }),
@@ -70,13 +58,14 @@ vi.mock('react-router', () => ({
   useOutletContext: () => ({
     chatHistoryOpen: false,
     setChatHistoryOpen: vi.fn(),
-    setChatSessionApi: (api: ChatSessionApi | null) => {
-      routerMocks.chatSessionApi.current = api
-    },
+    setChatSessionApi: vi.fn(),
   }),
 }))
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
+const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }))
+
+vi.mock('sonner', () => ({ toast: toastMocks }))
 
 vi.mock('@/shared/api', () => ({
   customFetch: apiMocks.customFetch,
@@ -254,14 +243,17 @@ vi.mock('../ThinkingBlock', async () => {
     }) => (
       <div data-testid="thinking-block">
         {steps.length + runTimeline.length}:{String(isComplete)}
-        {runTimeline.map((item, index) => (
-          <div
-            key={item.callId ?? item.itemId ?? item.groupId ?? `${item.kind}-${index}`}
-            data-run-timeline-item={item.kind}
-          >
-            {item.kind === 'commentary' ? item.text : renderRunItem?.(item as never)}
-          </div>
-        ))}
+        {runTimeline.map((item, index) => {
+          const rendered = item.kind === 'commentary' ? item.text : renderRunItem?.(item as never)
+          return rendered == null ? null : (
+            <div
+              key={item.callId ?? item.itemId ?? item.groupId ?? `${item.kind}-${index}`}
+              data-run-timeline-item={item.kind}
+            >
+              {rendered}
+            </div>
+          )
+        })}
       </div>
     ),
   }
@@ -272,13 +264,24 @@ vi.mock('@/components/ui/GradualBlur', () => ({
 }))
 
 vi.mock('@/components/widgets', () => ({
+  pendingAnswerItemId: (messageId: number) => `pending:${messageId}`,
+  isPendingAnswerItemId: (itemId: string) => itemId.startsWith('pending:'),
   AttributedAnswerRenderer: ({
-    answer,
+    source,
   }: {
-    answer: { document: { plain_text: string }; attribution: { graph_id: string } }
+    source:
+      | { kind: 'preview'; markdown: string }
+      | {
+          kind: 'canonical'
+          document: { plain_text: string }
+          attribution: { graph_id: string }
+        }
   }) => (
-    <div data-testid="attributed-answer-renderer" data-graph-id={answer.attribution.graph_id}>
-      {answer.document.plain_text}
+    <div
+      data-testid="attributed-answer-renderer"
+      data-graph-id={source.kind === 'canonical' ? source.attribution.graph_id : undefined}
+    >
+      {source.kind === 'canonical' ? source.document.plain_text : source.markdown}
     </div>
   ),
   FormulaAccordion: ({ formulas }: { formulas: Record<string, string> }) => (
@@ -287,14 +290,10 @@ vi.mock('@/components/widgets', () => ({
 }))
 
 vi.mock('framer-motion', () => {
-  const motion = new Proxy(
-    {},
-    {
-      get:
-        () =>
-        ({ children, ...props }: { children?: ReactNode }) => <div {...props}>{children}</div>,
-    }
+  const MotionElement = ({ children, ...props }: { children?: ReactNode }) => (
+    <div {...props}>{children}</div>
   )
+  const motion = new Proxy({}, { get: () => MotionElement })
   return {
     motion,
     AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
@@ -322,12 +321,6 @@ const env = (event: RuntimeStreamEvent): RuntimeEnvelope => ({ globalSeq: ++seq,
 const client = () => wsMocks.FakeChatWsClient.latest
 const sentOps = () => client()?.request.mock.calls.map((c) => c[0]) ?? []
 const opNames = () => sentOps().map((op) => (op as { method?: string }).method)
-const selectSession = (id: string) => {
-  act(() => {
-    routerMocks.chatSessionApi.current?.onSessionSelect(id)
-  })
-}
-
 const turnWire = (
   runId: string,
   status: 'inProgress' | 'completed' | 'failed',
@@ -378,6 +371,13 @@ const answerCompleted = (runId: string, text: string): TestChatFrame[] => {
       node: null,
       document: answer.document,
       attribution: answer.attribution,
+      final_response_identity: {
+        response_id: `response-${runId}`,
+        item_id: `${runId}:assistant`,
+        output_index: 0,
+        provider_turn: 0,
+        phase: 'final_answer',
+      },
     }),
     { type: 'turn/completed', threadId: 's', turn: turnWire(runId, 'completed') },
   ]
@@ -429,6 +429,48 @@ const askUserQuestionResolved = (runId: string): RuntimeStreamEvent =>
       "activity_surface": "work", "result_surface": "interaction"
     },
     "decision": "allow", "reason": "User answered.", "matched_rule": "user-decision"
+  }`)
+
+const toolPermissionRequested = (
+  runId: string,
+  callId = 'call-delete-transaction'
+): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "tool_permission_request", "run_id": "${runId}", "sequence": 2,
+    "call_id": "${callId}", "tool_name": "dream_profile_commit",
+    "display": {
+      "schema_version": 2, "user_facing_name": "Update personal profile", "group": "profile",
+      "collapse_kind": "default", "result_kind": "approval",
+      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
+      "state": "pending", "capability_kind": "action", "interaction_kind": "permission",
+      "activity_surface": "work", "result_surface": "interaction"
+    },
+    "arguments": {
+      "base_revision_id": "revision-1",
+      "evidence_refs": ["financial_position.savings_rate_percent"],
+      "operations": [{"op": "replace", "path": "/financial_position"}],
+      "snapshot_id": "snapshot-1"
+    },
+    "reason": "This tool can modify state and requires approval before execution.",
+    "matched_rule": "mutating-tool"
+  }`)
+
+const toolPermissionResolved = (
+  runId: string,
+  callId = 'call-delete-transaction',
+  decision: 'allow' | 'deny' = 'allow'
+): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "tool_permission_resolved", "run_id": "${runId}", "sequence": 3,
+    "call_id": "${callId}", "tool_name": "dream_profile_commit",
+    "display": {
+      "schema_version": 2, "user_facing_name": "Update personal profile", "group": "profile",
+      "collapse_kind": "default", "result_kind": "approval",
+      "transparent_wrapper": false, "render_grouped": false, "hidden": false,
+      "state": "${decision}", "capability_kind": "action", "interaction_kind": "permission",
+      "activity_surface": "work", "result_surface": "interaction"
+    },
+    "decision": "${decision}", "reason": "User decision.", "matched_rule": "user-decision"
   }`)
 
 const toolCompleted = (
@@ -499,7 +541,6 @@ describe('ChatPage (event-sourced)', () => {
     seq = 0
     wsMocks.FakeChatWsClient.latest = null
     transcriptStore = null
-    routerMocks.chatSessionApi.current = null
     queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
     })
@@ -522,6 +563,8 @@ describe('ChatPage (event-sourced)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     apiMocks.customFetch.mockReset()
     apiMocks.customFetch.mockResolvedValue([])
+    toastMocks.error.mockReset()
+    toastMocks.success.mockReset()
   })
 
   it('uploads a CSV from the chat composer and shows its conversational status card', async () => {
@@ -625,6 +668,7 @@ describe('ChatPage (event-sourced)', () => {
           {
             id: 1,
             role: 'strategist',
+            answerItemId: 'run-onboarding:assistant',
             content: 'Let’s continue your profile.',
             timestamp: '10:00:00',
             isLoading: false,
@@ -807,17 +851,16 @@ describe('ChatPage (event-sourced)', () => {
     fireEvent.click(screen.getByRole('button', { name: /Continue/ }))
 
     await waitFor(() =>
-      expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
-    )
-    expect(sentOps()).toContainEqual(
-      expect.objectContaining({
-        method: 'vestry/toolPermission/resolve',
-        params: {
-          callId: 'call-question-1',
-          approved: true,
-          answers: { 'question-account': 'Checking' },
-        },
-      })
+      expect(sentOps()).toContainEqual(
+        expect.objectContaining({
+          method: 'vestry/toolPermission/resolve',
+          params: {
+            callId: 'call-question-1',
+            approved: true,
+            answers: { 'question-account': 'Checking' },
+          },
+        })
+      )
     )
     expect(
       sentOps().find(
@@ -826,6 +869,7 @@ describe('ChatPage (event-sourced)', () => {
           (op as { params?: { callId?: string } }).params?.callId === 'call-question-1'
       )
     ).not.toHaveProperty('params.requestId')
+    expect(screen.getByTestId('pending-question-dock')).toBeInTheDocument()
     act(() => {
       client()?.emitSidecar(env(askUserQuestionResolved('run_question_inline')))
       client()?.emitCanonical(
@@ -833,52 +877,63 @@ describe('ChatPage (event-sourced)', () => {
       )
     })
     await waitFor(() =>
+      expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
+    )
+    await waitFor(() =>
       expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
     )
     expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
   })
 
-  it('docks a pending tool permission above the composer instead of inside the work timeline', async () => {
-    const sessionId = 'docked-tool-permission'
-    const { container } = renderChatPage({ fixedSessionId: sessionId })
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
-    const permission = {
-      callId: 'call-delete-transaction',
-      toolName: 'dream_profile_commit',
-      decision: 'ask' as const,
-      status: 'pending' as const,
-      reason: 'This tool can modify state and requires approval before execution.',
-      matchedRule: 'mutating-tool',
-      arguments: {
-        base_revision_id: 'revision-1',
-        evidence_refs: ['financial_position.savings_rate_percent'],
-        operations: [{ op: 'replace', path: '/financial_position' }],
-        snapshot_id: 'snapshot-1',
-      },
-    }
+  it.each([
+    { action: 'submit' as const, buttonName: /Continue/, toastTitle: 'Could not submit answers' },
+    {
+      action: 'skip' as const,
+      buttonName: /Skip/,
+      toastTitle: 'Could not skip these questions',
+    },
+  ])(
+    'keeps question input and controls intact when $action RPC rejects',
+    async ({ action, buttonName, toastTitle }) => {
+      renderChatPage()
+      await completeInitialReplay()
+      sendMessage(`Question rejection ${action}`)
+      const runId = `run-question-reject-${action}`
+      act(() => {
+        client()?.emitCanonicals(turnStarted(runId, `Question rejection ${action}`))
+        client()?.emitSidecar(env(askUserQuestion(runId)))
+      })
+      const dock = await screen.findByTestId('pending-question-dock')
+      if (action === 'submit') fireEvent.click(screen.getByText('Checking'))
 
-    act(() => {
-      transcriptStore?.dispatch(
-        sessionId,
-        chatPageActions.replaceHistory([
-          {
-            id: 1,
-            role: 'strategist',
-            content: '',
-            timestamp: '10:00:00',
-            isLoading: true,
-            streamComplete: false,
-            toolPermissions: [permission],
-            runTimeline: [
-              {
-                kind: 'permission',
-                callId: permission.callId,
-                permission,
-              },
-            ],
-          },
-        ])
+      client()?.request.mockRejectedValueOnce(new Error(`question ${action} RPC failed`))
+      const unhandledRejection = vi.fn()
+      window.addEventListener('unhandledrejection', unhandledRejection)
+      fireEvent.click(screen.getByRole('button', { name: buttonName }))
+
+      await waitFor(() =>
+        expect(toastMocks.error).toHaveBeenCalledWith(toastTitle, {
+          description: `question ${action} RPC failed`,
+        })
       )
+      expect(screen.getByTestId('pending-question-dock')).toBe(dock)
+      expect(screen.getByRole('button', { name: /Skip/ })).toBeEnabled()
+      if (action === 'submit') {
+        expect(screen.getByText('Checking').closest('label')?.querySelector('input')).toBeChecked()
+        expect(screen.getByRole('button', { name: /Continue/ })).toBeEnabled()
+      }
+      expect(unhandledRejection).not.toHaveBeenCalled()
+      window.removeEventListener('unhandledrejection', unhandledRejection)
+    }
+  )
+
+  it('docks a pending tool permission above the composer instead of inside the work timeline', async () => {
+    const { container } = renderChatPage()
+    await completeInitialReplay()
+    sendMessage('Update my profile')
+    act(() => {
+      client()?.emitCanonicals(turnStarted('run_tool_permission', 'Update my profile'))
+      client()?.emitSidecar(env(toolPermissionRequested('run_tool_permission')))
     })
 
     const dock = await screen.findByTestId('pending-tool-permission-dock')
@@ -891,7 +946,6 @@ describe('ChatPage (event-sourced)', () => {
     expect(
       Boolean(dock.compareDocumentPosition(composerInput) & Node.DOCUMENT_POSITION_FOLLOWING)
     ).toBe(true)
-    expect(dock.parentElement?.nextElementSibling).toContainElement(composerInput)
     expect(container.querySelector('[data-run-timeline-item="permission"]')).toHaveTextContent(
       'Waiting for authorization'
     )
@@ -902,16 +956,129 @@ describe('ChatPage (event-sourced)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))
 
     await waitFor(() =>
+      expect(sentOps()).toContainEqual(
+        expect.objectContaining({
+          method: 'vestry/toolPermission/resolve',
+          params: { callId: 'call-delete-transaction', approved: true },
+        })
+      )
+    )
+    expect(screen.getByTestId('pending-tool-permission-dock')).toBe(dock)
+    expect(screen.queryByText('Authorized')).not.toBeInTheDocument()
+    act(() => {
+      client()?.emitSidecar(env(toolPermissionResolved('run_tool_permission')))
+    })
+    await waitFor(() =>
       expect(screen.queryByTestId('pending-tool-permission-dock')).not.toBeInTheDocument()
     )
     expect(await screen.findByText('Authorized')).toBeInTheDocument()
-    expect(sentOps()).toContainEqual(
-      expect.objectContaining({
-        method: 'vestry/toolPermission/resolve',
-        params: { callId: permission.callId, approved: true },
-      })
-    )
   })
+
+  it('uses a canonical permission resolution that arrives before the RPC acknowledgement', async () => {
+    renderChatPage()
+    await completeInitialReplay()
+    sendMessage('Update my profile before ack')
+    act(() => {
+      client()?.emitCanonicals(
+        turnStarted('run_tool_permission_early', 'Update my profile before ack')
+      )
+      client()?.emitSidecar(
+        env(toolPermissionRequested('run_tool_permission_early', 'call-permission-early'))
+      )
+    })
+    await screen.findByTestId('pending-tool-permission-dock')
+
+    let resolveAcknowledgement: (() => void) | null = null
+    const acknowledgement = new Promise<void>((resolve) => {
+      resolveAcknowledgement = resolve
+    })
+    client()?.request.mockImplementationOnce(async () => {
+      await acknowledgement
+      return {}
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Authorize' }))
+
+    await waitFor(() =>
+      expect(sentOps()).toContainEqual(
+        expect.objectContaining({
+          method: 'vestry/toolPermission/resolve',
+          params: { callId: 'call-permission-early', approved: true },
+        })
+      )
+    )
+    act(() => {
+      client()?.emitSidecar(
+        env(toolPermissionResolved('run_tool_permission_early', 'call-permission-early'))
+      )
+    })
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('pending-tool-permission-dock')).not.toBeInTheDocument()
+    )
+    expect(screen.getByText('Authorized')).toBeInTheDocument()
+    await act(async () => resolveAcknowledgement?.())
+    expect(screen.getByText('Authorized')).toBeInTheDocument()
+  })
+
+  it.each([
+    { approved: true, buttonName: 'Authorize', toastTitle: 'Could not authorize this action' },
+    { approved: false, buttonName: 'Decline', toastTitle: 'Could not decline this action' },
+  ])(
+    'keeps the permission dock pending when $buttonName RPC rejects',
+    async ({ approved, buttonName, toastTitle }) => {
+      const sessionId = `permission-reject-${String(approved)}`
+      renderChatPage({ fixedSessionId: sessionId })
+      await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
+      act(() => client()?.replayComplete())
+      const permission = {
+        callId: `call-permission-reject-${String(approved)}`,
+        toolName: 'dream_profile_commit',
+        decision: 'ask' as const,
+        status: 'pending' as const,
+        reason: 'Approval required.',
+        matchedRule: 'mutating-tool',
+        arguments: { snapshot_id: 'snapshot-rejection' },
+      }
+      act(() => {
+        transcriptStore?.dispatch(
+          sessionId,
+          chatPageActions.replaceHistory([
+            {
+              id: 1,
+              role: 'strategist',
+              content: '',
+              timestamp: '10:00:00',
+              isLoading: true,
+              streamComplete: false,
+              toolPermissions: [permission],
+              runTimeline: [{ kind: 'permission', callId: permission.callId, permission }],
+            },
+          ])
+        )
+      })
+      const dock = await screen.findByTestId('pending-tool-permission-dock')
+      client()?.request.mockRejectedValueOnce(new Error('permission RPC failed'))
+      const unhandledRejection = vi.fn()
+      window.addEventListener('unhandledrejection', unhandledRejection)
+
+      fireEvent.click(screen.getByRole('button', { name: buttonName }))
+
+      await waitFor(() =>
+        expect(toastMocks.error).toHaveBeenCalledWith(toastTitle, {
+          description: 'permission RPC failed',
+        })
+      )
+      expect(screen.getByTestId('pending-tool-permission-dock')).toBe(dock)
+      expect(screen.getByRole('button', { name: buttonName })).toBeEnabled()
+      expect(screen.queryByText(approved ? 'Authorized' : 'Declined')).not.toBeInTheDocument()
+      expect(unhandledRejection).not.toHaveBeenCalled()
+      expect(
+        transcriptStore?.getSnapshot(sessionId).messages[0]?.toolPermissions?.[0]
+      ).toMatchObject({ status: 'pending' })
+      window.removeEventListener('unhandledrejection', unhandledRejection)
+    }
+  )
 
   it('docks a timeline-only pending question before its tool-permission effect arrives', async () => {
     const sessionId = 'timeline-only-question'
@@ -969,8 +1136,7 @@ describe('ChatPage (event-sourced)', () => {
     expect(dock).toHaveClass('mx-auto', 'max-w-[30rem]')
     expect(dock).not.toHaveClass('max-w-[700px]')
     const timelineItem = container.querySelector('[data-run-timeline-item="ask_question"]')
-    expect(timelineItem).toHaveTextContent('Asking 1 question')
-    expect(timelineItem).not.toHaveTextContent('Which timeline account?')
+    expect(timelineItem).toBeNull()
     expect(screen.getAllByText('Which timeline account?')).toHaveLength(1)
   })
 
@@ -1042,7 +1208,7 @@ describe('ChatPage (event-sourced)', () => {
     expect(await screen.findByRole('button', { name: /Asked 1 question/ })).toBeInTheDocument()
   })
 
-  it('replays resolved question answers as one collapsed timeline disclosure', async () => {
+  it('replays a resolved question as one collapsed timeline disclosure', async () => {
     const { container } = renderChatPage()
     await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
 
@@ -1062,7 +1228,8 @@ describe('ChatPage (event-sourced)', () => {
     expect(disclosure).toHaveAttribute('aria-expanded', 'false')
     expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
     expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
-    expect(screen.queryByText('How should I classify this account?')).not.toBeInTheDocument()
+    const persistedQuestion = screen.getByText('How should I classify this account?')
+    expect(persistedQuestion.closest('[aria-hidden="true"]')).toHaveAttribute('inert')
 
     fireEvent.click(disclosure)
 
@@ -1073,7 +1240,6 @@ describe('ChatPage (event-sourced)', () => {
       )
     )
     expect(screen.getByText('How should I classify this account?')).toBeVisible()
-    expect(screen.getByText('Checking')).toBeVisible()
   })
 
   it('uses the standalone onboarding introduction instead of standard greeting tasks', async () => {
@@ -1097,8 +1263,7 @@ describe('ChatPage (event-sourced)', () => {
   })
 
   it('keeps the chat surface visible (no greeting interstitial) while a history session replays', async () => {
-    renderChatPage()
-    selectSession('session-b')
+    renderChatPage({ fixedSessionId: 'session-b' })
 
     await waitFor(() => {
       expect(screen.queryByText(/Alex Chen/)).not.toBeInTheDocument()
@@ -1159,20 +1324,5 @@ describe('ChatPage (event-sourced)', () => {
       )
     })
     expect(screen.getAllByText('Provider is unavailable.')).toHaveLength(1)
-  })
-
-  it('does not interrupt the active run when switching sessions', async () => {
-    renderChatPage()
-    await completeInitialReplay()
-    sendMessage('long task')
-
-    await waitFor(() => {
-      expect(screen.getAllByText('long task').length).toBeGreaterThan(0)
-    })
-
-    selectSession('session-b')
-
-    // b-no-session-switch-interrupt: switching the view never kills the run.
-    expect(opNames()).not.toContain('turn/interrupt')
   })
 })

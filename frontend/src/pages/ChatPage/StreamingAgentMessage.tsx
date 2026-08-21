@@ -287,6 +287,55 @@ const appendBlock = (blocks: string[], block: string): void => {
   blocks.push(normalized)
 }
 
+const STREAM_REVEAL_FRAME_MS = 16
+const STREAM_REVEAL_MIN_CHARS = 12
+const STREAM_REVEAL_MAX_CHARS = 48
+const STREAM_REVEAL_TARGET_FRAMES = 45
+
+/**
+ * Provider streams are not guaranteed to arrive at human-readable cadence.
+ * In particular, Responses-compatible adapters may flush the full answer as
+ * hundreds of deltas in a few hundred milliseconds. Preserve the exact target
+ * text while draining append-only bursts over animation-sized frames.
+ */
+const useSmoothStreamingText = (
+  target: string,
+  enabled = true
+): { markdown: string; isComplete: boolean } => {
+  const [markdown, setMarkdown] = useState(target)
+
+  useEffect(() => {
+    if (!enabled) {
+      setMarkdown(target)
+      return undefined
+    }
+    if (markdown === target) return undefined
+    if (!target.startsWith(markdown)) {
+      // Retractions and canonical rewrites are not stream deltas. Applying
+      // those atomically avoids revealing text that is no longer authoritative.
+      setMarkdown(target)
+      return undefined
+    }
+
+    const remaining = target.length - markdown.length
+    const step = Math.min(
+      STREAM_REVEAL_MAX_CHARS,
+      Math.max(STREAM_REVEAL_MIN_CHARS, Math.ceil(remaining / STREAM_REVEAL_TARGET_FRAMES))
+    )
+    const timer = window.setTimeout(() => {
+      setMarkdown((current) =>
+        target.startsWith(current)
+          ? target.slice(0, Math.min(target.length, current.length + step))
+          : target
+      )
+    }, STREAM_REVEAL_FRAME_MS)
+
+    return () => window.clearTimeout(timer)
+  }, [enabled, markdown, target])
+
+  return { markdown, isComplete: markdown === target }
+}
+
 const nextFenceState = (line: string, current: '`' | '~' | null): '`' | '~' | null => {
   const marker = /^(?<fence>`{3,}|~{3,})/.exec(line.trimStart())?.groups?.fence?.[0]
   if (marker !== '`' && marker !== '~') return current
@@ -330,14 +379,13 @@ export const StreamingAgentMessage = memo(
     markdown,
     isStreaming = true,
     liveEvidence = [],
-    renderRoot = true,
   }: {
     markdown: string
     isStreaming?: boolean
     liveEvidence?: MaterializedToolEvidence[]
-    renderRoot?: boolean
   }) => {
-    const chunks = useMemo(() => splitStreamingMarkdown(markdown), [markdown])
+    const revealed = useSmoothStreamingText(markdown, isStreaming)
+    const chunks = useMemo(() => splitStreamingMarkdown(revealed.markdown), [revealed.markdown])
     const settledKeys = useRef(new Set<string>())
     const animation = useMemo(
       () => ({ active: isStreaming, settledKeys: settledKeys.current }),
@@ -367,7 +415,6 @@ export const StreamingAgentMessage = memo(
         </LiveEvidenceContext.Provider>
       </MarkdownAnimationContext.Provider>
     )
-    if (!renderRoot) return content
     return (
       <article
         className={answerPresentation.article}

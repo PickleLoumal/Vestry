@@ -121,6 +121,13 @@ def _answer_document(
         sequence=seq,
         document=document,
         attribution=attribution,
+        final_response_identity={
+            "response_id": None,
+            "item_id": f"{run_id}:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
 
 

@@ -301,6 +301,13 @@ const canonicalFrames = (
       sequence: 1,
       node: 'finalize',
       ...answer,
+      final_response_identity: {
+        response_id: 'response-stage8',
+        item_id: 'answer-stage8',
+        output_index: 0,
+        provider_turn: 0,
+        phase: 'final_answer',
+      },
     }),
   },
   { type: 'turn/completed', threadId: SESSION_ID, turn: turn('completed') },
@@ -330,7 +337,10 @@ const renderMetrics = (message: ChatMessage) => {
   }
   const view = render(
     <AttributedAnswerRenderer
-      answer={{
+      source={{
+        kind: 'canonical',
+        itemId: message.document.document_id,
+        revealOrigin: 'immediate',
         document: message.document,
         attribution: message.attribution,
       }}

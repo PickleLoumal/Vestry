@@ -13,6 +13,7 @@ from .contracts import (
     AssistantMessagePhase,
     AssistantMessageStartedEvent,
     ContextWindowUsageEvent,
+    FinalResponseIdentity,
     JsonValue,
     ProvenanceLocator,
     ProvenanceRecord,
@@ -40,6 +41,8 @@ from .contracts import (
     ToolPermissionResolvedEvent,
     ToolResultEvent,
     VerificationEvent,
+    WebSearchActivityDetails,
+    WebSearchActivitySource,
     WorkActivityEvent,
     WorkUpdateEvent,
 )
@@ -55,6 +58,7 @@ __all__ = [
     "ChatRunEventRecord",
     "ChatRunEventStore",
     "ContextWindowUsageEvent",
+    "FinalResponseIdentity",
     "JsonValue",
     "ProvenanceLocator",
     "ProvenanceRecord",
@@ -82,6 +86,8 @@ __all__ = [
     "ToolPermissionResolvedEvent",
     "ToolResultEvent",
     "VerificationEvent",
+    "WebSearchActivityDetails",
+    "WebSearchActivitySource",
     "WorkActivityEvent",
     "WorkUpdateEvent",
 ]

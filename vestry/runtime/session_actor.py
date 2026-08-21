@@ -61,6 +61,7 @@ from vestry.runtime.contracts import (
     RunStartedEvent,
     RuntimeStreamEvent,
     ToolPermissionRequestEvent,
+    ToolPermissionResolvedEvent,
 )
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
@@ -121,6 +122,7 @@ _REALTIME_PERSIST_BATCH_LIMIT = 128
 _DEFAULT_GRACE_SECONDS = 30 * 60
 _CLOSE_TASK_DRAIN_TIMEOUT_SECONDS = 5.0
 _CLOSE_FLUSH_TIMEOUT_SECONDS = 5.0
+_TOOL_PERMISSION_PUBLICATION_TIMEOUT_SECONDS = 30.0
 _OP_QUEUE_MAXSIZE = 512
 ChatRunEventListener = Callable[[ChatRunEventRecord], Awaitable[None]]
 AutomationHeartbeat = Callable[..., Awaitable[bool]]
@@ -387,6 +389,10 @@ class SessionActor:
         self._deferred_turns: deque[_DeferredTurnStart] = deque()
         self._deferred_permission_continuations: deque[ToolPermissionOp] = deque()
         self._active_permission_call_id: str | None = None
+        self._tool_permission_resolution_waiters: dict[
+            str,
+            set[asyncio.Future[None]],
+        ] = {}
         self._continuation_recovery_task: asyncio.Task[None] | None = None
         self._intent_lease_heartbeat_task: asyncio.Task[None] | None = None
         self._active_intent_lease_id: str | None = None
@@ -1531,11 +1537,7 @@ class SessionActor:
         internal_items = [
             validate_response_item(item) for item in completed.rollout_response_items
         ]
-        identity = completed.final_response_identity or {}
-        response_id = identity.get("response_id")
-        item_id = identity.get("item_id")
-        output_index = identity.get("output_index")
-        provider_turn = identity.get("provider_turn")
+        identity = completed.final_response_identity
         return [
             response_item_from_message(
                 role="user",
@@ -1547,13 +1549,11 @@ class SessionActor:
                 role="assistant",
                 content=text,
                 run_id=run_id,
-                response_id=(response_id if isinstance(response_id, str) else None),
+                response_id=identity.response_id,
                 phase="final_answer",
-                item_id=(item_id if isinstance(item_id, str) else None),
-                output_index=(output_index if isinstance(output_index, int) else None),
-                provider_turn=(
-                    provider_turn if isinstance(provider_turn, int) else None
-                ),
+                item_id=identity.item_id,
+                output_index=identity.output_index,
+                provider_turn=identity.provider_turn,
             ),
         ]
 
@@ -1781,30 +1781,91 @@ class SessionActor:
         # interrupted/refreshed after the permission request, the waiter is
         # gone; fall back to a detached continuation built from the persisted
         # pending permission snapshot.
+        waiter = asyncio.get_running_loop().create_future()
+        waiters = self._tool_permission_resolution_waiters.setdefault(
+            op.call_id,
+            set(),
+        )
+        waiters.add(waiter)
         try:
-            result = await self._coordinator.resolve_tool_permission(
-                session_id=self.session_id,
-                call_id=op.call_id,
-                approved=op.approved,
-                actor=op.actor,
-                user_id=op.user_id,
-                answers=op.answers,
-            )
+            try:
+                result = await self._coordinator.resolve_tool_permission(
+                    session_id=self.session_id,
+                    call_id=op.call_id,
+                    approved=op.approved,
+                    actor=op.actor,
+                    user_id=op.user_id,
+                    answers=op.answers,
+                )
+            except KeyError as exc:
+                logger.info(
+                    "session_actor_permission_missing",
+                    session_id=self.session_id,
+                    call_id=op.call_id,
+                )
+                raise ChatTurnControlError(
+                    "TOOL_PERMISSION_NOT_FOUND",
+                    "pending tool permission was not found",
+                    data={"callId": op.call_id},
+                ) from exc
+            except ChatTurnControlError:
+                raise
+            except Exception as exc:
+                logger.warning(
+                    "session_actor_permission_resolve_failed",
+                    session_id=self.session_id,
+                    call_id=op.call_id,
+                    error=str(exc),
+                )
+                raise ChatTurnControlError(
+                    "TOOL_PERMISSION_RESOLUTION_FAILED",
+                    "tool permission could not be durably resolved",
+                    data={"callId": op.call_id},
+                ) from exc
+
             if result.get("status") == "continuation_required":
                 self._start_tool_permission_continuation(op)
-        except KeyError:
-            logger.info(
-                "session_actor_permission_missing",
-                session_id=self.session_id,
-                call_id=op.call_id,
+            await self._wait_for_tool_permission_resolution_publication(
+                op.call_id,
+                waiter,
             )
-        except Exception as exc:
-            logger.warning(
-                "session_actor_permission_resolve_failed",
-                session_id=self.session_id,
-                call_id=op.call_id,
-                error=str(exc),
+        finally:
+            waiters.discard(waiter)
+            if not waiters:
+                self._tool_permission_resolution_waiters.pop(op.call_id, None)
+            if not waiter.done():
+                waiter.cancel()
+
+    async def _has_persisted_tool_permission_resolution(
+        self,
+        call_id: str,
+    ) -> bool:
+        records = await self._store.list_events(
+            session_id=self.session_id,
+            user_id=self.owner_user_id,
+        )
+        return any(
+            record.event.get("event") == "tool_permission_resolved"
+            and record.event.get("call_id") == call_id
+            for record in records
+        )
+
+    async def _wait_for_tool_permission_resolution_publication(
+        self,
+        call_id: str,
+        waiter: asyncio.Future[None],
+    ) -> None:
+        try:
+            await asyncio.wait_for(
+                asyncio.shield(waiter),
+                timeout=_TOOL_PERMISSION_PUBLICATION_TIMEOUT_SECONDS,
             )
+        except TimeoutError as exc:
+            raise ChatTurnControlError(
+                "TOOL_PERMISSION_RESOLUTION_NOT_PUBLISHED",
+                "tool permission resolution was not durably published",
+                data={"callId": call_id},
+            ) from exc
 
     def _start_tool_permission_continuation(self, op: ToolPermissionOp) -> None:
         if self._closed:
@@ -1958,6 +2019,11 @@ class SessionActor:
                     answers=op.answers,
                     _intent_lease_id=intent_lease_id,
                     _sequence_start=turn_seq,
+                    _resolution_already_published=(
+                        await self._has_persisted_tool_permission_resolution(
+                            op.call_id
+                        )
+                    ),
                 )
                 try:
                     async for event in stream:
@@ -2205,12 +2271,44 @@ class SessionActor:
                     events=events,
                 )
                 await self._deliver_records(records)
-            except BaseException:
+            except BaseException as exc:
                 # Raw rollout append and canonical projection are idempotent.
                 # Keep the batch until both durable layers are complete; no
                 # subscriber observes a partially projected transcript.
                 self._pending = [*events, *self._pending]
+                self._reject_tool_permission_publication_waiters(events, exc)
                 raise
+
+    def _reject_tool_permission_publication_waiters(
+        self,
+        events: list[RuntimeStreamEvent],
+        cause: BaseException,
+    ) -> None:
+        for event in events:
+            if not isinstance(event, ToolPermissionResolvedEvent):
+                continue
+            waiters = self._tool_permission_resolution_waiters.pop(
+                event.call_id,
+                set(),
+            )
+            for waiter in waiters:
+                if waiter.done():
+                    continue
+                waiter.set_exception(
+                    ChatTurnControlError(
+                        "TOOL_PERMISSION_RESOLUTION_PUBLICATION_FAILED",
+                        "tool permission resolution could not be published",
+                        data={"callId": event.call_id},
+                    )
+                )
+        if any(
+            isinstance(event, ToolPermissionResolvedEvent) for event in events
+        ):
+            logger.warning(
+                "session_actor_permission_publication_failed",
+                session_id=self.session_id,
+                error=str(cause),
+            )
 
     async def _stop_realtime_flush_and_wait(self) -> None:
         """Cancel and join the timer before another caller owns its batch."""
@@ -2270,6 +2368,15 @@ class SessionActor:
                         record.run_id,
                         "agent_message_broadcast",
                     )
+            if record.event.get("event") == "tool_permission_resolved":
+                call_id = record.event.get("call_id")
+                if isinstance(call_id, str):
+                    for waiter in self._tool_permission_resolution_waiters.pop(
+                        call_id,
+                        set(),
+                    ):
+                        if not waiter.done():
+                            waiter.set_result(None)
 
     def _broadcast(self, message: dict[str, Any]) -> None:
         for subscriber in tuple(self._subscribers):

@@ -28,6 +28,7 @@ from vestry.runtime.transcript_items import (
     response_item_from_function_call,
     response_item_from_function_call_output,
     response_item_from_message,
+    response_item_from_web_search_call,
 )
 
 
@@ -690,6 +691,47 @@ def _committed_tool_run(
     )
 
 
+def _committed_web_search_run(
+    run_id: str,
+    *,
+    user: str,
+    answer: str,
+) -> tuple[SimpleNamespace, ...]:
+    items = (
+        response_item_from_message(role="user", content=user, run_id=run_id),
+        response_item_from_web_search_call(
+            item_id="web-search-1",
+            status="completed",
+            action={
+                "type": "search",
+                "query": "Hong Kong market outlook",
+                "sources": [{"url": "https://example.com/market"}],
+            },
+            run_id=run_id,
+            response_id="response-web-search",
+            output_index=0,
+            provider_turn=0,
+        ),
+        response_item_from_message(
+            role="assistant",
+            content=answer,
+            run_id=run_id,
+            phase="final_answer",
+        ),
+    )
+    return (
+        *(
+            _rec(
+                run_id,
+                ITEM_KIND_RESPONSE_ITEM,
+                item.model_dump(mode="json", exclude_none=True),
+            )
+            for item in items
+        ),
+        _completed(run_id, answer),
+    )
+
+
 def test_old_completed_tool_rollout_projects_to_user_final_envelope() -> None:
     store = CanonicalChatTranscriptStore(
         records=(
@@ -775,7 +817,7 @@ def test_explicit_active_intent_keeps_older_typed_tool_rollout() -> None:
             *_committed("latest", "暂缓", "已暂缓。"),
         ),
         replay_policy=TranscriptReplayPolicy(
-            full_tool_run_ids=frozenset({"active-intent"})
+            full_rollout_run_ids=frozenset({"active-intent"})
         ),
     )
 
@@ -785,6 +827,55 @@ def test_explicit_active_intent_keeps_older_typed_tool_rollout() -> None:
         for item in history
         if item.get("call_id") == "call-active-intent"
     ] == ["function_call", "function_call_output"]
+
+
+def test_latest_web_search_rollout_replays_only_for_capable_provider() -> None:
+    store = CanonicalChatTranscriptStore(
+        records=_committed_web_search_run(
+            "latest-web-search",
+            user="查最近市场",
+            answer="市场资料已汇总。",
+        )
+    )
+
+    history = store.history_messages()
+    assert [item["type"] for item in history] == [
+        "message",
+        "web_search_call",
+        "message",
+    ]
+
+    excluded = ContextAssembler(
+        system_prompt="SYS",
+        query="继续",
+        transcript_store=store,
+    ).assemble()
+    assert all(
+        item.get("type") != "web_search_call" for item in excluded.provider_input()
+    )
+
+    included = ContextAssembler(
+        system_prompt="SYS",
+        query="继续",
+        transcript_store=store,
+        include_web_search_calls=True,
+    ).assemble()
+    search_item = next(
+        item
+        for item in included.provider_input()
+        if item.get("type") == "web_search_call"
+    )
+    assert search_item == {
+        "type": "web_search_call",
+        "id": "web-search-1",
+        "status": "completed",
+        "action": {
+            "type": "search",
+            "query": "Hong Kong market outlook",
+            "sources": [{"url": "https://example.com/market"}],
+        },
+    }
+    assert included.budget.component("native_web_search") is not None
 
 
 def test_chat_run_events_store_dedups_when_completion_precedes_start():

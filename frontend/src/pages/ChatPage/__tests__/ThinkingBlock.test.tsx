@@ -746,6 +746,8 @@ describe('ThinkingBlock', () => {
   })
 
   it('automatically collapses an expanded work block when it becomes complete', () => {
+    const beginLayoutChange = vi.fn()
+    const finishLayoutChange = vi.fn()
     const activity = {
       type: 'log' as const,
       agent: 'orchestrator',
@@ -755,18 +757,26 @@ describe('ThinkingBlock', () => {
       metadata: {},
     }
     const { rerender } = render(
-      <ThinkingBlock steps={[activity]} startTime={0} isComplete={false} />
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <ThinkingBlock steps={[activity]} startTime={0} isComplete={false} />
+      </ChatScrollLayoutProvider>
     )
 
     expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
 
-    rerender(<ThinkingBlock steps={[activity]} startTime={0} isComplete />)
+    rerender(
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <ThinkingBlock steps={[activity]} startTime={0} isComplete />
+      </ChatScrollLayoutProvider>
+    )
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Worked for 1s/ })).toHaveAttribute(
       'aria-expanded',
       'false'
     )
+    expect(beginLayoutChange).toHaveBeenCalledTimes(1)
+    expect(finishLayoutChange).toHaveBeenCalledTimes(1)
   })
 
   it('formats completed work duration as integer hours, minutes, and seconds', () => {

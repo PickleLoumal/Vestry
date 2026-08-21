@@ -83,7 +83,6 @@ class _FakeProviderClient:
                 response_id="resp-summary",
                 usage={"input_tokens": 10, "output_tokens": 10},
                 usage_reported=True,
-                sources=[],
             )
 
         return _stream()
@@ -160,6 +159,13 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
             yield RuntimeCompleted(
                 response_id="resp-compact",
                 usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+                final_response_identity={
+                    "response_id": "resp-compact",
+                    "item_id": "msg-compact-final",
+                    "output_index": 0,
+                    "provider_turn": 0,
+                    "phase": "final_answer",
+                },
             )
 
     class _FakeEventStore:

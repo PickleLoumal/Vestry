@@ -8,8 +8,10 @@ from collections.abc import Awaitable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
-from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
-from vestry.infrastructure.clients.responses_types import ResponseTextDelta
+from vestry.infrastructure.clients.response_turn_adapter import (
+    extract_response_delta_text,
+    extract_response_text,
+)
 from vestry.logging import get_logger
 
 logger = get_logger(__name__)
@@ -193,8 +195,9 @@ class ProviderSessionTitleGenerator:
             )
             chunks: list[str] = []
             async for event in response_stream:
-                if isinstance(event, ResponseTextDelta):
-                    chunks.append(event.text)
+                text = extract_response_delta_text(event)
+                if text is not None:
+                    chunks.append(text)
             return "".join(chunks)
 
         response = await client.create(

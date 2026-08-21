@@ -447,6 +447,39 @@ describe('ChatStreamProvider (event-sourced store)', () => {
     vi.unstubAllGlobals()
   })
 
+  it('sends plugin mentions with their canonical plugin URI', async () => {
+    const { result } = renderHook(() => useChatStream(), { wrapper })
+
+    act(() => {
+      result.current.connect('session-1')
+    })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    const client = wsMocks.FakeChatWsClient.latest
+
+    await act(async () => {
+      client?.replayComplete(0)
+      await result.current.submitTurn('session-1', {
+        clientUserMessageId: 'plugin-turn',
+        query: 'Plan with @Goal',
+        mentions: [{ type: 'plugin', id: 'goal', label_snapshot: 'Goal' }],
+        model: 'glm-5.2',
+        effort: 'high',
+      })
+    })
+
+    expect(client?.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'turn/start',
+        params: expect.objectContaining({
+          input: [
+            { type: 'text', text: 'Plan with @Goal' },
+            { type: 'mention', name: 'Goal', path: 'plugin://goal' },
+          ],
+        }),
+      })
+    )
+  })
+
   it('keeps multiple queued inputs and promotes one exact item to steer', async () => {
     const { result } = renderHook(() => useChatStream(), { wrapper })
     act(() => {
@@ -859,6 +892,228 @@ describe('ChatStreamProvider (event-sourced store)', () => {
       )
     ).toHaveLength(1)
     expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1)
+  })
+
+  it('broadcasts a protocol-failed run so owner and follower both reject its late terminal', async () => {
+    const owner = renderHook(() => useChatStream(), { wrapper })
+    act(() => owner.result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
+    const client = wsMocks.FakeChatWsClient.instances[0]
+    act(() => client?.replayComplete(0))
+
+    const follower = renderHook(() => useChatStream(), { wrapper })
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(follower.result.current.status).toBe('open'))
+
+    const started = {
+      type: 'turn/started',
+      threadId: 'session-1',
+      turn: {
+        id: 'protocol-failed-run',
+        items: [],
+        itemsView: 'notLoaded',
+        error: null,
+        status: 'inProgress',
+        startedAt: null,
+        completedAt: null,
+        durationMs: null,
+      },
+    }
+    act(() => client?.emitCanonical(started))
+    await waitFor(() =>
+      expect(follower.result.current.store.getSnapshot('session-1').activeRunId).toBe(
+        'protocol-failed-run'
+      )
+    )
+
+    act(() => {
+      client?.handlers.onProtocolViolation?.(
+        new Error('Invalid item/started contract'),
+        'protocol-failed-run',
+        2
+      )
+    })
+    await waitFor(() => {
+      expect(owner.result.current.store.getSnapshot('session-1').isProcessing).toBe(false)
+      expect(follower.result.current.store.getSnapshot('session-1').isProcessing).toBe(false)
+    })
+
+    act(() => {
+      client?.emitCanonical({
+        ...started,
+        type: 'turn/completed',
+        turn: {
+          ...started.turn,
+          status: 'completed',
+          completedAt: 2,
+          durationMs: 1_000,
+        },
+      })
+    })
+
+    for (const snapshot of [
+      owner.result.current.store.getSnapshot('session-1'),
+      follower.result.current.store.getSnapshot('session-1'),
+    ]) {
+      const failedRows = snapshot.messages.filter(
+        (message) =>
+          message.role === 'strategist' && message.content.includes('Protocol violation:')
+      )
+      expect(failedRows).toHaveLength(1)
+      expect(snapshot.messages.filter((message) => message.role === 'strategist')).toHaveLength(1)
+      expect(snapshot.activeRunId).toBeNull()
+      expect(snapshot.lastRunOutcome).toBe('failed')
+    }
+  })
+
+  it('hydrates a follower that connects after protocol failure and rejects the late terminal', async () => {
+    const owner = renderHook(() => useChatStream(), { wrapper })
+    act(() => owner.result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
+    const client = wsMocks.FakeChatWsClient.instances[0]
+    act(() => client?.replayComplete(0))
+
+    const started = {
+      type: 'turn/started',
+      threadId: 'session-1',
+      turn: {
+        id: 'protocol-failed-before-follower',
+        items: [],
+        itemsView: 'notLoaded',
+        error: null,
+        status: 'inProgress',
+        startedAt: null,
+        completedAt: null,
+        durationMs: null,
+      },
+    }
+    act(() => {
+      client?.emitCanonical(started, 1)
+      client?.handlers.onProtocolViolation?.(
+        new Error('Invalid item/started contract'),
+        'protocol-failed-before-follower',
+        2
+      )
+    })
+    await waitFor(() =>
+      expect(owner.result.current.store.getSnapshot('session-1').lastRunOutcome).toBe('failed')
+    )
+    expect(owner.result.current.store.exportReplica('session-1').frames).toContainEqual({
+      kind: 'protocol-failure',
+      runId: 'protocol-failed-before-follower',
+      message: 'Invalid item/started contract',
+      globalSeq: 2,
+    })
+
+    const follower = renderHook(() => useChatStream(), { wrapper })
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(follower.result.current.status).toBe('open'))
+    await waitFor(() => {
+      const snapshot = follower.result.current.store.getSnapshot('session-1')
+      expect(snapshot.isProcessing).toBe(false)
+      expect(snapshot.activeRunId).toBeNull()
+      expect(snapshot.lastRunOutcome).toBe('failed')
+      expect(
+        snapshot.messages.filter(
+          (message) =>
+            message.role === 'strategist' && message.content.includes('Protocol violation:')
+        )
+      ).toHaveLength(1)
+    })
+
+    act(() => {
+      client?.emitCanonical(
+        {
+          ...started,
+          type: 'turn/completed',
+          turn: {
+            ...started.turn,
+            status: 'completed',
+            completedAt: 2,
+            durationMs: 1_000,
+          },
+        },
+        3
+      )
+    })
+
+    for (const snapshot of [
+      owner.result.current.store.getSnapshot('session-1'),
+      follower.result.current.store.getSnapshot('session-1'),
+    ]) {
+      expect(snapshot.activeRunId).toBeNull()
+      expect(snapshot.lastRunOutcome).toBe('failed')
+      expect(snapshot.messages.filter((message) => message.role === 'strategist')).toHaveLength(1)
+    }
+  })
+
+  it('projects canonical permission answers identically in the owner and follower', async () => {
+    const owner = renderHook(() => useChatStream(), { wrapper })
+    act(() => owner.result.current.connect('session-1'))
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.instances).toHaveLength(1))
+    const client = wsMocks.FakeChatWsClient.instances[0]
+    act(() => client?.replayComplete(0))
+
+    const follower = renderHook(() => useChatStream(), { wrapper })
+    act(() => follower.result.current.connect('session-1'))
+    await waitFor(() => expect(follower.result.current.status).toBe('open'))
+
+    act(() => {
+      client?.emitEnvelope(env(runStarted('permission-answer-run')))
+      client?.emitEnvelope(
+        env({
+          event: 'tool_permission_request',
+          run_id: 'permission-answer-run',
+          sequence: 1,
+          call_id: 'permission-answer-call',
+          tool_name: 'ask_user_question',
+          display: null,
+          arguments: {},
+          reason: 'More context is required.',
+          matched_rule: 'ask-user',
+        } as RuntimeStreamEvent)
+      )
+    })
+
+    await waitFor(() => {
+      for (const stream of [owner.result.current, follower.result.current]) {
+        const permission = stream.store
+          .getSnapshot('session-1')
+          .messages.flatMap((message) => message.toolPermissions ?? [])
+          .find((candidate) => candidate.callId === 'permission-answer-call')
+        expect(permission).toMatchObject({ status: 'pending' })
+      }
+    })
+
+    act(() => {
+      client?.emitEnvelope(
+        env({
+          event: 'tool_permission_resolved',
+          run_id: 'permission-answer-run',
+          sequence: 2,
+          call_id: 'permission-answer-call',
+          tool_name: 'ask_user_question',
+          display: null,
+          decision: 'allow',
+          reason: 'User answered.',
+          matched_rule: 'user-decision',
+          answers: { 'question-one': 'Checking' },
+        } as RuntimeStreamEvent)
+      )
+    })
+
+    await waitFor(() => {
+      for (const stream of [owner.result.current, follower.result.current]) {
+        const permission = stream.store
+          .getSnapshot('session-1')
+          .messages.flatMap((message) => message.toolPermissions ?? [])
+          .find((candidate) => candidate.callId === 'permission-answer-call')
+        expect(permission).toMatchObject({
+          status: 'allowed',
+          arguments: { answers: { 'question-one': 'Checking' } },
+        })
+      }
+    })
   })
 
   it('waits for actor binding before an immediate owner intent', async () => {

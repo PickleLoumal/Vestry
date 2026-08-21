@@ -125,19 +125,33 @@ def _completed_outcome(
     output: RunOutput | None = None,
 ) -> TurnOutcome:
     terminal_output = output or _output(request)
+    final_identity = {
+        "response_id": None,
+        "item_id": f"{request.run_id}:assistant",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
     emitter.emit(
         AnswerDocumentEvent,
         node="finalize",
         document=terminal_output.document,
         attribution=terminal_output.attribution,
+        final_response_identity=final_identity,
     )
-    emitter.emit(RunCompletedEvent, node="finalize", output=terminal_output)
+    emitter.emit(
+        RunCompletedEvent,
+        node="finalize",
+        output=terminal_output,
+        final_response_identity=final_identity,
+    )
     return TurnOutcome(
         request=request,
         provider=_resolved_provider(),
         status=TurnStatus.COMPLETED,
         events=emitter.events,
         output=terminal_output,
+        final_response_identity=final_identity,
     )
 
 
@@ -174,8 +188,10 @@ class _FakeLoop(VestryLoop):
         *,
         emitter: RunEventEmitter,
         emit_started: bool,
+        pending_input_source=None,
     ) -> TurnOutcome:
         assert emit_started is False
+        assert pending_input_source is None
         self.requests.append(request)
         return self._build_outcome(request, emitter)
 
@@ -355,7 +371,9 @@ async def test_turn_coordinator_preserves_request_metadata() -> None:
     assert metadata["session_id"] == "sess-context"
     assert metadata["actor"] == "dev-token"
     assert metadata["native_web_search_enabled"] is True
-    assert thaw_json_value(metadata["mentions"]) == mentions
+    assert thaw_json_value(metadata["mentions"]) == [
+        {**mentions[0], "is_system": False}
+    ]
     assert thaw_json_value(metadata["mentioned_account_ids"]) == [
         "11111111-1111-4111-8111-111111111111"
     ]
@@ -446,7 +464,10 @@ def test_agents_analyze_and_edit_sse_routes_are_removed() -> None:
     assert edit.status_code == 404
 
 
-def test_agents_provider_endpoint_uses_provider_model_semantics() -> None:
+def test_agents_provider_endpoint_uses_provider_model_semantics(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(agents.settings, "deepseek_model", "deepseek-runtime-default")
     client = TestClient(_agents_app())
 
     response = client.post(
@@ -454,7 +475,7 @@ def test_agents_provider_endpoint_uses_provider_model_semantics() -> None:
         json={"provider": "gemini", "provider_model": "gemini-2.5-pro"},
         headers={"Authorization": "Bearer dev-token"},
     )
-    unsupported = client.post(
+    deepseek_default = client.post(
         "/agents/provider",
         json={"provider": "deepseek"},
         headers={"Authorization": "Bearer dev-token"},
@@ -466,7 +487,12 @@ def test_agents_provider_endpoint_uses_provider_model_semantics() -> None:
         "provider_model": "gemini-2.5-pro",
         "status": "ok",
     }
-    assert unsupported.status_code == 422
+    assert deepseek_default.status_code == 200
+    assert deepseek_default.json() == {
+        "provider": "deepseek",
+        "provider_model": "deepseek-runtime-default",
+        "status": "ok",
+    }
 
 
 def test_agents_provider_endpoint_defaults_to_xai(

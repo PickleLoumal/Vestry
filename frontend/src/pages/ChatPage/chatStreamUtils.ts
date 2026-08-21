@@ -149,7 +149,7 @@ export const toolPermissionFromRuntimeResolved = (
 ): ToolPermissionState => ({
   callId: event.call_id,
   toolName: event.tool_name,
-  arguments: {},
+  arguments: event.answers === null ? {} : { answers: event.answers },
   decision: event.decision,
   status:
     event.decision === 'ask'
@@ -649,6 +649,10 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
         : null
 
     Object.assign(candidate, {
+      answerItemId: nextAnswer ? strategistMessage.answerItemId : candidate.answerItemId,
+      answerRevealOrigin: nextAnswer
+        ? strategistMessage.answerRevealOrigin
+        : candidate.answerRevealOrigin,
       content: nextAnswer?.document.plain_text ?? candidate.content,
       document: nextAnswer?.document ?? candidate.document,
       attribution: nextAnswer?.attribution ?? candidate.attribution,
@@ -706,7 +710,6 @@ export const appendThinkingSteps = (
 export const runTimelineItemKey = (item: RunTimelineItem): string => {
   switch (item.kind) {
     case 'commentary':
-    case 'final_answer':
       return `assistant:${item.itemId}`
     case 'tool':
     case 'ask_question':
@@ -817,7 +820,12 @@ export const mergeRunTimelineItems = (
       }
       continue
     }
-    if (index < 0 && nextItem.kind === 'work_activity' && nextItem.status === 'completed') {
+    if (
+      index < 0 &&
+      nextItem.kind === 'work_activity' &&
+      nextItem.activityKey !== 'web_search' &&
+      nextItem.status === 'completed'
+    ) {
       for (let candidate = merged.length - 1; candidate >= 0; candidate -= 1) {
         const item = merged[candidate]
         if (
@@ -1148,6 +1156,8 @@ export const buildChatHistoryFromHistory = (
       id: msgId + 1,
       role: succeeded ? 'strategist' : 'system',
       content,
+      answerItemId: attributedAnswer ? `${item.id}:persisted-answer` : undefined,
+      answerRevealOrigin: attributedAnswer ? 'immediate' : undefined,
       interactionId: item.id,
       artifacts,
       proposalGroups,

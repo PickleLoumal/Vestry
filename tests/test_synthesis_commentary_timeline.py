@@ -9,6 +9,16 @@ from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_pool import ToolRegistry, compile_tool_execution_snapshot
 
 
+def _final_identity(response_id: str) -> dict[str, object]:
+    return {
+        "response_id": response_id,
+        "item_id": f"{response_id}:message",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+
+
 async def _unused_handler(_arguments):
     raise AssertionError("timeline fixture must not execute tools")
 
@@ -92,6 +102,7 @@ async def test_agent_turn_ignores_legacy_revision_state_and_runs_one_normal_loop
             yield RuntimeCompleted(
                 response_id="resp-revision",
                 usage={"input_tokens": 3, "output_tokens": 2},
+                final_response_identity=_final_identity("resp-revision"),
             )
 
     monkeypatch.setattr(
@@ -161,7 +172,11 @@ async def test_agent_turn_projects_runtime_work_update_as_distinct_public_event(
                 related_call_ids=("call-1",),
             )
             yield RuntimeTextDelta(text="Done.")
-            yield RuntimeCompleted(response_id="resp-final", usage={})
+            yield RuntimeCompleted(
+                response_id="resp-final",
+                usage={},
+                final_response_identity=_final_identity("resp-final"),
+            )
 
     monkeypatch.setattr(
         "vestry.runtime.loop.execution.ModelToolLoop",
@@ -304,6 +319,7 @@ async def test_agent_turn_emits_commentary_between_tools_but_buffers_only_final_
             yield RuntimeCompleted(
                 response_id="resp-final",
                 usage={"input_tokens": 1, "output_tokens": 2},
+                final_response_identity=_final_identity("resp-final"),
             )
 
     monkeypatch.setattr(

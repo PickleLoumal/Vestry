@@ -77,19 +77,33 @@ class _RouteLoop:
             attribution=answer.attribution,
             duration_ms=1,
         )
+        final_identity = {
+            "response_id": None,
+            "item_id": f"{request.run_id}:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        }
         emitter.emit(
             AnswerDocumentEvent,
             node="finalize",
             document=answer.document,
             attribution=answer.attribution,
+            final_response_identity=final_identity,
         )
-        emitter.emit(RunCompletedEvent, node="finalize", output=output)
+        emitter.emit(
+            RunCompletedEvent,
+            node="finalize",
+            output=output,
+            final_response_identity=final_identity,
+        )
         return TurnOutcome(
             request=request,
             provider=None,
             status=TurnStatus.COMPLETED,
             events=emitter.events,
             output=output,
+            final_response_identity=final_identity,
         )
 
     def has_shadow_evaluation(self, _outcome) -> bool:

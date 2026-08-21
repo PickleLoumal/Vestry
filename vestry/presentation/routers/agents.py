@@ -17,7 +17,7 @@ import json
 import time
 import uuid
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
@@ -769,43 +769,62 @@ def _validate_codex_user_input_limit(items: list[Any]) -> None:
     )
 
 
-async def _resolve_account_mentions(
+async def _resolve_chat_mentions(
     items: list[Any],
     *,
     actor: str,
 ) -> tuple[dict[str, Any], ...]:
-    requested_ids: list[str] = []
+    from vestry.runtime.plugin_mentions import get_plugin_mention
+
+    requested: list[tuple[Literal["account", "plugin"], str]] = []
     for item in items:
         if getattr(item, "type", None) != "mention":
             continue
         path = getattr(item, "path", "")
-        if not isinstance(path, str) or not path.startswith("account://"):
+        if not isinstance(path, str):
             raise _WsRequestError(
                 code=-32602,
-                message="account mention path must use account://<id>",
+                message="mention path must use account://<id> or plugin://<id>",
             )
-        account_id = path.removeprefix("account://").strip()
-        if not account_id:
+        if path.startswith("account://"):
+            mention_type: Literal["account", "plugin"] = "account"
+            mention_id = path.removeprefix("account://").strip()
+        elif path.startswith("plugin://"):
+            mention_type = "plugin"
+            mention_id = path.removeprefix("plugin://").strip()
+        else:
             raise _WsRequestError(
                 code=-32602,
-                message="account mention path must include an account id",
+                message="mention path must use account://<id> or plugin://<id>",
             )
-        requested_ids.append(account_id)
-    if not requested_ids:
+        if not mention_id:
+            raise _WsRequestError(
+                code=-32602,
+                message="mention path must include an id",
+            )
+        requested.append((mention_type, mention_id))
+    if not requested:
         return ()
 
-    try:
-        with ledger_owner_scope(actor):
-            visible_accounts = await LedgerAccountRepository(
-                owner_user_id=actor
-            ).get_account_identities(requested_ids)
-    except (TypeError, ValueError) as exc:
-        raise _WsRequestError(
-            code=-32602,
-            message="account mention contains an invalid account id",
-        ) from exc
+    requested_account_ids = [
+        mention_id
+        for mention_type, mention_id in requested
+        if mention_type == "account"
+    ]
+    visible_accounts: list[dict[str, Any]] = []
+    if requested_account_ids:
+        try:
+            with ledger_owner_scope(actor):
+                visible_accounts = await LedgerAccountRepository(
+                    owner_user_id=actor
+                ).get_account_identities(requested_account_ids)
+        except (TypeError, ValueError) as exc:
+            raise _WsRequestError(
+                code=-32602,
+                message="account mention contains an invalid account id",
+            ) from exc
     accounts_by_id = {str(account["id"]): account for account in visible_accounts}
-    missing_ids = sorted(set(requested_ids).difference(accounts_by_id))
+    missing_ids = sorted(set(requested_account_ids).difference(accounts_by_id))
     if missing_ids:
         raise _WsRequestError(
             code=-32602,
@@ -813,23 +832,69 @@ async def _resolve_account_mentions(
             data={"accountIds": missing_ids},
         )
 
-    return tuple(
-        {
-            "type": "account",
-            "id": account_id,
-            "label_snapshot": str(accounts_by_id[account_id]["name"]),
-            "account_type": accounts_by_id[account_id].get("type"),
-            "currency_code": accounts_by_id[account_id].get("currency_code"),
-            "card_network": accounts_by_id[account_id].get("card_network"),
-            "card_last4": accounts_by_id[account_id].get("card_last4"),
-            "is_system": accounts_by_id[account_id].get("is_system") is True,
-            "system_purpose": accounts_by_id[account_id].get("system_purpose"),
-            "managed_by_goal_id": accounts_by_id[account_id].get(
-                "managed_by_goal_id"
-            ),
-        }
-        for account_id in requested_ids
-    )
+    resolved: list[dict[str, Any]] = []
+    for mention_type, mention_id in requested:
+        if mention_type == "plugin":
+            definition = get_plugin_mention(mention_id)
+            if definition is None:
+                raise _WsRequestError(
+                    code=-32602,
+                    message="plugin mention no longer resolves to an available plugin",
+                    data={"pluginIds": [mention_id]},
+                )
+            resolved.append(
+                {
+                    "type": "plugin",
+                    "id": definition.plugin_id,
+                    "label_snapshot": definition.label,
+                    "skill_name": definition.skill_name,
+                }
+            )
+            continue
+
+        account = accounts_by_id[mention_id]
+        resolved.append(
+            {
+                "type": "account",
+                "id": mention_id,
+                "label_snapshot": str(account["name"]),
+                "account_type": account.get("type"),
+                "currency_code": account.get("currency_code"),
+                "card_network": account.get("card_network"),
+                "card_last4": account.get("card_last4"),
+                "is_system": account.get("is_system") is True,
+                "system_purpose": account.get("system_purpose"),
+                "managed_by_goal_id": account.get("managed_by_goal_id"),
+            }
+        )
+    return tuple(resolved)
+
+
+def _canonical_chat_input_items(
+    items: list[Any],
+    mentions: tuple[dict[str, Any], ...],
+) -> tuple[dict[str, Any], ...]:
+    """Persist server-owned mention identity while preserving input order."""
+    canonical: list[dict[str, Any]] = []
+    mention_index = 0
+    for item in items:
+        dumped = item.model_dump(
+            mode="json",
+            by_alias=True,
+            exclude_none=True,
+        )
+        if dumped.get("type") == "mention":
+            mention = mentions[mention_index]
+            mention_index += 1
+            dumped = {
+                "type": "mention",
+                "name": mention["label_snapshot"],
+                "path": f"{mention['type']}://{mention['id']}",
+            }
+        canonical.append(dumped)
+    if mention_index != len(mentions):
+        raise AssertionError("resolved mention count does not match Chat input")
+    return tuple(canonical)
 
 
 def _enqueue_ws_request_error(subscriber, request, exc: Exception) -> None:
@@ -934,15 +999,8 @@ async def _execute_ws_request(
         params = request.params
         profile = resolve_chat_turn_model(params.model, params.effort)
         transport_metadata = dict(params.responsesapi_client_metadata or {})
-        mentions = await _resolve_account_mentions(params.input, actor=actor)
-        input_items = tuple(
-            item.model_dump(
-                mode="json",
-                by_alias=True,
-                exclude_none=True,
-            )
-            for item in params.input
-        )
+        mentions = await _resolve_chat_mentions(params.input, actor=actor)
+        input_items = _canonical_chat_input_items(params.input, mentions)
         query_parts = [item.text for item in params.input if item.type == "text"]
         query = "\n".join(query_parts)
         if not query:
@@ -988,6 +1046,10 @@ async def _execute_ws_request(
                 code=-32600,
                 message="input must not be empty",
             )
+        # A steer is still a user-authored Chat message. Resolve its mentions at
+        # the same server trust boundary as turn/start so a client cannot smuggle
+        # an unavailable plugin (or an account it cannot see) into the active run.
+        mentions = await _resolve_chat_mentions(params.input, actor=actor)
         submission = actor_handle.submit(
             TurnSteerOp(
                 kind="turn/steer",
@@ -995,14 +1057,7 @@ async def _execute_ws_request(
                 user_id=actor,
                 expected_turn_id=params.expected_turn_id,
                 client_user_message_id=params.client_user_message_id,
-                input_items=tuple(
-                    item.model_dump(
-                        mode="json",
-                        by_alias=True,
-                        exclude_none=True,
-                    )
-                    for item in params.input
-                ),
+                input_items=_canonical_chat_input_items(params.input, mentions),
             )
         )
         completed = await submission

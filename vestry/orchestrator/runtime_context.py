@@ -52,6 +52,9 @@ _PROVIDER_CV: ContextVar[str | None] = ContextVar(
 _PROVIDER_MODEL_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_provider_model", default=None
 )
+_MODEL_PROFILE_ID_CV: ContextVar[str | None] = ContextVar(
+    "vestry_runtime_model_profile_id", default=None
+)
 _CURRENT_ROUTE_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_current_route", default=None
 )
@@ -93,6 +96,11 @@ def get_runtime_provider_model() -> str | None:
     return _PROVIDER_MODEL_CV.get()
 
 
+def get_runtime_model_profile_id() -> str | None:
+    """Return the canonical model profile selected for the active turn."""
+    return _MODEL_PROFILE_ID_CV.get()
+
+
 def get_runtime_current_route() -> str | None:
     """Return the authenticated turn's current app route, if one was installed."""
 
@@ -110,6 +118,7 @@ def set_runtime_identity(
     automation_attempt_id: str | None = None,
     provider: str | None = None,
     provider_model: str | None = None,
+    model_profile_id: str | None = None,
     current_route: str | None = None,
 ) -> Iterator[None]:
     """Install identity for the duration of the ``with`` block.
@@ -131,11 +140,15 @@ def set_runtime_identity(
     )
     provider_token: Token[str | None] = _PROVIDER_CV.set(provider)
     provider_model_token: Token[str | None] = _PROVIDER_MODEL_CV.set(provider_model)
+    model_profile_id_token: Token[str | None] = _MODEL_PROFILE_ID_CV.set(
+        model_profile_id
+    )
     current_route_token: Token[str | None] = _CURRENT_ROUTE_CV.set(current_route)
     try:
         yield
     finally:
         _CURRENT_ROUTE_CV.reset(current_route_token)
+        _MODEL_PROFILE_ID_CV.reset(model_profile_id_token)
         _PROVIDER_MODEL_CV.reset(provider_model_token)
         _PROVIDER_CV.reset(provider_token)
         _SESSION_ID_CV.reset(session_token)
@@ -151,6 +164,7 @@ __all__ = [
     "get_runtime_automation_id",
     "get_runtime_automation_run_id",
     "get_runtime_current_route",
+    "get_runtime_model_profile_id",
     "get_runtime_provider",
     "get_runtime_provider_model",
     "get_runtime_run_id",

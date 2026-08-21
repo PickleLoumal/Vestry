@@ -15,6 +15,7 @@ from vestry.runtime.transcript_items import (
     ModelFunctionCallItem,
     ModelFunctionCallOutputItem,
     ModelResponseItem,
+    ModelWebSearchCallItem,
     contextual_user_message,
     is_contextual_user_message,
     model_visible_answer_text,
@@ -22,6 +23,7 @@ from vestry.runtime.transcript_items import (
     response_item_from_function_call,
     response_item_from_function_call_output,
     response_item_from_message,
+    response_item_from_web_search_call,
 )
 
 
@@ -187,6 +189,37 @@ def test_typed_response_items_preserve_phase_call_identity_and_provider_order() 
             "output": '{"matched":true}',
         },
     ]
+
+
+def test_web_search_call_round_trips_lossless_provider_input() -> None:
+    item = response_item_from_web_search_call(
+        item_id="ws-1",
+        status="completed",
+        action={
+            "type": "search",
+            "query": "Hong Kong market outlook",
+            "sources": [{"url": "https://example.com/market", "title": "Market"}],
+        },
+        run_id="run-1",
+        response_id="resp-1",
+        output_index=2,
+        provider_turn=0,
+    )
+
+    assert isinstance(item, ModelWebSearchCallItem)
+    assert provider_input_from_response_items([item]) == [
+        {
+            "type": "web_search_call",
+            "id": "ws-1",
+            "status": "completed",
+            "action": {
+                "type": "search",
+                "query": "Hong Kong market outlook",
+                "sources": [{"url": "https://example.com/market", "title": "Market"}],
+            },
+        }
+    ]
+    assert ModelWebSearchCallItem.model_validate(item.model_dump(mode="json")) == item
 
 
 def test_context_checkpoint_round_trips_replacement_history() -> None:

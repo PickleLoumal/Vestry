@@ -522,6 +522,14 @@ def _tool_permissions_from_events(
                 "reason": event.reason,
                 "matched_rule": event.matched_rule,
             }
+            if event.answers is not None:
+                snapshot["arguments"] = {
+                    **dict(snapshot["arguments"]),
+                    "answers": {
+                        str(key): str(value)
+                        for key, value in event.answers.items()
+                    },
+                }
         elif isinstance(event, ToolResultEvent):
             if (
                 _runtime_event_interaction_kind(event) != "question"
@@ -1085,6 +1093,7 @@ class TurnCoordinator:
         answers: dict[str, str] | None = None,
         _intent_lease_id: str,
         _sequence_start: int = 0,
+        _resolution_already_published: bool = False,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if not _intent_lease_id.strip():
             raise ValueError("Detached tool continuation requires an intent lease")
@@ -1108,6 +1117,7 @@ class TurnCoordinator:
                 provider_credentials=provider_credentials,
                 _intent_lease_id=_intent_lease_id,
                 _sequence_start=_sequence_start,
+                _resolution_already_published=_resolution_already_published,
             ):
                 yield event
 
@@ -1124,6 +1134,7 @@ class TurnCoordinator:
         provider_credentials: dict[str, str],
         _intent_lease_id: str,
         _sequence_start: int,
+        _resolution_already_published: bool,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
         if self._tool_permission_store is None:
             raise RuntimeError("Tool permission resolution is not configured")
@@ -1248,27 +1259,29 @@ class TurnCoordinator:
         resolved_reason = (
             "User approved the action." if approved else "User denied the action."
         )
-        resolved_event = emitter.emit(
-            ToolPermissionResolvedEvent,
-            node="tool_permission",
-            call_id=pending.call_id,
-            tool_name=pending.effective_tool_name,
-            item_id=pending.item_id,
-            output_index=pending.output_index,
-            provider_turn=pending.provider_turn,
-            decision=decision,
-            reason=resolved_reason,
-            matched_rule="user-decision",
-            display=build_tool_permission_resolved_display(
-                tool_def,
+        if not _resolution_already_published:
+            resolved_event = emitter.emit(
+                ToolPermissionResolvedEvent,
+                node="tool_permission",
+                call_id=pending.call_id,
                 tool_name=pending.effective_tool_name,
+                item_id=pending.item_id,
+                output_index=pending.output_index,
+                provider_turn=pending.provider_turn,
                 decision=decision,
+                answers=answers,
                 reason=resolved_reason,
-            ),
-        )
-        queued_resolved = await emitter.queue.get()
-        assert queued_resolved is resolved_event
-        yield resolved_event
+                matched_rule="user-decision",
+                display=build_tool_permission_resolved_display(
+                    tool_def,
+                    tool_name=pending.effective_tool_name,
+                    decision=decision,
+                    reason=resolved_reason,
+                ),
+            )
+            queued_resolved = await emitter.queue.get()
+            assert queued_resolved is resolved_event
+            yield resolved_event
         loop_state = pending.loop_state
         replacement_pending: PendingToolPermission | None = None
         replacement_checkpointed = False

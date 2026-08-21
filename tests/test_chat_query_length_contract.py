@@ -248,6 +248,153 @@ async def test_turn_start_accepts_durable_automation_attempt_session_id() -> Non
     assert actor.submitted is True
 
 
+@pytest.mark.asyncio
+async def test_turn_start_resolves_plugin_mention_to_runtime_skill() -> None:
+    request = TurnStartRequestModel.model_validate(
+        {
+            "id": "plugin-mention",
+            "method": "turn/start",
+            "params": {
+                "threadId": THREAD_ID,
+                "input": [
+                    {
+                        "type": "mention",
+                        "name": "stale-client-label",
+                        "path": "plugin://budget",
+                    }
+                ],
+            },
+        }
+    )
+
+    class _Completed:
+        def __init__(self) -> None:
+            self.error = None
+            self.result: dict[str, object] = {}
+
+    class _Actor:
+        submitted_op = None
+
+        def submit(self, op):
+            self.submitted_op = op
+
+            async def complete() -> _Completed:
+                return _Completed()
+
+            return complete()
+
+    actor_handle = _Actor()
+    await _execute_ws_request(
+        actor_handle,
+        request,
+        actor="user-1",
+        thread_id=THREAD_ID,
+    )
+
+    assert actor_handle.submitted_op.query == "@Budget"
+    assert actor_handle.submitted_op.mentions == (
+        {
+            "type": "plugin",
+            "id": "budget",
+            "label_snapshot": "Budget",
+            "skill_name": "budget-reallocation",
+        },
+    )
+    assert actor_handle.submitted_op.input_items == (
+        {"type": "mention", "name": "Budget", "path": "plugin://budget"},
+    )
+
+
+@pytest.mark.asyncio
+async def test_turn_steer_persists_canonical_plugin_identity() -> None:
+    request = TurnSteerRequestModel.model_validate(
+        {
+            "id": "plugin-steer",
+            "method": "turn/steer",
+            "params": {
+                "threadId": THREAD_ID,
+                "expectedTurnId": "turn-1",
+                "input": [
+                    {"type": "text", "text": "Use this"},
+                    {
+                        "type": "mention",
+                        "name": "stale-client-label",
+                        "path": "plugin://goal",
+                    },
+                ],
+            },
+        }
+    )
+
+    class _Completed:
+        def __init__(self) -> None:
+            self.error = None
+            self.result: dict[str, object] = {}
+
+    class _Actor:
+        submitted_op = None
+
+        def submit(self, op):
+            self.submitted_op = op
+
+            async def complete() -> _Completed:
+                return _Completed()
+
+            return complete()
+
+    actor_handle = _Actor()
+    await _execute_ws_request(
+        actor_handle,
+        request,
+        actor="user-1",
+        thread_id=THREAD_ID,
+    )
+
+    assert actor_handle.submitted_op.input_items == (
+        {"type": "text", "text": "Use this", "textElements": []},
+        {"type": "mention", "name": "Goal", "path": "plugin://goal"},
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["turn/start", "turn/steer"])
+async def test_chat_rejects_unavailable_plugin_mentions(method: str) -> None:
+    params: dict[str, object] = {
+        "threadId": THREAD_ID,
+        "input": [
+            {
+                "type": "mention",
+                "name": "Missing",
+                "path": "plugin://missing",
+            }
+        ],
+    }
+    if method == "turn/steer":
+        params["expectedTurnId"] = "turn-1"
+    request = CLIENT_MESSAGE_ADAPTER.validate_python(
+        {
+            "id": "missing-plugin",
+            "method": method,
+            "params": params,
+        }
+    )
+
+    class _Actor:
+        def submit(self, _op):
+            raise AssertionError("invalid plugin must fail before actor submission")
+
+    with pytest.raises(_WsRequestError) as caught:
+        await _execute_ws_request(
+            _Actor(),
+            request,
+            actor="user-1",
+            thread_id=THREAD_ID,
+        )
+
+    assert caught.value.code == -32602
+    assert caught.value.data == {"pluginIds": ["missing"]}
+
+
 def test_ws_accepts_browser_first_agent_message_paint_observation() -> None:
     op = CLIENT_MESSAGE_ADAPTER.validate_python(
         {

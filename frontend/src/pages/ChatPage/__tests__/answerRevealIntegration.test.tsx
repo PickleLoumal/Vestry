@@ -1,0 +1,547 @@
+import type { AttributedAnswer, MaterializedToolEvidence } from '@/shared/api/attribution'
+import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, render } from '@testing-library/react'
+import { useSyncExternalStore } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { StructuredStrategistRow } from '../StructuredStrategistRow'
+import { ChatTranscriptStore } from '../chatTranscriptStore'
+
+const SESSION_ID = 'reveal-batch-session'
+const RUN_ID = 'reveal-batch-run'
+const ANSWER_ITEM_ID = 'reveal-batch-answer'
+const HASH = 'a'.repeat(64)
+
+const formattedAnswer = (): AttributedAnswer => ({
+  document: {
+    schema_version: 2,
+    document_id: 'formatted-document',
+    revision: 1,
+    visibility: 'user',
+    blocks: [
+      {
+        type: 'heading',
+        block_id: 'formatted-heading',
+        level: 2,
+        inlines: [
+          { type: 'text', node_id: 'formatted-heading-text', text: 'Cash runway', marks: [] },
+        ],
+      },
+      {
+        type: 'paragraph',
+        block_id: 'formatted-strong',
+        inlines: [
+          {
+            type: 'text',
+            node_id: 'formatted-strong-text',
+            text: 'Strong position',
+            marks: ['strong'],
+          },
+        ],
+      },
+      {
+        type: 'list',
+        block_id: 'formatted-list',
+        ordered: false,
+        start: null,
+        items: [
+          {
+            item_id: 'formatted-list-item',
+            blocks: [
+              {
+                type: 'paragraph',
+                block_id: 'formatted-link-paragraph',
+                inlines: [
+                  {
+                    type: 'link',
+                    node_id: 'formatted-link',
+                    href: 'https://example.com/market',
+                    text: 'Market guide',
+                    title: null,
+                    marks: [],
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+      {
+        type: 'paragraph',
+        block_id: 'formatted-value-paragraph',
+        inlines: [
+          { type: 'text', node_id: 'formatted-value-prefix', text: 'Available ', marks: [] },
+          {
+            type: 'evidence_value',
+            node_id: 'formatted-value',
+            mention_id: 'formatted-mention',
+            evidence_id: 'formatted-evidence',
+            claim_id: 'formatted-claim',
+            edge_id: 'formatted-edge',
+            marks: [],
+          },
+        ],
+      },
+    ],
+    plain_text: 'Cash runway\nStrong position\nMarket guide\nAvailable HKD 40,000',
+    digest: HASH,
+  },
+  attribution: {
+    schema_version: 2,
+    graph_id: 'formatted-graph',
+    run_id: RUN_ID,
+    session_id: SESSION_ID,
+    document_id: 'formatted-document',
+    revision: 1,
+    sources: [
+      {
+        source_id: 'formatted-source',
+        source_kind: 'ledger',
+        title: 'Cash accounts',
+        source_revision: 'ledger:1',
+        captured_at: '2026-08-16T00:00:00Z',
+        uri: '/accounts',
+        content_hash: HASH,
+        metadata: {},
+      },
+    ],
+    evidence: [
+      {
+        evidence_id: 'formatted-evidence',
+        origin_run_id: RUN_ID,
+        origin_call_id: 'formatted-call',
+        tool_name: 'ledger_accounts_read',
+        source: 'ledger',
+        kind: 'fact',
+        label: 'Available cash',
+        display_value: 'HKD 40,000',
+        quantity: null,
+        literal: null,
+        source_revision: 'ledger:1',
+        locator: 'accounts.cash',
+        captured_at: '2026-08-16T00:00:00Z',
+        confidence: 1,
+        source_authority: 'current_run_live',
+        presentations: [],
+        fingerprint: HASH,
+        source_span_ids: ['formatted-evidence-span'],
+        metadata: {},
+      },
+    ],
+    evidence_spans: [
+      {
+        kind: 'structured',
+        span_id: 'formatted-evidence-span',
+        source_id: 'formatted-source',
+        source_revision: 'ledger:1',
+        locator: 'accounts.cash',
+        record_key: 'cash',
+        value_hash: HASH,
+      },
+    ],
+    claims: [
+      {
+        claim_id: 'formatted-claim',
+        ordinal: 0,
+        claim_text: 'Available HKD 40,000',
+        answer_span_id: 'formatted-answer-span',
+        claim_type: 'numeric',
+        verifiability: 'verifiable',
+        entity_scope: null,
+        temporal_scope: null,
+        polarity: 'positive',
+      },
+    ],
+    answer_spans: [
+      {
+        span_id: 'formatted-answer-span',
+        claim_id: 'formatted-claim',
+        start: {
+          block_id: 'formatted-value-paragraph',
+          container_id: 'formatted-value-paragraph',
+          leaf_id: 'formatted-value-prefix',
+          utf8_offset: 0,
+          affinity: 'before',
+        },
+        end: {
+          block_id: 'formatted-value-paragraph',
+          container_id: 'formatted-value-paragraph',
+          leaf_id: 'formatted-value',
+          utf8_offset: 10,
+          affinity: 'after',
+        },
+        quote: 'Available HKD 40,000',
+        quote_hash: HASH,
+      },
+    ],
+    sentence_spans: [],
+    citation_groups: [],
+    edges: [
+      {
+        edge_id: 'formatted-edge',
+        claim_id: 'formatted-claim',
+        relation: 'supports',
+        support_mode: 'direct',
+        bindings: [
+          {
+            evidence_id: 'formatted-evidence',
+            value_mention_ids: ['formatted-mention'],
+            evidence_span_ids: ['formatted-evidence-span'],
+            role: 'premise',
+            necessity: 'necessary',
+          },
+        ],
+        formula_id: null,
+        confidence: 1,
+        evaluator: 'deterministic',
+        explanation: null,
+      },
+    ],
+    assessments: [
+      {
+        assessment_id: 'formatted-assessment',
+        claim_id: 'formatted-claim',
+        status: 'verified_direct',
+        edge_ids: ['formatted-edge'],
+        confidence: 1,
+        reason_codes: [],
+        authoritative: true,
+      },
+    ],
+    formulas: [],
+    issues: [],
+    metrics: [],
+    graph_hash: HASH,
+  },
+})
+
+const completedTurn = {
+  type: 'turn/completed' as const,
+  threadId: SESSION_ID,
+  turn: {
+    id: RUN_ID,
+    items: [],
+    itemsView: 'notLoaded' as const,
+    error: null,
+    status: 'completed' as const,
+    startedAt: 1,
+    completedAt: 2,
+    durationMs: 1_000,
+  },
+}
+
+describe('live answer reveal integration', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it('paints a completed live answer in place after remount', async () => {
+    vi.useFakeTimers()
+    const store = new ChatTranscriptStore()
+    const answer = formattedAnswer()
+
+    store.ingestCanonical(
+      SESSION_ID,
+      {
+        type: 'turn/started',
+        threadId: SESSION_ID,
+        turn: { ...completedTurn.turn, status: 'inProgress', completedAt: null, durationMs: null },
+      },
+      1
+    )
+
+    const getSnapshot = () => store.getSnapshot(SESSION_ID)
+    const AnswerSurface = () => {
+      const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
+      const message = snapshot.messages.find((candidate) => candidate.role === 'strategist')
+      return message ? (
+        <StructuredStrategistRow msg={message} onToolPermissionDecision={vi.fn()} />
+      ) : null
+    }
+    const first = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AnswerSurface />
+      </QueryClientProvider>
+    )
+
+    act(() => {
+      store.ingestSidecarEnvelope(SESSION_ID, {
+        globalSeq: 2,
+        event: {
+          event: 'answer_document',
+          run_id: RUN_ID,
+          sequence: 1,
+          node: null,
+          document: answer.document,
+          attribution: answer.attribution,
+          final_response_identity: {
+            response_id: 'response-reveal-remount',
+            item_id: ANSWER_ITEM_ID,
+            output_index: 0,
+            provider_turn: 0,
+            phase: 'final_answer',
+          },
+        },
+      })
+      store.ingestCanonical(SESSION_ID, completedTurn, 3)
+    })
+    expect(store.getSnapshot(SESSION_ID).messages[0]).toMatchObject({
+      answerItemId: ANSWER_ITEM_ID,
+      answerRevealOrigin: 'immediate',
+      streamComplete: true,
+    })
+
+    first.unmount()
+    const remounted = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AnswerSurface />
+      </QueryClientProvider>
+    )
+    const article = remounted.container.querySelector(
+      `article[data-answer-item="${ANSWER_ITEM_ID}"]`
+    )
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article).toHaveTextContent('Cash runway')
+    expect(article).toHaveTextContent('Strong position')
+    expect(article).toHaveTextContent('HKD 40,000')
+  })
+
+  it('does not paint a whole canonical answer when answer_document and terminal batch together', async () => {
+    vi.useFakeTimers()
+    const store = new ChatTranscriptStore()
+    const answerText =
+      'The live canonical answer is intentionally long enough to prove that the first visual frame is cursor-driven rather than painted as one complete block.'
+    const answer = attributedAnswerFixture(answerText, {
+      runId: RUN_ID,
+      sessionId: SESSION_ID,
+    })
+
+    store.ingestCanonical(
+      SESSION_ID,
+      {
+        type: 'turn/started',
+        threadId: SESSION_ID,
+        turn: { ...completedTurn.turn, status: 'inProgress', completedAt: null, durationMs: null },
+      },
+      1
+    )
+
+    const getSnapshot = () => store.getSnapshot(SESSION_ID)
+    const AnswerSurface = () => {
+      const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
+      const message = snapshot.messages.find((candidate) => candidate.role === 'strategist')
+      return message ? (
+        <StructuredStrategistRow msg={message} onToolPermissionDecision={vi.fn()} />
+      ) : null
+    }
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AnswerSurface />
+      </QueryClientProvider>
+    )
+
+    act(() => {
+      store.ingestSidecarEnvelope(SESSION_ID, {
+        globalSeq: 2,
+        event: {
+          event: 'answer_document',
+          run_id: RUN_ID,
+          sequence: 1,
+          node: null,
+          document: answer.document,
+          attribution: answer.attribution,
+          final_response_identity: {
+            response_id: 'response-reveal-batch',
+            item_id: ANSWER_ITEM_ID,
+            output_index: 0,
+            provider_turn: 0,
+            phase: 'final_answer',
+          },
+        },
+      })
+      store.ingestCanonical(SESSION_ID, completedTurn, 3)
+    })
+
+    const article = container.querySelector('article[data-answer-item="reveal-batch-answer"]')
+    expect(store.getSnapshot(SESSION_ID).messages[0]).toMatchObject({
+      answerItemId: ANSWER_ITEM_ID,
+      answerRevealOrigin: 'immediate',
+      isLoading: false,
+      streamComplete: true,
+    })
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article).toHaveTextContent('')
+    expect(article).not.toHaveTextContent(answerText)
+
+    await act(async () => {
+      vi.advanceTimersByTime(16)
+    })
+    expect(article?.textContent?.length).toBeGreaterThan(0)
+    expect(article).not.toHaveTextContent(answerText)
+  })
+
+  it('keeps one visible surface through Markdown delta, plain completion, typed answer, and terminal', async () => {
+    vi.useFakeTimers()
+    const store = new ChatTranscriptStore()
+    const answer = formattedAnswer()
+    const markdown = [
+      '## Cash runway',
+      '',
+      '**Strong position**',
+      '',
+      '- [Market guide](https://example.com/market)',
+      '',
+      'Available [value:v1]',
+    ].join('\n')
+    const liveEvidence: MaterializedToolEvidence = {
+      model_ref: 'v1',
+      handle: {
+        alias: `e_${'c'.repeat(20)}`,
+        evidence_id: 'formatted-evidence',
+        display_value: 'HKD 40,000',
+      },
+      item: answer.attribution.evidence[0],
+    }
+
+    store.ingestCanonical(
+      SESSION_ID,
+      {
+        type: 'turn/started',
+        threadId: SESSION_ID,
+        turn: { ...completedTurn.turn, status: 'inProgress', completedAt: null, durationMs: null },
+      },
+      1
+    )
+    store.ingestCanonical(
+      SESSION_ID,
+      {
+        type: 'item/started',
+        threadId: SESSION_ID,
+        turnId: RUN_ID,
+        startedAtMs: 1,
+        item: {
+          type: 'agentMessage',
+          id: ANSWER_ITEM_ID,
+          text: '',
+          phase: 'final_answer',
+        },
+      },
+      2
+    )
+    store.ingestSidecarEnvelope(SESSION_ID, {
+      globalSeq: 3,
+      event: {
+        event: 'tool_result',
+        run_id: RUN_ID,
+        sequence: 1,
+        node: null,
+        call_id: 'formatted-call',
+        tool_name: 'ledger_accounts_read',
+        item_id: null,
+        output_index: 0,
+        provider_turn: 0,
+        status: 'success',
+        outcome: null,
+        summary: null,
+        output: { evidence: [liveEvidence] },
+        artifacts: [],
+        duration_ms: 1,
+        display: null,
+        execution_group: null,
+      },
+    })
+
+    const getSnapshot = () => store.getSnapshot(SESSION_ID)
+    const AnswerSurface = () => {
+      const snapshot = useSyncExternalStore(store.subscribe, getSnapshot, getSnapshot)
+      const message = snapshot.messages.find((candidate) => candidate.role === 'strategist')
+      return message ? (
+        <StructuredStrategistRow msg={message} onToolPermissionDecision={vi.fn()} />
+      ) : null
+    }
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AnswerSurface />
+      </QueryClientProvider>
+    )
+
+    act(() => {
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'item/agentMessage/delta',
+          threadId: SESSION_ID,
+          turnId: RUN_ID,
+          itemId: ANSWER_ITEM_ID,
+          delta: markdown,
+        },
+        4
+      )
+    })
+    for (let frame = 0; frame < 8; frame += 1) {
+      await act(async () => vi.advanceTimersByTime(16))
+    }
+    const article = container.querySelector('article')
+    const paragraph = container.querySelector(
+      `[data-answer-structural-path="${ANSWER_ITEM_ID}.block.1"]`
+    )
+    const visibleAfterDelta = article?.textContent ?? ''
+    expect(visibleAfterDelta.length).toBeGreaterThan(0)
+    expect(article).toHaveAttribute('data-answer-source', 'preview')
+
+    act(() => {
+      store.ingestCanonical(
+        SESSION_ID,
+        {
+          type: 'item/completed',
+          threadId: SESSION_ID,
+          turnId: RUN_ID,
+          completedAtMs: 2,
+          item: {
+            type: 'agentMessage',
+            id: ANSWER_ITEM_ID,
+            text: answer.document.plain_text,
+            phase: 'final_answer',
+          },
+        },
+        5
+      )
+    })
+    expect(store.getSnapshot(SESSION_ID).messages[0]?.content).toBe(markdown)
+    expect(container.querySelector('article')).toBe(article)
+    expect(article?.textContent).toBe(visibleAfterDelta)
+
+    act(() => {
+      store.ingestSidecarEnvelope(SESSION_ID, {
+        globalSeq: 6,
+        event: {
+          event: 'answer_document',
+          run_id: RUN_ID,
+          sequence: 2,
+          node: null,
+          document: answer.document,
+          attribution: answer.attribution,
+          final_response_identity: {
+            response_id: 'formatted-response',
+            item_id: ANSWER_ITEM_ID,
+            output_index: 0,
+            provider_turn: 0,
+            phase: 'final_answer',
+          },
+        },
+      })
+    })
+    expect(container.querySelector('article')).toBe(article)
+    expect(
+      container.querySelector(`[data-answer-structural-path="${ANSWER_ITEM_ID}.block.1"]`)
+    ).toBe(paragraph)
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article?.textContent).toBe(visibleAfterDelta)
+
+    act(() => store.ingestCanonical(SESSION_ID, completedTurn, 7))
+    expect(container.querySelector('article')).toBe(article)
+    expect(article?.textContent).toBe(visibleAfterDelta)
+    expect(store.getSnapshot(SESSION_ID).messages[0]).toMatchObject({
+      isLoading: false,
+      streamComplete: true,
+    })
+  })
+})

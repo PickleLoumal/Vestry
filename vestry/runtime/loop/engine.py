@@ -353,6 +353,7 @@ class VestryLoop:
                     else ProviderAttemptSummary()
                 ),
             )
+            published_final_identity = agent.final_response_identity
             for artifact in artifacts:
                 emitter.emit(
                     ArtifactEvent,
@@ -364,11 +365,7 @@ class VestryLoop:
                 node="finalize",
                 document=verification.answer.document,
                 attribution=verification.answer.attribution,
-                final_response_identity=(
-                    thaw_json_object(agent.final_response_identity)
-                    if agent.final_response_identity is not None
-                    else None
-                ),
+                final_response_identity=published_final_identity,
             )
             emitter.emit(
                 RunCompletedEvent,
@@ -378,11 +375,7 @@ class VestryLoop:
                 rollout_response_items=tuple(
                     thaw_json_object(item) for item in agent.rollout_response_items
                 ),
-                final_response_identity=(
-                    thaw_json_object(agent.final_response_identity)
-                    if agent.final_response_identity is not None
-                    else None
-                ),
+                final_response_identity=published_final_identity,
             )
             outcome = TurnOutcome(
                 request=request,
@@ -391,6 +384,7 @@ class VestryLoop:
                 events=emitter.events,
                 output=output,
                 tool_runtime_state=agent.tool_runtime_state,
+                final_response_identity=published_final_identity,
             )
             return outcome
         except asyncio.CancelledError:

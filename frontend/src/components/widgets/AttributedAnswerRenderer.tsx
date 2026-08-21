@@ -21,7 +21,10 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { motion, useReducedMotion } from 'framer-motion'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
-import { type ReactNode, memo, useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, type ReactNode, memo, useEffect, useMemo, useRef, useState } from 'react'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
 
 import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
@@ -93,8 +96,28 @@ type RenderContext = {
   initialOpenEvidenceId?: string
 }
 
+export const pendingAnswerItemId = (messageId: number): string => `pending:${messageId}`
+
+export const isPendingAnswerItemId = (itemId: string): boolean => itemId.startsWith('pending:')
+
+export type AttributedAnswerSource =
+  | {
+      kind: 'preview'
+      itemId: string
+      revealOrigin: 'live' | 'immediate'
+      markdown: string
+      liveEvidence: MaterializedToolEvidence[]
+    }
+  | {
+      kind: 'canonical'
+      itemId: string
+      revealOrigin: 'live' | 'immediate'
+      document: AnswerDocument
+      attribution: AttributionGraphSnapshot
+    }
+
 export interface AttributedAnswerRendererProps {
-  answer: unknown
+  source: AttributedAnswerSource
   artifacts?: ArtifactPayload[]
   renderArtifactRef?: (artifact: ArtifactPayload) => ReactNode
   renderProposalRef?: (groupId: string) => ReactNode
@@ -104,7 +127,6 @@ export interface AttributedAnswerRendererProps {
   /** Opens the matching production evidence popover on first render, for embedded demos. */
   initialOpenEvidenceId?: string
   className?: string
-  renderRoot?: boolean
 }
 
 const confidenceLevel = (confidence: number): MatchConfidence => {
@@ -1395,58 +1417,56 @@ const VerifyingNumber = ({
       >
         {value}
       </span>
-      <span
-        aria-hidden={visiblePhase === 'idle' ? true : undefined}
-        aria-label={visiblePhase === 'idle' ? undefined : value}
-        className={cn(
-          'pointer-events-none col-start-1 row-start-1 inline-flex items-baseline whitespace-pre',
-          visiblePhase === 'idle' && 'invisible'
-        )}
-        data-verification-wave={visiblePhase}
-      >
-        {Array.from(value).map((character, index) => (
-          <motion.span
-            // Position is part of the visual sequence and is stable for this immutable value.
-            key={`${index}-${character}`}
-            aria-hidden="true"
-            className={cn(
-              'inline-block transition-[color,text-shadow] duration-500 ease-out',
-              isRunning
-                ? 'text-amber-600 [text-shadow:0_0_7px_rgb(245_158_11_/_0.42)]'
-                : 'text-inherit [text-shadow:none]'
-            )}
-            initial={false}
-            animate={
-              !isRunning
-                ? { opacity: 1, scale: 1, y: 0 }
-                : shouldReduceMotion
-                  ? { opacity: [0.62, 1, 0.62] }
-                  : {
-                      opacity: [0.46, 1, 0.58],
-                      scale: [1, 1.03, 1],
-                      y: [0, -2, 0],
+      {visiblePhase === 'idle' ? null : (
+        <span
+          aria-label={value}
+          className="pointer-events-none col-start-1 row-start-1 inline-flex items-baseline whitespace-pre"
+          data-verification-wave={visiblePhase}
+        >
+          {Array.from(value).map((character, index) => (
+            <motion.span
+              // Position is part of the visual sequence and is stable for this immutable value.
+              key={`${index}-${character}`}
+              aria-hidden="true"
+              className={cn(
+                'inline-block transition-[color,text-shadow] duration-500 ease-out',
+                isRunning
+                  ? 'text-amber-600 [text-shadow:0_0_7px_rgb(245_158_11_/_0.42)]'
+                  : 'text-inherit [text-shadow:none]'
+              )}
+              initial={false}
+              animate={
+                !isRunning
+                  ? { opacity: 1, scale: 1, y: 0 }
+                  : shouldReduceMotion
+                    ? { opacity: [0.62, 1, 0.62] }
+                    : {
+                        opacity: [0.46, 1, 0.58],
+                        scale: [1, 1.03, 1],
+                        y: [0, -2, 0],
+                      }
+              }
+              transition={
+                isRunning
+                  ? {
+                      delay: (index * POST_HOC_VERIFICATION_CHARACTER_STAGGER_MS) / 1000,
+                      duration: POST_HOC_VERIFICATION_WAVE_DURATION_MS / 1000,
+                      ease: [0.45, 0, 0.25, 1],
+                      repeat: POST_HOC_VERIFICATION_WAVE_CYCLES - 1,
+                      repeatDelay: POST_HOC_VERIFICATION_WAVE_REPEAT_DELAY_MS / 1000,
                     }
-            }
-            transition={
-              isRunning
-                ? {
-                    delay: (index * POST_HOC_VERIFICATION_CHARACTER_STAGGER_MS) / 1000,
-                    duration: POST_HOC_VERIFICATION_WAVE_DURATION_MS / 1000,
-                    ease: [0.45, 0, 0.25, 1],
-                    repeat: POST_HOC_VERIFICATION_WAVE_CYCLES - 1,
-                    repeatDelay: POST_HOC_VERIFICATION_WAVE_REPEAT_DELAY_MS / 1000,
-                  }
-                : {
-                    delay: index * 0.012,
-                    duration: 0.46,
-                    ease: [0.23, 1, 0.32, 1],
-                  }
-            }
-          >
-            {character === ' ' ? '\u00a0' : character}
-          </motion.span>
-        ))}
-      </span>
+                  : {
+                      delay: index * 0.012,
+                      duration: 0.46,
+                      ease: [0.23, 1, 0.32, 1],
+                    }
+              }
+            >
+              {character === ' ' ? '\u00a0' : character}
+            </motion.span>
+          ))}
+        </span>
+      )}
     </span>
   )
 }
@@ -1671,10 +1691,745 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
   )
 })
 
-const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => {
+type MarkdownNode = {
+  type: string
+  value?: string
+  depth?: number
+  ordered?: boolean | null
+  start?: number | null
+  lang?: string | null
+  url?: string
+  title?: string | null
+  alt?: string | null
+  children?: MarkdownNode[]
+}
+
+type PreviewBlock =
+  | { type: 'paragraph'; inlines: MarkdownNode[] }
+  | { type: 'heading'; level: 1 | 2 | 3 | 4; inlines: MarkdownNode[] }
+  | { type: 'code_block'; language: string | null; value: string }
+  | { type: 'thematic_break' }
+  | { type: 'blockquote'; blocks: PreviewBlock[] }
+  | {
+      type: 'list'
+      ordered: boolean
+      start: number | null
+      items: Array<{ blocks: PreviewBlock[] }>
+    }
+  | { type: 'table'; header: MarkdownNode[][]; rows: MarkdownNode[][][] }
+
+const markdownParser = unified().use(remarkParse).use(remarkGfm)
+
+const previewBlocksFromNodes = (nodes: MarkdownNode[]): PreviewBlock[] =>
+  nodes.flatMap((node): PreviewBlock[] => {
+    if (node.type === 'paragraph') {
+      return [{ type: 'paragraph', inlines: node.children ?? [] }]
+    }
+    if (node.type === 'heading') {
+      return [
+        {
+          type: 'heading',
+          level: Math.min(4, Math.max(1, node.depth ?? 1)) as 1 | 2 | 3 | 4,
+          inlines: node.children ?? [],
+        },
+      ]
+    }
+    if (node.type === 'code') {
+      return [{ type: 'code_block', language: node.lang ?? null, value: node.value ?? '' }]
+    }
+    if (node.type === 'thematicBreak') return [{ type: 'thematic_break' }]
+    if (node.type === 'blockquote') {
+      return [{ type: 'blockquote', blocks: previewBlocksFromNodes(node.children ?? []) }]
+    }
+    if (node.type === 'list') {
+      return [
+        {
+          type: 'list',
+          ordered: Boolean(node.ordered),
+          start: node.start ?? null,
+          items: (node.children ?? []).map((item) => ({
+            blocks: previewBlocksFromNodes(item.children ?? []),
+          })),
+        },
+      ]
+    }
+    if (node.type === 'table') {
+      const [header, ...rows] = (node.children ?? []).map((row) =>
+        (row.children ?? []).map((cell) => cell.children ?? [])
+      )
+      return [{ type: 'table', header: header ?? [], rows }]
+    }
+    return []
+  })
+
+/** Preview Markdown is a display AST, never a provisional AnswerDocument. */
+const previewBlocksFromMarkdown = (markdown: string): PreviewBlock[] => {
+  const root = markdownParser.parse(markdown) as unknown as MarkdownNode
+  return previewBlocksFromNodes(root.children ?? [])
+}
+
+const LIVE_EVIDENCE_MARKER = /\[(value|cite):([^\]\n]+)\]/gi
+
+const renderPreviewText = (
+  value: string,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
+  path: string
+): ReactNode => {
+  const content: ReactNode[] = []
+  let cursor = 0
+  let ordinal = 0
+  for (const match of value.matchAll(LIVE_EVIDENCE_MARKER)) {
+    const start = match.index ?? 0
+    if (start > cursor) {
+      content.push(
+        <Fragment key={`${path}.text.${ordinal}`}>{value.slice(cursor, start)}</Fragment>
+      )
+      ordinal += 1
+    }
+    const kind = match[1]?.toLowerCase()
+    const references = (match[2] ?? '').split(',').flatMap((reference) => {
+      const evidence = evidenceByReference.get(reference.trim())
+      return evidence ? [evidence] : []
+    })
+    content.push(
+      kind === 'value' || kind === 'cite' ? (
+        references.length > 0 ? (
+          <LiveEvidenceInline
+            key={`${path}.evidence.${ordinal}`}
+            kind={kind}
+            references={references}
+          />
+        ) : (
+          <Fragment key={`${path}.text.${ordinal}`}>{match[0]}</Fragment>
+        )
+      ) : (
+        <Fragment key={`${path}.text.${ordinal}`}>{match[0]}</Fragment>
+      )
+    )
+    ordinal += 1
+    cursor = start + match[0].length
+  }
+  if (cursor < value.length) {
+    content.push(<Fragment key={`${path}.text.${ordinal}`}>{value.slice(cursor)}</Fragment>)
+  }
+  return content
+}
+
+const renderPreviewInline = (
+  node: MarkdownNode,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
+  path: string
+): ReactNode => {
+  if (node.type === 'text') return renderPreviewText(node.value ?? '', evidenceByReference, path)
+  if (node.type === 'inlineCode') {
+    return (
+      <code key={path} className={answerPresentation.inlineCode}>
+        {node.value}
+      </code>
+    )
+  }
+  if (node.type === 'break') return <br key={path} />
+  if (node.type === 'image') return <Fragment key={path}>{node.alt ?? ''}</Fragment>
+
+  const children = (node.children ?? []).map((child, index) =>
+    renderPreviewInline(child, evidenceByReference, `${path}.inline.${index}`)
+  )
+  if (node.type === 'strong')
+    return (
+      <strong key={path} className="font-semibold text-zinc-950">
+        {children}
+      </strong>
+    )
+  if (node.type === 'emphasis') return <em key={path}>{children}</em>
+  if (node.type === 'delete') return <del key={path}>{children}</del>
+  if (node.type === 'link' && node.url && isSafeHref(node.url)) {
+    return (
+      <a
+        key={path}
+        href={node.url}
+        title={node.title ?? undefined}
+        target={node.url.startsWith('http') ? '_blank' : undefined}
+        rel={node.url.startsWith('http') ? 'noreferrer' : undefined}
+        className={answerPresentation.link}
+      >
+        {children}
+      </a>
+    )
+  }
+  return <Fragment key={path}>{children}</Fragment>
+}
+
+const PreviewInlineSequence = ({
+  inlines,
+  liveEvidence,
+  path,
+}: {
+  inlines: MarkdownNode[]
+  liveEvidence: MaterializedToolEvidence[]
+  path: string
+}) => {
+  const evidenceByReference = useMemo(
+    () => new Map(liveEvidence.map((entry) => [entry.model_ref, entry])),
+    [liveEvidence]
+  )
+  return (
+    <>
+      {inlines.map((inline, index) =>
+        renderPreviewInline(inline, evidenceByReference, `${path}.inline.${index}`)
+      )}
+    </>
+  )
+}
+
+type RevealState = {
+  itemId: string
+  target: string
+  revealedChars: number
+  animate: boolean
+}
+
+type RevealDescriptor = Pick<AttributedAnswerSource, 'itemId' | 'revealOrigin'> & {
+  target: string
+}
+
+type RevealBudget = { remaining: number }
+
+const previewEvidenceIndex = (evidence: MaterializedToolEvidence[]) =>
+  new Map(evidence.map((entry) => [entry.model_ref, entry] as const))
+
+const previewTextVisibleValue = (
+  value: string,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
+): string => {
+  let visible = ''
+  let cursor = 0
+  for (const match of value.matchAll(LIVE_EVIDENCE_MARKER)) {
+    const start = match.index ?? 0
+    visible += value.slice(cursor, start)
+    const kind = match[1]?.toLowerCase()
+    const references = (match[2] ?? '').split(',').flatMap((reference) => {
+      const evidence = evidenceByReference.get(reference.trim())
+      return evidence ? [evidence] : []
+    })
+    visible +=
+      references.length === 0
+        ? match[0]
+        : kind === 'value'
+          ? evidenceDisplayLabel(references[0].item)
+          : String(references.length)
+    cursor = start + match[0].length
+  }
+  return visible + value.slice(cursor)
+}
+
+const previewInlineVisibleText = (
+  node: MarkdownNode,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
+): string => {
+  if (node.type === 'text') {
+    return previewTextVisibleValue(node.value ?? '', evidenceByReference)
+  }
+  if (node.type === 'inlineCode') return node.value ?? ''
+  if (node.type === 'image') return node.alt ?? ''
+  if (node.type === 'break') return ''
+  return (node.children ?? [])
+    .map((child) => previewInlineVisibleText(child, evidenceByReference))
+    .join('')
+}
+
+const previewBlockVisibleText = (
+  block: PreviewBlock,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
+): string => {
+  if (block.type === 'paragraph' || block.type === 'heading') {
+    return block.inlines
+      .map((inline) => previewInlineVisibleText(inline, evidenceByReference))
+      .join('')
+  }
+  if (block.type === 'code_block') return block.value
+  if (block.type === 'blockquote') {
+    return block.blocks.map((child) => previewBlockVisibleText(child, evidenceByReference)).join('')
+  }
+  if (block.type === 'list') {
+    return block.items
+      .flatMap((item) => item.blocks)
+      .map((child) => previewBlockVisibleText(child, evidenceByReference))
+      .join('')
+  }
+  if (block.type === 'table') {
+    return [...block.header, ...block.rows.flat()]
+      .flat()
+      .map((inline) => previewInlineVisibleText(inline, evidenceByReference))
+      .join('')
+  }
+  return ''
+}
+
+const previewVisibleText = (
+  blocks: PreviewBlock[],
+  evidence: MaterializedToolEvidence[]
+): string => {
+  const evidenceByReference = previewEvidenceIndex(evidence)
+  return blocks.map((block) => previewBlockVisibleText(block, evidenceByReference)).join('')
+}
+
+const canonicalInlineVisibleText = (
+  inline: InlineNode,
+  evidenceById: ReadonlyMap<string, EvidenceItem>,
+  citationSizeById: ReadonlyMap<string, number>
+): string => {
+  if (inline.type === 'text' || inline.type === 'link') return inline.text
+  if (inline.type === 'inline_math') return inline.value
+  if (inline.type === 'soft_break') return ' '
+  if (inline.type === 'hard_break') return ''
+  if (inline.type === 'evidence_value') {
+    return evidenceById.get(inline.evidence_id)?.display_value ?? ''
+  }
+  return String(citationSizeById.get(inline.citation_group_id) ?? 0)
+}
+
+const canonicalBlockVisibleText = (
+  block: AnswerBlock,
+  evidenceById: ReadonlyMap<string, EvidenceItem>,
+  citationSizeById: ReadonlyMap<string, number>
+): string => {
+  if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'notice') {
+    return block.inlines
+      .map((inline) => canonicalInlineVisibleText(inline, evidenceById, citationSizeById))
+      .join('')
+  }
+  if (block.type === 'code_block' || block.type === 'math_block') return block.value
+  if (block.type === 'blockquote') {
+    return block.blocks
+      .map((child) => canonicalBlockVisibleText(child, evidenceById, citationSizeById))
+      .join('')
+  }
+  if (block.type === 'list') {
+    return block.items
+      .flatMap((item) => item.blocks)
+      .map((child) => canonicalBlockVisibleText(child, evidenceById, citationSizeById))
+      .join('')
+  }
+  if (block.type === 'table') {
+    return [...block.header, ...block.rows.flat()]
+      .flatMap((cell) => cell.inlines)
+      .map((inline) => canonicalInlineVisibleText(inline, evidenceById, citationSizeById))
+      .join('')
+  }
+  return ''
+}
+
+const canonicalCitationEvidenceIds = (
+  attribution: AttributionGraphSnapshot,
+  group: AttributionGraphSnapshot['citation_groups'][number]
+): string[] =>
+  Array.from(
+    new Set(
+      group.edge_ids.flatMap((edgeId) => {
+        const edge = attribution.edges.find((candidate) => candidate.edge_id === edgeId)
+        if (!edge) throw new ProtocolViolation(`Unknown citation edge "${edgeId}"`)
+        return edge.bindings.map((binding) => binding.evidence_id)
+      })
+    )
+  )
+
+const canonicalCitationEvidenceCount = (
+  attribution: AttributionGraphSnapshot,
+  group: AttributionGraphSnapshot['citation_groups'][number]
+): number => canonicalCitationEvidenceIds(attribution, group).length
+
+const canonicalCitationSizes = (attribution: AttributionGraphSnapshot) =>
+  new Map(
+    attribution.citation_groups.map(
+      (group) =>
+        [group.citation_group_id, canonicalCitationEvidenceCount(attribution, group)] as const
+    )
+  )
+
+const canonicalVisibleText = (
+  document: AnswerDocument,
+  attribution: AttributionGraphSnapshot
+): string => {
+  const evidenceById = new Map(
+    attribution.evidence.map((item) => [item.evidence_id, item] as const)
+  )
+  const citationSizeById = canonicalCitationSizes(attribution)
+  return document.blocks
+    .map((block) => canonicalBlockVisibleText(block, evidenceById, citationSizeById))
+    .join('')
+}
+
+const takeVisible = (value: string, budget: RevealBudget): string => {
+  if (budget.remaining <= 0 || value.length === 0) return ''
+  const taken = value.slice(0, budget.remaining)
+  budget.remaining -= taken.length
+  return taken
+}
+
+const clipPreviewText = (
+  value: string,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
+  budget: RevealBudget
+): string => {
+  let clipped = ''
+  let cursor = 0
+  for (const match of value.matchAll(LIVE_EVIDENCE_MARKER)) {
+    const start = match.index ?? 0
+    clipped += takeVisible(value.slice(cursor, start), budget)
+    if (budget.remaining <= 0) return clipped
+    const kind = match[1]?.toLowerCase()
+    const references = (match[2] ?? '').split(',').flatMap((reference) => {
+      const evidence = evidenceByReference.get(reference.trim())
+      return evidence ? [evidence] : []
+    })
+    const visible =
+      references.length === 0
+        ? match[0]
+        : kind === 'value'
+          ? evidenceDisplayLabel(references[0].item)
+          : String(references.length)
+    if (visible.length <= budget.remaining) {
+      clipped += match[0]
+      budget.remaining -= visible.length
+    } else {
+      clipped += takeVisible(visible, budget)
+      return clipped
+    }
+    cursor = start + match[0].length
+  }
+  return clipped + takeVisible(value.slice(cursor), budget)
+}
+
+const clipPreviewInline = (
+  node: MarkdownNode,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
+  budget: RevealBudget
+): MarkdownNode | null => {
+  if (node.type === 'text') {
+    const value = clipPreviewText(node.value ?? '', evidenceByReference, budget)
+    return value ? { ...node, value } : null
+  }
+  if (node.type === 'inlineCode') {
+    const value = takeVisible(node.value ?? '', budget)
+    return value ? { ...node, value } : null
+  }
+  if (node.type === 'image') {
+    const alt = takeVisible(node.alt ?? '', budget)
+    return alt ? { ...node, alt } : null
+  }
+  if (node.type === 'break') return budget.remaining > 0 ? node : null
+  const children = (node.children ?? []).flatMap((child) => {
+    const clipped = clipPreviewInline(child, evidenceByReference, budget)
+    return clipped ? [clipped] : []
+  })
+  return children.length > 0 ? { ...node, children } : null
+}
+
+const clipPreviewInlines = (
+  inlines: MarkdownNode[],
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
+  budget: RevealBudget
+): MarkdownNode[] =>
+  inlines.flatMap((inline) => {
+    const clipped = clipPreviewInline(inline, evidenceByReference, budget)
+    return clipped ? [clipped] : []
+  })
+
+const clipPreviewBlock = (
+  block: PreviewBlock,
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
+  budget: RevealBudget
+): PreviewBlock | null => {
+  if (block.type === 'paragraph' || block.type === 'heading') {
+    const inlines = clipPreviewInlines(block.inlines, evidenceByReference, budget)
+    return inlines.length > 0 ? { ...block, inlines } : null
+  }
+  if (block.type === 'code_block') {
+    const value = takeVisible(block.value, budget)
+    return value ? { ...block, value } : null
+  }
+  if (block.type === 'thematic_break') return null
+  if (block.type === 'blockquote') {
+    const blocks = clipPreviewBlocksWithBudget(block.blocks, evidenceByReference, budget)
+    return blocks.length > 0 ? { ...block, blocks } : null
+  }
+  if (block.type === 'list') {
+    const items = block.items.flatMap((item) => {
+      const blocks = clipPreviewBlocksWithBudget(item.blocks, evidenceByReference, budget)
+      return blocks.length > 0 ? [{ blocks }] : []
+    })
+    return items.length > 0 ? { ...block, items } : null
+  }
+  const header = block.header.map((cell) => clipPreviewInlines(cell, evidenceByReference, budget))
+  const rows = block.rows.map((row) =>
+    row.map((cell) => clipPreviewInlines(cell, evidenceByReference, budget))
+  )
+  return header.some((cell) => cell.length > 0) ||
+    rows.some((row) => row.some((cell) => cell.length > 0))
+    ? { ...block, header, rows }
+    : null
+}
+
+function clipPreviewBlocksWithBudget(
+  blocks: PreviewBlock[],
+  evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
+  budget: RevealBudget
+): PreviewBlock[] {
+  return blocks.flatMap((block) => {
+    const clipped = clipPreviewBlock(block, evidenceByReference, budget)
+    return clipped ? [clipped] : []
+  })
+}
+
+const clipPreviewBlocks = (
+  blocks: PreviewBlock[],
+  evidence: MaterializedToolEvidence[],
+  visibleChars: number
+): PreviewBlock[] =>
+  clipPreviewBlocksWithBudget(blocks, previewEvidenceIndex(evidence), {
+    remaining: visibleChars,
+  })
+
+const clipCanonicalInline = (
+  inline: InlineNode,
+  evidenceById: ReadonlyMap<string, EvidenceItem>,
+  citationSizeById: ReadonlyMap<string, number>,
+  budget: RevealBudget
+): InlineNode | null => {
+  if (inline.type === 'text' || inline.type === 'link') {
+    const text = takeVisible(inline.text, budget)
+    return text ? { ...inline, text } : null
+  }
+  if (inline.type === 'inline_math') {
+    const value = takeVisible(inline.value, budget)
+    return value ? { type: 'text', node_id: inline.node_id, marks: [], text: value } : null
+  }
+  if (inline.type === 'soft_break') {
+    if (budget.remaining <= 0) return null
+    budget.remaining -= 1
+    return inline
+  }
+  if (inline.type === 'hard_break') return budget.remaining > 0 ? inline : null
+  if (inline.type === 'evidence_value') {
+    const visible = evidenceById.get(inline.evidence_id)?.display_value ?? ''
+    if (visible.length <= budget.remaining) {
+      budget.remaining -= visible.length
+      return inline
+    }
+    const text = takeVisible(visible, budget)
+    return text ? { type: 'text', node_id: inline.node_id, marks: inline.marks, text } : null
+  }
+  const visible = String(citationSizeById.get(inline.citation_group_id) ?? 0)
+  if (visible.length <= budget.remaining) {
+    budget.remaining -= visible.length
+    return inline
+  }
+  const text = takeVisible(visible, budget)
+  return text ? { type: 'text', node_id: inline.node_id, marks: [], text } : null
+}
+
+const clipCanonicalInlines = (
+  inlines: InlineNode[],
+  evidenceById: ReadonlyMap<string, EvidenceItem>,
+  citationSizeById: ReadonlyMap<string, number>,
+  budget: RevealBudget
+): InlineNode[] =>
+  inlines.flatMap((inline) => {
+    const clipped = clipCanonicalInline(inline, evidenceById, citationSizeById, budget)
+    return clipped ? [clipped] : []
+  })
+
+const clipCanonicalBlock = (
+  block: AnswerBlock,
+  evidenceById: ReadonlyMap<string, EvidenceItem>,
+  citationSizeById: ReadonlyMap<string, number>,
+  budget: RevealBudget
+): AnswerBlock | null => {
+  if (block.type === 'paragraph' || block.type === 'heading' || block.type === 'notice') {
+    const inlines = clipCanonicalInlines(block.inlines, evidenceById, citationSizeById, budget)
+    return inlines.length > 0 ? { ...block, inlines } : null
+  }
+  if (block.type === 'code_block') {
+    const value = takeVisible(block.value, budget)
+    return value ? { ...block, value } : null
+  }
+  if (block.type === 'math_block') {
+    const value = takeVisible(block.value, budget)
+    return value ? { ...block, value } : null
+  }
+  if (
+    block.type === 'thematic_break' ||
+    block.type === 'artifact_ref' ||
+    block.type === 'proposal_ref'
+  ) {
+    return null
+  }
+  if (block.type === 'blockquote') {
+    const blocks = clipCanonicalBlocksWithBudget(
+      block.blocks,
+      evidenceById,
+      citationSizeById,
+      budget
+    )
+    return blocks.length > 0 ? { ...block, blocks } : null
+  }
+  if (block.type === 'list') {
+    const items = block.items.flatMap((item) => {
+      const blocks = clipCanonicalBlocksWithBudget(
+        item.blocks,
+        evidenceById,
+        citationSizeById,
+        budget
+      )
+      return blocks.length > 0 ? [{ ...item, blocks }] : []
+    })
+    return items.length > 0 ? { ...block, items } : null
+  }
+  const header = block.header.map((cell) => ({
+    ...cell,
+    inlines: clipCanonicalInlines(cell.inlines, evidenceById, citationSizeById, budget),
+  }))
+  const rows = block.rows.map((row) =>
+    row.map((cell) => ({
+      ...cell,
+      inlines: clipCanonicalInlines(cell.inlines, evidenceById, citationSizeById, budget),
+    }))
+  )
+  return header.some((cell) => cell.inlines.length > 0) ||
+    rows.some((row) => row.some((cell) => cell.inlines.length > 0))
+    ? { ...block, header, rows }
+    : null
+}
+
+function clipCanonicalBlocksWithBudget(
+  blocks: AnswerBlock[],
+  evidenceById: ReadonlyMap<string, EvidenceItem>,
+  citationSizeById: ReadonlyMap<string, number>,
+  budget: RevealBudget
+): AnswerBlock[] {
+  return blocks.flatMap((block) => {
+    const clipped = clipCanonicalBlock(block, evidenceById, citationSizeById, budget)
+    return clipped ? [clipped] : []
+  })
+}
+
+const clipCanonicalBlocks = (
+  document: AnswerDocument,
+  attribution: AttributionGraphSnapshot,
+  visibleChars: number
+): AnswerBlock[] =>
+  clipCanonicalBlocksWithBudget(
+    document.blocks,
+    new Map(attribution.evidence.map((item) => [item.evidence_id, item] as const)),
+    canonicalCitationSizes(attribution),
+    { remaining: visibleChars }
+  )
+
+const initialRevealState = (source: RevealDescriptor): RevealState => {
+  const animate = source.revealOrigin === 'live'
+  return {
+    itemId: source.itemId,
+    target: source.target,
+    revealedChars: animate ? 0 : source.target.length,
+    animate,
+  }
+}
+
+const STREAM_REVEAL_FRAME_MS = 16
+const STREAM_REVEAL_MIN_CHARS = 12
+const STREAM_REVEAL_MAX_CHARS = 48
+const STREAM_REVEAL_TARGET_FRAMES = 45
+
+const reconcileRevealState = (current: RevealState, source: RevealDescriptor): RevealState => {
+  if (current.itemId !== source.itemId) {
+    // The row mounts the reveal cursor before the canonical item id exists.
+    // A pending → real identity change must keep that cursor, or a batched
+    // terminal frame paints the whole answer on first commit.
+    if (current.animate) {
+      return {
+        itemId: source.itemId,
+        target: source.target,
+        revealedChars: Math.min(current.revealedChars, source.target.length),
+        animate: true,
+      }
+    }
+    return initialRevealState(source)
+  }
+  // Once a live cursor is moving, settlement may flip origin to immediate
+  // without snapping this instance to a full paint.
+  const animate = current.animate || source.revealOrigin === 'live'
+  return {
+    itemId: current.itemId,
+    target: source.target,
+    // The cursor lives in rendered-text coordinates. A Markdown preview may
+    // become a typed canonical tree without its syntax characters, but the
+    // amount already shown must never jump back to a raw-string common prefix.
+    revealedChars: animate
+      ? Math.min(current.revealedChars, source.target.length)
+      : source.target.length,
+    animate,
+  }
+}
+
+const useAnswerReveal = (source: RevealDescriptor) => {
+  const shouldReduceMotion = useReducedMotion()
+  const [state, setState] = useState<RevealState>(() => initialRevealState(source))
+  const fallback = reconcileRevealState(state, source)
+
+  useEffect(() => {
+    setState((current) => {
+      const next = reconcileRevealState(current, source)
+      if (
+        current.itemId === next.itemId &&
+        current.target === next.target &&
+        current.revealedChars === next.revealedChars &&
+        current.animate === next.animate
+      ) {
+        return current
+      }
+      return next
+    })
+  }, [source])
+
+  useEffect(() => {
+    if (!fallback.animate || fallback.revealedChars === fallback.target.length) return undefined
+    if (shouldReduceMotion) {
+      setState((current) =>
+        current.itemId === fallback.itemId
+          ? { ...current, revealedChars: current.target.length }
+          : current
+      )
+      return undefined
+    }
+
+    const remaining = fallback.target.length - fallback.revealedChars
+    const step = Math.min(
+      STREAM_REVEAL_MAX_CHARS,
+      Math.max(STREAM_REVEAL_MIN_CHARS, Math.ceil(remaining / STREAM_REVEAL_TARGET_FRAMES))
+    )
+    const timer = window.setTimeout(() => {
+      setState((current) => {
+        if (current.itemId !== fallback.itemId || current.revealedChars === current.target.length)
+          return current
+        return {
+          ...current,
+          revealedChars: Math.min(current.target.length, current.revealedChars + step),
+        }
+      })
+    }, STREAM_REVEAL_FRAME_MS)
+    return () => window.clearTimeout(timer)
+  }, [fallback, shouldReduceMotion])
+
+  return {
+    revealedChars: fallback.revealedChars,
+    isRevealing: fallback.animate && fallback.revealedChars !== fallback.target.length,
+  }
+}
+
+const renderInline = (inline: InlineNode, context: RenderContext, path: string): ReactNode => {
   if (inline.type === 'text') {
     return (
-      <Marked key={inline.node_id} marks={inline.marks}>
+      <Marked key={path} marks={inline.marks}>
         {inline.text}
       </Marked>
     )
@@ -1682,7 +2437,7 @@ const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => 
   if (inline.type === 'link') {
     if (!isSafeHref(inline.href)) throw new ProtocolViolation(`Unsafe answer link "${inline.href}"`)
     return (
-      <Marked key={inline.node_id} marks={inline.marks}>
+      <Marked key={path} marks={inline.marks}>
         <a
           href={inline.href}
           title={inline.title ?? undefined}
@@ -1696,9 +2451,9 @@ const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => 
     )
   }
   if (inline.type === 'inline_math')
-    return <MathMarkup key={inline.node_id} value={inline.value} displayMode={false} />
-  if (inline.type === 'soft_break') return ' '
-  if (inline.type === 'hard_break') return <br key={inline.node_id} />
+    return <MathMarkup key={path} value={inline.value} displayMode={false} />
+  if (inline.type === 'soft_break') return <Fragment key={path}> </Fragment>
+  if (inline.type === 'hard_break') return <br key={path} />
 
   if (inline.type === 'evidence_value') {
     const evidence = context.evidenceById.get(inline.evidence_id)
@@ -1710,7 +2465,7 @@ const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => 
     const wasPostHocVerified = context.postHocVerifiedEvidenceIds.has(evidence.evidence_id)
     const displayLabel = evidenceDisplayLabel(evidence)
     return (
-      <Marked key={inline.node_id} marks={inline.marks}>
+      <Marked key={path} marks={inline.marks}>
         <EvidencePopover
           evidence={[evidence]}
           context={context}
@@ -1753,15 +2508,7 @@ const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => 
   )
   if (!sentenceSpan)
     throw new ProtocolViolation(`Unknown sentence span "${group.sentence_span_id}"`)
-  const evidenceIds = Array.from(
-    new Set(
-      group.edge_ids.flatMap((edgeId) => {
-        const edge = context.attribution.edges.find((candidate) => candidate.edge_id === edgeId)
-        if (!edge) throw new ProtocolViolation(`Unknown citation edge "${edgeId}"`)
-        return edge.bindings.map((binding) => binding.evidence_id)
-      })
-    )
-  )
+  const evidenceIds = canonicalCitationEvidenceIds(context.attribution, group)
   const evidence = evidenceIds.map((evidenceId) => {
     const item = context.evidenceById.get(evidenceId)
     if (!item) throw new ProtocolViolation(`Unknown evidence "${evidenceId}"`)
@@ -1769,7 +2516,7 @@ const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => 
   })
   return (
     <EvidencePopover
-      key={inline.node_id}
+      key={path}
       evidence={evidence}
       context={context}
       sentence={sentenceSpan.quote}
@@ -1787,8 +2534,9 @@ const renderInline = (inline: InlineNode, context: RenderContext): ReactNode => 
 const InlineSequence = ({
   inlines,
   context,
-}: { inlines: InlineNode[]; context: RenderContext }) => (
-  <>{inlines.map((inline) => renderInline(inline, context))}</>
+  path,
+}: { inlines: InlineNode[]; context: RenderContext; path: string }) => (
+  <>{inlines.map((inline, index) => renderInline(inline, context, `${path}.inline.${index}`))}</>
 )
 
 const JsonArtifact = ({ artifact }: { artifact: ArtifactPayload }) => (
@@ -1874,82 +2622,162 @@ const Artifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   return <JsonArtifact artifact={artifact} />
 }
 
-const renderBlock = (block: AnswerBlock, context: RenderContext): ReactNode => {
-  if (block.type === 'paragraph')
+type RenderBlockSource =
+  | { kind: 'preview'; block: PreviewBlock }
+  | { kind: 'canonical'; block: AnswerBlock }
+
+type RenderBlockEnvironment = {
+  context: RenderContext | null
+  liveEvidence: MaterializedToolEvidence[]
+}
+
+const canonicalContext = (environment: RenderBlockEnvironment): RenderContext => {
+  if (!environment.context) throw new ProtocolViolation('Canonical answer context is unavailable')
+  return environment.context
+}
+
+const renderBlock = (
+  source: RenderBlockSource,
+  environment: RenderBlockEnvironment,
+  path: string
+): ReactNode => {
+  const block = source.block
+  if (block.type === 'paragraph') {
+    const contents =
+      source.kind === 'preview' ? (
+        <PreviewInlineSequence
+          inlines={source.block.inlines}
+          liveEvidence={environment.liveEvidence}
+          path={path}
+        />
+      ) : (
+        <InlineSequence
+          inlines={source.block.inlines}
+          context={canonicalContext(environment)}
+          path={path}
+        />
+      )
     return (
-      <p key={block.block_id} className={answerPresentation.paragraph}>
-        <InlineSequence inlines={block.inlines} context={context} />
+      <p key={path} data-answer-structural-path={path} className={answerPresentation.paragraph}>
+        {contents}
       </p>
     )
+  }
   if (block.type === 'heading') {
-    const contents = <InlineSequence inlines={block.inlines} context={context} />
+    const contents =
+      source.kind === 'preview' ? (
+        <PreviewInlineSequence
+          inlines={source.block.inlines}
+          liveEvidence={environment.liveEvidence}
+          path={path}
+        />
+      ) : (
+        <InlineSequence
+          inlines={source.block.inlines}
+          context={canonicalContext(environment)}
+          path={path}
+        />
+      )
     if (block.level === 1)
       return (
-        <h1 key={block.block_id} className={answerPresentation.heading1}>
+        <h1 key={path} data-answer-structural-path={path} className={answerPresentation.heading1}>
           {contents}
         </h1>
       )
     if (block.level === 2)
       return (
-        <h2 key={block.block_id} className={answerPresentation.heading2}>
+        <h2 key={path} data-answer-structural-path={path} className={answerPresentation.heading2}>
           {contents}
         </h2>
       )
     if (block.level === 3)
       return (
-        <h3 key={block.block_id} className={answerPresentation.heading3}>
+        <h3 key={path} data-answer-structural-path={path} className={answerPresentation.heading3}>
           {contents}
         </h3>
       )
     return (
-      <h4 key={block.block_id} className={answerPresentation.heading4}>
+      <h4 key={path} data-answer-structural-path={path} className={answerPresentation.heading4}>
         {contents}
       </h4>
     )
   }
   if (block.type === 'code_block')
     return (
-      <pre key={block.block_id} className={answerPresentation.codeBlock}>
+      <pre key={path} data-answer-structural-path={path} className={answerPresentation.codeBlock}>
         <code data-language={block.language ?? undefined}>{block.value}</code>
       </pre>
     )
-  if (block.type === 'math_block')
-    return <MathMarkup key={block.block_id} value={block.value} displayMode />
+  if (source.kind === 'canonical' && source.block.type === 'math_block')
+    return <MathMarkup key={path} value={source.block.value} displayMode />
   if (block.type === 'thematic_break')
-    return <hr key={block.block_id} className={answerPresentation.thematicBreak} />
-  if (block.type === 'notice')
+    return (
+      <hr
+        key={path}
+        data-answer-structural-path={path}
+        className={answerPresentation.thematicBreak}
+      />
+    )
+  if (source.kind === 'canonical' && source.block.type === 'notice')
     return (
       <aside
-        key={block.block_id}
+        key={path}
+        data-answer-structural-path={path}
         className={cn(
           'my-5 rounded-r-lg border-l-2 px-4 py-3 text-[13px] leading-6',
-          block.tone === 'error'
+          source.block.tone === 'error'
             ? 'border-red-500 bg-red-50 text-red-900'
-            : block.tone === 'warning'
+            : source.block.tone === 'warning'
               ? 'border-amber-500 bg-amber-50 text-amber-950'
               : 'border-zinc-400 bg-zinc-50 text-zinc-800'
         )}
       >
-        <InlineSequence inlines={block.inlines} context={context} />
+        <InlineSequence
+          inlines={source.block.inlines}
+          context={canonicalContext(environment)}
+          path={path}
+        />
       </aside>
     )
   if (block.type === 'blockquote')
     return (
-      <blockquote key={block.block_id} className={answerPresentation.blockquote}>
-        {block.blocks.map((child) => renderBlock(child, context))}
+      <blockquote
+        key={path}
+        data-answer-structural-path={path}
+        className={answerPresentation.blockquote}
+      >
+        {block.blocks.map((child, index) =>
+          renderBlock(
+            source.kind === 'preview'
+              ? { kind: 'preview', block: child as PreviewBlock }
+              : { kind: 'canonical', block: child as AnswerBlock },
+            environment,
+            `${path}.block.${index}`
+          )
+        )}
       </blockquote>
     )
   if (block.type === 'list') {
     const Tag = block.ordered ? 'ol' : 'ul'
     return (
       <Tag
-        key={block.block_id}
+        key={path}
+        data-answer-structural-path={path}
         start={block.ordered ? (block.start ?? undefined) : undefined}
         className={cn(answerPresentation.list, block.ordered ? 'list-decimal' : 'list-disc')}
       >
-        {block.items.map((item) => (
-          <li key={item.item_id} className={answerPresentation.listItem}>
-            {item.blocks.map((child) => renderBlock(child, context))}
+        {block.items.map((item, itemIndex) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: The structural ordinal is the stable preview-to-canonical identity.
+          <li key={`${path}.item.${itemIndex}`} className={answerPresentation.listItem}>
+            {item.blocks.map((child, blockIndex) =>
+              renderBlock(
+                source.kind === 'preview'
+                  ? { kind: 'preview', block: child as PreviewBlock }
+                  : { kind: 'canonical', block: child as AnswerBlock },
+                environment,
+                `${path}.item.${itemIndex}.block.${blockIndex}`
+              )
+            )}
           </li>
         ))}
       </Tag>
@@ -1957,26 +2785,58 @@ const renderBlock = (block: AnswerBlock, context: RenderContext): ReactNode => {
   }
   if (block.type === 'table')
     return (
-      <div key={block.block_id} className={answerPresentation.tableViewport}>
+      <div
+        key={path}
+        data-answer-structural-path={path}
+        className={answerPresentation.tableViewport}
+      >
         <table className={answerPresentation.table}>
           <thead>
             <tr className={answerPresentation.tableHeadRow}>
-              {block.header.map((cell) => (
-                <th key={cell.cell_id} className={answerPresentation.tableHeadCell}>
-                  <InlineSequence inlines={cell.inlines} context={context} />
+              {block.header.map((cell, cellIndex) => (
+                <th
+                  key={`${path}.header.${cellIndex}`}
+                  className={answerPresentation.tableHeadCell}
+                >
+                  {source.kind === 'preview' ? (
+                    <PreviewInlineSequence
+                      inlines={cell as MarkdownNode[]}
+                      liveEvidence={environment.liveEvidence}
+                      path={`${path}.header.${cellIndex}`}
+                    />
+                  ) : (
+                    <InlineSequence
+                      inlines={(cell as { inlines: InlineNode[] }).inlines}
+                      context={canonicalContext(environment)}
+                      path={`${path}.header.${cellIndex}`}
+                    />
+                  )}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody>
             {block.rows.map((row, rowIndex) => (
-              <tr
-                key={`${block.block_id}-row-${rowIndex}`}
-                className={answerPresentation.tableBodyRow}
-              >
-                {row.map((cell) => (
-                  <td key={cell.cell_id} className={answerPresentation.tableBodyCell}>
-                    <InlineSequence inlines={cell.inlines} context={context} />
+              // biome-ignore lint/suspicious/noArrayIndexKey: The structural ordinal is the stable preview-to-canonical identity.
+              <tr key={`${path}.row.${rowIndex}`} className={answerPresentation.tableBodyRow}>
+                {row.map((cell, cellIndex) => (
+                  <td
+                    key={`${path}.row.${rowIndex}.cell.${cellIndex}`}
+                    className={answerPresentation.tableBodyCell}
+                  >
+                    {source.kind === 'preview' ? (
+                      <PreviewInlineSequence
+                        inlines={cell as MarkdownNode[]}
+                        liveEvidence={environment.liveEvidence}
+                        path={`${path}.row.${rowIndex}.cell.${cellIndex}`}
+                      />
+                    ) : (
+                      <InlineSequence
+                        inlines={(cell as { inlines: InlineNode[] }).inlines}
+                        context={canonicalContext(environment)}
+                        path={`${path}.row.${rowIndex}.cell.${cellIndex}`}
+                      />
+                    )}
                   </td>
                 ))}
               </tr>
@@ -1985,20 +2845,25 @@ const renderBlock = (block: AnswerBlock, context: RenderContext): ReactNode => {
         </table>
       </div>
     )
-  if (block.type === 'artifact_ref') {
-    const artifact = context.artifactsById.get(block.artifact_id)
+  if (source.kind === 'canonical' && source.block.type === 'artifact_ref') {
+    const context = canonicalContext(environment)
+    const artifact = context.artifactsById.get(source.block.artifact_id)
     if (!artifact) throw new ProtocolViolation(`Unknown artifact "${block.artifact_id}"`)
     return (
-      <section key={block.block_id} data-answer-artifact={block.artifact_id}>
+      <section key={path} data-answer-artifact={source.block.artifact_id}>
         {context.renderArtifactRef?.(artifact) ?? <Artifact artifact={artifact} />}
       </section>
     )
   }
-  const proposal = context.renderProposalRef?.(block.group_id)
+  if (source.kind !== 'canonical' || source.block.type !== 'proposal_ref') {
+    throw new ProtocolViolation(`Unsupported answer block "${block.type}"`)
+  }
+  const context = canonicalContext(environment)
+  const proposal = context.renderProposalRef?.(source.block.group_id)
   if (proposal === undefined || proposal === null)
-    throw new ProtocolViolation(`Unknown proposal group "${block.group_id}"`)
+    throw new ProtocolViolation(`Unknown proposal group "${source.block.group_id}"`)
   return (
-    <section key={block.block_id} data-answer-proposal={block.group_id}>
+    <section key={path} data-answer-proposal={source.block.group_id}>
       {proposal}
     </section>
   )
@@ -2012,7 +2877,7 @@ const NO_ARTIFACTS: ArtifactPayload[] = []
  * past answer is what makes a long session feel slow.
  */
 export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
-  answer,
+  source,
   artifacts = NO_ARTIFACTS,
   renderArtifactRef,
   renderProposalRef,
@@ -2021,19 +2886,60 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
   postHocVerificationPending = false,
   initialOpenEvidenceId,
   className,
-  renderRoot = true,
 }: AttributedAnswerRendererProps) {
-  const parsed = useMemo<AttributedAnswer>(() => parseAttributedAnswer(answer), [answer])
-  const verifyingEvidenceIds = useMemo(
-    () => postHocVerifiableNumericEvidenceIds(parsed.attribution),
-    [parsed.attribution]
+  const resolved = useMemo<{
+    source: AttributedAnswerSource
+    parsed: AttributedAnswer | null
+  }>(() => {
+    if (source.kind === 'preview') return { source, parsed: null }
+    const parsed = parseAttributedAnswer({
+      document: source.document,
+      attribution: source.attribution,
+    })
+    return {
+      source: {
+        kind: 'canonical',
+        itemId: source.itemId,
+        revealOrigin: source.revealOrigin,
+        document: parsed.document,
+        attribution: parsed.attribution,
+      },
+      parsed,
+    }
+  }, [source])
+  const previewBlocks = useMemo(
+    () =>
+      resolved.source.kind === 'preview' ? previewBlocksFromMarkdown(resolved.source.markdown) : [],
+    [resolved.source]
   )
-  const context = useMemo<RenderContext>(
-    () => ({
-      attribution: parsed.attribution,
-      evidenceById: new Map(parsed.attribution.evidence.map((item) => [item.evidence_id, item])),
+  const visibleTarget = useMemo(
+    () =>
+      resolved.source.kind === 'preview'
+        ? previewVisibleText(previewBlocks, resolved.source.liveEvidence)
+        : canonicalVisibleText(resolved.source.document, resolved.source.attribution),
+    [previewBlocks, resolved.source]
+  )
+  const reveal = useAnswerReveal({
+    itemId: resolved.source.itemId,
+    revealOrigin: resolved.source.revealOrigin,
+    target: visibleTarget,
+  })
+  const verifyingEvidenceIds = useMemo(
+    () =>
+      resolved.parsed
+        ? postHocVerifiableNumericEvidenceIds(resolved.parsed.attribution)
+        : new Set<string>(),
+    [resolved.parsed]
+  )
+  const context = useMemo<RenderContext | null>(() => {
+    if (!resolved.parsed) return null
+    return {
+      attribution: resolved.parsed.attribution,
+      evidenceById: new Map(
+        resolved.parsed.attribution.evidence.map((item) => [item.evidence_id, item])
+      ),
       assessmentByClaimId: new Map(
-        parsed.attribution.assessments
+        resolved.parsed.attribution.assessments
           .filter((assessment) => assessment.authoritative)
           .map((assessment) => [assessment.claim_id, assessment])
       ),
@@ -2059,39 +2965,68 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
       renderProposalRef,
       onEvidenceSelect,
       initialOpenEvidenceId,
-    }),
-    [
-      artifacts,
-      onEvidenceSelect,
-      parsed.attribution,
-      postHocVerification,
-      postHocVerificationPending,
-      initialOpenEvidenceId,
-      renderArtifactRef,
-      renderProposalRef,
-      verifyingEvidenceIds,
-    ]
+    }
+  }, [
+    artifacts,
+    onEvidenceSelect,
+    resolved.parsed,
+    postHocVerification,
+    postHocVerificationPending,
+    initialOpenEvidenceId,
+    renderArtifactRef,
+    renderProposalRef,
+    verifyingEvidenceIds,
+  ])
+
+  const renderCanonical = resolved.parsed !== null
+  if (renderCanonical && resolved.parsed?.document.visibility === 'transient') return null
+  if (
+    !renderCanonical &&
+    visibleTarget.length === 0 &&
+    isPendingAnswerItemId(resolved.source.itemId)
+  ) {
+    return null
+  }
+
+  const visiblePreviewBlocks = reveal.isRevealing
+    ? clipPreviewBlocks(
+        previewBlocks,
+        resolved.source.kind === 'preview' ? resolved.source.liveEvidence : [],
+        reveal.revealedChars
+      )
+    : previewBlocks
+  const visibleCanonicalBlocks =
+    renderCanonical && resolved.parsed
+      ? reveal.isRevealing
+        ? clipCanonicalBlocks(
+            resolved.parsed.document,
+            resolved.parsed.attribution,
+            reveal.revealedChars
+          )
+        : resolved.parsed.document.blocks
+      : []
+  const blockSources: RenderBlockSource[] = renderCanonical
+    ? visibleCanonicalBlocks.map((block) => ({ kind: 'canonical', block }))
+    : visiblePreviewBlocks.map((block) => ({ kind: 'preview', block }))
+  const environment: RenderBlockEnvironment = {
+    context,
+    liveEvidence: resolved.source.kind === 'preview' ? resolved.source.liveEvidence : [],
+  }
+  const content = blockSources.map((block, index) =>
+    renderBlock(block, environment, `${resolved.source.itemId}.block.${index}`)
   )
-
-  if (parsed.document.visibility === 'transient') return null
-
-  const content = parsed.document.blocks.map((block) => renderBlock(block, context))
-  if (!renderRoot) return <>{content}</>
 
   return (
     <article
       className={cn('attributed-answer', answerPresentation.article, className)}
-      data-answer-document={parsed.document.document_id}
-      data-answer-revision={parsed.document.revision}
+      data-answer-item={resolved.source.itemId}
+      data-answer-source={renderCanonical ? 'canonical' : 'preview'}
+      data-answer-document={renderCanonical ? resolved.parsed?.document.document_id : undefined}
+      data-answer-revision={renderCanonical ? resolved.parsed?.document.revision : undefined}
       data-posthoc-verification={postHocVerificationPending ? 'running' : undefined}
-      aria-busy={postHocVerificationPending || undefined}
+      aria-busy={reveal.isRevealing || !renderCanonical || postHocVerificationPending || undefined}
     >
       {content}
     </article>
   )
 })
-
-export const attributedAnswerFromParts = (
-  document: AnswerDocument,
-  attribution: AttributionGraphSnapshot
-): AttributedAnswer => parseAttributedAnswer({ document, attribution })

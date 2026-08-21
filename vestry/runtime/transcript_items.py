@@ -38,7 +38,8 @@ from vestry.attribution.contracts import (
     TextInline,
     ThematicBreakBlock,
 )
-from vestry.runtime.contracts import PreservedText, RuntimeModel
+from vestry.runtime.contracts import FrozenJsonObject, PreservedText, RuntimeModel
+from vestry.runtime.json_types import thaw_json_value
 
 ModelMessageRole = Literal["system", "user", "assistant"]
 ModelMessagePhase = Literal["commentary", "final_answer"]
@@ -92,8 +93,24 @@ class ModelFunctionCallOutputItem(RuntimeModel):
     provider_turn: int | None = Field(default=None, ge=0)
 
 
+class ModelWebSearchCallItem(RuntimeModel):
+    """One lossless provider-visible native ``web_search_call`` output item."""
+
+    type: Literal["web_search_call"] = "web_search_call"
+    item_id: str = Field(min_length=1)
+    status: Literal["in_progress", "searching", "completed", "failed"]
+    action: FrozenJsonObject
+    run_id: str | None = Field(default=None, min_length=1)
+    response_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
+
+
 ModelRolloutItem: TypeAlias = Annotated[
-    ModelResponseItem | ModelFunctionCallItem | ModelFunctionCallOutputItem,
+    ModelResponseItem
+    | ModelFunctionCallItem
+    | ModelFunctionCallOutputItem
+    | ModelWebSearchCallItem,
     Field(discriminator="type"),
 ]
 _ROLLOUT_ITEM_ADAPTER = TypeAdapter(ModelRolloutItem)
@@ -494,6 +511,29 @@ def response_item_from_function_call_output(
     )
 
 
+def response_item_from_web_search_call(
+    *,
+    item_id: str,
+    status: Literal["in_progress", "searching", "completed", "failed"],
+    action: dict[str, object],
+    run_id: str | None = None,
+    response_id: str | None = None,
+    output_index: int | None = None,
+    provider_turn: int | None = None,
+) -> ModelWebSearchCallItem:
+    """Build a canonical provider-visible native web-search transcript item."""
+
+    return ModelWebSearchCallItem(
+        item_id=item_id,
+        status=status,
+        action=action,
+        run_id=run_id,
+        response_id=response_id,
+        output_index=output_index,
+        provider_turn=provider_turn,
+    )
+
+
 def validate_response_item(value: object) -> ModelRolloutItem:
     """Validate one persisted transcript item through the discriminated union."""
 
@@ -527,11 +567,21 @@ def provider_input_from_response_items(
                 }
             )
             continue
+        if isinstance(item, ModelFunctionCallOutputItem):
+            provider_input.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": item.call_id,
+                    "output": item.output,
+                }
+            )
+            continue
         provider_input.append(
             {
-                "type": "function_call_output",
-                "call_id": item.call_id,
-                "output": item.output,
+                "type": "web_search_call",
+                "id": item.item_id,
+                "status": item.status,
+                "action": thaw_json_value(item.action),
             }
         )
     return provider_input
@@ -547,6 +597,7 @@ __all__ = [
     "ModelMessageRole",
     "ModelResponseItem",
     "ModelRolloutItem",
+    "ModelWebSearchCallItem",
     "contextual_user_message",
     "is_contextual_user_message",
     "model_visible_answer_text",
@@ -554,5 +605,6 @@ __all__ = [
     "response_item_from_function_call",
     "response_item_from_function_call_output",
     "response_item_from_message",
+    "response_item_from_web_search_call",
     "validate_response_item",
 ]

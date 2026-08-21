@@ -541,6 +541,7 @@ def test_automation_context_preserves_canonical_capability_snapshot() -> None:
 
 def test_runtime_scope_exposes_provider_model_for_domain_tools() -> None:
     from vestry.orchestrator.runtime_context import (
+        get_runtime_model_profile_id,
         get_runtime_provider,
         get_runtime_provider_model,
     )
@@ -552,14 +553,17 @@ def test_runtime_scope_exposes_provider_model_for_domain_tools() -> None:
         provider="glm",
         provider_model="glm-5.2",
         actor="tenant-1",
+        extra_metadata={"model_profile_id": "glm-5.2-effort-max"},
     )
 
     with context.install_runtime_scopes(memory_service=None):
         assert get_runtime_provider() == "glm"
         assert get_runtime_provider_model() == "glm-5.2"
+        assert get_runtime_model_profile_id() == "glm-5.2-effort-max"
 
     assert get_runtime_provider() is None
     assert get_runtime_provider_model() is None
+    assert get_runtime_model_profile_id() is None
 
 
 def test_runtime_scope_resets_ledger_owner_after_exception() -> None:
@@ -616,3 +620,21 @@ def test_work_activity_ids_are_stable_within_and_distinct_across_frontiers() -> 
     assert permission.work_activity_item_id(
         "reviewing_context"
     ) != recovered.work_activity_item_id("reviewing_context")
+
+    first_search = initial.work_activity_item_id(
+        "web_search",
+        instance_key="provider-turn-0:item-search-1",
+    )
+    second_search = initial.work_activity_item_id(
+        "web_search",
+        instance_key="provider-turn-0:item-search-2",
+    )
+    assert first_search == initial.work_activity_item_id(
+        "web_search",
+        instance_key="provider-turn-0:item-search-1",
+    )
+    assert first_search != second_search
+    assert "item-search" not in first_search
+
+    with pytest.raises(ValueError, match="instance key"):
+        initial.work_activity_item_id("web_search", instance_key="  ")

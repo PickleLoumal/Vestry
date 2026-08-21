@@ -20,7 +20,7 @@ import {
   uploadCsvImport,
 } from '@/features/csv-import'
 import { cn } from '@/lib/utils'
-import { createTransientTextAnswer } from '@/shared/api/attribution'
+import { createClientTextAnswer } from '@/shared/api/attribution'
 import {
   Activity01Icon,
   AirplaneTakeOff01Icon,
@@ -62,6 +62,7 @@ import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
+import { toast } from 'sonner'
 import type { AgentActivityState } from './AgentActivityPill'
 import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
@@ -74,7 +75,7 @@ import { ToolPermissionCard } from './ToolPermissionCard'
 import { TranscriptRow } from './TranscriptRow'
 import { getStorageItem, resolveTimelineToolPermission, setStorageItem } from './chatStreamUtils'
 import { type SuggestedTask, pickRandomSuggestedTasks } from './suggestedTasks'
-import type { ChatMessage } from './types'
+import type { ChatMessage, ToolPermissionState } from './types'
 import { useChatPageController } from './useChatPageController'
 
 const EMPTY_STATE_SUGGESTION_COUNT = 4
@@ -89,7 +90,7 @@ const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', '
 const COMPOSER_TRANSCRIPT_GAP_PX = 32
 const ACTIVE_COMPOSER_TRANSCRIPT_GAP_PX = 80
 const buildOnboardingGuideAnswer = (text: string, sessionId: string | null) =>
-  createTransientTextAnswer({
+  createClientTextAnswer({
     text,
     documentId: 'client_onboarding_guide',
     runId: 'client_onboarding_guide_run',
@@ -111,6 +112,9 @@ function pickEmptyStateGreeting(): string {
   const index = Math.floor(Math.random() * EMPTY_STATE_GREETINGS.length)
   return EMPTY_STATE_GREETINGS[index] ?? EMPTY_STATE_GREETINGS[0]
 }
+
+const interactionFailureDescription = (error: unknown): string =>
+  error instanceof Error && error.message.trim() ? error.message : 'Please try again.'
 
 /** Per-task icons — keyed by `SuggestedTask.id` so titles never collide. */
 const SUGGESTED_TASK_ICONS: Readonly<Record<string, IconSvgElement>> = {
@@ -206,6 +210,7 @@ export default function ChatPage({
     callId: string
     outcome: VestryDecisionOutcome
   } | null>(null)
+  const awaitingToolPermissionResolutionRef = useRef<string | null>(null)
   const [isAgentActivityResumeDelayed, setIsAgentActivityResumeDelayed] = useState(false)
   const csvApprovalKeysRef = useRef<Record<string, string>>({})
   const composerReserveObserverRef = useRef<ResizeObserver | null>(null)
@@ -393,6 +398,8 @@ export default function ChatPage({
     return {
       id: -1,
       role: 'strategist',
+      answerItemId: answer.document.document_id,
+      answerRevealOrigin: 'immediate',
       content: answer.document.plain_text,
       document: answer.document,
       attribution: answer.attribution,
@@ -659,6 +666,16 @@ export default function ChatPage({
     }
     return null
   }, [chatHistory])
+  const resolvedToolPermissionsByCallId = useMemo(() => {
+    const resolved = new Map<string, ToolPermissionState>()
+    for (const message of chatHistory) {
+      if (message.role !== 'strategist') continue
+      for (const permission of message.toolPermissions ?? []) {
+        if (permission.status !== 'pending') resolved.set(permission.callId, permission)
+      }
+    }
+    return resolved
+  }, [chatHistory])
   const latestComposerProposal = useMemo(() => {
     for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
       const message = chatHistory[messageIndex]
@@ -729,9 +746,27 @@ export default function ChatPage({
   ])
 
   useEffect(() => {
+    awaitingToolPermissionResolutionRef.current = null
     setToolPermissionOutcome(null)
     setIsAgentActivityResumeDelayed(false)
   }, [sessionId])
+
+  useEffect(() => {
+    if (pendingToolPermission) {
+      awaitingToolPermissionResolutionRef.current = pendingToolPermission.permission.callId
+      return
+    }
+    const callId = awaitingToolPermissionResolutionRef.current
+    if (!callId) return
+    const permission = resolvedToolPermissionsByCallId.get(callId)
+    if (!permission || permission.toolName === ASK_USER_QUESTION_TOOL_NAME) return
+    if (permission.status !== 'allowed' && permission.status !== 'denied') return
+    awaitingToolPermissionResolutionRef.current = null
+    setToolPermissionOutcome({
+      callId,
+      outcome: permission.status === 'allowed' ? 'authorized' : 'declined',
+    })
+  }, [pendingToolPermission, resolvedToolPermissionsByCallId])
 
   useEffect(() => {
     if (!toolPermissionOutcome) return
@@ -763,6 +798,43 @@ export default function ChatPage({
     if (isSessionHistoryLoading) return
     onInteractionStateChange?.({ isProcessing, hasPendingQuestion })
   }, [hasPendingQuestion, isProcessing, isSessionHistoryLoading, onInteractionStateChange])
+
+  const submitQuestionDecision = useCallback(
+    async (
+      messageId: number,
+      permission: ToolPermissionState,
+      answers: Record<string, string>,
+      action: 'submit' | 'skip'
+    ) => {
+      try {
+        await handleAskUserQuestionSubmit(messageId, permission, answers)
+      } catch (error) {
+        toast.error(
+          action === 'skip' ? 'Could not skip these questions' : 'Could not submit answers',
+          {
+            description: interactionFailureDescription(error),
+          }
+        )
+      }
+    },
+    [handleAskUserQuestionSubmit]
+  )
+
+  const submitToolPermissionDecision = useCallback(
+    async (messageId: number, permission: ToolPermissionState, approved: boolean) => {
+      try {
+        await handleToolPermissionDecision(messageId, permission, approved)
+      } catch (error) {
+        toast.error(
+          approved ? 'Could not authorize this action' : 'Could not decline this action',
+          {
+            description: interactionFailureDescription(error),
+          }
+        )
+      }
+    },
+    [handleToolPermissionDecision]
+  )
 
   const handleTranscriptScrollIntent = useCallback(() => {
     handleUserScrollIntent()
@@ -831,17 +903,19 @@ export default function ChatPage({
                 permission={pendingQuestion.permission}
                 className="w-full"
                 onSubmit={(answers) =>
-                  handleAskUserQuestionSubmit(
+                  submitQuestionDecision(
                     pendingQuestion.message.id,
                     pendingQuestion.permission,
-                    answers
+                    answers,
+                    'submit'
                   )
                 }
                 onSkip={(answers) =>
-                  handleAskUserQuestionSubmit(
+                  submitQuestionDecision(
                     pendingQuestion.message.id,
                     pendingQuestion.permission,
-                    answers
+                    answers,
+                    'skip'
                   )
                 }
               />
@@ -878,15 +952,11 @@ export default function ChatPage({
                   <ToolPermissionCard
                     permission={pendingToolPermission.permission}
                     onDecision={async (_callId, approved) => {
-                      await handleToolPermissionDecision(
+                      await submitToolPermissionDecision(
                         pendingToolPermission.message.id,
                         pendingToolPermission.permission,
                         approved
                       )
-                      setToolPermissionOutcome({
-                        callId: pendingToolPermission.permission.callId,
-                        outcome: approved ? 'authorized' : 'declined',
-                      })
                     }}
                   />
                 </div>
@@ -1228,6 +1298,7 @@ export default function ChatPage({
                                       <StructuredStrategistRow
                                         msg={msg}
                                         dockedToolPermissionCallId={
+                                          pendingQuestion?.permission.callId ??
                                           pendingToolPermission?.permission.callId
                                         }
                                         dockedProposalGroupId={

@@ -67,6 +67,16 @@ class _RecordingClient(_Client):
         return {"output_text": self.output_text}
 
 
+def _final_identity() -> dict[str, object]:
+    return {
+        "response_id": None,
+        "item_id": "test-final-answer",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+
+
 def _context(
     run_id: str,
     *,
@@ -177,8 +187,13 @@ def test_retrieved_profile_quantities_become_current_turn_evidence() -> None:
         "currency",
         "percentage",
     ]
+    assert [draft.quantity.semantic_role for draft in drafts] == [
+        "observation",
+        "policy_threshold",
+    ]
     assert drafts[0].quantity.decimal_value == Decimal("16000")
     assert drafts[0].metadata["source_title"] == "Dream financial profile"
+    assert drafts[1].metadata["source_quote"] == "目标储蓄率为 30%"
 
 
 @pytest.mark.asyncio
@@ -191,6 +206,7 @@ async def test_answer_verifier_delivers_a_flagged_answer_without_emitting() -> N
     agent = AgentOutcome(
         draft_markdown="Lydia appears in 4 recent transactions.",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 
@@ -221,6 +237,7 @@ async def test_answer_verifier_compiles_publication_independently_from_body() ->
     agent = AgentOutcome(
         draft_markdown="The full report starts with operational context.",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
         automation_finalization=AutomationFinalizationDraft(
             title="Cash runway improved",
@@ -265,6 +282,7 @@ async def test_answer_verifier_rejects_automation_without_atomic_finalization() 
     agent = AgentOutcome(
         draft_markdown="A text-only Automation response must not be published.",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 
@@ -305,6 +323,7 @@ async def test_answer_verifier_resolves_short_model_value_references() -> None:
     agent = AgentOutcome(
         draft_markdown="当前净资产为 [value:v1]。",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=run.freeze(),
     )
 
@@ -408,6 +427,7 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
             "通过 `quant_eval_formula` 叠加 v1+v2+v3），叠加机场交通。"  # noqa: RUF001
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=run.freeze(),
     )
 
@@ -434,6 +454,7 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
         AgentOutcome(
             draft_markdown="The inputs v1+v2 support the conclusion.",
             draft_visibility="user",
+            final_response_identity=_final_identity(),
             attribution_snapshot=run.freeze(),
         ),
     )
@@ -459,6 +480,7 @@ async def test_answer_verifier_removes_failed_tool_name_without_evidence() -> No
             "(computed by `quant_eval_formula`)."
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
         tool_calls=(
             ToolCallRecord(
@@ -520,6 +542,7 @@ async def test_answer_verifier_withholds_detached_values_without_legacy_binding(
             "[value:v2]"
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=run.freeze(),
     )
 
@@ -577,6 +600,7 @@ async def test_answer_verifier_withholds_detached_signed_value_without_guessing(
     agent = AgentOutcome(
         draft_markdown="支出下降 82.69%。\n\n[value:v1]",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=run.freeze(),
     )
 
@@ -636,6 +660,7 @@ async def test_answer_verifier_binds_every_transaction_amount_by_short_reference
             f"{rows}"
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=run.freeze(),
     )
 
@@ -702,6 +727,7 @@ async def test_answer_verifier_unwraps_evidence_table_from_code_fence(
             "```"
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=run.freeze(),
     )
 
@@ -752,6 +778,7 @@ async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags
     agent = AgentOutcome(
         draft_markdown="The current balance requires review.",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 
@@ -783,6 +810,7 @@ async def test_answer_verifier_preserves_visible_text_when_compile_degrades() ->
             "[proposal:unknown-group] trailing explanation"
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 
@@ -811,6 +839,7 @@ async def test_answer_verifier_preserves_answer_when_guardian_is_unavailable() -
     agent = AgentOutcome(
         draft_markdown="The balance is HKD 1,000.00.",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 
@@ -846,6 +875,7 @@ async def test_answer_verifier_preserves_full_answer_for_strict_authoring_defect
     agent = AgentOutcome(
         draft_markdown=draft,
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 
@@ -900,6 +930,7 @@ async def test_answer_verifier_repairs_contextual_omitted_value_without_retry() 
     agent = AgentOutcome(
         draft_markdown="Kiona Birdie 晚餐金额为…。",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=attribution_run.freeze(),
     )
 
@@ -978,6 +1009,7 @@ async def test_answer_verifier_binds_scoped_qwen_style_budget_values() -> None:
             "整体使用率 108.17%。"
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=attribution_run.freeze(),
     )
 

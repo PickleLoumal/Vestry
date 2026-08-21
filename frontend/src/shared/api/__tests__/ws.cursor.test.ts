@@ -252,6 +252,91 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     )
   })
 
+  it('delivers typed native web-search activity details without flattening them', async () => {
+    const onSidecarEnvelope = vi.fn()
+    const client = new ChatWsClient({ onSidecarEnvelope })
+    await client.connect('s1', 0)
+    await flush()
+    lastSocket()?.open()
+
+    lastSocket()?.receive(
+      workActivityNotification(4, {
+        run_id: 'r',
+        sequence: 1,
+        item_id: 'search-1',
+        activity_key: 'web_search',
+        status: 'completed',
+        duration_ms: 28,
+        metadata: {},
+        details: {
+          schema_version: 1,
+          action: 'search',
+          query: 'latest market outlook',
+          queries: ['latest market outlook', 'Hang Seng outlook'],
+          url: null,
+          pattern: null,
+          sources: [
+            { url: 'https://example.com/markets', title: 'Market outlook' },
+            { url: 'https://example.net/hsi' },
+          ],
+          error: null,
+        },
+        source: 'orchestrator',
+      })
+    )
+
+    expect(onSidecarEnvelope).toHaveBeenCalledWith({
+      globalSeq: 4,
+      event: expect.objectContaining({
+        event: 'work_activity',
+        activity_key: 'web_search',
+        details: {
+          schema_version: 1,
+          action: 'search',
+          query: 'latest market outlook',
+          queries: ['latest market outlook', 'Hang Seng outlook'],
+          url: null,
+          pattern: null,
+          sources: [
+            { url: 'https://example.com/markets', title: 'Market outlook' },
+            { url: 'https://example.net/hsi', title: null },
+          ],
+          error: null,
+        },
+      }),
+    })
+    expect(client.getLastSeq()).toBe(4)
+  })
+
+  it('rejects a web-search activity that omits its typed details', async () => {
+    const onSidecarEnvelope = vi.fn()
+    const onProtocolViolation = vi.fn()
+    const client = new ChatWsClient({ onProtocolViolation, onSidecarEnvelope })
+    await client.connect('s1', 0)
+    await flush()
+    lastSocket()?.open()
+
+    lastSocket()?.receive(
+      workActivityNotification(5, {
+        run_id: 'r',
+        sequence: 1,
+        item_id: 'search-invalid',
+        activity_key: 'web_search',
+        status: 'started',
+        metadata: {},
+        source: 'orchestrator',
+      })
+    )
+
+    expect(onSidecarEnvelope).not.toHaveBeenCalled()
+    expect(onProtocolViolation).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'Invalid runtime event contract' }),
+      'r',
+      5
+    )
+    expect(client.getLastSeq()).toBe(0)
+  })
+
   it('advances the same cursor from a canonical terminal notification', async () => {
     const onCanonicalNotification = vi.fn()
     const client = new ChatWsClient({ onCanonicalNotification })

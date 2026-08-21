@@ -24,8 +24,6 @@ from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
     ArtifactPayload,
-    AssistantMessageDeltaEvent,
-    AssistantMessageEvent,
     AssistantMessageStartedEvent,
     ProvenanceLocator,
     ProvenanceRecord,
@@ -38,11 +36,13 @@ from vestry.runtime import (
     RunStartedEvent,
     RuntimeStreamEvent,
     TokenUsage,
+    ToolPermissionResolvedEvent,
     ToolResultEvent,
     VerificationEvent,
     WorkActivityEvent,
 )
 from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
+from vestry.runtime.contracts import WebSearchActivityDetails
 from vestry.runtime.json_types import freeze_json_object
 
 
@@ -233,6 +233,45 @@ def test_work_activity_is_typed_replayable_and_carries_safe_counts() -> None:
     )
     assert failed.status == "failed"
 
+    search = WorkActivityEvent(
+        run_id="run-runtime",
+        sequence=4,
+        item_id="work:run-runtime:web-search:abc123",
+        activity_key="web_search",
+        status="completed",
+        details={
+            "action": "search",
+            "query": "Hong Kong market outlook",
+            "sources": [{"url": "https://example.com/market", "title": "Market"}],
+        },
+    )
+    search_round_trip = TypeAdapter(RuntimeStreamEvent).validate_json(
+        json.dumps(search.model_dump(mode="json")),
+        strict=True,
+    )
+    assert isinstance(search_round_trip, WorkActivityEvent)
+    assert isinstance(search_round_trip.details, WebSearchActivityDetails)
+    assert search_round_trip.details.sources[0].url == "https://example.com/market"
+
+    with pytest.raises(ValidationError):
+        WorkActivityEvent(
+            run_id="run-runtime",
+            sequence=5,
+            item_id="work:run-runtime:web-search:missing-details",
+            activity_key="web_search",
+            status="started",
+        )
+
+    with pytest.raises(ValidationError):
+        WorkActivityEvent(
+            run_id="run-runtime",
+            sequence=6,
+            item_id="work:run-runtime:preparing:wrong-details",
+            activity_key="preparing",
+            status="completed",
+            details={"action": "other"},
+        )
+
     with pytest.raises(ValidationError):
         WorkActivityEvent.model_validate(
             {
@@ -268,6 +307,13 @@ def test_answer_and_artifact_events_are_typed_and_round_trip() -> None:
         sequence=5,
         document=answer.document,
         attribution=answer.attribution,
+        final_response_identity={
+            "response_id": None,
+            "item_id": "message-final",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
     artifact_event = ArtifactEvent(
         run_id="run-runtime",
@@ -296,45 +342,91 @@ def test_answer_and_artifact_events_are_typed_and_round_trip() -> None:
     )
 
 
+def test_answer_document_requires_a_complete_final_response_identity() -> None:
+    answer = _answer()
+    payload = {
+        "run_id": "run-runtime",
+        "sequence": 5,
+        "document": answer.document,
+        "attribution": answer.attribution,
+    }
+
+    with pytest.raises(ValidationError):
+        AnswerDocumentEvent.model_validate(payload, strict=True)
+
+    with pytest.raises(ValidationError):
+        AnswerDocumentEvent.model_validate(
+            {
+                **payload,
+                "final_response_identity": {
+                    "response_id": None,
+                    "item_id": "message-final",
+                    "output_index": 0,
+                    "provider_turn": 0,
+                    "phase": None,
+                },
+            },
+            strict=True,
+        )
+
+
 @pytest.mark.parametrize(
-    ("event_name", "extra", "expected_type"),
+    ("event_name", "extra"),
     (
         (
             "assistant_message_started",
             {"item_id": "message-1", "output_index": 0},
-            AssistantMessageStartedEvent,
         ),
         (
             "assistant_message_delta",
             {"item_id": "message-1", "output_index": 0, "delta": "hello"},
-            AssistantMessageDeltaEvent,
         ),
         (
             "assistant_message",
             {"item_id": "message-1", "output_index": 0, "text": "hello"},
-            AssistantMessageEvent,
         ),
     ),
 )
-def test_legacy_assistant_events_default_missing_phase_to_none(
+@pytest.mark.parametrize("invalid_phase", (None, "analysis"))
+def test_public_assistant_events_require_an_explicit_supported_phase(
     event_name: str,
     extra: dict[str, object],
-    expected_type: type[object],
+    invalid_phase: object,
 ) -> None:
-    payload = {
+    adapter = TypeAdapter(RuntimeStreamEvent)
+    base_payload = {
         "event": event_name,
-        "run_id": "run-legacy-phase",
+        "run_id": "run-public-phase",
         "sequence": 1,
         **extra,
     }
 
-    event = TypeAdapter(RuntimeStreamEvent).validate_json(
-        json.dumps(payload),
+    with pytest.raises(ValidationError):
+        adapter.validate_json(json.dumps(base_payload), strict=True)
+
+    with pytest.raises(ValidationError):
+        adapter.validate_json(
+            json.dumps({**base_payload, "phase": invalid_phase}),
+            strict=True,
+        )
+
+
+@pytest.mark.parametrize("phase", ("commentary", "final_answer"))
+def test_public_assistant_events_accept_each_supported_phase(phase: str) -> None:
+    event = TypeAdapter(RuntimeStreamEvent).validate_python(
+        {
+            "event": "assistant_message_started",
+            "run_id": "run-public-phase",
+            "sequence": 1,
+            "item_id": "message-1",
+            "phase": phase,
+            "output_index": 0,
+        },
         strict=True,
     )
 
-    assert isinstance(event, expected_type)
-    assert event.phase is None
+    assert isinstance(event, AssistantMessageStartedEvent)
+    assert event.phase == phase
 
 
 def test_verification_event_is_run_level_not_fact_match_metadata() -> None:
@@ -391,6 +483,13 @@ def test_run_completed_event_carries_the_same_typed_snapshot() -> None:
         run_id="run-runtime",
         sequence=8,
         output=RunOutput(document=answer.document, attribution=answer.attribution),
+        final_response_identity={
+            "response_id": None,
+            "item_id": "message-final",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
     round_trip = TypeAdapter(RuntimeStreamEvent).validate_json(
         json.dumps(event.model_dump(mode="json")),
@@ -399,6 +498,26 @@ def test_run_completed_event_carries_the_same_typed_snapshot() -> None:
 
     assert isinstance(round_trip, RunCompletedEvent)
     assert round_trip.output.attribution.graph_hash == answer.attribution.graph_hash
+    assert round_trip.final_response_identity == event.final_response_identity
+
+
+def test_permission_resolution_round_trips_canonical_skipped_answers() -> None:
+    event = ToolPermissionResolvedEvent(
+        run_id="run-question",
+        sequence=2,
+        call_id="call-question",
+        tool_name="ask_user_question",
+        decision="allow",
+        answers={"question-1": "__vestry_skipped__"},
+    )
+
+    round_trip = TypeAdapter(RuntimeStreamEvent).validate_json(
+        json.dumps(event.model_dump(mode="json")),
+        strict=True,
+    )
+
+    assert round_trip == event
+    assert round_trip.answers == {"question-1": "__vestry_skipped__"}
 
 
 @pytest.mark.asyncio
@@ -418,6 +537,13 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
         run_id=run_id,
         sequence=1,
         output=RunOutput(document=answer.document, attribution=answer.attribution),
+        final_response_identity={
+            "response_id": None,
+            "item_id": f"{run_id}:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
     records = [
         ChatRunEventRecord(

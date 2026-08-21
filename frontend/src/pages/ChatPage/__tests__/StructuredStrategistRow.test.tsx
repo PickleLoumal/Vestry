@@ -2,7 +2,7 @@ import type { AnswerBlock } from '@/shared/api/attribution'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { type ReactNode, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
@@ -13,6 +13,8 @@ const customFetchMock = vi.hoisted(() => vi.fn())
 vi.mock('@/shared/api/fetcher', () => ({ customFetch: customFetchMock }))
 
 vi.mock('../ThinkingBlock', () => ({
+  webSearchActivityAction: (item: { status: string }) =>
+    item.status === 'started' ? 'Searching the web' : 'Searched the web',
   ThinkingBlock: ({
     steps,
     isComplete,
@@ -109,47 +111,65 @@ vi.mock('../AskQuestionCard', () => ({
 }))
 
 vi.mock('@/components/widgets', () => ({
+  pendingAnswerItemId: (messageId: number) => `pending:${messageId}`,
+  isPendingAnswerItemId: (itemId: string) => itemId.startsWith('pending:'),
   AttributedAnswerRenderer: ({
-    answer,
+    source,
     artifacts = [],
     renderProposalRef,
     postHocVerification,
     postHocVerificationPending,
   }: {
-    answer: { document: { plain_text: string; blocks: AnswerBlock[] } }
+    source:
+      | { kind: 'preview'; itemId: string; markdown: string }
+      | {
+          kind: 'canonical'
+          itemId: string
+          document: { plain_text: string; blocks: AnswerBlock[] }
+        }
     artifacts?: ArtifactPayload[]
     renderProposalRef?: (groupId: string) => ReactNode
     postHocVerification?: { status: string } | null
     postHocVerificationPending?: boolean
-  }) => (
-    <div
-      data-testid="attributed-answer-renderer"
-      data-posthoc-status={postHocVerification?.status ?? 'none'}
-      data-posthoc-pending={String(postHocVerificationPending ?? false)}
-    >
-      <span>{answer.document.plain_text}</span>
-      {answer.document.blocks.map((block) => {
-        if (block.type === 'proposal_ref') {
-          return (
-            <div key={block.block_id} data-proposal-ref={block.group_id}>
-              {renderProposalRef?.(block.group_id)}
-            </div>
-          )
-        }
-        if (block.type === 'artifact_ref') {
-          const artifact = artifacts.find(
-            (candidate) => candidate.artifact_id === block.artifact_id
-          )
-          return (
-            <div key={block.block_id} data-artifact-ref={block.artifact_id}>
-              {artifact?.title ?? block.artifact_id}
-            </div>
-          )
-        }
-        return null
-      })}
-    </div>
-  ),
+  }) => {
+    const document = source.kind === 'canonical' ? source.document : null
+    const text = source.kind === 'canonical' ? source.document.plain_text : source.markdown
+    if (source.kind === 'preview' && text.length === 0 && source.itemId.startsWith('pending:')) {
+      return null
+    }
+    return (
+      <article
+        data-testid="attributed-answer-renderer"
+        data-answer-item={source.itemId}
+        data-answer-source={source.kind}
+        data-answer-document={document ? 'document-1' : undefined}
+        data-posthoc-status={postHocVerification?.status ?? 'none'}
+        data-posthoc-pending={String(postHocVerificationPending ?? false)}
+      >
+        <span>{text}</span>
+        {(document?.blocks ?? []).map((block) => {
+          if (block.type === 'proposal_ref') {
+            return (
+              <div key={block.block_id} data-proposal-ref={block.group_id}>
+                {renderProposalRef?.(block.group_id)}
+              </div>
+            )
+          }
+          if (block.type === 'artifact_ref') {
+            const artifact = artifacts.find(
+              (candidate) => candidate.artifact_id === block.artifact_id
+            )
+            return (
+              <div key={block.block_id} data-artifact-ref={block.artifact_id}>
+                {artifact?.title ?? block.artifact_id}
+              </div>
+            )
+          }
+          return null
+        })}
+      </article>
+    )
+  },
   FormulaAccordion: ({ formulas }: { formulas: Record<string, string> }) => (
     <div data-testid="formula-accordion">{Object.keys(formulas).join(',')}</div>
   ),
@@ -214,6 +234,7 @@ const buildMessage = (overrides: Partial<ChatMessage> = {}): ChatMessage => {
     interactionId: 'run-1',
     isLoading: false,
     streamComplete: true,
+    answerItemId: 'answer-1',
     thinkingSteps: [],
     thinkingStartTime: 1000,
     runTimeline: [],
@@ -255,10 +276,10 @@ describe('StructuredStrategistRow', () => {
     expect(container.querySelector('[data-answer-surface="canonical"]')).toBeInTheDocument()
   })
 
-  it('keeps one answer article mounted when the stream becomes canonical', () => {
+  it('keeps one answer article mounted from empty start through canonical attribution', () => {
     const onToolPermissionDecision = vi.fn()
     const streamingMessage = buildMessage({
-      content: 'Streaming answer',
+      content: '',
       document: null,
       attribution: null,
       isLoading: true,
@@ -272,6 +293,18 @@ describe('StructuredStrategistRow', () => {
       />
     )
     const article = container.querySelector('[data-final-answer-body] article')
+    expect(article).toHaveAttribute('data-answer-source', 'preview')
+
+    rerender(
+      <StructuredStrategistRow
+        msg={{ ...streamingMessage, content: 'Streaming answer' }}
+        onToolPermissionDecision={onToolPermissionDecision}
+        showLogo={false}
+      />
+    )
+
+    expect(container.querySelector('[data-final-answer-body] article')).toBe(article)
+    expect(article).toHaveTextContent('Streaming answer')
 
     rerender(
       <StructuredStrategistRow
@@ -283,77 +316,7 @@ describe('StructuredStrategistRow', () => {
 
     expect(container.querySelector('[data-final-answer-body] article')).toBe(article)
     expect(article).toHaveAttribute('data-answer-document')
-  })
-
-  it('stages the canonical answer before retiring the visible preview', () => {
-    vi.useFakeTimers()
-    const onToolPermissionDecision = vi.fn()
-    const streamingMessage = buildMessage({
-      content: 'Streaming answer',
-      document: null,
-      attribution: null,
-      isLoading: true,
-      streamComplete: false,
-    })
-    const { container, rerender } = render(
-      <StructuredStrategistRow
-        msg={streamingMessage}
-        onToolPermissionDecision={onToolPermissionDecision}
-        showLogo={false}
-      />
-    )
-
-    rerender(
-      <StructuredStrategistRow
-        msg={buildMessage()}
-        onToolPermissionDecision={onToolPermissionDecision}
-        showLogo={false}
-      />
-    )
-
-    expect(container.querySelector('[data-answer-handoff="staging"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-answer-preview]')).toHaveTextContent('Streaming answer')
-    expect(
-      container.querySelector('[data-answer-preview] .vestry-markdown-fade-in')
-    ).not.toBeInTheDocument()
-    expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Structured answer')
-
-    act(() => {
-      vi.runAllTimers()
-    })
-
-    expect(container.querySelector('[data-answer-handoff="canonical"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-answer-preview]')).not.toBeInTheDocument()
-    expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Structured answer')
-  })
-
-  it('shows a canonical answer immediately when no visible preview preceded it', () => {
-    const onToolPermissionDecision = vi.fn()
-    const { container, rerender } = render(
-      <StructuredStrategistRow
-        msg={buildMessage({
-          content: '',
-          document: null,
-          attribution: null,
-          isLoading: true,
-          streamComplete: false,
-        })}
-        onToolPermissionDecision={onToolPermissionDecision}
-        showLogo={false}
-      />
-    )
-
-    rerender(
-      <StructuredStrategistRow
-        msg={buildMessage()}
-        onToolPermissionDecision={onToolPermissionDecision}
-        showLogo={false}
-      />
-    )
-
-    expect(container.querySelector('[data-answer-handoff="canonical"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-answer-preview]')).not.toBeInTheDocument()
-    expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Structured answer')
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
   })
 
   it('renders a persisted post-hoc verification without refetching the history row', () => {
@@ -467,6 +430,7 @@ describe('StructuredStrategistRow', () => {
   it('keeps live work activity visible while the typed answer is pending', () => {
     renderRow(
       buildMessage({
+        answerItemId: undefined,
         isLoading: true,
         streamComplete: false,
         content: '',
@@ -486,7 +450,7 @@ describe('StructuredStrategistRow', () => {
     expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
   })
 
-  it('completes the work block when the canonical answer appears before the stream closes', () => {
+  it('keeps the work block active when the canonical answer arrives before the terminal', () => {
     const answer = answerWithBlocks('Canonical answer')
 
     renderRow(
@@ -507,11 +471,54 @@ describe('StructuredStrategistRow', () => {
     )
 
     expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Canonical answer')
-    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'true')
+    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
     expect(screen.getByTestId('thinking-block')).toHaveAttribute(
       'data-collapse-on-complete',
-      'true'
+      'false'
     )
+  })
+
+  it('preserves a user-collapsed Work block while a provisional final answer streams', () => {
+    const onToolPermissionDecision = vi.fn()
+    const activeMessage = buildMessage({
+      answerItemId: undefined,
+      content: '',
+      document: null,
+      attribution: null,
+      isLoading: true,
+      streamComplete: false,
+      runTimeline: [
+        {
+          kind: 'work_activity',
+          itemId: 'work:run-1:starting-analysis',
+          activityKey: 'starting_analysis',
+          status: 'completed',
+          metadata: {},
+        },
+      ],
+    })
+    const { rerender } = render(
+      <StructuredStrategistRow
+        msg={activeMessage}
+        onToolPermissionDecision={onToolPermissionDecision}
+        showLogo={false}
+      />
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Toggle work block' }))
+    expect(screen.queryByTestId('tool-activity-row')).not.toBeInTheDocument()
+
+    rerender(
+      <StructuredStrategistRow
+        msg={{ ...activeMessage, answerItemId: 'answer-1', content: 'Streaming answer' }}
+        onToolPermissionDecision={onToolPermissionDecision}
+        showLogo={false}
+      />
+    )
+
+    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
+    expect(screen.queryByTestId('tool-activity-row')).not.toBeInTheDocument()
+    expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Streaming answer')
   })
 
   it('keeps pre-model work rows when model reasoning starts', () => {
@@ -581,11 +588,13 @@ describe('StructuredStrategistRow', () => {
       })
     )
 
-    expect(container.querySelector('[data-final-answer-body]')).toHaveTextContent('Live answer')
+    expect(container.querySelector('[data-final-answer-body]')).toHaveTextContent('**Live** answer')
     expect(container.querySelector('[data-final-answer-body]')).toHaveClass('vestry-chat-markdown')
-    expect(container.querySelector('[data-answer-surface="streaming"]')).toBeInTheDocument()
-    expect(container.querySelector('[data-streaming-agent-message]')).toBeInTheDocument()
-    expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
+    expect(container.querySelector('[data-answer-surface="preview"]')).toBeInTheDocument()
+    expect(screen.getByTestId('attributed-answer-renderer')).toHaveAttribute(
+      'data-answer-source',
+      'preview'
+    )
   })
 
   it('preserves canonical commentary and work boundaries before the final answer', () => {
@@ -621,7 +630,6 @@ describe('StructuredStrategistRow', () => {
             toolName: 'transaction_read',
             step: { type: 'log', agent: 'orchestrator', action: 'Read recent transactions' },
           },
-          { kind: 'final_answer', itemId: 'answer-1', text: 'Final answer', status: 'completed' },
         ],
       })
     )
@@ -767,6 +775,7 @@ describe('StructuredStrategistRow', () => {
   it('renders a terminal error without accepting untyped answer text as a narrative', () => {
     renderRow(
       buildMessage({
+        answerItemId: undefined,
         content: 'Error: Provider failed.',
         document: null,
         attribution: null,
@@ -775,6 +784,25 @@ describe('StructuredStrategistRow', () => {
 
     expect(screen.getByRole('alert')).toHaveTextContent('Error: Provider failed.')
     expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
+  })
+
+  it('keeps an existing canonical answer visible beside a later terminal error', () => {
+    renderRow(
+      buildMessage({
+        runTimeline: [
+          {
+            kind: 'error',
+            itemId: 'error:run-1',
+            message: 'Provider connection closed after publication.',
+          },
+        ],
+      })
+    )
+
+    expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Structured answer')
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Provider connection closed after publication.'
+    )
   })
 
   it('delegates persisted feedback and regeneration controls', () => {

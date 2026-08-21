@@ -12,9 +12,16 @@ only one runtime-event-to-Codex mapping.
 from __future__ import annotations
 
 import asyncio
+import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from vestry.infrastructure.rag.migration_contract import (
+    MIGRATION_EXECUTION_TIMEOUT_SECONDS,
+    MIGRATION_STATEMENT_TIMEOUT_SECONDS,
+)
+from vestry.logging import get_logger
 from vestry.runtime.chat_protocol import ChatProtocolProjector
 from vestry.runtime.chat_run_events import ChatRunEventStore
 from vestry.runtime.chat_turn_control import (
@@ -26,11 +33,20 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.memory import MemoryService
 
 
+logger = get_logger(__name__)
+
+
 _MIGRATION_PATH = (
     Path(__file__).resolve().parents[3]
     / "supabase"
     / "migrations"
     / "20260808010000_chat_turn_control.sql"
+)
+_ASSISTANT_PHASE_MIGRATION_PATH = (
+    Path(__file__).resolve().parents[3]
+    / "supabase"
+    / "migrations"
+    / "20260816030000_assistant_phase_hardcut_v2.sql"
 )
 _LEGACY_COLUMNS = {
     ("rag_conversations", "parent_interaction_id"),
@@ -41,8 +57,21 @@ _LEGACY_COLUMNS = {
     ("chat_thread_forks", "session_id"),
 }
 _HARD_CUT_LOCK_TIMEOUT_SECONDS = 30
-_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS = 90
+_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS = MIGRATION_EXECUTION_TIMEOUT_SECONDS
 _REPLAY_ORDER_MIGRATION = "20260810-canonical-replay-terminal-order-v1"
+_ASSISTANT_PHASE_MIGRATION = "20260816-assistant-phase-hardcut-v2"
+
+
+@dataclass(frozen=True, slots=True)
+class AssistantPhaseHardcutReport:
+    """Persistent audit summary for the assistant lifecycle hard cut."""
+
+    applied: bool
+    archived_run_count: int = 0
+    archived_row_count: int = 0
+    relation_manifest: dict[str, Any] | None = None
+    manifest_checksum: str | None = None
+    prior_destructive_cutover: bool = False
 
 
 def _migration_section(source: str, name: str) -> str:
@@ -55,23 +84,33 @@ def _migration_section(source: str, name: str) -> str:
     return source[start + len(start_marker) : end].strip()
 
 
-def _hardcut_sql() -> tuple[str, str]:
+def _legacy_turns_sql() -> str:
     try:
         source = _MIGRATION_PATH.read_text(encoding="utf-8")
     except OSError as exc:
         raise RuntimeError(
             f"required chat hard-cut migration is unavailable: {_MIGRATION_PATH}"
         ) from exc
-    return (
-        _migration_section(source, "normalization"),
-        _migration_section(source, "legacy-turns"),
-    )
+    return _migration_section(source, "legacy-turns")
 
 
-def legacy_event_normalization_sql() -> str:
-    """Return the shared pre-index event normalization SQL."""
+def assistant_phase_hardcut_sql() -> str:
+    """Return the authoritative phase repair shared with the cloud migration."""
 
-    return _hardcut_sql()[0]
+    try:
+        source = _ASSISTANT_PHASE_MIGRATION_PATH.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise RuntimeError(
+            "required assistant phase hard-cut migration is unavailable: "
+            f"{_ASSISTANT_PHASE_MIGRATION_PATH}"
+        ) from exc
+    start_marker = "-- vestry-assistant-phase-hardcut:core:start"
+    end_marker = "-- vestry-assistant-phase-hardcut:core:end"
+    start = source.find(start_marker)
+    end = source.find(end_marker)
+    if start < 0 or end < 0 or end <= start:
+        raise RuntimeError("assistant phase hard-cut migration section is missing")
+    return source[start + len(start_marker) : end].strip()
 
 
 async def _legacy_schema_present(conn: Any) -> bool:
@@ -97,9 +136,8 @@ async def _legacy_schema_present(conn: Any) -> bool:
 
 
 async def _materialize_legacy_turns(memory: MemoryService) -> None:
-    normalization_sql, legacy_turns_sql = _hardcut_sql()
+    legacy_turns_sql = _legacy_turns_sql()
     async with memory._connection() as conn, conn.transaction():
-        await conn.execute(normalization_sql)
         turn_count = int(await conn.fetchval("SELECT COUNT(*) FROM chat_turns"))
         if turn_count == 0:
             await conn.execute(legacy_turns_sql)
@@ -194,9 +232,7 @@ async def _materialize_legacy_fork_snapshots(memory: MemoryService) -> None:
             "SELECT to_regclass('chat_thread_turn_refs') IS NOT NULL"
         ):
             return
-        await conn.execute(
-            "DROP INDEX IF EXISTS idx_chat_turns_thread_ordinal"
-        )
+        await conn.execute("DROP INDEX IF EXISTS idx_chat_turns_thread_ordinal")
         await conn.execute(
             """
             WITH inherited AS (
@@ -538,6 +574,11 @@ async def _validate_and_drop_legacy_schema(memory: MemoryService) -> None:
 async def migrate_legacy_chat_hardcut(memory: MemoryService) -> bool:
     """Migrate one local legacy chat store and return whether work was done."""
 
+    # Direct callers must preserve the same ownership order as
+    # ``MemoryService.initialize``: archive/normalize public assistant
+    # lifecycles before any legacy materializer can rewrite their source rows.
+    await migrate_assistant_phase_hardcut(memory)
+
     async with memory._connection() as lock_conn:
         try:
             await asyncio.wait_for(
@@ -739,8 +780,93 @@ async def migrate_canonical_replay_order(memory: MemoryService) -> bool:
         return bool(affected_count)
 
 
+async def migrate_assistant_phase_hardcut(
+    memory: MemoryService,
+) -> AssistantPhaseHardcutReport:
+    """Repair public phases and archive unauthoritative lifecycles."""
+
+    async with memory._connection() as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '30s'")
+        await conn.execute(
+            "SELECT set_config('statement_timeout', $1, true)",
+            f"{MIGRATION_STATEMENT_TIMEOUT_SECONDS}s",
+            timeout=MIGRATION_EXECUTION_TIMEOUT_SECONDS,
+        )
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            "vestry:assistant-phase-hardcut:v2",
+        )
+        # Desktop/local databases keep chat/RAG tables in the configured
+        # schema while Automation owns its durable tables in ``memory``.
+        # The cloud migration already runs with ``memory, public``; mirror the
+        # split local layout without moving either authority or duplicating
+        # schema-specific SQL.
+        await conn.execute(
+            """
+            SELECT set_config(
+                'search_path',
+                quote_ident(current_schema()) || ', memory, public',
+                true
+            )
+            """
+        )
+        await conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS chat_schema_migrations (
+                name TEXT PRIMARY KEY,
+                applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+            )
+            """
+        )
+        if await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name = $1)",
+            _ASSISTANT_PHASE_MIGRATION,
+        ):
+            return AssistantPhaseHardcutReport(applied=False)
+
+        await conn.execute(
+            assistant_phase_hardcut_sql(),
+            timeout=_DATA_MIGRATION_COMMAND_TIMEOUT_SECONDS,
+        )
+        audit = await conn.fetchrow(
+            """
+            SELECT run_count, row_count, relation_manifest,
+                   manifest_checksum, prior_destructive_cutover
+            FROM chat_hardcut_archive_migrations
+            WHERE migration_name = $1
+            """,
+            _ASSISTANT_PHASE_MIGRATION,
+        )
+        if audit is None:
+            raise RuntimeError("assistant phase hard-cut omitted its audit manifest")
+        raw_relation_manifest = audit["relation_manifest"]
+        relation_manifest = (
+            json.loads(raw_relation_manifest)
+            if isinstance(raw_relation_manifest, str)
+            else dict(raw_relation_manifest)
+        )
+        if not isinstance(relation_manifest, dict):
+            raise RuntimeError(
+                "assistant phase hard-cut emitted a non-object relation manifest"
+            )
+        await conn.execute(
+            "INSERT INTO chat_schema_migrations (name) VALUES ($1)",
+            _ASSISTANT_PHASE_MIGRATION,
+        )
+        return AssistantPhaseHardcutReport(
+            applied=True,
+            archived_run_count=int(audit["run_count"]),
+            archived_row_count=int(audit["row_count"]),
+            relation_manifest=relation_manifest,
+            manifest_checksum=str(audit["manifest_checksum"]),
+            prior_destructive_cutover=bool(audit["prior_destructive_cutover"]),
+        )
+
+
 __all__ = [
-    "legacy_event_normalization_sql",
+    "AssistantPhaseHardcutReport",
+    "assistant_phase_hardcut_sql",
+    "migrate_assistant_phase_hardcut",
     "migrate_canonical_replay_order",
     "migrate_legacy_chat_hardcut",
 ]

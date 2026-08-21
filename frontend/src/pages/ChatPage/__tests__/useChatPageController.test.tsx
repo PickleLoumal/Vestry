@@ -254,6 +254,13 @@ const answerDocument = (runId: string, text: string): RuntimeStreamEvent => {
     node: null,
     document: answer.document,
     attribution: answer.attribution,
+    final_response_identity: {
+      response_id: `response-${runId}`,
+      item_id: `${runId}:assistant`,
+      output_index: 0,
+      provider_turn: 0,
+      phase: 'final_answer',
+    },
   }
 }
 

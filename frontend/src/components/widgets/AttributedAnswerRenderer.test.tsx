@@ -1,10 +1,14 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 
-import { ProtocolViolation } from '@/shared/api/attribution'
+import {
+  type AttributedAnswer,
+  type MaterializedToolEvidence,
+  ProtocolViolation,
+} from '@/shared/api/attribution'
 import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
 
-import { AttributedAnswerRenderer } from './AttributedAnswerRenderer'
+import { AttributedAnswerRenderer, type AttributedAnswerSource } from './AttributedAnswerRenderer'
 
 const HASH = 'a'.repeat(64)
 
@@ -318,9 +322,386 @@ const answer = {
   },
 }
 
+const canonicalSource = (
+  candidate: unknown
+): Extract<AttributedAnswerSource, { kind: 'canonical' }> => {
+  const canonical = candidate as AttributedAnswer
+  return {
+    kind: 'canonical',
+    itemId: canonical.document.document_id,
+    revealOrigin: 'immediate',
+    document: canonical.document,
+    attribution: canonical.attribution,
+  }
+}
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+const finishPreviewReveal = async () => {
+  for (let frame = 0; frame < 100; frame += 1) {
+    await act(async () => {
+      vi.advanceTimersByTime(16)
+    })
+  }
+}
+
 describe('AttributedAnswerRenderer', () => {
+  it('mounts one empty answer root before the first preview characters are revealed', async () => {
+    vi.useFakeTimers()
+    const markdown = 'Available cash is HKD 40,000, with enough runway for a careful next step.'
+    const { container } = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'assistant-1',
+          revealOrigin: 'live',
+          markdown,
+          liveEvidence: [],
+        }}
+        className="answer-shell"
+      />
+    )
+
+    const article = container.querySelector('article')
+    expect(article).toHaveClass('answer-shell')
+    expect(article).toHaveAttribute('data-answer-item', 'assistant-1')
+    expect(article).toHaveAttribute('data-answer-source', 'preview')
+    expect(article).toHaveAttribute('aria-busy', 'true')
+    expect(article).toHaveTextContent('')
+
+    await act(async () => {
+      vi.advanceTimersByTime(16)
+    })
+    expect(article?.textContent?.length).toBeGreaterThan(0)
+    expect(article).not.toHaveTextContent(markdown)
+
+    await finishPreviewReveal()
+    expect(article).toHaveTextContent(markdown)
+  })
+
+  it('keeps the live cursor when a pending identity becomes the canonical item', async () => {
+    vi.useFakeTimers()
+    const markdown = 'Available cash is HKD 40,000, with enough runway for a careful next step.'
+    const { container, rerender } = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'pending:2',
+          revealOrigin: 'live',
+          markdown: '',
+          liveEvidence: [],
+        }}
+      />
+    )
+    expect(container.querySelector('article')).toBeNull()
+
+    rerender(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'assistant-1',
+          revealOrigin: 'immediate',
+          markdown,
+          liveEvidence: [],
+        }}
+      />
+    )
+    const article = container.querySelector('article')
+    expect(article).toHaveAttribute('data-answer-item', 'assistant-1')
+    expect(article).toHaveTextContent('')
+
+    await act(async () => {
+      vi.advanceTimersByTime(16)
+    })
+    expect(article?.textContent?.length).toBeGreaterThan(0)
+    expect(article).not.toHaveTextContent(markdown)
+  })
+
+  it('keeps the article and structural paragraph nodes across preview to canonical upgrade', async () => {
+    vi.useFakeTimers()
+    const canonical = structuredClone(answer) as unknown as AttributedAnswer
+    canonical.document.blocks = [canonical.document.blocks[1]]
+    canonical.document.plain_text = 'Available cash is HKD 40,000.'
+    const preview = 'Available cash is HKD 40,000.'
+    const { container, rerender } = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'assistant-1',
+          revealOrigin: 'live',
+          markdown: preview,
+          liveEvidence: [],
+        }}
+      />
+    )
+
+    await act(async () => {
+      vi.advanceTimersByTime(16)
+    })
+    const articleBefore = container.querySelector('article')
+    const paragraphBefore = container.querySelector('p')
+    expect(articleBefore).not.toBeNull()
+    expect(paragraphBefore).not.toBeNull()
+
+    rerender(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'canonical',
+          itemId: 'assistant-1',
+          revealOrigin: 'live',
+          document: canonical.document,
+          attribution: canonical.attribution,
+        }}
+      />
+    )
+
+    expect(container.querySelector('article')).toBe(articleBefore)
+    expect(container.querySelector('p')).toBe(paragraphBefore)
+    expect(articleBefore).toHaveAttribute('data-answer-source', 'canonical')
+
+    await finishPreviewReveal()
+
+    expect(container.querySelector('article')).toBe(articleBefore)
+    expect(container.querySelector('p')).toBe(paragraphBefore)
+    expect(articleBefore).toHaveAttribute('data-answer-source', 'canonical')
+    expect(articleBefore).toHaveAttribute('data-answer-document', 'doc_run-1')
+    expect(articleBefore).not.toHaveAttribute('aria-busy')
+    expect(
+      screen.getByRole('button', { name: 'Inspect evidence for Available cash' })
+    ).toBeVisible()
+  })
+
+  it('reveals a canonical-first live identity when document and terminal batch before mount', async () => {
+    vi.useFakeTimers()
+    const canonical = answer as unknown as AttributedAnswer
+    const { container } = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'canonical',
+          itemId: 'assistant-canonical-first',
+          revealOrigin: 'live',
+          document: canonical.document,
+          attribution: canonical.attribution,
+        }}
+      />
+    )
+
+    const article = container.querySelector('article')
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article).toHaveTextContent('')
+
+    await act(async () => {
+      vi.advanceTimersByTime(16)
+    })
+    expect(article?.textContent?.length).toBeGreaterThan(0)
+    expect(article).not.toHaveTextContent(canonical.document.plain_text)
+
+    await finishPreviewReveal()
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article).toHaveTextContent('Cash runway')
+  })
+
+  it('continues the same reveal cursor when canonical text extends a partial preview', async () => {
+    vi.useFakeTimers()
+    const canonical = answer as unknown as AttributedAnswer
+    const { container, rerender } = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'assistant-growing-answer',
+          revealOrigin: 'live',
+          markdown: '## Cash runway\n\nAvailable cash',
+          liveEvidence: [],
+        }}
+      />
+    )
+
+    await act(async () => {
+      vi.advanceTimersByTime(16)
+    })
+    const article = container.querySelector('article')
+    const revealedBeforeCanonical = article?.textContent ?? ''
+    expect(revealedBeforeCanonical.length).toBeGreaterThan(0)
+
+    rerender(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'canonical',
+          itemId: 'assistant-growing-answer',
+          revealOrigin: 'live',
+          document: canonical.document,
+          attribution: canonical.attribution,
+        }}
+      />
+    )
+
+    expect(container.querySelector('article')).toBe(article)
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article?.textContent).toContain(revealedBeforeCanonical)
+    expect(article).not.toHaveTextContent(canonical.document.plain_text)
+
+    await finishPreviewReveal()
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article).toHaveTextContent('Keep six months liquid.')
+  })
+
+  it('keeps the visible cursor and structural DOM across formatted preview to canonical upgrade', async () => {
+    vi.useFakeTimers()
+    const canonical = structuredClone(answer) as unknown as AttributedAnswer
+    const citationEdge = canonical.attribution.edges.find((edge) => edge.edge_id === 'edge_cash')
+    if (!citationEdge) throw new Error('Expected canonical citation edge')
+    const extraEvidence = Array.from({ length: 8 }, (_, index) => ({
+      ...structuredClone(canonical.attribution.evidence[1]),
+      evidence_id: `ev_run-1_extra_${index + 3}`,
+      locator: `expenses.extra_${index + 3}`,
+    }))
+    canonical.attribution.evidence.push(...extraEvidence)
+    citationEdge.bindings.push(
+      ...extraEvidence.map((item) => ({
+        ...structuredClone(citationEdge.bindings[1]),
+        evidence_id: item.evidence_id,
+      }))
+    )
+    const liveEvidence: MaterializedToolEvidence[] = canonical.attribution.evidence.map(
+      (item, index) => ({
+        model_ref: `v${index + 1}`,
+        handle: {
+          alias: `e_${String(index + 1).padStart(20, '0')}`,
+          evidence_id: item.evidence_id,
+          display_value: item.display_value,
+        },
+        item,
+      })
+    )
+    const citationReferences = liveEvidence.map((item) => item.model_ref).join(',')
+    const preview = [
+      '## Cash runway',
+      '',
+      `Available cash is **[value:v1]**.[cite:${citationReferences}]`,
+      '',
+      '> - [Keep six months liquid.](https://example.com/market)',
+    ].join('\n')
+    const quote = canonical.document.blocks[2]
+    if (quote?.type !== 'blockquote') throw new Error('Expected canonical blockquote')
+    const listBlock = quote.blocks[0]
+    if (listBlock?.type !== 'list') throw new Error('Expected canonical list')
+    const nestedParagraph = listBlock.items[0]?.blocks[0]
+    if (nestedParagraph?.type !== 'paragraph') throw new Error('Expected nested paragraph')
+    nestedParagraph.inlines = [
+      {
+        type: 'link',
+        node_id: 'n_nested',
+        href: 'https://example.com/market',
+        text: 'Keep six months liquid.',
+        title: null,
+        marks: [],
+      },
+    ]
+
+    const { container, rerender } = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'assistant-formatted',
+          revealOrigin: 'live',
+          markdown: preview,
+          liveEvidence,
+        }}
+      />
+    )
+    await finishPreviewReveal()
+
+    const article = container.querySelector('article')
+    const heading = container.querySelector('h2')
+    const valueParagraph = container.querySelector('[data-answer-structural-path$="block.1"]')
+    const list = container.querySelector('ul')
+    const visibleBeforeCanonical = article?.textContent ?? ''
+    expect(visibleBeforeCanonical).toBe(
+      'Cash runwayAvailable cash is HKD 40,000.10Keep six months liquid.'
+    )
+
+    rerender(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'canonical',
+          itemId: 'assistant-formatted',
+          revealOrigin: 'live',
+          document: canonical.document,
+          attribution: canonical.attribution,
+        }}
+      />
+    )
+
+    expect(container.querySelector('article')).toBe(article)
+    expect(container.querySelector('h2')).toBe(heading)
+    expect(container.querySelector('[data-answer-structural-path$="block.1"]')).toBe(valueParagraph)
+    expect(container.querySelector('ul')).toBe(list)
+    expect(container.querySelector('a')).toHaveAttribute('href', 'https://example.com/market')
+    expect(article?.textContent).toBe(visibleBeforeCanonical)
+    expect(article).toHaveAttribute('data-answer-source', 'canonical')
+    expect(article).not.toHaveAttribute('aria-busy')
+  })
+
+  it('renders materialized preview evidence through the shared evidence inspector', async () => {
+    vi.useFakeTimers()
+    const item = (answer as unknown as AttributedAnswer).attribution.evidence[0]
+    const liveEvidence: MaterializedToolEvidence[] = [
+      {
+        model_ref: 'v1',
+        handle: {
+          alias: `e_${'a'.repeat(20)}`,
+          evidence_id: item.evidence_id,
+          display_value: item.display_value,
+        },
+        item,
+      },
+    ]
+    render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'assistant-1',
+          revealOrigin: 'live',
+          markdown: 'Available cash is [value:v1].',
+          liveEvidence,
+        }}
+      />
+    )
+
+    await finishPreviewReveal()
+    const trigger = screen.getByRole('button', { name: 'Inspect evidence for Available cash' })
+    expect(trigger).toHaveTextContent('HKD 40,000')
+    fireEvent.click(trigger)
+    expect(screen.getByRole('dialog', { name: 'Evidence for Available cash' })).toBeVisible()
+  })
+
+  it('renders a persisted canonical source immediately without a reveal phase', () => {
+    const canonical = answer as unknown as AttributedAnswer
+    const { container } = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'canonical',
+          itemId: 'assistant-history-1',
+          revealOrigin: 'immediate',
+          document: canonical.document,
+          attribution: canonical.attribution,
+        }}
+      />
+    )
+
+    expect(container.querySelector('article')).toHaveAttribute('data-answer-source', 'canonical')
+    expect(screen.getByRole('heading', { name: 'Cash runway' })).toBeVisible()
+  })
+
   it('can initially open the production evidence inspector for an embedded demo', () => {
-    render(<AttributedAnswerRenderer answer={answer} initialOpenEvidenceId="ev_run-1_cash" />)
+    render(
+      <AttributedAnswerRenderer
+        source={canonicalSource(answer)}
+        initialOpenEvidenceId="ev_run-1_cash"
+      />
+    )
 
     expect(screen.getByRole('dialog', { name: 'Evidence for Available cash' })).toHaveTextContent(
       'HKD 40,000'
@@ -328,7 +709,7 @@ describe('AttributedAnswerRenderer', () => {
   })
 
   it('renders the typed tree and opens the exact evidence inspector without a markdown pass', () => {
-    render(<AttributedAnswerRenderer answer={answer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(answer)} />)
 
     expect(screen.getByRole('heading', { name: 'Cash runway' })).toBeInTheDocument()
     expect(screen.getByRole('strong')).toHaveTextContent('HKD 40,000')
@@ -361,7 +742,7 @@ describe('AttributedAnswerRenderer', () => {
 
   it('shimmers every cited numeric value while post-hoc verification is running', () => {
     const { container } = render(
-      <AttributedAnswerRenderer answer={answer} postHocVerificationPending />
+      <AttributedAnswerRenderer source={canonicalSource(answer)} postHocVerificationPending />
     )
 
     const article = container.querySelector('[data-posthoc-verification="running"]')
@@ -382,7 +763,10 @@ describe('AttributedAnswerRenderer', () => {
     claimBlock.inlines = claimBlock.inlines.filter((inline) => inline.type !== 'terminal_citation')
 
     const { container } = render(
-      <AttributedAnswerRenderer answer={structuredNumericAnswer} postHocVerificationPending />
+      <AttributedAnswerRenderer
+        source={canonicalSource(structuredNumericAnswer)}
+        postHocVerificationPending
+      />
     )
 
     const value = container.querySelector('[data-evidence-id="ev_run-1_cash"]')
@@ -393,7 +777,12 @@ describe('AttributedAnswerRenderer', () => {
   })
 
   it('replaces confidence bars with the verification shield after post-hoc checking', () => {
-    render(<AttributedAnswerRenderer answer={answer} postHocVerification={postHocVerification} />)
+    render(
+      <AttributedAnswerRenderer
+        source={canonicalSource(answer)}
+        postHocVerification={postHocVerification}
+      />
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
 
@@ -411,7 +800,10 @@ describe('AttributedAnswerRenderer', () => {
     failedVerification.evidence[0].verifiedConfidence = 0
 
     const { container } = render(
-      <AttributedAnswerRenderer answer={answer} postHocVerification={failedVerification} />
+      <AttributedAnswerRenderer
+        source={canonicalSource(answer)}
+        postHocVerification={failedVerification}
+      />
     )
 
     const value = container.querySelector('[data-evidence-id="ev_run-1_cash"]')
@@ -431,7 +823,7 @@ describe('AttributedAnswerRenderer', () => {
       category: 'Dining',
     }
 
-    render(<AttributedAnswerRenderer answer={transactionAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(transactionAnswer)} />)
     fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Available cash' }))
 
     const dialog = screen.getByRole('dialog', { name: 'Evidence for Available cash' })
@@ -476,7 +868,7 @@ describe('AttributedAnswerRenderer', () => {
       last_activity_date: '2026-07-20',
     }
 
-    render(<AttributedAnswerRenderer answer={accountAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(accountAnswer)} />)
     fireEvent.click(
       screen.getByRole('button', { name: 'Inspect evidence for HSBC Signature account balance' })
     )
@@ -513,7 +905,7 @@ describe('AttributedAnswerRenderer', () => {
       calculation_method: 'Finalized statement remaining due',
     }
 
-    render(<AttributedAnswerRenderer answer={statementAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(statementAnswer)} />)
     fireEvent.click(
       screen.getByRole('button', { name: 'Inspect evidence for Amex Platinum card amount due' })
     )
@@ -543,7 +935,7 @@ describe('AttributedAnswerRenderer', () => {
       due_date: '2026-08-10',
     }
 
-    render(<AttributedAnswerRenderer answer={statementAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(statementAnswer)} />)
     fireEvent.click(
       screen.getByRole('button', { name: 'Inspect evidence for Amex Platinum new charges' })
     )
@@ -587,7 +979,7 @@ describe('AttributedAnswerRenderer', () => {
       source_url: 'https://spotify.example/account',
     }
 
-    render(<AttributedAnswerRenderer answer={subscriptionAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(subscriptionAnswer)} />)
     fireEvent.click(
       screen.getByRole('button', { name: 'Inspect evidence for Spotify Premium due' })
     )
@@ -630,7 +1022,7 @@ describe('AttributedAnswerRenderer', () => {
       },
     ]
 
-    render(<AttributedAnswerRenderer answer={summaryAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(summaryAnswer)} />)
     fireEvent.click(
       screen.getByRole('button', {
         name: 'Inspect evidence for Upcoming subscription total (HKD)',
@@ -657,7 +1049,7 @@ describe('AttributedAnswerRenderer', () => {
         'period=last_6_complete_months; category_type=variable_observed; active_months=6; zero_months=0',
     }
 
-    render(<AttributedAnswerRenderer answer={categoryAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(categoryAnswer)} />)
     fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Dining' }))
 
     expect(screen.queryByText('Expense: Dining')).not.toBeInTheDocument()
@@ -709,7 +1101,7 @@ describe('AttributedAnswerRenderer', () => {
         'period=last_6_complete_months; category_type=variable_observed; active_months=6; zero_months=0',
     }
 
-    render(<AttributedAnswerRenderer answer={budgetAverageAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(budgetAverageAnswer)} />)
     fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Software' }))
 
     const dialog = screen.getByRole('dialog', { name: 'Evidence for Software' })
@@ -724,7 +1116,9 @@ describe('AttributedAnswerRenderer', () => {
     legacyAggregateAnswer.attribution.evidence[0].source = 'quant'
     legacyAggregateAnswer.attribution.evidence[0].metadata = { group: 'cashflow' }
 
-    const { unmount } = render(<AttributedAnswerRenderer answer={legacyAggregateAnswer} />)
+    const { unmount } = render(
+      <AttributedAnswerRenderer source={canonicalSource(legacyAggregateAnswer)} />
+    )
     fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Avg Monthly Income' }))
     fireEvent.click(screen.getByText('Avg Monthly Income'))
     expect(screen.getByLabelText('Evidence details for Avg Monthly Income')).toHaveTextContent(
@@ -740,7 +1134,7 @@ describe('AttributedAnswerRenderer', () => {
       raw_fields: ['Groceries', '2026-06'],
     }
 
-    render(<AttributedAnswerRenderer answer={budgetMonthlyAnswer} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(budgetMonthlyAnswer)} />)
     fireEvent.click(screen.getByRole('button', { name: 'Inspect evidence for Groceries' }))
     fireEvent.click(screen.getByText('Groceries'))
     const details = screen.getByLabelText('Evidence details for Groceries')
@@ -756,7 +1150,9 @@ describe('AttributedAnswerRenderer', () => {
     if (value?.type !== 'evidence_value') throw new Error('fixture contract')
     value.evidence_id = 'ev_missing'
 
-    expect(() => render(<AttributedAnswerRenderer answer={invalid} />)).toThrow(ProtocolViolation)
+    expect(() => render(<AttributedAnswerRenderer source={canonicalSource(invalid)} />)).toThrow(
+      ProtocolViolation
+    )
   })
 
   it('delivers flagged claims with the shared confidence signal instead of hiding the answer', () => {
@@ -779,7 +1175,7 @@ describe('AttributedAnswerRenderer', () => {
       },
     ]
 
-    render(<AttributedAnswerRenderer answer={flagged} />)
+    render(<AttributedAnswerRenderer source={canonicalSource(flagged)} />)
 
     expect(screen.getByRole('heading', { name: 'Cash runway' })).toBeInTheDocument()
     expect(screen.queryByText('Some claims may not be fully verified')).not.toBeInTheDocument()
@@ -850,7 +1246,7 @@ describe('AttributedAnswerRenderer', () => {
 
     render(
       <AttributedAnswerRenderer
-        answer={complete}
+        source={canonicalSource(complete)}
         artifacts={[
           {
             artifact_id: 'artifact_1',

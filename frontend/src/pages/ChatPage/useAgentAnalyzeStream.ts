@@ -4,7 +4,6 @@ import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
 import { toast } from 'sonner'
 import { chatModelReasoningEffort, getModelById } from './chatModelSelection'
-import { chatPageActions } from './chatPageReducer'
 import type { ChatMention } from './mentions/types'
 import type { ChatMessage, ToolPermissionState } from './types'
 
@@ -35,29 +34,6 @@ interface UseAgentAnalyzeStreamResult {
     permission: ToolPermissionState,
     answers: Record<string, string>
   ) => Promise<void>
-}
-
-const resolvedToolPermissionState = (
-  permission: ToolPermissionState,
-  approved: boolean
-): ToolPermissionState => {
-  if (approved) {
-    return {
-      ...permission,
-      decision: 'allow',
-      status: 'allowed',
-      reason: permission.reason ?? 'User approved the action.',
-      matchedRule: permission.matchedRule ?? 'user-decision',
-    }
-  }
-
-  return {
-    ...permission,
-    decision: 'deny',
-    status: 'denied',
-    reason: 'User denied the action.',
-    matchedRule: permission.matchedRule ?? 'user-decision',
-  }
 }
 
 const mentionsStillPresent = (query: string, mentions: ChatMention[] | undefined): ChatMention[] =>
@@ -231,39 +207,28 @@ export function useAgentAnalyzeStream({
   // always present. Resolving is one correlated request — the same live
   // turn resumes and keeps streaming into the resident ingest; no re-run.
   const handleToolPermissionDecision = useCallback(
-    async (messageId: number, permission: ToolPermissionState, approved: boolean) => {
-      store.dispatch(
-        sessionId,
-        chatPageActions.upsertToolPermission(
-          messageId,
-          resolvedToolPermissionState(permission, approved)
-        )
-      )
+    async (_messageId: number, permission: ToolPermissionState, approved: boolean) => {
       await sendToolPermission({
         callId: permission.callId,
         approved,
       })
     },
-    [sendToolPermission, sessionId, store]
+    [sendToolPermission]
   )
 
   const handleAskUserQuestionSubmit = useCallback(
-    async (messageId: number, permission: ToolPermissionState, answers: Record<string, string>) => {
-      const merged: ToolPermissionState = {
-        ...permission,
-        arguments: { ...permission.arguments, answers },
-      }
-      store.dispatch(
-        sessionId,
-        chatPageActions.upsertToolPermission(messageId, resolvedToolPermissionState(merged, true))
-      )
+    async (
+      _messageId: number,
+      permission: ToolPermissionState,
+      answers: Record<string, string>
+    ) => {
       await sendToolPermission({
         callId: permission.callId,
         approved: true,
         answers,
       })
     },
-    [sendToolPermission, sessionId, store]
+    [sendToolPermission]
   )
 
   return {

@@ -848,11 +848,12 @@ def test_formula_projection_surfaces_error_envelopes_without_results() -> None:
             "kind": "tool_invocation_resolution_error",
             "code": "schema_validation_failed",
             "summary": (
-                "Arguments for quant_eval_formula@1 do not satisfy the declared "
+                "Arguments for quant_eval_formula@2 do not satisfy the declared "
                 "schema at $.extra_context.ticket.value: expected type number. "
                 "Revise that field and retry."
             ),
-            "tool_ref": "quant_eval_formula@1",
+            "tool_ref": "quant_eval_formula@2",
+            "retryable": True,
             "validation_path": "$.extra_context.ticket.value",
             "validation_keyword": "type",
         }
@@ -864,18 +865,101 @@ def test_formula_projection_surfaces_error_envelopes_without_results() -> None:
         {
             "error_code": "schema_validation_failed",
             "error": (
-                "Arguments for quant_eval_formula@1 do not satisfy the declared "
+                "Arguments for quant_eval_formula@2 do not satisfy the declared "
                 "schema at $.extra_context.ticket.value: expected type number. "
                 "Revise that field and retry."
             ),
             "validation_path": "$.extra_context.ticket.value",
             "validation_keyword": "type",
-            "tool_ref": "quant_eval_formula@1",
+            "tool_ref": "quant_eval_formula@2",
             "kind": "tool_invocation_resolution_error",
         }
     ]
     assert projected["summary_text"] == projected["errors"][0]["error"]
     assert "read errors before retrying" in projected["usage"]
+
+
+def test_typed_formula_batch_failure_uses_tool_projector() -> None:
+    from types import SimpleNamespace
+
+    from vestry.orchestrator import tools as ot
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+
+    registry = ot.create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=None,
+    )
+    tool_def = next(
+        item for item in registry.tool_defs if item.name == "quant_eval_formula"
+    )
+    failure = {
+        "error": True,
+        "retryable": False,
+        "error_code": "formula_batch_failed",
+        "summary": "Formula evaluation failed; no computed result was produced.",
+        "batch_status": "failed",
+        "success_count": 0,
+        "failure_count": 1,
+        "results": [
+            {
+                "label": "Stay budget",
+                "ok": False,
+                "error_code": "formula_quantity_mismatch",
+                "error": "multiplication requires a dimensionless operand",
+            }
+        ],
+    }
+
+    projected = project_tool_model_output(failure, tool_def)
+
+    assert projected["status"] == "failed"
+    assert projected["errors"] == [
+        {
+            "label": "Stay budget",
+            "error_code": "formula_quantity_mismatch",
+            "error": "multiplication requires a dimensionless operand",
+        }
+    ]
+    assert projected["error"] is True
+    assert projected["retryable"] is False
+
+
+def test_formula_projection_surfaces_failed_batch_rows() -> None:
+    from vestry.orchestrator.tools.model_projection import project_formula_for_model
+
+    projected = project_formula_for_model(
+        {
+            "error": True,
+            "retryable": False,
+            "error_code": "formula_batch_failed",
+            "summary": "Formula evaluation failed; no computed result was produced.",
+            "batch_status": "failed",
+            "success_count": 0,
+            "failure_count": 1,
+            "results": [
+                {
+                    "label": "Monthly savings target",
+                    "ok": False,
+                    "error_code": "formula_scope_mismatch",
+                    "error": "scope mismatch",
+                }
+            ],
+        }
+    )
+
+    assert projected["status"] == "failed"
+    assert projected["evidence"] == []
+    assert projected["errors"] == [
+        {
+            "label": "Monthly savings target",
+            "error_code": "formula_scope_mismatch",
+            "error": "scope mismatch",
+        }
+    ]
+    assert projected["summary_text"] == "scope mismatch"
+    assert projected["error"] is True
+    assert projected["retryable"] is False
+    assert "do not retry" in projected["usage"].lower()
 
 
 def test_formula_projection_surfaces_runtime_failure_envelopes() -> None:
@@ -903,6 +987,8 @@ def test_formula_projection_surfaces_runtime_failure_envelopes() -> None:
         }
     ]
     assert projected["summary_text"] == projected["errors"][0]["error"]
+    assert projected["retryable"] is None
+    assert "do not retry" in projected["usage"].lower()
 
 
 def test_custom_model_projector_preserves_typed_tool_failure_envelope() -> None:
@@ -1090,10 +1176,19 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
 
     raw_output = await handler({"month": "2026-07", "as_of": "2026-07-22"})
     assert tool_def.results.validate_output is not None
-    tool_def.results.validate_output(raw_output)
+    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+
+    validated = tool_def.results.validate_output(raw_output)
+    attached = attach_tool_evidence(
+        "budget_get_plan",
+        validated,
+        tool_def.evidence,
+    )
+    assert tool_def.results.validate_materialized_output is not None
+    attached = tool_def.results.validate_materialized_output(attached)
     materialized = _materialize_model_evidence(
         tool_name="budget_get_plan",
-        output=raw_output,
+        output=attached,
     )
     prepared = prepare_tool_result(
         call_id="budget-call",
@@ -1134,10 +1229,19 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
         {"month": "2026-07", "as_of": "2026-07-22"}
     )
     assert execution_def.results.validate_output is not None
-    execution_def.results.validate_output(execution_output)
+    execution_validated = execution_def.results.validate_output(execution_output)
+    execution_attached = attach_tool_evidence(
+        "budget_analyze_execution",
+        execution_validated,
+        execution_def.evidence,
+    )
+    assert execution_def.results.validate_materialized_output is not None
+    execution_attached = execution_def.results.validate_materialized_output(
+        execution_attached
+    )
     execution_materialized = _materialize_model_evidence(
         tool_name="budget_analyze_execution",
-        output=execution_output,
+        output=execution_attached,
         call_id="execution-call",
     )
     execution_prepared = prepare_tool_result(

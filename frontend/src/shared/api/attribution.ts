@@ -113,6 +113,10 @@ const CanonicalQuantityShape = {
   aggregation: OptionalNullableId,
   scenario_id: OptionalNullableId,
   semantic_key: QuantitySemanticKeySchema.nullable().optional().default(null),
+  semantic_role: z
+    .enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant'])
+    .optional()
+    .default('observation'),
 } satisfies Record<keyof GeneratedCanonicalQuantity, z.ZodTypeAny>
 
 export const CanonicalQuantitySchema = z
@@ -663,7 +667,7 @@ const sha256Hex = (value: string): string => bytesToHex(sha256(new TextEncoder()
  * assistant claim (for example an onboarding guide). The result still obeys
  * the same typed document/graph boundary and carries real content digests.
  */
-export const createTransientTextAnswer = ({
+export const createClientTextAnswer = ({
   text,
   documentId,
   runId,
@@ -678,7 +682,7 @@ export const createTransientTextAnswer = ({
     schema_version: 2 as const,
     document_id: documentId,
     revision: 1,
-    visibility: 'transient' as const,
+    visibility: 'user' as const,
     blocks: [
       {
         type: 'paragraph' as const,

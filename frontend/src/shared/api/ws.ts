@@ -115,7 +115,7 @@ export type ChatThreadItem =
       type: 'agentMessage'
       id: string
       text: string
-      phase?: string | null
+      phase: 'commentary' | 'final_answer'
       status?: 'completed' | 'retracted'
     }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
@@ -295,6 +295,7 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
     case 'agentMessage':
       return (
         typeof value.text === 'string' &&
+        (value.phase === 'commentary' || value.phase === 'final_answer') &&
         (value.status === undefined || value.status === 'completed' || value.status === 'retracted')
       )
     case 'reasoning':
@@ -553,6 +554,14 @@ export class ChatWsClient {
       durableSeq = Number(message.seq)
       if (durableSeq <= this.lastSeq) return
     }
+    const reportCanonicalContractViolation = (detail: string, runId: unknown): void => {
+      recordWebSocketProtocolError()
+      this.handlers.onProtocolViolation?.(
+        new ProtocolViolation(detail),
+        typeof runId === 'string' ? runId : null,
+        durableSeq as number
+      )
+    }
     switch (message.method) {
       case 'vestry/work/update':
       case 'vestry/work/activity':
@@ -661,7 +670,10 @@ export class ChatWsClient {
           typeof (turn as Record<string, unknown>).status !== 'string' ||
           typeof params?.threadId !== 'string'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(
+            `Invalid ${message.method} contract`,
+            isRecord(turn) ? turn.id : null
+          )
           return
         }
         const lifecycleMessage: TurnLifecycleMessage = {
@@ -686,7 +698,7 @@ export class ChatWsClient {
           typeof params.turnId !== 'string' ||
           typeof params.startedAtMs !== 'number'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation('Invalid item/started contract', params?.turnId)
           return
         }
         const notification: ItemStartedMessage = {
@@ -709,7 +721,7 @@ export class ChatWsClient {
           typeof params.turnId !== 'string' ||
           typeof params.completedAtMs !== 'number'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation('Invalid item/completed contract', params?.turnId)
           return
         }
         const notification: ItemCompletedMessage = {
@@ -735,14 +747,14 @@ export class ChatWsClient {
           typeof params.turnId !== 'string' ||
           typeof params.itemId !== 'string'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params?.turnId)
           return
         }
         const needsDelta =
           message.method !== 'item/reasoning/summaryPartAdded' &&
           message.method !== 'item/fileChange/patchUpdated'
         if (needsDelta && typeof params.delta !== 'string') {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
         if (
@@ -750,18 +762,18 @@ export class ChatWsClient {
             message.method === 'item/reasoning/summaryPartAdded') &&
           typeof params.summaryIndex !== 'number'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
         if (
           message.method === 'item/reasoning/textDelta' &&
           typeof params.contentIndex !== 'number'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
         if (message.method === 'item/fileChange/patchUpdated' && !Array.isArray(params.changes)) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
         const notification: ChatItemDeltaMessage = {
@@ -787,7 +799,7 @@ export class ChatWsClient {
           typeof params.threadId !== 'string' ||
           typeof params.turnId !== 'string'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation('Invalid error notification contract', params?.turnId)
           return
         }
         const notification: ChatErrorNotification = {

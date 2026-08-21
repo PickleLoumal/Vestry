@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 
 from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.orchestrator.tool_contract import (
@@ -47,6 +48,15 @@ from vestry.runtime.turn_coordinator import (
     TurnCoordinator,
     _merge_discovery_grants_from_prepared_outputs,
 )
+
+
+def test_loop_state_v10_rejects_flat_source_checkpoint_without_dual_read() -> None:
+    legacy = ResponsesLoopState.create().model_dump(mode="json")
+    legacy["schema_version"] = 9
+    legacy["emitted_source_urls"] = ["https://example.com/legacy"]
+
+    with pytest.raises(ValidationError):
+        ResponsesLoopState.from_payload(legacy)
 
 
 async def _claim_lease(
@@ -230,10 +240,18 @@ class _FakeVestryLoop:
             attribution=answer.attribution,
             duration_ms=80,
         )
+        final_identity = {
+            "response_id": None,
+            "item_id": f"{request.run_id}:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        }
         emitter.emit(
             RunCompletedEvent,
             node="finalize",
             output=output,
+            final_response_identity=final_identity,
         )
         return TurnOutcome(
             request=request,
@@ -241,6 +259,7 @@ class _FakeVestryLoop:
             status=TurnStatus.COMPLETED,
             events=emitter.events,
             output=output,
+            final_response_identity=final_identity,
         )
 
 
@@ -392,7 +411,6 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                 "original_query": "记住我的花呗仍逾期",
             },
             loop_state=ResponsesLoopState.create(
-                emitted_source_urls=("https://example.com/source",),
                 accumulated_usage={
                     "input_tokens": 20,
                     "cached_input_tokens": 0,

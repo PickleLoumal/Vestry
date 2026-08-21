@@ -95,7 +95,6 @@ def _parse_plan(text: str, *, valid_ids: set[str]) -> TurnPlan:
     route = (
         TurnRoute.DIRECT
         if payload.get("route") == TurnRoute.DIRECT.value
-        or payload.get("opening_route") == TurnRoute.DIRECT.value
         else TurnRoute.AGENTIC
     )
     raw_skills = payload.get("skills")

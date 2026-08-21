@@ -6,6 +6,16 @@ from types import SimpleNamespace
 import pytest
 
 
+def _final_identity(response_id: str) -> dict[str, object]:
+    return {
+        "response_id": response_id,
+        "item_id": f"{response_id}:message",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+
+
 def _resolved_provider():
     from vestry.runtime.providers.contracts import (
         ProviderCapabilities,
@@ -74,6 +84,9 @@ async def test_agent_turn_executor_injects_bookkeeping_schema_into_prompt(
             yield RuntimeCompleted(
                 response_id="resp_bookkeeping_schema_1",
                 usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+                final_response_identity=_final_identity(
+                    "resp_bookkeeping_schema_1"
+                ),
             )
 
     async def _bookkeeping_schema_provider() -> list[str]:
@@ -135,6 +148,7 @@ async def test_agent_turn_executor_injects_active_goals_into_prompt(
             yield RuntimeCompleted(
                 response_id="resp_active_goals_1",
                 usage={"input_tokens": 1, "output_tokens": 1, "reasoning_tokens": 0},
+                final_response_identity=_final_identity("resp_active_goals_1"),
             )
 
     async def _active_goal_provider():

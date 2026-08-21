@@ -14,6 +14,7 @@ from pydantic import (
     JsonValue,
     PlainSerializer,
     StringConstraints,
+    model_serializer,
     model_validator,
 )
 from pydantic.json_schema import SkipJsonSchema
@@ -40,7 +41,7 @@ RUNTIME_MODEL_CONFIG = ConfigDict(
     str_strip_whitespace=True,
 )
 
-AssistantMessagePhase = Literal["commentary", "final_answer"] | None
+AssistantMessagePhase = Literal["commentary", "final_answer"]
 ArtifactKind = Literal[
     "table",
     "chart",
@@ -399,6 +400,32 @@ class WorkUpdateEvent(RuntimeEventBase):
     source: Literal["runtime_policy"] = "runtime_policy"
 
 
+class WebSearchActivitySource(RuntimeModel):
+    """One provider-reported source displayed with a native search activity."""
+
+    url: str = Field(min_length=1)
+    title: str | None = Field(default=None, min_length=1)
+
+
+WebSearchActivitySourceTuple = Annotated[
+    tuple[WebSearchActivitySource, ...],
+    BeforeValidator(_coerce_tuple),
+]
+
+
+class WebSearchActivityDetails(RuntimeModel):
+    """Typed public details for a provider-native web-search lifecycle item."""
+
+    schema_version: Literal[1] = 1
+    action: Literal["search", "open_page", "find_in_page", "other"] | None = None
+    query: str | None = Field(default=None, min_length=1)
+    queries: StringTuple = ()
+    url: str | None = Field(default=None, min_length=1)
+    pattern: str | None = Field(default=None, min_length=1)
+    sources: WebSearchActivitySourceTuple = ()
+    error: str | None = Field(default=None, min_length=1)
+
+
 class WorkActivityEvent(RuntimeEventBase):
     """Replayable, user-facing lifecycle activity for one run.
 
@@ -418,11 +445,21 @@ class WorkActivityEvent(RuntimeEventBase):
         "preparing_verification",
         "starting_analysis",
         "context_compaction",
+        "web_search",
     ]
     status: Literal["started", "completed", "failed"]
     duration_ms: int | None = Field(default=None, ge=0)
     metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+    details: WebSearchActivityDetails | None = None
     source: Literal["orchestrator"] = "orchestrator"
+
+    @model_validator(mode="after")
+    def _validate_activity_details(self) -> WorkActivityEvent:
+        if self.activity_key == "web_search" and self.details is None:
+            raise ValueError("web_search work activity requires typed details")
+        if self.activity_key != "web_search" and self.details is not None:
+            raise ValueError("typed search details belong only to web_search activity")
+        return self
 
 
 class ContextWindowUsageEvent(RuntimeEventBase):
@@ -534,9 +571,24 @@ class ToolPermissionResolvedEvent(RuntimeEventBase):
     output_index: int | None = Field(default=None, ge=0)
     provider_turn: int | None = Field(default=None, ge=0)
     decision: ToolPermissionDecision
+    answers: FrozenJsonObject | None = Field(
+        default=None,
+        description=(
+            "Canonical ask-user answers committed with this decision. Skip "
+            "answers retain the ask_user_question sentinel value."
+        ),
+    )
     reason: str | None = Field(default=None)
     matched_rule: str | None = Field(default=None)
     display: ToolDisplayPayload | None = Field(default=None)
+
+    @model_validator(mode="after")
+    def validate_answers(self) -> ToolPermissionResolvedEvent:
+        if self.answers is not None and any(
+            not isinstance(value, str) for value in self.answers.values()
+        ):
+            raise ValueError("Tool permission answers must be a string map")
+        return self
 
 
 class ToolInvocationOutcomePayload(BaseModel):
@@ -667,10 +719,7 @@ class AssistantMessageStartedEvent(RuntimeEventBase):
 
     event: Literal["assistant_message_started"] = "assistant_message_started"
     item_id: str = Field(min_length=1)
-    # Codex keeps phase optional with a serde default because older rollouts
-    # and providers may omit it. Missing persisted metadata therefore restores
-    # as None instead of making the entire completed interaction unreadable.
-    phase: AssistantMessagePhase = None
+    phase: AssistantMessagePhase
     output_index: int = Field(ge=0)
 
 
@@ -679,7 +728,7 @@ class AssistantMessageDeltaEvent(RuntimeEventBase):
 
     event: Literal["assistant_message_delta"] = "assistant_message_delta"
     item_id: str = Field(min_length=1)
-    phase: AssistantMessagePhase = None
+    phase: AssistantMessagePhase
     output_index: int = Field(ge=0)
     delta: PreservedText
 
@@ -689,7 +738,7 @@ class AssistantMessageEvent(RuntimeEventBase):
 
     event: Literal["assistant_message"] = "assistant_message"
     item_id: str = Field(min_length=1)
-    phase: AssistantMessagePhase = None
+    phase: AssistantMessagePhase
     status: Literal["completed", "retracted"] = "completed"
     text: PreservedText = Field(min_length=1)
     output_index: int = Field(default=0, ge=0)
@@ -704,14 +753,35 @@ class AssistantMessageEvent(RuntimeEventBase):
         return self
 
 
+class FinalResponseIdentity(RuntimeModel):
+    """Stable identity of the one assistant item published as the final answer."""
+
+    response_id: str | None = Field(min_length=1)
+    item_id: str = Field(min_length=1)
+    output_index: int = Field(ge=0)
+    provider_turn: int = Field(ge=0)
+    phase: Literal["final_answer"]
+
+    @model_serializer(mode="plain")
+    def serialize_complete_identity(self) -> dict[str, JsonValue]:
+        """Keep required nullable coordinates under compact parent dumps."""
+
+        return {
+            "response_id": self.response_id,
+            "item_id": self.item_id,
+            "output_index": self.output_index,
+            "provider_turn": self.provider_turn,
+            "phase": self.phase,
+        }
+
+
 class AnswerDocumentEvent(RuntimeEventBase):
     """Atomic publication of a validated answer document and attribution graph."""
 
     event: Literal["answer_document"] = "answer_document"
     document: AnswerDocument
     attribution: AttributionGraphSnapshot
-    final_response_identity: SkipJsonSchema[dict[str, JsonValue] | None] = Field(
-        default=None,
+    final_response_identity: FinalResponseIdentity = Field(
         repr=False,
         description=(
             "Stable provider assistant item identity completed by this "
@@ -749,10 +819,12 @@ class RunCompletedEvent(RuntimeEventBase):
     rollout_response_items: SkipJsonSchema[tuple[dict[str, JsonValue], ...]] = Field(
         default_factory=tuple, exclude=True, repr=False
     )
-    final_response_identity: SkipJsonSchema[dict[str, JsonValue] | None] = Field(
-        default=None,
-        exclude=True,
+    final_response_identity: FinalResponseIdentity = Field(
         repr=False,
+        description=(
+            "The same strict final assistant identity published by the "
+            "AnswerDocument event."
+        ),
     )
 
 
@@ -849,6 +921,7 @@ __all__ = [
     "AssistantMessagePhase",
     "AssistantMessageStartedEvent",
     "ContextWindowUsageEvent",
+    "FinalResponseIdentity",
     "JsonValue",
     "ProvenanceLocator",
     "ProvenanceRecord",
@@ -875,6 +948,8 @@ __all__ = [
     "ToolPermissionResolvedEvent",
     "ToolResultEvent",
     "VerificationEvent",
+    "WebSearchActivityDetails",
+    "WebSearchActivitySource",
     "WorkActivityEvent",
     "WorkUpdateEvent",
 ]

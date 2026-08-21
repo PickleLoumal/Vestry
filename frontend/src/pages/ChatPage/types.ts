@@ -9,6 +9,7 @@ import type {
   MaterializedToolEvidence,
 } from '@/shared/api/attribution'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
+import type { WebSearchActivityDetails } from '@/shared/api/runtimeEvents'
 // Import streaming types for thinking chain + verification
 import type {
   ArtifactPayload,
@@ -49,22 +50,27 @@ export type ToolActivityDetails = {
 }
 
 /** Ordered, replayable user-visible items produced while a run is in progress. */
+export type WorkActivityItem = {
+  kind: 'work_activity'
+  itemId: string
+  activityKey:
+    | 'preparing'
+    | 'reviewing_context'
+    | 'matching_capabilities'
+    | 'assembling_context'
+    | 'preparing_verification'
+    | 'starting_analysis'
+    | 'context_compaction'
+    | 'web_search'
+  status: 'started' | 'completed' | 'failed'
+  durationMs?: number | null
+  metadata: Record<string, unknown>
+  /** Typed provider-native search details; present only when activityKey is web_search. */
+  details?: WebSearchActivityDetails | null
+}
+
 export type RunTimelineItem =
-  | {
-      kind: 'work_activity'
-      itemId: string
-      activityKey:
-        | 'preparing'
-        | 'reviewing_context'
-        | 'matching_capabilities'
-        | 'assembling_context'
-        | 'preparing_verification'
-        | 'starting_analysis'
-        | 'context_compaction'
-      status: 'started' | 'completed' | 'failed'
-      durationMs?: number | null
-      metadata: Record<string, unknown>
-    }
+  | WorkActivityItem
   | {
       kind: 'work_update'
       itemId: string
@@ -136,12 +142,6 @@ export type RunTimelineItem =
       step: LogChunk
     }
   | {
-      kind: 'final_answer'
-      itemId: string
-      text: string
-      status: 'streaming' | 'completed' | 'retracted'
-    }
-  | {
       kind: 'error'
       itemId: string
       message: string
@@ -166,6 +166,7 @@ export type ToolPermissionState = {
 
 export type ToolPermissionRuntimeEvent = ToolPermissionRequestEvent | ToolPermissionResolvedEvent
 export type MessageFeedback = 'up' | 'down'
+export type AnswerRevealOrigin = 'live' | 'immediate'
 
 /** Latest active provider context for the selected session. */
 export interface ContextWindowUsage {
@@ -189,6 +190,15 @@ export interface ChatMessage {
   isLoading?: boolean
   /** False while the canonical Turn stream is open; omitted means persisted history. */
   streamComplete?: boolean
+  /** Stable identity of the one assistant item rendered in the answer surface. */
+  answerItemId?: string
+  /**
+   * How the next mount of this answer should reveal. `live` typewriters on
+   * first presentation of an unsettled identity. Settlement, replay, and
+   * persisted history write `immediate` so a later mount paints in place.
+   * Same-instance reconcile keeps an in-flight cursor when origin flips.
+   */
+  answerRevealOrigin?: AnswerRevealOrigin
   progress?: number // Progress percentage (0.0 - 1.0) for loading messages
   /** Ordered runtime thinking timeline. */
   thinkingSteps?: ThinkingTimelineEvent[]
@@ -200,7 +210,6 @@ export interface ChatMessage {
   runTimeline?: RunTimelineItem[]
   /** Canonical final-answer document. This is the sole answer rendering contract. */
   document?: AnswerDocument | null
-  /** Live-only answer text shown in the same region until the canonical document arrives. */
   /** Claim-to-evidence graph bound to {@link document}. */
   attribution?: AttributionGraphSnapshot | null
   /** Run-local references available before the verified answer graph commits. */

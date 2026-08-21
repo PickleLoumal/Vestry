@@ -163,7 +163,7 @@ def test_pending_permission_rejects_a_missing_original_query() -> None:
 
 
 def test_pending_permission_rejects_a_missing_loop_state() -> None:
-    with pytest.raises(ValueError, match="schema 9 loop state"):
+    with pytest.raises(ValueError, match="canonical loop state"):
         _pending(loop_state=None)
 
 

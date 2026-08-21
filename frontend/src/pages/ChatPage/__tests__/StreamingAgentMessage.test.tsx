@@ -1,9 +1,11 @@
 import { answerPresentation } from '@/components/widgets/answerPresentation'
-import { render, screen } from '@testing-library/react'
-import { describe, expect, it } from 'vitest'
-import { splitStreamingMarkdown, StreamingAgentMessage } from '../StreamingAgentMessage'
+import { act, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { StreamingAgentMessage, splitStreamingMarkdown } from '../StreamingAgentMessage'
 
 describe('StreamingAgentMessage', () => {
+  afterEach(() => vi.useRealTimers())
+
   it('uses the canonical answer typography and GFM table geometry', () => {
     const { container } = render(
       <StreamingAgentMessage
@@ -45,5 +47,30 @@ describe('StreamingAgentMessage', () => {
       completed: [],
       pending: '```ts\nconst first = 1\n\nconst second = 2',
     })
+  })
+
+  it('paces a provider burst instead of painting the entire appended answer in one frame', async () => {
+    vi.useFakeTimers()
+    const suffix = '这是一段由供应商一次性突发返回、需要逐步呈现的最终回答。'.repeat(24)
+    const { container, rerender } = render(<StreamingAgentMessage markdown="开头：" />)
+
+    rerender(<StreamingAgentMessage markdown={`开头：${suffix}`} />)
+
+    const streamedArticle = () => container.querySelector('[data-streaming-agent-message]')
+    expect(streamedArticle()).not.toHaveTextContent(`开头：${suffix}`)
+
+    act(() => {
+      vi.advanceTimersByTime(16)
+    })
+    const partiallyRevealed = streamedArticle()?.textContent ?? ''
+    expect(partiallyRevealed.length).toBeGreaterThan('开头：'.length)
+    expect(partiallyRevealed.length).toBeLessThan(`开头：${suffix}`.length)
+
+    for (let frame = 0; frame < 120; frame += 1) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(16)
+      })
+    }
+    expect(streamedArticle()).toHaveTextContent(`开头：${suffix}`)
   })
 })

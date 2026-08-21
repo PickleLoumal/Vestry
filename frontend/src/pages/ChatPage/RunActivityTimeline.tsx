@@ -341,7 +341,7 @@ const appendTool = (segments: TimelineSegment[], item: ToolTimelineItem) => {
 const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
   const segments: TimelineSegment[] = []
   for (const item of items) {
-    if (item.kind === 'work_activity') {
+    if (item.kind === 'work_activity' && item.activityKey !== 'web_search') {
       appendWorkActivity(segments, item)
     } else if (item.kind === 'tool') {
       appendTool(segments, item)

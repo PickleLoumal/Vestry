@@ -116,6 +116,13 @@ async def test_persisted_terminal_projects_verified_result_before_completion() -
             attribution=attribution,
             publication=publication,
         ),
+        final_response_identity={
+            "response_id": None,
+            "item_id": f"{run_id}:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
     record = ChatRunEventRecord(
         global_seq=5,

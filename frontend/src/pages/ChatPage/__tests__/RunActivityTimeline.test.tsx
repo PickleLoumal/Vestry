@@ -1,10 +1,16 @@
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD' }),
+}))
+
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
+import { ToolActivityRow, webSearchActivityAction } from '../ThinkingBlock'
 import { ThinkingTimelineRow } from '../ThinkingTimelineRow'
-import type { RunTimelineItem } from '../types'
+import type { RunTimelineItem, WorkActivityItem } from '../types'
 
 type ToolItem = Extract<RunTimelineItem, { kind: 'tool' }>
 
@@ -77,6 +83,65 @@ const renderTimelineItem = (
     </div>
   ) : null
 
+const webSearch = ({
+  itemId,
+  status,
+  query,
+  action = 'search',
+  url = null,
+  pattern = null,
+  sources = [],
+  error = null,
+}: {
+  itemId: string
+  status: WorkActivityItem['status']
+  query: string
+  action?: NonNullable<WorkActivityItem['details']>['action']
+  url?: string | null
+  pattern?: string | null
+  sources?: NonNullable<WorkActivityItem['details']>['sources']
+  error?: string | null
+}): WorkActivityItem => ({
+  kind: 'work_activity',
+  itemId,
+  activityKey: 'web_search',
+  status,
+  durationMs: status === 'started' ? null : 25,
+  metadata: {},
+  details: {
+    schema_version: 1,
+    action,
+    query,
+    queries: [query],
+    url,
+    pattern,
+    sources,
+    error,
+  },
+})
+
+const renderWebSearchItem = (
+  item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+  context: RunTimelineRenderContext
+) => {
+  if (item.kind !== 'work_activity' || item.activityKey !== 'web_search') return null
+  return (
+    <div data-testid={`web-search-${item.itemId}`}>
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: webSearchActivityAction(item),
+          metadata: { activity_key: item.activityKey, status: item.status },
+        }}
+        isActive={context.isActive && item.status === 'started'}
+        webSearchDetails={item.details}
+        leadingVisual={context.leadingVisual}
+      />
+    </div>
+  )
+}
+
 beforeAll(() => {
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
@@ -94,6 +159,132 @@ beforeAll(() => {
 })
 
 describe('RunActivityTimeline tool groups', () => {
+  it('keeps parallel native searches standalone and preserves first-seen order', () => {
+    render(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-native-searches"
+        renderItem={renderWebSearchItem}
+        items={[
+          webSearch({ itemId: 'search-1', status: 'started', query: 'market outlook' }),
+          webSearch({ itemId: 'search-2', status: 'started', query: 'Hang Seng outlook' }),
+        ]}
+      />
+    )
+
+    expect(screen.queryByTestId('work-activity-group')).not.toBeInTheDocument()
+    expect(screen.getAllByTestId(/^web-search-/).map((row) => row.dataset.testid)).toEqual([
+      'web-search-search-1',
+      'web-search-search-2',
+    ])
+    expect(screen.getByRole('button', { name: 'Searching: market outlook' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Searching: Hang Seng outlook' })).toBeInTheDocument()
+  })
+
+  it('updates one native-search item in place from started to terminal', () => {
+    const { rerender } = render(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-native-search-stable"
+        renderItem={renderWebSearchItem}
+        items={[
+          webSearch({
+            itemId: 'search-stable',
+            status: 'started',
+            query: 'market outlook',
+          }),
+        ]}
+      />
+    )
+    const originalRow = screen.getByTestId('web-search-search-stable')
+
+    rerender(
+      <RunActivityTimeline
+        messageScopeId="message-native-search-stable"
+        renderItem={renderWebSearchItem}
+        items={[
+          webSearch({
+            itemId: 'search-stable',
+            status: 'completed',
+            query: 'market outlook',
+            sources: [{ url: 'https://example.com/result', title: 'Market result' }],
+          }),
+        ]}
+      />
+    )
+
+    expect(screen.getByTestId('web-search-search-stable')).toBe(originalRow)
+    expect(screen.getAllByTestId('web-search-search-stable')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: 'Searched 1 source' })).toBeInTheDocument()
+  })
+
+  it('renders completed native-search source count, links, and typed details', async () => {
+    const user = userEvent.setup()
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-native-search-complete"
+        renderItem={renderWebSearchItem}
+        items={[
+          webSearch({
+            itemId: 'search-complete',
+            status: 'completed',
+            query: 'latest market outlook',
+            action: 'find_in_page',
+            url: 'https://example.org/report',
+            pattern: 'earnings guidance',
+            sources: [
+              { url: 'https://example.com/markets', title: 'Market outlook' },
+              { url: 'https://example.net/hsi', title: null },
+            ],
+          }),
+        ]}
+      />
+    )
+
+    const toggle = screen.getByRole('button', { name: 'Searched 2 sources' })
+    await user.click(toggle)
+
+    expect(screen.getByText('find in page')).toBeInTheDocument()
+    expect(screen.getByText('latest market outlook')).toBeInTheDocument()
+    expect(screen.getByText('earnings guidance')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'example.org' })).toHaveAttribute(
+      'href',
+      'https://example.org/report'
+    )
+    expect(screen.getByRole('link', { name: 'Market outlook' })).toHaveAttribute(
+      'href',
+      'https://example.com/markets'
+    )
+    expect(screen.getByRole('link', { name: 'example.net' })).toHaveAttribute(
+      'href',
+      'https://example.net/hsi'
+    )
+  })
+
+  it('renders a failed native search as Failed and exposes the provider error', async () => {
+    const user = userEvent.setup()
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-native-search-failed"
+        renderItem={renderWebSearchItem}
+        items={[
+          webSearch({
+            itemId: 'search-failed',
+            status: 'failed',
+            query: 'market outlook',
+            error: 'Search provider unavailable',
+          }),
+        ]}
+      />
+    )
+
+    const toggle = screen.getByRole('button', {
+      name: 'Failed web search: Search provider unavailable',
+    })
+    await user.click(toggle)
+    expect(screen.getAllByText('Search provider unavailable')).toHaveLength(2)
+  })
+
   it('centers the collapsed group chevron against the summary line', () => {
     render(
       <RunActivityTimeline

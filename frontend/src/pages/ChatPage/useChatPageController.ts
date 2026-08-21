@@ -11,6 +11,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
 import {
   DEFAULT_CHAT_MODEL_ID,
   chatModelReasoningEffort,
@@ -188,8 +189,12 @@ export function useChatPageController({
   }, [])
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
-    const stored = getStorageItem(MODEL_STORAGE_KEY)
-    return stored && isAllowedChatModelId(stored) ? getModelById(stored).id : DEFAULT_MODEL
+    const migrated = migrateStoredDeepSeekModelPreference({
+      modelKey: MODEL_STORAGE_KEY,
+      read: getStorageItem,
+      write: setStorageItem,
+    })
+    return migrated && isAllowedChatModelId(migrated) ? getModelById(migrated).id : DEFAULT_MODEL
   })
   const initialSessionId = useMemo(() => {
     return (

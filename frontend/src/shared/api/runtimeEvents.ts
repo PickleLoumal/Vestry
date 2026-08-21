@@ -209,6 +209,30 @@ export const WorkUpdateEventSchema = RuntimeEventBaseSchema.extend({
   source: z.literal('runtime_policy').default('runtime_policy'),
 })
 
+export const WebSearchActivitySourceSchema = z
+  .object({
+    url: NonBlankStringSchema,
+    title: NonBlankStringSchema.nullable().optional().default(null),
+  })
+  .strict()
+
+export const WebSearchActivityDetailsSchema = z
+  .object({
+    schema_version: z.literal(1),
+    action: z
+      .enum(['search', 'open_page', 'find_in_page', 'other'])
+      .nullable()
+      .optional()
+      .default(null),
+    query: NonBlankStringSchema.nullable().optional().default(null),
+    queries: z.array(NonBlankStringSchema).default([]),
+    url: NonBlankStringSchema.nullable().optional().default(null),
+    pattern: NonBlankStringSchema.nullable().optional().default(null),
+    sources: z.array(WebSearchActivitySourceSchema).default([]),
+    error: NonBlankStringSchema.nullable().optional().default(null),
+  })
+  .strict()
+
 export const WorkActivityEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('work_activity'),
   item_id: z.string().min(1),
@@ -220,10 +244,12 @@ export const WorkActivityEventSchema = RuntimeEventBaseSchema.extend({
     'preparing_verification',
     'starting_analysis',
     'context_compaction',
+    'web_search',
   ]),
   status: z.enum(['started', 'completed', 'failed']),
   duration_ms: z.number().int().min(0).nullable().optional().default(null),
   metadata: JsonObjectSchema.optional().default({}),
+  details: WebSearchActivityDetailsSchema.nullable().optional().default(null),
   source: z.literal('orchestrator').default('orchestrator'),
 })
 
@@ -349,6 +375,7 @@ export const ToolPermissionResolvedEventSchema = RuntimeEventBaseSchema.extend({
   output_index: z.number().int().min(0).nullable().optional().default(null),
   provider_turn: z.number().int().min(0).nullable().optional().default(null),
   decision: z.enum(['allow', 'ask', 'deny', 'passthrough']),
+  answers: z.record(z.string()).nullable().optional().default(null),
   reason: z.string().nullable().optional().default(null),
   matched_rule: z.string().nullable().optional().default(null),
   display: ToolDisplayPayloadSchema.nullable().optional().default(null),
@@ -446,7 +473,7 @@ export const ReasoningWindowCompletedEventSchema = RuntimeEventBaseSchema.extend
 export const AssistantMessageStartedEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message_started'),
   item_id: z.string().min(1),
-  phase: z.enum(['commentary', 'final_answer']).nullable(),
+  phase: z.enum(['commentary', 'final_answer']),
   output_index: z.number().int().min(0),
 })
 
@@ -454,7 +481,7 @@ export const AssistantMessageStartedEventSchema = RuntimeEventBaseSchema.extend(
 export const AssistantMessageDeltaEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message_delta'),
   item_id: z.string().min(1),
-  phase: z.enum(['commentary', 'final_answer']).nullable(),
+  phase: z.enum(['commentary', 'final_answer']),
   output_index: z.number().int().min(0),
   delta: z.string(),
 })
@@ -463,16 +490,27 @@ export const AssistantMessageDeltaEventSchema = RuntimeEventBaseSchema.extend({
 export const AssistantMessageEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('assistant_message'),
   item_id: z.string().min(1),
-  phase: z.enum(['commentary', 'final_answer']).nullable(),
+  phase: z.enum(['commentary', 'final_answer']),
   status: z.enum(['completed', 'retracted']).default('completed'),
   output_index: z.number().int().min(0).default(0),
   text: NonBlankStringSchema,
 })
 
+export const FinalResponseIdentitySchema = z
+  .object({
+    response_id: z.string().min(1).nullable(),
+    item_id: z.string().min(1),
+    output_index: z.number().int().min(0),
+    provider_turn: z.number().int().min(0),
+    phase: z.literal('final_answer'),
+  })
+  .strict()
+
 export const AnswerDocumentEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('answer_document'),
   document: AnswerDocumentSchema,
   attribution: AttributionGraphSnapshotSchema,
+  final_response_identity: FinalResponseIdentitySchema,
 })
 
 export const ArtifactEventSchema = RuntimeEventBaseSchema.extend({
@@ -483,6 +521,7 @@ export const ArtifactEventSchema = RuntimeEventBaseSchema.extend({
 export const RunCompletedEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('run_completed'),
   output: RunOutputSchema,
+  final_response_identity: FinalResponseIdentitySchema,
 })
 
 export const RunInterruptedEventSchema = RuntimeEventBaseSchema.extend({
@@ -529,6 +568,22 @@ const validateRuntimeEventLinkage = (event: RuntimeStreamEvent): RuntimeStreamEv
   let issues: z.ZodIssue[] = []
 
   switch (event.event) {
+    case 'work_activity': {
+      if (event.activity_key === 'web_search' && event.details === null) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: 'web_search work activity requires typed details',
+          path: ['details'],
+        })
+      } else if (event.activity_key !== 'web_search' && event.details !== null) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: 'typed search details belong only to web_search activity',
+          path: ['details'],
+        })
+      }
+      break
+    }
     case 'tool_result': {
       if (event.outcome) {
         const expectedStatus = event.outcome.kind === 'succeeded' ? 'success' : 'error'
@@ -599,6 +654,8 @@ export const parseRuntimeStreamEvent = (value: unknown): RuntimeStreamEvent => {
 
 export type RunStartedEvent = z.infer<typeof RunStartedEventSchema>
 export type WorkUpdateEvent = z.infer<typeof WorkUpdateEventSchema>
+export type WebSearchActivitySource = z.infer<typeof WebSearchActivitySourceSchema>
+export type WebSearchActivityDetails = z.infer<typeof WebSearchActivityDetailsSchema>
 export type WorkActivityEvent = z.infer<typeof WorkActivityEventSchema>
 export type ContextWindowUsageEvent = z.infer<typeof ContextWindowUsageEventSchema>
 export type RetrievalEvent = z.infer<typeof RetrievalEventSchema>

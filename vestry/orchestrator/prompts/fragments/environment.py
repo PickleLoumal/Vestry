@@ -18,6 +18,15 @@ def render_session_environment_fragment(inputs: SystemPromptInputs) -> str | Non
         label = m.get("label")
         if not label:
             continue
+        if m.get("mention_type") == "plugin":
+            skill_name = m.get("skill_name")
+            if skill_name:
+                lines.append(
+                    f"- Referenced plugin: {label} (runtime skill: {skill_name}). "
+                    "Treat this explicit mention as a request to load and use "
+                    "that skill."
+                )
+            continue
         currency = m.get("currency")
         qualifiers = [
             value

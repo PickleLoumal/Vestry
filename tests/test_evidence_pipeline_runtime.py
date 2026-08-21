@@ -103,7 +103,7 @@ def _freeze_fixture_business_date(monkeypatch: pytest.MonkeyPatch) -> None:
         return FIXTURE_BUSINESS_DATE
 
     monkeypatch.setattr(
-        "vestry.orchestrator.tools.handlers.quant.ledger_business_date",
+        "vestry.orchestrator.tools.handlers.financial.ledger_business_date",
         resolver,
     )
 
@@ -161,7 +161,6 @@ class _ScriptedResponsesClient:
                 ResponseCompleted(
                     response_id="stage5-tool-response",
                     usage={"input_tokens": 10, "output_tokens": 4},
-                    sources=[],
                 ),
             ],
             [
@@ -169,7 +168,6 @@ class _ScriptedResponsesClient:
                 ResponseCompleted(
                     response_id="stage5-final-response",
                     usage={"input_tokens": 5, "output_tokens": 32},
-                    sources=[],
                 ),
             ],
         ]

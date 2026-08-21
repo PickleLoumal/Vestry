@@ -20,7 +20,11 @@ from vestry.runtime.chat_run_events import (
     ITEM_KIND_RESPONSE_ITEM,
     ChatRunEventStore,
 )
-from vestry.runtime.contracts import RunCompletedEvent, RunOutput
+from vestry.runtime.contracts import (
+    AnswerDocumentEvent,
+    RunCompletedEvent,
+    RunOutput,
+)
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     response_item_from_message,
@@ -170,6 +174,41 @@ def _run_output(text: str, *, run_id: str, duration_ms: int) -> RunOutput:
     )
 
 
+def _final_identity(run_id: str) -> dict[str, object]:
+    return {
+        "response_id": None,
+        "item_id": f"{run_id}:assistant",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+
+
+def test_durable_event_payload_preserves_required_nullable_response_id() -> None:
+    output = _run_output("done", run_id="run-null-response", duration_ms=1)
+    identity = _final_identity("run-null-response")
+    answer = AnswerDocumentEvent(
+        run_id="run-null-response",
+        sequence=1,
+        document=output.document,
+        attribution=output.attribution,
+        final_response_identity=identity,
+    )
+    terminal = RunCompletedEvent(
+        run_id="run-null-response",
+        sequence=2,
+        output=output,
+        final_response_identity=identity,
+    )
+
+    assert ChatRunEventStore._event_payload(answer)[
+        "final_response_identity"
+    ]["response_id"] is None
+    assert ChatRunEventStore._event_payload(terminal)[
+        "final_response_identity"
+    ]["response_id"] is None
+
+
 @pytest.mark.asyncio
 async def test_append_response_items_uses_kind_scoped_seq() -> None:
     memory = _FakeMemory()
@@ -301,6 +340,7 @@ async def test_commit_terminal_commits_items_before_terminal_atomically() -> (
             run_id="run-1",
             session_id="session-1",
         ),
+        final_response_identity=_final_identity("run-1"),
     )
 
     records = await store.commit_terminal(
@@ -319,6 +359,7 @@ async def test_commit_terminal_commits_items_before_terminal_atomically() -> (
     ]
     assert [record.global_seq for record in records] == [1, 2, 3, 4]
     assert records[-1].event["event"] == "run_completed"
+    assert records[-1].event["final_response_identity"]["response_id"] is None
     assert memory.conn.execute_calls
     assert "pg_advisory_xact_lock" in memory.conn.execute_calls[0][0]
 
@@ -331,6 +372,7 @@ async def test_commit_terminal_is_idempotent_after_terminal_commit() -> None:
         run_id="run-1",
         sequence=9,
         output=_run_output("done", run_id="run-1", duration_ms=12),
+        final_response_identity=_final_identity("run-1"),
     )
 
     items = [response_item_from_message(role="user", content="u1")]
@@ -359,6 +401,7 @@ async def test_commit_terminal_rejects_partial_response_item_insert() -> None:
         run_id="run-1",
         sequence=9,
         output=_run_output("done", run_id="run-1", duration_ms=12),
+        final_response_identity=_final_identity("run-1"),
     )
 
     with pytest.raises(RuntimeError, match="response-item insert was incomplete"):

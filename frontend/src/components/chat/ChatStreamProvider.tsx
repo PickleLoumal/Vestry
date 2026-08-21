@@ -25,6 +25,7 @@ import {
   type ChatTranscriptReplica,
   ChatTranscriptStore,
 } from '@/pages/ChatPage/chatTranscriptStore'
+import { chatMentionPath } from '@/pages/ChatPage/mentions/types'
 import {
   type ChatClientRequest,
   type ChatTurnWire,
@@ -80,6 +81,7 @@ type ChatThreadFrame =
   | { kind: 'local-steer'; submission: ChatTurnSubmission; turnId: string }
   | { kind: 'local-steer-rejected'; clientUserMessageId: string }
   | { kind: 'local-missing-active-turn'; turnId: string }
+  | { kind: 'protocol-failure'; runId: string | null; message: string; globalSeq: number }
 
 const isMissingActiveTurnInterruptError = (error: unknown): boolean =>
   error instanceof ChatWsRequestError && error.message.trim() === 'no active turn to interrupt'
@@ -359,6 +361,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           store.rejectLocalSteer(sessionId, frame.clientUserMessageId)
         } else if (frame.kind === 'local-missing-active-turn') {
           store.reconcileMissingActiveTurn(sessionId, frame.turnId)
+        } else if (frame.kind === 'protocol-failure') {
+          store.reportProtocolViolation(sessionId, frame.runId, frame.message, frame.globalSeq)
         }
       }),
     [store]
@@ -527,8 +531,15 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
             client.close()
           }
         },
-        onProtocolViolation: (error, runId) => {
-          storeRef.current?.reportProtocolViolation(sessionId, runId, error.message)
+        onProtocolViolation: (error, runId, globalSeq) => {
+          if (!windowCoordinatorRef.current.isOwner(sessionId)) return
+          storeRef.current?.reportProtocolViolation(sessionId, runId, error.message, globalSeq)
+          windowCoordinatorRef.current.publishThreadFrame(sessionId, {
+            kind: 'protocol-failure',
+            runId,
+            message: error.message,
+            globalSeq,
+          } satisfies ChatThreadFrame)
         },
         onStatusChange: (nextStatus) => {
           if (nextStatus === 'connecting') {
@@ -671,7 +682,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       ...submission.mentions.map((mention) => ({
         type: 'mention' as const,
         name: mention.label_snapshot,
-        path: `account://${mention.id}`,
+        path: chatMentionPath(mention),
       })),
     ],
     []
