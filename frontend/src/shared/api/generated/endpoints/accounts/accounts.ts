@@ -26,6 +26,7 @@ import type {
   AccountCreateRequest,
   AccountCreateResponse,
   AccountDeleteResponse,
+  AccountListResponse,
   AccountPreviewResponse,
   AccountResponse,
   AccountUpdateRequest,
@@ -39,7 +40,6 @@ import type {
   LedgerAccountsReadResponse,
   LedgerCardStatementReadResponse,
   LedgerCreditCardPaymentOptionsReadResponse,
-  ListAccountsAccountsGet200,
   ListAccountsAccountsGetParams,
   ReadCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetParams,
   ReadCreditCardStatementPreviewAccountsCreditCardsStatementPreviewGetParams,
@@ -2173,8 +2173,8 @@ export const getListAccountsAccountsGetUrl = (params?: ListAccountsAccountsGetPa
 export const listAccountsAccountsGet = async (
   params?: ListAccountsAccountsGetParams,
   options?: RequestInit
-): Promise<ListAccountsAccountsGet200> => {
-  return customFetch<ListAccountsAccountsGet200>(getListAccountsAccountsGetUrl(params), {
+): Promise<AccountListResponse> => {
+  return customFetch<AccountListResponse>(getListAccountsAccountsGetUrl(params), {
     ...options,
     method: 'GET',
   })

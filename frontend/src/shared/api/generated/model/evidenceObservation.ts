@@ -32,6 +32,7 @@ import type { EvidenceObservationMetricId } from './evidenceObservationMetricId'
 import type { EvidenceObservationEntityId } from './evidenceObservationEntityId'
 import type { EvidenceObservationPeriodId } from './evidenceObservationPeriodId'
 import type { EvidenceObservationSourceAuthority } from './evidenceObservationSourceAuthority'
+import type { EvidenceObservationSemanticRole } from './evidenceObservationSemanticRole'
 import type { EvidenceObservationDerivation } from './evidenceObservationDerivation'
 import type { EvidenceObservationUnresolvedDerivation } from './evidenceObservationUnresolvedDerivation'
 
@@ -72,6 +73,7 @@ export interface EvidenceObservation {
   entity_id?: EvidenceObservationEntityId
   period_id?: EvidenceObservationPeriodId
   source_authority?: EvidenceObservationSourceAuthority
+  semantic_role?: EvidenceObservationSemanticRole
   allowed_display_quantums?: string[]
   derivation?: EvidenceObservationDerivation
   unresolved_derivation?: EvidenceObservationUnresolvedDerivation

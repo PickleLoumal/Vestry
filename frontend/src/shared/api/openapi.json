@@ -5649,9 +5649,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "object",
-                  "additionalProperties": true,
-                  "title": "Response List Accounts Accounts  Get"
+                  "$ref": "#/components/schemas/AccountListResponse"
                 }
               }
             }
@@ -18927,6 +18925,29 @@
         "title": "AccountDeleteResponse",
         "description": "Response schema for account deletion."
       },
+      "AccountListResponse": {
+        "properties": {
+          "data": {
+            "items": {
+              "$ref": "#/components/schemas/AccountResponse"
+            },
+            "type": "array",
+            "title": "Data"
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Count"
+          }
+        },
+        "type": "object",
+        "required": [
+          "data",
+          "count"
+        ],
+        "title": "AccountListResponse",
+        "description": "Typed account collection returned by the canonical list endpoint."
+      },
       "AccountOption": {
         "properties": {
           "id": {
@@ -23409,6 +23430,17 @@
                 "type": "null"
               }
             ]
+          },
+          "semantic_role": {
+            "type": "string",
+            "enum": [
+              "observation",
+              "goal_threshold",
+              "policy_threshold",
+              "formula_constant"
+            ],
+            "title": "Semantic Role",
+            "default": "observation"
           }
         },
         "additionalProperties": false,
@@ -24677,8 +24709,8 @@
           "credit_limit": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "number",
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -24747,8 +24779,8 @@
           "minimum_payment_fixed_amount": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "number",
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -24799,8 +24831,8 @@
           "planned_monthly_payment": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$"
+                "type": "number",
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "null"
@@ -30493,6 +30525,17 @@
               }
             ],
             "title": "Source Authority"
+          },
+          "semantic_role": {
+            "type": "string",
+            "enum": [
+              "observation",
+              "goal_threshold",
+              "policy_threshold",
+              "formula_constant"
+            ],
+            "title": "Semantic Role",
+            "default": "observation"
           },
           "allowed_display_quantums": {
             "items": {
@@ -37936,7 +37979,8 @@
             "title": "Currency"
           },
           "current_balance": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Current Balance"
           }
         },
@@ -38125,14 +38169,7 @@
             "title": "Entity Scope"
           },
           "account_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "string",
             "title": "Account Id"
           },
           "as_of": {
@@ -38165,6 +38202,7 @@
         "required": [
           "ledger_id",
           "entity_scope",
+          "account_id",
           "as_of",
           "timezone",
           "source_types",
@@ -38187,19 +38225,23 @@
             "title": "Due Date"
           },
           "statement_balance": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Statement Balance"
           },
           "remaining_due": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Remaining Due"
           },
           "minimum_payment_due": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Minimum Payment Due"
           },
           "effective_paid_amount": {
-            "type": "number",
+            "type": "string",
+            "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
             "title": "Effective Paid Amount"
           },
           "cycle_state": {
@@ -39967,6 +40009,11 @@
       },
       "MaterializedToolEvidence": {
         "properties": {
+          "model_ref": {
+            "type": "string",
+            "pattern": "^v[1-9][0-9]*$",
+            "title": "Model Ref"
+          },
           "handle": {
             "$ref": "#/components/schemas/EvidenceHandle"
           },
@@ -39977,6 +40024,7 @@
         "additionalProperties": false,
         "type": "object",
         "required": [
+          "model_ref",
           "handle",
           "item"
         ],
@@ -43847,7 +43895,7 @@
           "unavailable"
         ],
         "title": "RunwayState",
-        "description": "Why a runway month value is present or absent."
+        "description": "Why a runway month value is present or absent.\n\nThe JSON boundary uses these string values. Strict in-process models still\naccept the dumped value so a tool result can be serialized and revalidated\nwithout a second state vocabulary."
       },
       "SemanticCheckResult": {
         "properties": {
@@ -47580,6 +47628,36 @@
         "title": "TransactionResponse",
         "description": "Response schema for a single transaction."
       },
+      "TransactionSummaryFlowBucket": {
+        "properties": {
+          "period": {
+            "type": "string",
+            "format": "date",
+            "title": "Period"
+          },
+          "income": {
+            "type": "number",
+            "title": "Income"
+          },
+          "expense": {
+            "type": "number",
+            "title": "Expense"
+          },
+          "entries": {
+            "type": "integer",
+            "title": "Entries"
+          }
+        },
+        "type": "object",
+        "required": [
+          "period",
+          "income",
+          "expense",
+          "entries"
+        ],
+        "title": "TransactionSummaryFlowBucket",
+        "description": "Reporting-currency income and expense totals for one trend bucket."
+      },
       "TransactionSummaryResponse": {
         "properties": {
           "income": {
@@ -47601,6 +47679,13 @@
           "currency": {
             "type": "string",
             "title": "Currency"
+          },
+          "flow_buckets": {
+            "items": {
+              "$ref": "#/components/schemas/TransactionSummaryFlowBucket"
+            },
+            "type": "array",
+            "title": "Flow Buckets"
           }
         },
         "type": "object",
@@ -47609,7 +47694,8 @@
           "expense",
           "balance",
           "entries",
-          "currency"
+          "currency",
+          "flow_buckets"
         ],
         "title": "TransactionSummaryResponse",
         "description": "Tag/date/category-filtered transaction summary for the journal header."

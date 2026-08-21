@@ -5,13 +5,12 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { LedgerCreditCardPaymentQueryScopeAccountId } from './ledgerCreditCardPaymentQueryScopeAccountId'
 import type { LedgerCreditCardPaymentQueryScopeSourceTypesItem } from './ledgerCreditCardPaymentQueryScopeSourceTypesItem'
 
 export interface LedgerCreditCardPaymentQueryScope {
   ledger_id: string
   entity_scope: string
-  account_id?: LedgerCreditCardPaymentQueryScopeAccountId
+  account_id: string
   as_of: string
   timezone: string
   source_types: LedgerCreditCardPaymentQueryScopeSourceTypesItem[]

@@ -3807,6 +3807,16 @@ export interface components {
             message: string;
         };
         /**
+         * AccountListResponse
+         * @description Typed account collection returned by the canonical list endpoint.
+         */
+        AccountListResponse: {
+            /** Data */
+            data: components["schemas"]["AccountResponse"][];
+            /** Count */
+            count: number;
+        };
+        /**
          * AccountOption
          * @description Account option for dropdown selection.
          */
@@ -5567,6 +5577,12 @@ export interface components {
             /** Scenario Id */
             scenario_id?: string | null;
             semantic_key?: components["schemas"]["QuantitySemanticKey"] | null;
+            /**
+             * Semantic Role
+             * @default observation
+             * @enum {string}
+             */
+            semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant";
         };
         /**
          * CashFlowItem
@@ -6074,7 +6090,7 @@ export interface components {
             /** Issuer */
             issuer?: string | null;
             /** Credit Limit */
-            credit_limit?: string | null;
+            credit_limit?: number | null;
             /** Statement Day */
             statement_day?: number | null;
             /** Payment Due Day */
@@ -6084,7 +6100,7 @@ export interface components {
             /** Minimum Payment Rule */
             minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
             /** Minimum Payment Fixed Amount */
-            minimum_payment_fixed_amount?: string | null;
+            minimum_payment_fixed_amount?: number | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
             /** Repayment Behavior */
@@ -6092,7 +6108,7 @@ export interface components {
             /** Apr */
             apr?: number | null;
             /** Planned Monthly Payment */
-            planned_monthly_payment?: string | null;
+            planned_monthly_payment?: number | null;
             /**
              * Installment Outstanding Amount
              * @description Remaining installment commitments not yet posted into the ledger balance
@@ -7900,6 +7916,12 @@ export interface components {
             period_id?: string | null;
             /** Source Authority */
             source_authority?: ("current_run_live" | "current_run_derivation" | "user_current_turn" | "historical_profile" | "parametric_unattributed") | null;
+            /**
+             * Semantic Role
+             * @default observation
+             * @enum {string}
+             */
+            semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant";
             /** Allowed Display Quantums */
             allowed_display_quantums?: string[];
             derivation?: components["schemas"]["VerifiableDerivationObservation"] | null;
@@ -10621,7 +10643,7 @@ export interface components {
             /** Currency */
             currency: string;
             /** Current Balance */
-            current_balance: number;
+            current_balance: string;
         };
         /** LedgerCreditCardPaymentAvailability */
         LedgerCreditCardPaymentAvailability: {
@@ -10683,7 +10705,7 @@ export interface components {
             /** Entity Scope */
             entity_scope: string;
             /** Account Id */
-            account_id?: string | null;
+            account_id: string;
             /** As Of */
             as_of: string;
             /** Timezone */
@@ -10702,13 +10724,13 @@ export interface components {
             /** Due Date */
             due_date: string;
             /** Statement Balance */
-            statement_balance: number;
+            statement_balance: string;
             /** Remaining Due */
-            remaining_due: number;
+            remaining_due: string;
             /** Minimum Payment Due */
-            minimum_payment_due: number;
+            minimum_payment_due: string;
             /** Effective Paid Amount */
-            effective_paid_amount: number;
+            effective_paid_amount: string;
             /**
              * Cycle State
              * @enum {string}
@@ -11297,6 +11319,8 @@ export interface components {
          * @description One model-visible handle paired with its canonical evidence record.
          */
         MaterializedToolEvidence: {
+            /** Model Ref */
+            model_ref: string;
             handle: components["schemas"]["EvidenceHandle"];
             item: components["schemas"]["EvidenceItem"];
         };
@@ -12807,6 +12831,10 @@ export interface components {
         /**
          * RunwayState
          * @description Why a runway month value is present or absent.
+         *
+         *     The JSON boundary uses these string values. Strict in-process models still
+         *     accept the dumped value so a tool result can be serialized and revalidated
+         *     without a second state vocabulary.
          * @enum {string}
          */
         RunwayState: "finite" | "not_depleting" | "beyond_horizon" | "depleted" | "unavailable";
@@ -14171,6 +14199,23 @@ export interface components {
             exclude_from_ei: boolean;
         };
         /**
+         * TransactionSummaryFlowBucket
+         * @description Reporting-currency income and expense totals for one trend bucket.
+         */
+        TransactionSummaryFlowBucket: {
+            /**
+             * Period
+             * Format: date
+             */
+            period: string;
+            /** Income */
+            income: number;
+            /** Expense */
+            expense: number;
+            /** Entries */
+            entries: number;
+        };
+        /**
          * TransactionSummaryResponse
          * @description Tag/date/category-filtered transaction summary for the journal header.
          */
@@ -14185,6 +14230,8 @@ export interface components {
             entries: number;
             /** Currency */
             currency: string;
+            /** Flow Buckets */
+            flow_buckets: components["schemas"]["TransactionSummaryFlowBucket"][];
         };
         /**
          * TransactionUpdateRequest
@@ -16738,9 +16785,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AccountListResponse"];
                 };
             };
             /** @description Validation Error */

@@ -2640,6 +2640,16 @@ export const transactionSummaryTransactionsSummaryGetResponse = zod
     balance: zod.number(),
     entries: zod.number(),
     currency: zod.string(),
+    flow_buckets: zod.array(
+      zod
+        .object({
+          period: zod.string().date(),
+          income: zod.number(),
+          expense: zod.number(),
+          entries: zod.number(),
+        })
+        .describe('Reporting-currency income and expense totals for one trend bucket.')
+    ),
   })
   .describe('Tag/date/category-filtered transaction summary for the journal header.')
 
@@ -3845,19 +3855,17 @@ export const getAccountPreviewAccountsAccountIdPreviewGetHeader = zod.object({
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountIsSystemDefault = false
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne = 255
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMinOne = 0
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMaxOne = 100
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemSourceAccountDefault =
   ''
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemDestinationAccountDefault =
@@ -3927,9 +3935,9 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitRegExpOne
+                    .number()
+                    .min(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne
                     ),
                   zod.null(),
                 ])
@@ -3968,9 +3976,9 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                    .number()
+                    .min(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                     ),
                   zod.null(),
                 ])
@@ -3992,16 +4000,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod
-                .union([
-                  zod
-                    .string()
-                    .regex(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -4217,8 +4216,18 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
   new RegExp('^[a-f0-9]{64}$')
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseScopeFingerprintRegExp =
   new RegExp('^[a-f0-9]{64}$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemStatementBalanceRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemRemainingDueRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemMinimumPaymentDueRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemEffectivePaidAmountRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemPaymentSnapshotFingerprintRegExp =
   new RegExp('^[a-f0-9]{64}$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseFundingAccountsItemCurrentBalanceRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse = zod.object({
   availability: zod.object({
@@ -4229,7 +4238,7 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
   query_scope: zod.object({
     ledger_id: zod.string(),
     entity_scope: zod.string(),
-    account_id: zod.union([zod.string(), zod.null()]).optional(),
+    account_id: zod.string(),
     as_of: zod.string(),
     timezone: zod.string(),
     source_types: zod.array(zod.enum(['credit_card_statement', 'asset_account'])),
@@ -4259,10 +4268,26 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
           statement_id: zod.string(),
           closing_date: zod.string(),
           due_date: zod.string(),
-          statement_balance: zod.number(),
-          remaining_due: zod.number(),
-          minimum_payment_due: zod.number(),
-          effective_paid_amount: zod.number(),
+          statement_balance: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemStatementBalanceRegExp
+            ),
+          remaining_due: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemRemainingDueRegExp
+            ),
+          minimum_payment_due: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemMinimumPaymentDueRegExp
+            ),
+          effective_paid_amount: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemEffectivePaidAmountRegExp
+            ),
           cycle_state: zod.enum(['naturally_closed', 'manually_closed']),
           obligation_state: zod.enum(['unpaid', 'partially_paid']),
           payment_attribution_basis: zod.literal('effective_fifo_allocated'),
@@ -4285,7 +4310,11 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
       account_id: zod.string(),
       account_name: zod.string(),
       currency: zod.string(),
-      current_balance: zod.number(),
+      current_balance: zod
+        .string()
+        .regex(
+          readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseFundingAccountsItemCurrentBalanceRegExp
+        ),
     })
   ),
   funding_account_count: zod.number(),
@@ -4823,20 +4852,16 @@ export const getAccountAccountsAccountIdGetHeader = zod.object({
 export const getAccountAccountsAccountIdGetResponseIsSystemDefault = false
 export const getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne = 255
 
-export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitRegExpOne = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne = 0
+
 export const getAccountAccountsAccountIdGetResponseCreditCardStatementDayMaxOne = 31
 
 export const getAccountAccountsAccountIdGetResponseCreditCardPaymentDueDayMaxOne = 31
 
-export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMinOne = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMaxOne = 100
-
-export const getAccountAccountsAccountIdGetResponseCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const getAccountAccountsAccountIdGetResponse = zod
   .object({
@@ -4895,9 +4920,7 @@ export const getAccountAccountsAccountIdGetResponse = zod
             .optional(),
           credit_limit: zod
             .union([
-              zod
-                .string()
-                .regex(getAccountAccountsAccountIdGetResponseCreditCardCreditLimitRegExpOne),
+              zod.number().min(getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne),
               zod.null(),
             ])
             .optional(),
@@ -4931,9 +4954,9 @@ export const getAccountAccountsAccountIdGetResponse = zod
           minimum_payment_fixed_amount: zod
             .union([
               zod
-                .string()
-                .regex(
-                  getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountRegExpOne
+                .number()
+                .min(
+                  getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne
                 ),
               zod.null(),
             ])
@@ -4951,16 +4974,7 @@ export const getAccountAccountsAccountIdGetResponse = zod
               zod.null(),
             ])
             .optional(),
-          planned_monthly_payment: zod
-            .union([
-              zod
-                .string()
-                .regex(
-                  getAccountAccountsAccountIdGetResponseCreditCardPlannedMonthlyPaymentRegExpOne
-                ),
-              zod.null(),
-            ])
-            .optional(),
+          planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
           installment_outstanding_amount: zod
             .union([zod.number(), zod.null()])
             .optional()
@@ -5179,19 +5193,16 @@ export const updateAccountAccountsAccountIdPutBody = zod
 export const updateAccountAccountsAccountIdPutResponseAccountIsSystemDefault = false
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardIssuerMaxOne = 255
 
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMinOne = 0
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMaxOne = 100
-
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateAccountAccountsAccountIdPutResponse = zod
   .object({
@@ -5262,9 +5273,9 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                   credit_limit: zod
                     .union([
                       zod
-                        .string()
-                        .regex(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitRegExpOne
+                        .number()
+                        .min(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne
                         ),
                       zod.null(),
                     ])
@@ -5303,9 +5314,9 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                   minimum_payment_fixed_amount: zod
                     .union([
                       zod
-                        .string()
-                        .regex(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                        .number()
+                        .min(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                         ),
                       zod.null(),
                     ])
@@ -5323,16 +5334,7 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  planned_monthly_payment: zod
-                    .union([
-                      zod
-                        .string()
-                        .regex(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
+                  planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -5432,7 +5434,194 @@ export const listAccountsAccountsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listAccountsAccountsGetResponse = zod.record(zod.string(), zod.unknown())
+export const listAccountsAccountsGetResponseDataItemIsSystemDefault = false
+export const listAccountsAccountsGetResponseDataItemCreditCardIssuerMaxOne = 255
+
+export const listAccountsAccountsGetResponseDataItemCreditCardCreditLimitMinOne = 0
+
+export const listAccountsAccountsGetResponseDataItemCreditCardStatementDayMaxOne = 31
+
+export const listAccountsAccountsGetResponseDataItemCreditCardPaymentDueDayMaxOne = 31
+
+export const listAccountsAccountsGetResponseDataItemCreditCardMinimumPaymentFixedAmountMinOne = 0
+
+export const listAccountsAccountsGetResponseDataItemCreditCardAprMinOne = 0
+export const listAccountsAccountsGetResponseDataItemCreditCardAprMaxOne = 100
+
+export const listAccountsAccountsGetResponseCountMin = 0
+
+export const listAccountsAccountsGetResponse = zod
+  .object({
+    data: zod.array(
+      zod
+        .object({
+          id: zod.string().describe('Ledger account ID'),
+          name: zod.string().describe('Account name'),
+          type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
+          currency_code: zod.string().describe('Currency code'),
+          current_balance: zod
+            .number()
+            .describe(
+              'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+            ),
+          current_balance_reporting: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe('Current balance converted to the ledger reporting currency.'),
+          reporting_currency: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Ledger reporting currency used for current_balance_reporting.'),
+          opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+          archived_at: zod
+            .union([zod.string().datetime({}), zod.null()])
+            .optional()
+            .describe('When this account was archived; null for active accounts.'),
+          account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+          include_net_worth: zod.boolean().describe('Include in net worth'),
+          is_system: zod
+            .boolean()
+            .optional()
+            .describe('Whether this account is managed by a Vestry system workflow'),
+          system_purpose: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('System workflow that owns this account, when applicable'),
+          managed_by_goal_id: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Goal that owns this system-managed funding account'),
+          notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+          card_network: zod
+            .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+            .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
+          card_last4: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Safe display-only last four digits of the payment card'),
+          credit_card: zod
+            .union([
+              zod.object({
+                issuer: zod
+                  .union([
+                    zod.string().max(listAccountsAccountsGetResponseDataItemCreditCardIssuerMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                credit_limit: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(listAccountsAccountsGetResponseDataItemCreditCardCreditLimitMinOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                statement_day: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(1)
+                      .max(listAccountsAccountsGetResponseDataItemCreditCardStatementDayMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                payment_due_day: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(1)
+                      .max(listAccountsAccountsGetResponseDataItemCreditCardPaymentDueDayMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                autopay_mode: zod
+                  .union([
+                    zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                    zod.null(),
+                  ])
+                  .optional(),
+                minimum_payment_rule: zod
+                  .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
+                  .optional(),
+                minimum_payment_fixed_amount: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        listAccountsAccountsGetResponseDataItemCreditCardMinimumPaymentFixedAmountMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+                repayment_behavior: zod
+                  .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                  .optional(),
+                apr: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(listAccountsAccountsGetResponseDataItemCreditCardAprMinOne)
+                      .max(listAccountsAccountsGetResponseDataItemCreditCardAprMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+                installment_outstanding_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe(
+                    'Remaining installment commitments not yet posted into the ledger balance'
+                  ),
+                total_exposure_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe(
+                    'Combined card exposure = current owed + unposted installment commitments'
+                  ),
+                available_credit: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe(
+                    'Remaining available credit after current balance and installment commitments'
+                  ),
+                utilization_pct: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('Credit utilization percentage including installment commitments'),
+                next_statement_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('Backend-calculated open-cycle statement amount as of today'),
+                next_statement_new_charges: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
+                next_statement_cycle_start: zod
+                  .union([zod.string(), zod.null()])
+                  .optional()
+                  .describe('Inclusive start date for the open statement cycle'),
+                next_statement_cycle_end: zod
+                  .union([zod.string(), zod.null()])
+                  .optional()
+                  .describe('Statement closing date for the open cycle'),
+              }),
+              zod.null(),
+            ])
+            .optional()
+            .describe('Credit-card specific profile metadata and derived indicators'),
+          last_activity_date: zod
+            .union([zod.string().date(), zod.null()])
+            .optional()
+            .describe(
+              'Most recent ledger transaction date where this account is the primary or counterparty account.'
+            ),
+        })
+        .describe('Response schema for account data.')
+    ),
+    count: zod.number().min(listAccountsAccountsGetResponseCountMin),
+  })
+  .describe('Typed account collection returned by the canonical list endpoint.')
 
 /**
  * Create a ledger account.
@@ -5618,20 +5807,16 @@ export const createAccountAccountsPostBody = zod
 export const createAccountAccountsPostResponseAccountIsSystemDefault = false
 export const createAccountAccountsPostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const createAccountAccountsPostResponseAccountCreditCardCreditLimitRegExpOne = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const createAccountAccountsPostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const createAccountAccountsPostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const createAccountAccountsPostResponseAccountCreditCardAprMinOne = 0
 export const createAccountAccountsPostResponseAccountCreditCardAprMaxOne = 100
-
-export const createAccountAccountsPostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const createAccountAccountsPostResponse = zod
   .object({
@@ -5700,10 +5885,8 @@ export const createAccountAccountsPostResponse = zod
                   credit_limit: zod
                     .union([
                       zod
-                        .string()
-                        .regex(
-                          createAccountAccountsPostResponseAccountCreditCardCreditLimitRegExpOne
-                        ),
+                        .number()
+                        .min(createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne),
                       zod.null(),
                     ])
                     .optional(),
@@ -5737,9 +5920,9 @@ export const createAccountAccountsPostResponse = zod
                   minimum_payment_fixed_amount: zod
                     .union([
                       zod
-                        .string()
-                        .regex(
-                          createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                        .number()
+                        .min(
+                          createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                         ),
                       zod.null(),
                     ])
@@ -5757,16 +5940,7 @@ export const createAccountAccountsPostResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  planned_monthly_payment: zod
-                    .union([
-                      zod
-                        .string()
-                        .regex(
-                          createAccountAccountsPostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
+                  planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -5841,19 +6015,16 @@ export const archiveAccountAccountsAccountIdArchivePostHeader = zod.object({
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountIsSystemDefault = false
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne = 0
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne = 100
-
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const archiveAccountAccountsAccountIdArchivePostResponse = zod
   .object({
@@ -5920,9 +6091,9 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitRegExpOne
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne
                     ),
                   zod.null(),
                 ])
@@ -5961,9 +6132,9 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                     ),
                   zod.null(),
                 ])
@@ -5985,16 +6156,7 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod
-                .union([
-                  zod
-                    .string()
-                    .regex(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -6065,19 +6227,16 @@ export const restoreAccountAccountsAccountIdRestorePostHeader = zod.object({
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountIsSystemDefault = false
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne = 0
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne = 100
-
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const restoreAccountAccountsAccountIdRestorePostResponse = zod
   .object({
@@ -6144,9 +6303,9 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitRegExpOne
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne
                     ),
                   zod.null(),
                 ])
@@ -6185,9 +6344,9 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                     ),
                   zod.null(),
                 ])
@@ -6209,16 +6368,7 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod
-                .union([
-                  zod
-                    .string()
-                    .regex(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -17003,7 +17153,9 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             state: zod
               .enum(['finite', 'not_depleting', 'beyond_horizon', 'depleted', 'unavailable'])
               .optional()
-              .describe('Why a runway month value is present or absent.'),
+              .describe(
+                'Why a runway month value is present or absent.\n\nThe JSON boundary uses these string values. Strict in-process models still\naccept the dumped value so a tool result can be serialized and revalidated\nwithout a second state vocabulary.'
+              ),
             horizon_months: zod
               .union([zod.number(), zod.null()])
               .optional()
@@ -18229,11 +18381,16 @@ export const executeToolPlaygroundAgentsToolsExecutePostBody = zod
 
 export const executeToolPlaygroundAgentsToolsExecutePostResponseDurationMsMin = 0
 
+export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemModelRefRegExp =
+  new RegExp('^v[1-9][0-9]*$')
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemHandleAliasRegExp =
   new RegExp('^e_[a-f0-9]{20}$')
 
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemQuantityCurrencyMinOne = 3
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemQuantityCurrencyMaxOne = 3
+
+export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemQuantitySemanticRoleDefault =
+  'observation'
 
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemConfidenceMinOne = 0
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemConfidenceMaxOne = 1
@@ -18261,6 +18418,9 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
       .array(
         zod
           .object({
+            model_ref: zod
+              .string()
+              .regex(executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemModelRefRegExp),
             handle: zod
               .object({
                 alias: zod
@@ -18338,6 +18498,16 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
                             zod.null(),
                           ])
                           .optional(),
+                        semantic_role: zod
+                          .enum([
+                            'observation',
+                            'goal_threshold',
+                            'policy_threshold',
+                            'formula_constant',
+                          ])
+                          .default(
+                            executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemQuantitySemanticRoleDefault
+                          ),
                       })
                       .describe(
                         'Exact quantity identity used for validation and derivation.\n\n``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a\ndecimal string. Binary floats are never accepted as canonical identity.'
@@ -20285,6 +20455,9 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetHeader = zod.object
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemConfidenceMinOne = 0
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemConfidenceMaxOne = 1
 
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemSemanticRoleDefault =
+  'observation'
+
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationInputsItemAliasRegExpOne =
   new RegExp('^e_[a-f0-9]{20}$')
 
@@ -20397,6 +20570,11 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                   zod.null(),
                 ])
                 .optional(),
+              semantic_role: zod
+                .enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant'])
+                .default(
+                  listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemSemanticRoleDefault
+                ),
               allowed_display_quantums: zod.array(zod.string()).optional(),
               derivation: zod
                 .union([
@@ -20538,6 +20716,9 @@ export const listAutomationReviewRunsAutomationRunsGetHeader = zod.object({
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemConfidenceMinOne = 0
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemConfidenceMaxOne = 1
 
+export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemSemanticRoleDefault =
+  'observation'
+
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationInputsItemAliasRegExpOne =
   new RegExp('^e_[a-f0-9]{20}$')
 
@@ -20650,6 +20831,11 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
                   zod.null(),
                 ])
                 .optional(),
+              semantic_role: zod
+                .enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant'])
+                .default(
+                  listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemSemanticRoleDefault
+                ),
               allowed_display_quantums: zod.array(zod.string()).optional(),
               derivation: zod
                 .union([
@@ -20794,6 +20980,9 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostHeader 
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemConfidenceMinOne = 0
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemConfidenceMaxOne = 1
 
+export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemSemanticRoleDefault =
+  'observation'
+
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemDerivationInputsItemAliasRegExpOne =
   new RegExp('^e_[a-f0-9]{20}$')
 
@@ -20902,6 +21091,11 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
               zod.null(),
             ])
             .optional(),
+          semantic_role: zod
+            .enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant'])
+            .default(
+              markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemSemanticRoleDefault
+            ),
           allowed_display_quantums: zod.array(zod.string()).optional(),
           derivation: zod
             .union([

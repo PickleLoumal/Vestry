@@ -14,6 +14,7 @@ import type { CanonicalQuantityTemporalScope } from './canonicalQuantityTemporal
 import type { CanonicalQuantityAggregation } from './canonicalQuantityAggregation'
 import type { CanonicalQuantityScenarioId } from './canonicalQuantityScenarioId'
 import type { CanonicalQuantitySemanticKey } from './canonicalQuantitySemanticKey'
+import type { CanonicalQuantitySemanticRole } from './canonicalQuantitySemanticRole'
 
 /**
  * Exact quantity identity used for validation and derivation.
@@ -34,4 +35,5 @@ export interface CanonicalQuantity {
   aggregation?: CanonicalQuantityAggregation
   scenario_id?: CanonicalQuantityScenarioId
   semantic_key?: CanonicalQuantitySemanticKey
+  semantic_role?: CanonicalQuantitySemanticRole
 }
