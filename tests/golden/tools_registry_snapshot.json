@@ -42,7 +42,7 @@
       "extractors": [
         "extract_runway_projection_evidence"
       ],
-      "source_override": "calc",
+      "source_override": null,
       "summary": "Runway projection"
     },
     "cashflow_simulate_life_event": {
@@ -273,7 +273,7 @@
       "extractors": [
         "extract_burn_stats_evidence"
       ],
-      "source_override": "quant",
+      "source_override": null,
       "summary": "Burn rate statistics"
     },
     "tool_result_fetch": {
@@ -1073,7 +1073,7 @@
         "extractors": [
           "extract_runway_projection_evidence"
         ],
-        "source_override": "calc"
+        "source_override": null
       },
       "is_native": false,
       "name": "cashflow_project_runway",
@@ -1660,14 +1660,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:86f0c4f08912ae9c757753eb5bd33b4dced45b45afade6250e581517cc68e638",
-        "tool_ref": "ledger_credit_card_payment_options_read@1"
+        "schema_digest": "sha256:1657a29916ad43148f999f00f6601cbb2356d83e48893f41c209349c3ba1d1c2",
+        "tool_ref": "ledger_credit_card_payment_options_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1707,7 +1707,7 @@
           "additionalProperties": false,
           "properties": {
             "account_id": {
-              "description": "Optional credit-card account id.",
+              "description": "Required credit-card account id.",
               "type": "string"
             },
             "as_of": {
@@ -1716,7 +1716,8 @@
             }
           },
           "required": [
-            "as_of"
+            "as_of",
+            "account_id"
           ],
           "type": "object"
         },
@@ -3883,14 +3884,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "3",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:37851ef8388e7779036c0606a8a48c3f9ad652361bff6e852925548da83ab545",
-        "tool_ref": "propose_credit_card_payment@1"
+        "schema_digest": "sha256:ea8d1bd9de4de3c3155877d8f49f4f270b3101adbb4ea53bcbe924a4a78584b5",
+        "tool_ref": "propose_credit_card_payment@3"
       },
       "display": {
         "activity_surface": "work",
@@ -3922,7 +3923,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact finalized statement_id, card account_id, and asset funding_account_id. Open-cycle forecasts are not payable. The approved amount and statement snapshot are immutable; approval fails if the statement changes. Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. The proposal creates no ledger transaction until approved.",
+        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact finalized statement_id, card account_id, and asset funding_account_id. Open-cycle forecasts are not payable. The approved amount and statement snapshot are immutable; approval fails if the statement changes. Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. Reconcile treats the approved payment as authoritative and posts a balance correction for the statement variance, so neither an unpaid remainder nor excess card credit carries forward. The proposal creates no ledger transaction until approved.",
         "name": "propose_credit_card_payment",
         "parameters": {
           "additionalProperties": false,
@@ -3935,17 +3936,15 @@
               "type": "string"
             },
             "custom_amount": {
-              "description": "Card-currency amount; required for custom mode.",
-              "exclusiveMinimum": 0,
-              "type": "number"
+              "description": "Exact positive decimal in the card currency; required for custom mode.",
+              "type": "string"
             },
             "funding_account_id": {
               "type": "string"
             },
             "funding_amount": {
               "description": "Exact amount debited in the funding account currency. Required for cross-currency payment.",
-              "exclusiveMinimum": 0,
-              "type": "number"
+              "type": "string"
             },
             "memo": {
               "description": "Optional short memo shown on the approval card.",
@@ -3960,6 +3959,7 @@
               "type": "string"
             },
             "over_under_decision": {
+              "description": "For underpayment, carry preserves the unpaid remainder; for overpayment, overpay preserves excess card credit. Reconcile instead treats the approved payment as authoritative and posts a balance correction for the variance.",
               "enum": [
                 "carry",
                 "overpay",
@@ -4538,7 +4538,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:d5e2d93003d4de30ec82d0c0ad104d2d64bde96720bf30374a2409fdcdfe80f8",
+        "schema_digest": "sha256:d110479865ff57d5dc7092c94a50bba35774a073af2de9aceb15e2682d288c6e",
         "tool_ref": "propose_goal_funding_binding_change@1"
       },
       "display": {
@@ -4600,6 +4600,11 @@
                   "minLength": 1,
                   "type": "string"
                 },
+                "include_account_balance": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "boolean"
+                },
                 "memo": {
                   "default": null,
                   "description": "Optional short explanation shown on the proposal card.",
@@ -4671,10 +4676,22 @@
                   ],
                   "type": "string"
                 },
+                "funds_disposition": {
+                  "enum": [
+                    "transfer",
+                    "return"
+                  ],
+                  "type": "string"
+                },
                 "goal_id": {
                   "maxLength": 128,
                   "minLength": 1,
                   "type": "string"
+                },
+                "include_account_balance": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "boolean"
                 },
                 "memo": {
                   "default": null,
@@ -4694,7 +4711,8 @@
                 "goal_id",
                 "funding_mode",
                 "existing_account_id",
-                "action"
+                "action",
+                "funds_disposition"
               ],
               "type": "object"
             },
@@ -4710,6 +4728,13 @@
                 "funding_mode": {
                   "enum": [
                     "virtual"
+                  ],
+                  "type": "string"
+                },
+                "funds_disposition": {
+                  "enum": [
+                    "transfer",
+                    "return"
                   ],
                   "type": "string"
                 },
@@ -4735,7 +4760,8 @@
               "required": [
                 "goal_id",
                 "funding_mode",
-                "action"
+                "action",
+                "funds_disposition"
               ],
               "type": "object"
             },
@@ -6264,14 +6290,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:7f5fec2d2a5b3a3aa472688615574fd682f8aea67837704bc3fd4dc58377da49",
-        "tool_ref": "quant_eval_formula@1"
+        "schema_digest": "sha256:930baf2146e3470cdd180d9b231e83acf285e0024b96a478cad27ff27bffd614",
+        "tool_ref": "quant_eval_formula@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6305,68 +6331,81 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total, multi-transaction sums). Every financial input must be passed in extra_context as { \"value\": <JSON number>, \"evidence_ref\": \"vN\" } using that value's current-turn ref; do not put unit/currency on input objects — set unit and currency on the formula row. The calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns status success/partial with an evidence ref. On status=failed, read the errors list (schema path, unknown evidence_ref, or quantity mismatch), fix arguments, and retry — never invent the sum in prose. The tool name, evidence refs, formula variables, and evaluator details are private authoring metadata and must never appear in the final answer; explain a useful method only in domain language.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total, multi-transaction sums). Every financial input must be passed in extra_context as { \"evidence_ref\": \"vN\" } using that value's current-turn ref. The runtime resolves the exact canonical value; do not repeat display values or put unit/currency on input objects — set unit and currency on the formula row. The calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns status success/partial with an evidence ref. On status=failed, read error and retryable. Retry once only when retryable=true; when retryable=false, stop calling the tool and explain the incompatible inputs without inventing the sum in prose. The tool name, evidence refs, formula variables, and evaluator details are private authoring metadata and must never appear in the final answer; explain a useful method only in domain language.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "extra_context": {
               "additionalProperties": {
-                "additionalProperties": false,
-                "properties": {
-                  "conversion": {
-                    "enum": [
-                      "ratio_to_percentage",
-                      "months_per_year"
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "evidence_ref": {
+                        "description": "Current-turn short ref such as v27. Never pass values, opaque aliases, call ids, or stale ordinals.",
+                        "pattern": "^v[1-9][0-9]*$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "evidence_ref"
                     ],
-                    "type": "string"
+                    "type": "object"
                   },
-                  "day_count": {
-                    "enum": [
-                      "inclusive",
-                      "exclusive_start"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "conversion": {
+                        "enum": [
+                          "ratio_to_percentage",
+                          "months_per_year"
+                        ],
+                        "type": "string"
+                      },
+                      "day_count": {
+                        "enum": [
+                          "inclusive",
+                          "exclusive_start"
+                        ],
+                        "type": "string"
+                      },
+                      "dimension": {
+                        "enum": [
+                          "day",
+                          "month",
+                          "scalar"
+                        ],
+                        "type": "string"
+                      },
+                      "end_date": {
+                        "description": "ISO end date for analysis_horizon.",
+                        "type": "string"
+                      },
+                      "provenance": {
+                        "enum": [
+                          "analysis_horizon",
+                          "unit_conversion"
+                        ],
+                        "type": "string"
+                      },
+                      "start_date": {
+                        "description": "ISO start date for analysis_horizon.",
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "provenance"
                     ],
-                    "type": "string"
-                  },
-                  "dimension": {
-                    "enum": [
-                      "day",
-                      "month",
-                      "scalar"
-                    ],
-                    "type": "string"
-                  },
-                  "end_date": {
-                    "description": "ISO end date for analysis_horizon.",
-                    "type": "string"
-                  },
-                  "evidence_ref": {
-                    "description": "Current-turn short ref such as v27. Never pass opaque aliases, call ids, or stale ordinals.",
-                    "pattern": "^v[1-9][0-9]*$",
-                    "type": "string"
-                  },
-                  "provenance": {
-                    "enum": [
-                      "analysis_horizon",
-                      "unit_conversion"
-                    ],
-                    "type": "string"
-                  },
-                  "start_date": {
-                    "description": "ISO start date for analysis_horizon.",
-                    "type": "string"
-                  },
-                  "value": {
-                    "description": "Exact numeric quantity as a JSON number (not a string, and not the display text).",
-                    "type": "number"
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "value"
-                ],
-                "type": "object"
+                ]
               },
-              "description": "Named inputs. Each financial quantity object may contain only value + evidence_ref (plus typed-constant fields when applicable). Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
+              "description": "Named inputs. Each financial quantity object contains only evidence_ref; the runtime resolves its canonical value. Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
               "type": "object"
             },
             "formulas": {
@@ -7410,7 +7449,7 @@
         "extractors": [
           "extract_burn_stats_evidence"
         ],
-        "source_override": "quant"
+        "source_override": null
       },
       "is_native": false,
       "name": "scoring_burn_stats",

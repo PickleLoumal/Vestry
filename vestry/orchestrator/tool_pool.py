@@ -450,6 +450,35 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
                 tool_def,
                 f"output_schema is not valid JSON Schema: {exc.message}",
             ) from exc
+    has_materialized_schema = (
+        tool_def.results.materialized_output_schema is not None
+    )
+    has_materialized_validator = (
+        tool_def.results.validate_materialized_output is not None
+    )
+    if has_materialized_schema != has_materialized_validator:
+        raise _contract_error(
+            tool_def,
+            "materialized_output_schema and validate_materialized_output "
+            "must be declared together",
+        )
+    if tool_def.results.materialized_output_schema is not None:
+        materialized_schema = thaw_json_value(
+            tool_def.results.materialized_output_schema
+        )
+        if not isinstance(materialized_schema, dict):
+            raise _contract_error(
+                tool_def,
+                "materialized_output_schema must be a JSON object",
+            )
+        try:
+            Draft202012Validator.check_schema(materialized_schema)
+        except SchemaError as exc:
+            raise _contract_error(
+                tool_def,
+                "materialized_output_schema is not valid JSON Schema: "
+                f"{exc.message}",
+            ) from exc
     if tool_def.results.model_projector is not None and not has_output_validator:
         raise _contract_error(
             tool_def,
@@ -634,9 +663,22 @@ def compile_tool_execution_snapshot(
             )
         frozen_tools.append(frozen)
 
+    # The catalog stays complete for handler/discovery resolution. The
+    # provider request view contains only declarations that survive the
+    # canonical wire projection, so request schemas and capability admission
+    # cannot disagree.
+    request_tools = [
+        tool
+        for tool in frozen_tools
+        if project_provider_tools(
+            resolved_request.provider,
+            (tool,),
+            gemini_vertex=resolved_request.provider_tool_variant == "vertex",
+        ).declarations
+    ]
     projection = project_provider_tools(
         resolved_request.provider,
-        frozen_tools,
+        request_tools,
         gemini_vertex=resolved_request.provider_tool_variant == "vertex",
     )
 
@@ -644,7 +686,7 @@ def compile_tool_execution_snapshot(
         "catalog_revision": registry.catalog_revision,
         "invocation_pipeline_revision": TOOL_INVOCATION_PIPELINE_REVISION,
         "request": _request_manifest(resolved_request),
-        "rendered_tools": [thaw_json_value(tool) for tool in frozen_tools],
+        "rendered_tools": [thaw_json_value(tool) for tool in request_tools],
         "wire_format": projection.wire_format,
         "wire_tools": [
             thaw_json_value(declaration)
@@ -663,7 +705,7 @@ def compile_tool_execution_snapshot(
         registry=registry,
         request=resolved_request,
         exposed_tool_defs=tuple(selected_defs),
-        rendered_tools=tuple(frozen_tools),
+        rendered_tools=tuple(request_tools),
         wire_tools=projection.declarations,
         wire_format=projection.wire_format,
         handlers=MappingProxyType(catalog_handlers),

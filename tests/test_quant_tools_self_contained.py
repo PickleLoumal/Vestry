@@ -8,6 +8,12 @@ from types import SimpleNamespace
 import pytest
 
 
+def _materialize(tool_name: str, payload: dict) -> dict:
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    return _attach_evidence(tool_name, payload)
+
+
 def test_quant_balance_contract_rejects_arbitrary_nested_payload() -> None:
     from pydantic import ValidationError
 
@@ -217,6 +223,53 @@ def test_spending_tool_schema_rejects_invalid_financial_inputs(
         validate_tool_arguments(tool_def, arguments)
 
 
+def test_formula_schema_accepts_ref_only_inputs_and_requires_typed_constants() -> None:
+    from vestry.orchestrator.tool_contract import ToolDef
+    from vestry.orchestrator.tool_invocation import (
+        ToolInvocationResolutionError,
+        validate_tool_arguments,
+    )
+    from vestry.orchestrator.tools.spec import _QUANT_TOOLS
+
+    schema = next(
+        tool["parameters"]
+        for tool in _QUANT_TOOLS
+        if tool["name"] == "quant_eval_formula"
+    )
+    tool_def = ToolDef(
+        name="quant_eval_formula",
+        input_schema=schema,
+        handler=None,
+    )
+
+    validated = validate_tool_arguments(
+        tool_def,
+        {
+            "formulas": [{"formula": "housing - rent"}],
+            "extra_context": {
+                "housing": {"evidence_ref": "v1"},
+                "rent": {"evidence_ref": "v2"},
+            },
+        },
+    )
+    assert validated["extra_context"] == {
+        "housing": {"evidence_ref": "v1"},
+        "rent": {"evidence_ref": "v2"},
+    }
+
+    with pytest.raises(ToolInvocationResolutionError):
+        validate_tool_arguments(
+            tool_def,
+            {
+                "formulas": [{"formula": "amount / divisor"}],
+                "extra_context": {
+                    "amount": {"evidence_ref": "v1"},
+                    "divisor": {"value": 12},
+                },
+            },
+        )
+
+
 def test_runway_contract_exposes_only_supported_inputs() -> None:
     import inspect
 
@@ -394,6 +447,7 @@ async def test_balance_default_includes_aggregate_financial_structure() -> None:
     result = await build_quant_handlers(
         SimpleNamespace(sql_repo=_InstallmentBalanceRepo())
     )["quant_get_balance"]({})
+    result = _materialize("quant_get_balance", result)
 
     assert result["balance"]["financial_structure"][
         "installment_commitments"
@@ -786,6 +840,7 @@ async def test_cashflow_tool_publishes_monthly_and_window_net_evidence() -> None
     out = await build_quant_handlers(
         SimpleNamespace(sql_repo=_StubSqlRepo())
     )["quant_get_cashflow"]({"months": 2})
+    out = _materialize("quant_get_cashflow", out)
 
     assert out["cash_flow_summary"] == {
         "income_total": 20_000.0,
@@ -848,6 +903,36 @@ async def test_spending_simulation_handler_publishes_currency_evidence() -> None
         sql_repo = _StubSqlRepo()
 
         async def simulate_spending_plan(self, **_arguments):
+            from vestry.agents.quant.engines.models import (
+                RunwayState,
+                SpendingRiskAssessment,
+            )
+
+            risk_assessment = SpendingRiskAssessment(
+                expense_amount=1_050.0,
+                expense_currency="USD",
+                liquid_assets_pre=200_000.0,
+                liquid_assets_post=198_950.0,
+                emergency_coverage_pre_months=31.25,
+                emergency_coverage_post_months=31.09,
+                emergency_coverage_pre_state=RunwayState.FINITE,
+                emergency_coverage_post_state=RunwayState.FINITE,
+                net_burn_runway_pre_months=None,
+                net_burn_runway_post_months=None,
+                net_burn_runway_pre_state=RunwayState.NOT_DEPLETING,
+                net_burn_runway_post_state=RunwayState.NOT_DEPLETING,
+                recovery_months_to_restore_spend=0.28,
+                status="Warning",
+                concentration_ratio=0.005,
+                concentration_risk_level="Low",
+                opportunity_cost_10yr=2_064.0,
+                opportunity_cost_ratio=1.97,
+                liquidity_coverage_pre=31.25,
+                liquidity_coverage_post=31.09,
+                emergency_fund_status="Healthy",
+                net_worth=200_000.0,
+                recommendation="Caution",
+            )
             report = {
                 "simulation": {
                     "expense_original": 1_000.0,
@@ -861,8 +946,8 @@ async def test_spending_simulation_handler_publishes_currency_evidence() -> None
                     "liquid_assets_post": 198_950.0,
                     "emergency_coverage_pre_months": 31.25,
                     "emergency_coverage_post_months": 31.09,
-                    "emergency_coverage_pre_state": "available",
-                    "emergency_coverage_post_state": "available",
+                    "emergency_coverage_pre_state": "finite",
+                    "emergency_coverage_post_state": "finite",
                     "net_burn_runway_pre_months": None,
                     "net_burn_runway_post_months": None,
                     "net_burn_runway_pre_state": "not_depleting",
@@ -875,7 +960,7 @@ async def test_spending_simulation_handler_publishes_currency_evidence() -> None
                     "avg_monthly_expense": 6_400.0,
                     "avg_monthly_net_flow": 3_600.0,
                 },
-                "risk_assessment": None,
+                "risk_assessment": risk_assessment.model_dump(mode="json"),
             }
             return SimpleNamespace(
                 model_dump=lambda **_kwargs: report,
@@ -884,9 +969,16 @@ async def test_spending_simulation_handler_publishes_currency_evidence() -> None
     out = await build_quant_handlers(_SimulationAgent())[
         "quant_simulate_spending"
     ]({"expense_amount": 1_000.0, "expense_currency": "USD"})
+    out = _materialize("quant_simulate_spending", out)
 
     assert out["reporting_currency"] == "USD"
     assert out["query_scope"]["reporting_currency"] == "USD"
+    assert out["report"]["risk_assessment"]["emergency_coverage_pre_state"] == "finite"
+    assert out["report"]["risk_assessment"]["emergency_coverage_post_state"] == "finite"
+    assert out["report"]["risk_assessment"]["net_burn_runway_pre_state"] == (
+        "not_depleting"
+    )
+    assert out["report"]["risk_assessment"]["recommendation"] == "Caution"
     evidence_by_label = {item["label"]: item for item in out["evidence"]}
     assert evidence_by_label["Avg Monthly Income"]["quantity"]["currency"] == "USD"
     assert evidence_by_label["Proposed Spend (USD 1,000)"]["quantity"][
@@ -945,6 +1037,7 @@ async def test_empty_cashflow_emits_availability_without_zero_facts() -> None:
     out = await build_quant_handlers(
         SimpleNamespace(sql_repo=_EmptyRepo())
     )["quant_get_cashflow"]({"months": 3})
+    out = _materialize("quant_get_cashflow", out)
 
     assert out["health"]["status"] == "empty"
     assert out["availability"] == "empty"
@@ -964,6 +1057,7 @@ async def test_missing_account_snapshot_returns_normalized_empty_envelope() -> N
     out = await build_quant_handlers(
         SimpleNamespace(sql_repo=_StubSqlRepo())
     )["quant_account_snapshot"]({})
+    out = _materialize("quant_account_snapshot", out)
 
     assert out["availability"] == "empty"
     assert out["health"]["status"] == "empty"
@@ -999,6 +1093,7 @@ async def test_zero_filled_cashflow_without_transactions_is_empty() -> None:
     result = await build_quant_handlers(
         SimpleNamespace(sql_repo=_ZeroFilledRepo())
     )["quant_get_cashflow"]({"months": 3})
+    result = _materialize("quant_get_cashflow", result)
 
     assert result["availability"] == "empty"
     assert result["health"]["status"] == "empty"
@@ -1057,6 +1152,7 @@ async def test_empty_flow_breakdown_has_typed_empty_availability(
     result = await build_quant_handlers(
         SimpleNamespace(sql_repo=_EmptyFlowRepo())
     )[tool_name]({})
+    result = _materialize(tool_name, result)
 
     assert result["availability"] == "empty"
     assert result["health"]["status"] == "empty"

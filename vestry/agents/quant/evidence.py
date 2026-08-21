@@ -538,7 +538,7 @@ def _append_income_breakdown_evidence(
                 "locator": "income_breakdown.total_income",
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_total",
-                "measure": "income_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "income_total",
                 "aggregation": "sum",
                 "metadata": {
@@ -555,7 +555,7 @@ def _append_income_breakdown_evidence(
         total_key="total_income",
         total_locator="income_breakdown.total_income",
         metric_id="income_total",
-        quantity_measure="income_amount",
+        quantity_measure="cash_flow_amount",
         metric_label="Income",
         currency=currency,
         api_endpoint="ledger_sql/get_income_by_period",
@@ -593,7 +593,7 @@ def _append_income_breakdown_evidence(
                 "raw_fields": item,
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_source",
-                "measure": "income_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "income_source",
                 "metadata": {
                     "metric_type": "income_source",
@@ -674,7 +674,7 @@ def _append_income_breakdown_evidence(
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_trend",
                 "temporal_scope": trend_period,
-                "measure": "income_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "monthly_income",
                 "metadata": {
                     "metric_type": "monthly_income",
@@ -755,7 +755,7 @@ def _append_expense_category_comparison_evidence(
                     "temporal_scope": previous_period,
                     "period_id": previous_period,
                     "entity_scope": entity_scope,
-                    "measure": "expense_amount",
+                    "measure": "cash_flow_amount",
                     "metric_id": "expense_category_total",
                     "aggregation": "sum",
                     "metadata": metadata,
@@ -777,7 +777,7 @@ def _append_expense_category_comparison_evidence(
                     "group": "expense_category_comparison",
                     "period_id": comparison_period,
                     "entity_scope": entity_scope,
-                    "measure": "expense_amount",
+                    "measure": "cash_flow_amount",
                     "metric_id": "expense_category_change",
                     "aggregation": "sum",
                     "metadata": metadata,
@@ -904,7 +904,7 @@ def _append_expense_breakdown_evidence(
             "locator": "expense_breakdown.total_expense",
             "api_endpoint": "ledger_sql/get_expenses_by_period",
             "group": "expense_total",
-            "measure": "expense_amount",
+            "measure": "cash_flow_amount",
             "metric_id": "expense_total",
             "aggregation": "sum",
             "metadata": _clean_metadata(
@@ -929,7 +929,7 @@ def _append_expense_breakdown_evidence(
         total_key="total_expense",
         total_locator="expense_breakdown.total_expense",
         metric_id="expense_total",
-        quantity_measure="expense_amount",
+        quantity_measure="cash_flow_amount",
         metric_label="Expense",
         currency=currency,
         api_endpoint="ledger_sql/get_expenses_by_period",
@@ -975,7 +975,7 @@ def _append_expense_breakdown_evidence(
                 "temporal_scope": period,
                 "period_id": period,
                 "entity_scope": f"category:{category_id or record_key}",
-                "measure": "expense_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "expense_category_total",
                 "aggregation": "sum",
                 "metadata": _clean_metadata(
@@ -1072,7 +1072,7 @@ def _append_expense_breakdown_evidence(
                 "api_endpoint": "ledger_sql/get_expenses_by_period",
                 "group": "expense_trend",
                 "temporal_scope": trend_period,
-                "measure": "expense_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "monthly_expense",
                 "metadata": _clean_metadata(
                     {
@@ -1535,7 +1535,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "kind": "ratio",
                     "label": f"Savings Rate ({window}-mo)",
                     "numeric_value": sav,
-                    "display_value": f"{sav:.1f}%",
+                    "display_value": f"{sav:.2f}%",
                     "unit": "percent",
                     "scope": "derived",
                     "locator": f"{metrics_locator}.savings_rate_percent",
@@ -1995,11 +1995,13 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
     rows: list[dict[str, Any]] = []
 
     def display(value: Decimal, unit_name: str, currency: str | None) -> str:
-        return (
-            _display_currency_amount(value, currency)
-            if currency
-            else f"{value} {unit_name}".strip()
-        )
+        if currency:
+            return _display_currency_amount(value, currency)
+        if unit_name.lower() in {"percent", "percentage"}:
+            return f"{value:.2f}%"
+        if unit_name.lower() in {"month", "months"}:
+            return f"{value:.1f} months"
+        return f"{value:.2f} {unit_name}".strip()
 
     def append_state_literal(
         *,
@@ -2173,6 +2175,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "source": "ledger",
                     "source_revision": boundary_source_revision,
                     "kind": "metric",
+                    "semantic_role": "goal_threshold",
                     "label": f"{title} {factor.get('label')} {label}",
                     "numeric_value": value,
                     "display_value": display(value, unit_name, currency),

@@ -1,7 +1,7 @@
 ---
 name: fact-citation
 display_name: Claim attribution
-version: "20"
+version: "21"
 priority: 100
 enabled_by_default: true
 description: "Deterministic short-reference authoring for evidence-backed claims."
@@ -65,8 +65,10 @@ renders the visible value during streaming and final publication.
    returned result with its own `[value:vN]`; never calculate a new exact value
    in prose. Batch all remaining answer calculations into one formula call
    after source collection. If `quant_eval_formula` returns `status=failed`,
-   read its `errors` list, fix the arguments, and retry — do not invent the
-   sum because the calculator failed.
+   read its `errors` and `retryable` fields. Retry once only when
+   `retryable=true`; when `retryable=false`, stop calling it and state that the
+   calculation is unavailable. Never invent the sum because the calculator
+   failed.
 8. **Compare like with like.** Growth claims require the same measure over two
    explicit, comparable periods. Net-worth growth requires two dated net-worth
    observations with the same scope; cumulative cash flow, a current balance,

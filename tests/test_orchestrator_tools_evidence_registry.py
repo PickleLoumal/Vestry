@@ -8,6 +8,7 @@ Uses verification-before-completion: run
 from __future__ import annotations
 
 import inspect
+import json
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -274,6 +275,7 @@ def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None
         "avg_monthly_net_flow"
     )
     assert by_label["Savings Rate (6-mo)"].metadata["metric_type"] == "savings_rate"
+    assert by_label["Savings Rate (6-mo)"].display_value == "10.80%"
     assert by_label["Avg Monthly Income"].per_unit == "month"
     assert by_label["Avg Monthly Expense"].per_unit == "month"
     assert by_label["Avg Monthly Net Flow"].per_unit == "month"
@@ -825,12 +827,63 @@ def test_extract_macro_evidence_does_not_own_fx_rates() -> None:
     assert [row.label for row in rows] == ["Inflation Rate (CPI)"]
 
 
-def test_extract_fx_rate_evidence_carry_rate_unit() -> None:
+def test_extract_fx_rate_evidence_carries_directional_currency_identity() -> None:
     rows = extract_fx_rate_evidence(
-        {"base_currency": "HKD", "rates": {"HKD_USD": 0.128}}
+        {"base_currency": "HKD", "rates": {"CNY_HKD": 1.165909}}
     )
     assert rows
-    assert all(r.unit == "rate" for r in rows)
+    assert rows[0].unit == "currency"
+    assert rows[0].currency == "HKD"
+    assert rows[0].per_unit == "CNY"
+    assert rows[0].display_value == "HKD 1.165909/CNY"
+
+
+@pytest.mark.asyncio
+async def test_directional_fx_evidence_converts_currency_in_formula() -> None:
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    fx_payload = _attach_evidence(
+        "market_fx_rates",
+        {"base_currency": "HKD", "rates": {"CNY_HKD": 1.165909}},
+    )
+    fx_draft = EvidenceDraft.model_validate_json(json.dumps(fx_payload["evidence"][0]))
+    assert fx_draft.quantity is not None
+
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "label": "CNY cash in HKD",
+                "formula": "cny_cash * cny_hkd",
+                "unit": "currency",
+                "currency": "HKD",
+            }
+        ],
+        extra_context={
+            "cny_cash": {
+                "value": "3600",
+                "evidence_alias": "e_11111111111111111111",
+            },
+            "cny_hkd": {
+                "value": "1.165909",
+                "evidence_alias": "e_22222222222222222222",
+            },
+        },
+        _quantity_context={
+            "cny_cash": {
+                "decimal_value": Decimal("3600"),
+                "dimension": "currency",
+                "canonical_unit": "CNY",
+                "currency": "CNY",
+            },
+            "cny_hkd": fx_draft.quantity.model_dump(mode="python"),
+        },
+    )
+
+    assert payload["results"][0]["ok"] is True
+    assert payload["results"][0]["computed"] == "4197.272400"
 
 
 # ---------------------------------------------------------------------------

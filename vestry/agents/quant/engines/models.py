@@ -12,17 +12,43 @@ from datetime import date
 from enum import StrEnum
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    GetCoreSchemaHandler,
+    model_validator,
+)
+from pydantic_core import core_schema
 
 
 class RunwayState(StrEnum):
-    """Why a runway month value is present or absent."""
+    """Why a runway month value is present or absent.
+
+    The JSON boundary uses these string values. Strict in-process models still
+    accept the dumped value so a tool result can be serialized and revalidated
+    without a second state vocabulary.
+    """
 
     FINITE = "finite"
     NOT_DEPLETING = "not_depleting"
     BEYOND_HORIZON = "beyond_horizon"
     DEPLETED = "depleted"
     UNAVAILABLE = "unavailable"
+
+    @classmethod
+    def __get_pydantic_core_schema__(
+        cls,
+        _source_type: Any,
+        _handler: GetCoreSchemaHandler,
+    ) -> core_schema.CoreSchema:
+        return core_schema.enum_schema(
+            cls,
+            list(cls),
+            sub_type="str",
+            ref=f"{cls.__module__}.{cls.__qualname__}",
+            strict=False,
+        )
 
 
 class DebtProfile(BaseModel):
@@ -76,7 +102,6 @@ class RunwayProjection(BaseModel):
     )
     base_scenario_state: RunwayState = Field(
         RunwayState.FINITE,
-        strict=False,
         description="Typed depletion state for the base scenario",
     )
     projection_horizon_months: int | None = Field(
@@ -91,7 +116,6 @@ class RunwayProjection(BaseModel):
     )
     optimistic_scenario_state: RunwayState = Field(
         RunwayState.UNAVAILABLE,
-        strict=False,
         description="Typed depletion state for the optimistic scenario",
     )
     pessimistic_scenario_months: float | None = Field(
@@ -101,7 +125,6 @@ class RunwayProjection(BaseModel):
     )
     pessimistic_scenario_state: RunwayState = Field(
         RunwayState.UNAVAILABLE,
-        strict=False,
         description="Typed depletion state for the pessimistic scenario",
     )
     status: Literal[

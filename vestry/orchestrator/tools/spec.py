@@ -14,9 +14,13 @@ from vestry.application.services.bookkeeping_defaults_contract import (
     validate_bookkeeping_defaults_result,
 )
 from vestry.application.services.budget_plan import (
+    budget_execution_materialized_output_schema,
     budget_execution_output_schema,
+    budget_plan_materialized_output_schema,
     budget_plan_output_schema,
+    validate_budget_execution_materialized_tool_output,
     validate_budget_execution_tool_output,
+    validate_budget_materialized_tool_output,
     validate_budget_tool_output,
 )
 from vestry.application.services.goal_tool_contract import (
@@ -662,10 +666,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                 },
                 "account_id": {
                     "type": "string",
-                    "description": "Optional credit-card account id.",
+                    "description": "Required credit-card account id.",
                 },
             },
-            "required": ["as_of"],
+            "required": ["as_of", "account_id"],
             "additionalProperties": False,
         },
     ),
@@ -1207,8 +1211,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, "
             "remaining÷days, percent-of-total, multi-transaction sums). Every financial "
             "input must be passed in extra_context as "
-            '{ "value": <JSON number>, "evidence_ref": "vN" } using that value\'s '
-            "current-turn ref; do not put unit/currency on input objects — set unit and "
+            '{ "evidence_ref": "vN" } using that value\'s current-turn ref. The runtime '
+            "resolves the exact canonical value; do not repeat display values or put "
+            "unit/currency on input objects — set unit and "
             "currency on the formula row. The calculator never reads the ledger itself. "
             "Semantic constants must use a replayable typed provenance. "
             "Batch every derived number intended for the final answer into as few calls as "
@@ -1223,8 +1228,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "reference number—not user goals. Discovering or loading this tool only exposes "
             "its schema; it does not execute a calculation. A calculation succeeded only "
             "when this tool call returns status success/partial with an evidence ref. On "
-            "status=failed, read the errors list (schema path, unknown evidence_ref, or "
-            "quantity mismatch), fix arguments, and retry — never invent the sum in prose."
+            "status=failed, read error and retryable. Retry once only when retryable=true; "
+            "when retryable=false, stop calling the tool and explain the incompatible "
+            "inputs without inventing the sum in prose."
             " The tool name, evidence refs, formula variables, and evaluator details are "
             "private authoring metadata and must never appear in the final answer; explain "
             "a useful method only in domain language."
@@ -1305,54 +1311,70 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "extra_context": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "object",
-                        "additionalProperties": False,
-                        "properties": {
-                            "value": {
-                                "type": "number",
-                                "description": (
-                                    "Exact numeric quantity as a JSON number "
-                                    "(not a string, and not the display text)."
-                                ),
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "evidence_ref": {
+                                        "type": "string",
+                                        "pattern": "^v[1-9][0-9]*$",
+                                        "description": (
+                                            "Current-turn short ref such as v27. "
+                                            "Never pass values, opaque aliases, call "
+                                            "ids, or stale ordinals."
+                                        ),
+                                    }
+                                },
+                                "required": ["evidence_ref"],
+                                "additionalProperties": False,
                             },
-                            "evidence_ref": {
-                                "type": "string",
-                                "pattern": "^v[1-9][0-9]*$",
-                                "description": (
-                                    "Current-turn short ref such as v27. Never pass "
-                                    "opaque aliases, call ids, or stale ordinals."
-                                ),
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "value": {"type": "number"},
+                                    "dimension": {
+                                        "type": "string",
+                                        "enum": ["day", "month", "scalar"],
+                                    },
+                                    "provenance": {
+                                        "type": "string",
+                                        "enum": [
+                                            "analysis_horizon",
+                                            "unit_conversion",
+                                        ],
+                                    },
+                                    "start_date": {
+                                        "type": "string",
+                                        "description": (
+                                            "ISO start date for analysis_horizon."
+                                        ),
+                                    },
+                                    "end_date": {
+                                        "type": "string",
+                                        "description": (
+                                            "ISO end date for analysis_horizon."
+                                        ),
+                                    },
+                                    "day_count": {
+                                        "type": "string",
+                                        "enum": ["inclusive", "exclusive_start"],
+                                    },
+                                    "conversion": {
+                                        "type": "string",
+                                        "enum": [
+                                            "ratio_to_percentage",
+                                            "months_per_year",
+                                        ],
+                                    },
+                                },
+                                "required": ["value", "provenance"],
+                                "additionalProperties": False,
                             },
-                            "dimension": {
-                                "type": "string",
-                                "enum": ["day", "month", "scalar"],
-                            },
-                            "provenance": {
-                                "type": "string",
-                                "enum": ["analysis_horizon", "unit_conversion"],
-                            },
-                            "start_date": {
-                                "type": "string",
-                                "description": "ISO start date for analysis_horizon.",
-                            },
-                            "end_date": {
-                                "type": "string",
-                                "description": "ISO end date for analysis_horizon.",
-                            },
-                            "day_count": {
-                                "type": "string",
-                                "enum": ["inclusive", "exclusive_start"],
-                            },
-                            "conversion": {
-                                "type": "string",
-                                "enum": ["ratio_to_percentage", "months_per_year"],
-                            },
-                        },
-                        "required": ["value"],
+                        ],
                     },
                     "description": (
-                        "Named inputs. Each financial quantity object may contain only "
-                        "value + evidence_ref (plus typed-constant fields when applicable). "
+                        "Named inputs. Each financial quantity object contains only "
+                        "evidence_ref; the runtime resolves its canonical value. "
                         "Do not attach unit, currency, label, or display text here — those "
                         "belong on the formula row. Financial quantities require evidence_ref. "
                         "A remaining day count instead requires dimension=day, "
@@ -2250,14 +2272,24 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         if name == "budget_get_plan":
             output_schema = budget_plan_output_schema()
             validate_output = validate_budget_tool_output
+            materialized_output_schema = budget_plan_materialized_output_schema()
+            validate_materialized_output = validate_budget_materialized_tool_output
             model_projector = project_budget_plan_for_model
         elif name == "budget_analyze_execution":
             output_schema = budget_execution_output_schema()
             validate_output = validate_budget_execution_tool_output
+            materialized_output_schema = (
+                budget_execution_materialized_output_schema()
+            )
+            validate_materialized_output = (
+                validate_budget_execution_materialized_tool_output
+            )
             model_projector = project_budget_execution_for_model
         elif name in NORMALIZED_QUANT_TOOL_NAMES:
             output_schema = quant_tool_output_schema(name)
             validate_output = _quant_output_validator(name)
+            materialized_output_schema = None
+            validate_materialized_output = None
             model_projector = {
                 "quant_get_budget_diagnostics": project_budget_diagnostics_for_model,
                 "quant_account_snapshot": project_account_snapshot_for_model,
@@ -2274,10 +2306,14 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         else:
             output_schema = None
             validate_output = None
+            materialized_output_schema = None
+            validate_materialized_output = None
             model_projector = None
         return ToolResultSpec(
             output_schema=output_schema,
             validate_output=validate_output,
+            materialized_output_schema=materialized_output_schema,
+            validate_materialized_output=validate_materialized_output,
             model_view=(
                 "evidence_only" if name in _EVIDENCE_ONLY_TOOL_NAMES else "full"
             ),
@@ -2318,6 +2354,7 @@ def _custom_tool_def(
                 "valuation_prepay_vs_invest": "2",
                 "market_macro_indicators": "2",
                 "scoring_burn_stats": "2",
+                "quant_eval_formula": "2",
             }.get(name, "1"),
             open_input_schema_paths={
                 "cashflow_simulate_life_event": (
@@ -2509,6 +2546,13 @@ def _ledger_read_tool_def(
             result_summary=_result_summary,
         ),
         evidence=_evidence_spec_for_tool(name),
+        catalog=ToolCatalogSpec(
+            namespace="ledger",
+            contract_version=(
+                "2" if name == "ledger_credit_card_payment_options_read" else "1"
+            ),
+            permission_class="read",
+        ),
     )
 
 
@@ -2655,6 +2699,9 @@ def _proposal_tool_def(
         ),
         catalog=ToolCatalogSpec(
             namespace="ledger",
+            contract_version=(
+                "3" if name == "propose_credit_card_payment" else "1"
+            ),
             permission_class="write",
             open_input_schema_paths=(
                 ("$.properties.conversion_context",)

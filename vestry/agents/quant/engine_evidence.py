@@ -1397,14 +1397,35 @@ def extract_fx_rate_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
         r = _coerce_decimal(rate_val)
         if r is None:
             continue
+        normalized_pair = str(pair).strip().upper()
+        pair_parts = normalized_pair.split("_", 1)
+        directional_pair = (
+            len(pair_parts) == 2
+            and all(
+                len(currency) == 3 and currency.isalpha()
+                for currency in pair_parts
+            )
+        )
+        source_currency = pair_parts[0] if directional_pair else None
+        target_currency = pair_parts[1] if directional_pair else None
         rows.append(
             {
                 "source": "scout",
                 "kind": "price",
-                "label": f"FX {pair}",
+                "label": f"FX {normalized_pair}",
                 "numeric_value": r,
-                "display_value": f"{r:.6f}",
-                "unit": "rate",
+                "display_value": (
+                    f"{target_currency} {r:.6f}/{source_currency}"
+                    if directional_pair
+                    else f"{r:.6f}"
+                ),
+                # A directional FX quote is a target-currency amount per one
+                # source-currency unit. Encoding that identity lets the formula
+                # checker prove that CNY * (HKD/CNY) produces HKD.
+                "unit": "currency" if directional_pair else "rate",
+                "currency": target_currency,
+                "per_unit": source_currency,
+                "measure": "fx_rate",
                 "scope": "external_market",
                 "locator": f"rates.{pair}",
                 "group": "fx_rates",
@@ -1749,6 +1770,7 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                     {
                         "source": "calc",
                         "kind": "observation",
+                        "semantic_role": "formula_constant",
                         "label": input_name,
                         "numeric_value": input_value,
                         "display_value": input_display,

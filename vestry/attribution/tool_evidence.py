@@ -29,6 +29,7 @@ from vestry.attribution.contracts import (
     EvidenceItem,
     QuantityPresentationTransform,
     QuantitySemanticKey,
+    QuantitySemanticRole,
 )
 from vestry.attribution.quantity_parser import parse_visible_quantities
 
@@ -143,6 +144,7 @@ class EvidenceObservation(AttributionModel):
     entity_id: str | None = None
     period_id: str | None = None
     source_authority: EvidenceAuthorityClass | None = None
+    semantic_role: QuantitySemanticRole = "observation"
     allowed_display_quantums: tuple[Decimal, ...] = ()
     derivation: VerifiableDerivationObservation | None = None
     unresolved_derivation: UnresolvedDerivationObservation | None = None
@@ -540,6 +542,7 @@ def _canonical_quantity(value: EvidenceObservation) -> CanonicalQuantity | None:
         decimal_value=decimal_value,
         dimension=dimension,
         canonical_unit=canonical_unit,
+        semantic_role=value.semantic_role,
         currency=currency,
         per_unit=value.per_unit,
         measure=value.measure,

@@ -241,6 +241,13 @@ async def test_bind_reason_is_rejected_with_the_exact_runtime_field_path() -> No
         custom_tool_handlers={
             "propose_goal_funding_binding_change": raw_handler,
         },
+        tool_defs=(
+            ToolDef(
+                name="propose_goal_funding_binding_change",
+                input_schema={"type": "object", "properties": {}},
+                handler=raw_handler,
+            ),
+        ),
         attribution_run=AttributionRun.open(
             run_id="run-bind-reason-contract",
             session_id="session-bind-reason-contract",

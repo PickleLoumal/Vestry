@@ -2,13 +2,19 @@
 
 from __future__ import annotations
 
+import pytest
+
+from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_invocation import (
-    _normalize_formula_tool_arguments,
+    ToolInvocationResolutionError,
     _normalize_schema_encoded_structures,
+    validate_tool_arguments,
 )
+from vestry.orchestrator.tools.spec import _QUANT_TOOLS
 
 
-def test_schema_normalization_walks_additional_properties_without_scalar_coercion() -> None:
+def test_schema_normalization_walks_additional_properties_without_scalar_coercion(
+) -> None:
     schema = {
         "type": "object",
         "properties": {
@@ -46,52 +52,29 @@ def test_schema_normalization_walks_additional_properties_without_scalar_coercio
     assert left_as_string["extra_context"]["ticket"]["value"] == "7403.00"
 
 
-def test_formula_argument_normalization_coerces_values_and_strips_misplaced_fields() -> None:
-    cleaned = _normalize_formula_tool_arguments(
-        {
-            "formulas": [
-                {
-                    "formula": "ticket + hotel",
-                    "unit": "currency",
-                    "currency": "HKD",
-                }
-            ],
-            "extra_context": {
-                "ticket": {
-                    "value": "7403.00",
-                    "evidence_ref": "v108",
-                    "unit": "currency",
-                    "currency": "HKD",
-                    "label": "flight",
-                },
-                "hotel": {
-                    "value": "867.49",
-                    "evidence_ref": "v140",
+def test_formula_contract_rejects_legacy_value_plus_evidence_ref() -> None:
+    schema = next(
+        tool for tool in _QUANT_TOOLS if tool["name"] == "quant_eval_formula"
+    )
+    formula = ToolDef(
+        name="quant_eval_formula",
+        input_schema=schema["parameters"],
+        handler=None,
+    )
+
+    with pytest.raises(ToolInvocationResolutionError):
+        validate_tool_arguments(
+            formula,
+            {
+                "formulas": [
+                    {
+                        "formula": "ticket",
+                        "unit": "currency",
+                        "currency": "HKD",
+                    }
+                ],
+                "extra_context": {
+                    "ticket": {"value": 7403, "evidence_ref": "v108"}
                 },
             },
-        }
-    )
-    assert cleaned["extra_context"]["ticket"] == {
-        "value": 7403,
-        "evidence_ref": "v108",
-    }
-    assert cleaned["extra_context"]["hotel"] == {
-        "value": 867.49,
-        "evidence_ref": "v140",
-    }
-    assert cleaned["formulas"][0]["unit"] == "currency"
-
-
-def test_formula_argument_normalization_does_not_overflow_or_underflow() -> None:
-    too_large = f"1{'0' * 1000}.5"
-    normalized = _normalize_formula_tool_arguments(
-        {
-            "extra_context": {
-                "too_large": {"value": too_large},
-                "too_small": {"value": "1.5e-1000"},
-            }
-        }
-    )
-
-    assert normalized["extra_context"]["too_large"]["value"] == too_large
-    assert normalized["extra_context"]["too_small"]["value"] == "1.5e-1000"
+        )

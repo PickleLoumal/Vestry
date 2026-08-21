@@ -159,7 +159,9 @@ def test_every_model_capability_has_exactly_one_supported_addressing_path():
 
     catalog = ToolRegistry(registry.tool_defs)
     provider_function_names = {
-        tool["name"] for tool in registry.provider_tools() if tool.get("type") == "function"
+        tool["name"]
+        for tool in registry.provider_tools()
+        if tool.get("type") == "function"
     }
     assert {"tool_search", "use_tool"}.issubset(provider_function_names)
 
@@ -186,12 +188,16 @@ def test_every_model_capability_has_exactly_one_supported_addressing_path():
 def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     registry = _build_registry()
     by_name = {tool.name: tool.render_tool() for tool in registry.tool_defs}
+    defs_by_name = {tool.name: tool for tool in registry.tool_defs}
 
     upcoming_description = by_name["ledger_upcoming_payments_read"]["description"]
     upcoming_parameters = by_name["ledger_upcoming_payments_read"]["parameters"]
     preview_description = by_name["ledger_card_statement_read"]["description"]
     payment_read_description = by_name["ledger_credit_card_payment_options_read"][
         "description"
+    ]
+    payment_read_parameters = by_name["ledger_credit_card_payment_options_read"][
+        "parameters"
     ]
     payment_write_description = by_name["propose_credit_card_payment"]["description"]
     accounts_description = by_name["ledger_accounts_read"]["description"]
@@ -213,5 +219,15 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
         payment_read_description
     )
     assert "Reminder suppression" in payment_read_description
+    assert set(payment_read_parameters["required"]) == {"as_of", "account_id"}
+    assert defs_by_name["ledger_credit_card_payment_options_read"].tool_ref == (
+        "ledger_credit_card_payment_options_read@2"
+    )
     assert "exact finalized statement_id" in payment_write_description
     assert "creates no ledger transaction until approved" in (payment_write_description)
+    assert defs_by_name["propose_credit_card_payment"].tool_ref == (
+        "propose_credit_card_payment@3"
+    )
+    assert by_name["propose_credit_card_payment"]["parameters"]["properties"][
+        "funding_amount"
+    ]["type"] == "string"

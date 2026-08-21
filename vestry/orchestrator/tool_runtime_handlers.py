@@ -4,7 +4,6 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from typing import Any, Protocol
 from uuid import UUID
 
@@ -339,37 +338,28 @@ def _formula_arguments_with_quantity_context(
                 )
                 translated_extra_context[str(name)] = {"value": raw.get("value")}
                 continue
-            try:
-                supplied = Decimal(str(raw.get("value")))
-            except (InvalidOperation, TypeError, ValueError):
-                input_errors[str(name)] = (
-                    f"Formula input {name!r} is not an exact decimal"
-                )
-                translated_extra_context[str(name)] = {"value": raw.get("value")}
-                continue
-            if supplied != evidence.quantity.decimal_value:
-                input_errors[str(name)] = (
-                    f"Formula input {name!r} value differs from its evidence ref"
-                )
-                translated_extra_context[str(name)] = {"value": raw.get("value")}
-                continue
+            canonical_value = evidence.quantity.decimal_value
             quantity_context[str(name)] = evidence.quantity.model_dump(mode="python")
             translated_extra_context[str(name)] = {
-                "value": raw.get("value"),
+                # The model sees an authorized presentation (usually two decimal
+                # places), while the calculator proves and evaluates the exact
+                # canonical quantity. Normalize at this trust boundary rather
+                # than weakening exact arithmetic inside the formula engine.
+                "value": format(canonical_value, "f"),
                 "evidence_alias": handle.alias,
             }
             scope_payload = evidence.metadata.get("scope_payload")
             scope_fingerprint = str(
                 evidence.metadata.get("scope_fingerprint") or ""
             ).strip()
-            if isinstance(scope_payload, dict) and scope_fingerprint:
-                scope_context[str(name)] = {
-                    "scope_status": "scoped",
-                    **scope_payload,
-                    "scope_fingerprint": scope_fingerprint,
-                }
-            else:
-                scope_context[str(name)] = {"scope_status": "unscoped"}
+            scope_context[str(name)] = {
+                "semantic_role": evidence.quantity.semantic_role,
+                "source_authority": evidence.source_authority,
+                "scope_payload": (
+                    scope_payload if isinstance(scope_payload, dict) else None
+                ),
+                "scope_fingerprint": scope_fingerprint or None,
+            }
             continue
         try:
             _, quantity = normalize_typed_formula_constant(str(name), raw)
@@ -392,7 +382,7 @@ def build_runtime_tool_handlers(
     *,
     custom_tool_handlers: dict[str, ToolHandler],
     attribution_run: AttributionRun,
-    tool_defs: tuple[ToolDef, ...] = (),
+    tool_defs: tuple[ToolDef, ...],
     intent_store: DurableIntentCheckpointStore | None = None,
     intent_user_id: str | None = None,
     intent_session_id: str | None = None,
@@ -412,11 +402,19 @@ def build_runtime_tool_handlers(
     wrapped: dict[str, RuntimeToolHandler] = {}
     internal_wrapped: dict[str, _InternalRuntimeToolHandler] = {}
     read_flights: dict[tuple[int, str, str], _ReadFlight] = {}
-    defs_by_name = {
-        name: tool_def
-        for tool_def in tool_defs
-        for name in (tool_def.name, *tool_def.semantics.aliases)
-    }
+    defs_by_name: dict[str, ToolDef] = {}
+    for tool_def in tool_defs:
+        for name in (tool_def.name, *tool_def.semantics.aliases):
+            existing = defs_by_name.get(name)
+            if existing is not None and existing is not tool_def:
+                raise ValueError(f"duplicate ToolDef binding for {name!r}")
+            defs_by_name[name] = tool_def
+    missing_definitions = sorted(set(custom_tool_handlers) - set(defs_by_name))
+    if missing_definitions:
+        raise ValueError(
+            "runtime tool handlers have missing ToolDef bindings: "
+            + ", ".join(missing_definitions)
+        )
 
     for tool_name, handler in custom_tool_handlers.items():
 
@@ -433,10 +431,10 @@ def build_runtime_tool_handlers(
         ) -> ToolOutcome:
             if not call_id.strip():
                 raise ValueError("runtime tool handler requires a non-empty call_id")
-            tool_def = defs_by_name.get(_name)
+            tool_def = defs_by_name[_name]
             read_only = (
                 tool_def.is_read_only
-                if _read_only is None and tool_def is not None
+                if _read_only is None
                 else bool(_read_only)
             )
             provider_turn = (
@@ -582,6 +580,50 @@ def build_runtime_tool_handlers(
                         temporal_mode="iso8601",
                         timedelta_mode="iso8601",
                     )
+                    if not isinstance(raw_output, dict):
+                        raw_output = {"value": raw_output}
+                    if "evidence" in raw_output:
+                        raise ToolOutputContractError(
+                            _name,
+                            stage="evidence_validation",
+                            cause=ValueError(
+                                "producer-authored evidence is forbidden; "
+                                "ToolDef owns evidence"
+                            ),
+                        )
+                    if "facts" in raw_output:
+                        raise ToolOutputContractError(
+                            _name,
+                            stage="evidence_validation",
+                            cause=ValueError(
+                                "legacy 'facts' are not valid typed evidence"
+                            ),
+                        )
+                    if tool_def.results.validate_output is not None:
+                        try:
+                            validated_output = tool_def.results.validate_output(
+                                raw_output
+                            )
+                        except Exception as exc:
+                            raise ToolOutputContractError(
+                                _name,
+                                stage="output_validation",
+                                cause=exc,
+                            ) from exc
+                        if validated_output is not None:
+                            if hasattr(validated_output, "model_dump"):
+                                validated_output = validated_output.model_dump(
+                                    mode="json"
+                                )
+                            if not isinstance(validated_output, dict):
+                                raise ToolOutputContractError(
+                                    _name,
+                                    stage="output_validation",
+                                    cause=TypeError(
+                                        "tool output validator must return an object"
+                                    ),
+                                )
+                            raw_output = validated_output
                     outcome = ToolOutcome.from_handler_output(
                         tool_name=_name,
                         output=raw_output,
@@ -641,47 +683,21 @@ def build_runtime_tool_handlers(
                     raise
 
             output = outcome.canonical_payload()
-            if outcome.succeeded and not isinstance(output, dict):
-                output = {"value": output}
-                outcome = outcome.with_canonical_output(output)
 
             if (
                 outcome.succeeded
-                and tool_def is not None
-                and tool_def.results.validate_output
+                and (
+                    tool_def.evidence.extractors
+                    or tool_def.results.validate_materialized_output is not None
+                )
             ):
                 assert isinstance(output, dict)
                 try:
-                    validated_output = tool_def.results.validate_output(output)
-                    if validated_output is not None:
-                        if hasattr(validated_output, "model_dump"):
-                            validated_output = validated_output.model_dump(mode="json")
-                        if not isinstance(validated_output, dict):
-                            raise TypeError(
-                                "tool output validator must return an object"
-                            )
-                        output = validated_output
-                        outcome = outcome.with_canonical_output(output)
-                except Exception as exc:
-                    outcome = _tool_failure_outcome(
+                    output = attach_tool_evidence(
                         _name,
-                        ToolOutputContractError(
-                            _name,
-                            stage="output_validation",
-                            cause=exc,
-                        ),
-                        read_only=read_only,
+                        output,
+                        tool_def.evidence,
                     )
-                    output = None
-
-            if (
-                outcome.succeeded
-                and tool_def is not None
-                and tool_def.evidence.extractors
-            ):
-                assert isinstance(output, dict)
-                try:
-                    output = attach_tool_evidence(_name, output, tool_def.evidence)
                     outcome = outcome.with_canonical_output(output)
                 except Exception as exc:
                     outcome = _tool_failure_outcome(
@@ -694,36 +710,38 @@ def build_runtime_tool_handlers(
                         read_only=read_only,
                     )
                     output = None
-            elif (
-                outcome.succeeded
-                and tool_def is not None
-                and isinstance(output, dict)
-                and "evidence" in output
-            ):
-                outcome = _tool_failure_outcome(
-                    _name,
-                    ToolOutputContractError(
-                        _name,
-                        stage="evidence_validation",
-                        cause=ValueError(
-                            "producer-authored evidence requires a ToolDef extractor"
-                        ),
-                    ),
-                    read_only=read_only,
-                )
-                output = None
 
-            if outcome.succeeded and isinstance(output, dict) and "facts" in output:
-                outcome = _tool_failure_outcome(
-                    _name,
-                    ToolOutputContractError(
+            if (
+                outcome.succeeded
+                and tool_def.results.validate_materialized_output is not None
+            ):
+                assert isinstance(output, dict)
+                try:
+                    materialized_output = (
+                        tool_def.results.validate_materialized_output(output)
+                    )
+                    if materialized_output is not None:
+                        if hasattr(materialized_output, "model_dump"):
+                            materialized_output = materialized_output.model_dump(
+                                mode="json"
+                            )
+                        if not isinstance(materialized_output, dict):
+                            raise TypeError(
+                                "materialized output validator must return an object"
+                            )
+                        output = materialized_output
+                        outcome = outcome.with_canonical_output(output)
+                except Exception as exc:
+                    outcome = _tool_failure_outcome(
                         _name,
-                        stage="evidence_validation",
-                        cause=ValueError("legacy 'facts' are not valid typed evidence"),
-                    ),
-                    read_only=read_only,
-                )
-                output = None
+                        ToolOutputContractError(
+                            _name,
+                            stage="materialized_output_validation",
+                            cause=exc,
+                        ),
+                        read_only=read_only,
+                    )
+                    output = None
 
             raw_evidence = output.get("evidence") if isinstance(output, dict) else None
             drafts: tuple[EvidenceDraft, ...] = ()

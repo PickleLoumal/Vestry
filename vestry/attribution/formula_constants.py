@@ -88,6 +88,7 @@ def normalize_typed_formula_constant(
             decimal_value=supplied,
             dimension="duration",
             canonical_unit="day",
+            semantic_role="formula_constant",
             temporal_scope=f"{start.isoformat()}/{end.isoformat()}",
             measure="analysis_horizon",
             semantic_key=QuantitySemanticKey(
@@ -128,6 +129,7 @@ def normalize_typed_formula_constant(
                 decimal_value=Decimal("100"),
                 dimension="scalar",
                 canonical_unit="1",
+                semantic_role="formula_constant",
                 measure="ratio_to_percentage",
                 semantic_key=QuantitySemanticKey(
                     metric_id="ratio_to_percentage",
@@ -156,6 +158,7 @@ def normalize_typed_formula_constant(
                 decimal_value=Decimal("12"),
                 dimension="duration",
                 canonical_unit="month",
+                semantic_role="formula_constant",
                 measure="calendar_conversion",
                 semantic_key=QuantitySemanticKey(
                     metric_id="calendar_conversion",

@@ -35,6 +35,23 @@ from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
+def _quant_runtime_tool_defs(
+    handlers: dict[str, object],
+    *names: str,
+):
+    from vestry.orchestrator.tools.spec import _QUANT_TOOLS, _custom_tool_def
+
+    schemas = {str(tool["name"]): tool for tool in _QUANT_TOOLS}
+    return tuple(
+        _custom_tool_def(
+            schemas[name],
+            handler=handlers[name],  # type: ignore[arg-type]
+            group="quant",
+        )
+        for name in names
+    )
+
+
 def test_source_record_identifier_prefers_exact_payment_occurrence() -> None:
     assert (
         source_record_identifier(
@@ -1134,6 +1151,7 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
     payload = await build_quant_handlers(SimpleNamespace(sql_repo=Repo()))[
         "quant_get_expenses"
     ](dict(arguments))
+    payload = _attach_evidence("quant_get_expenses", payload)
 
     query_scope = payload["query_scope"]
     assert query_scope["category_range"] == {
@@ -1293,6 +1311,12 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
             name: quant_handlers[name]
             for name in ("quant_get_expenses", "quant_get_income", "quant_eval_formula")
         },
+        tool_defs=_quant_runtime_tool_defs(
+            quant_handlers,
+            "quant_get_expenses",
+            "quant_get_income",
+            "quant_eval_formula",
+        ),
         attribution_run=run,
         source_snapshot_sink=retain,
         snapshot_user_id="user-formula-runtime",
@@ -1351,8 +1375,8 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
                     },
                 ],
                 "extra_context": {
-                    "shopping": {"value": 1015.12, "evidence_ref": expense_ref},
-                    "income": {"value": 30000, "evidence_ref": income_ref},
+                    "shopping": {"evidence_ref": expense_ref},
+                    "income": {"evidence_ref": income_ref},
                     "elapsed_days": {
                         "value": 22,
                         "dimension": "day",

@@ -1,7 +1,8 @@
-"""Per-tool evidence configuration and extraction.
+"""Single source of truth for ToolDef evidence specifications.
 
-Single source of truth for ``TOOL_EVIDENCE_CONFIGS`` / ``_attach_evidence`` (re-exported
-by ``tools/__init__`` for ``ot._attach_evidence`` / ``ot.TOOL_EVIDENCE_CONFIGS`` access).
+Live handlers return normalized domain payloads. Runtime attaches evidence
+exactly once from these specs. ``_attach_evidence`` is the direct materializer
+used by extractor-level tests and offline verification, not a handler path.
 """
 
 from __future__ import annotations
@@ -316,7 +317,7 @@ def _attach_evidence(
     tool_name: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Extract strict evidence drafts from a tool's structured result."""
+    """Materialize one payload directly from the canonical ToolDef spec."""
     config = TOOL_EVIDENCE_CONFIGS.get(tool_name)
     if config is None:
         enriched = dict(payload)

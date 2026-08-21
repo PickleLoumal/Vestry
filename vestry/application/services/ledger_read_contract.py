@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -369,10 +370,10 @@ class LedgerCreditCardPaymentStatement(BaseModel):
     statement_id: str
     closing_date: str
     due_date: str
-    statement_balance: float
-    remaining_due: float
-    minimum_payment_due: float
-    effective_paid_amount: float
+    statement_balance: Decimal
+    remaining_due: Decimal
+    minimum_payment_due: Decimal
+    effective_paid_amount: Decimal
     cycle_state: Literal["naturally_closed", "manually_closed"]
     obligation_state: Literal["unpaid", "partially_paid"]
     payment_attribution_basis: Literal["effective_fifo_allocated"]
@@ -397,7 +398,7 @@ class LedgerCreditCardFundingAccount(BaseModel):
     account_id: str
     account_name: str
     currency: str
-    current_balance: float
+    current_balance: Decimal
 
 
 class LedgerCreditCardPaymentQueryScope(BaseModel):
@@ -405,7 +406,7 @@ class LedgerCreditCardPaymentQueryScope(BaseModel):
 
     ledger_id: str
     entity_scope: str
-    account_id: str | None = None
+    account_id: str
     as_of: str
     timezone: str
     source_types: list[Literal["credit_card_statement", "asset_account"]]

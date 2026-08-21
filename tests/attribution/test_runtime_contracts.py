@@ -84,6 +84,13 @@ def test_answer_document_event_carries_complete_validated_snapshot() -> None:
         sequence=8,
         document=answer.document,
         attribution=answer.attribution,
+        final_response_identity={
+            "response_id": None,
+            "item_id": "message-final",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
 
     assert event.event == "answer_document"

@@ -53,6 +53,15 @@ QuantityPresentationRounding = Literal[
     "ROUND_HALF_UP",
     "ROUND_DOWN",
 ]
+QuantitySemanticRole = Literal[
+    "observation",
+    "goal_threshold",
+    "policy_threshold",
+    "formula_constant",
+]
+QUANTITY_SEMANTIC_ROLES: frozenset[QuantitySemanticRole] = frozenset(
+    {"observation", "goal_threshold", "policy_threshold", "formula_constant"}
+)
 CanonicalLiteralDatatype = Literal[
     "string",
     "date",
@@ -168,6 +177,7 @@ class CanonicalQuantity(AttributionModel):
     aggregation: str | None = Field(default=None, min_length=1)
     scenario_id: str | None = Field(default=None, min_length=1)
     semantic_key: QuantitySemanticKey | None = None
+    semantic_role: QuantitySemanticRole = "observation"
 
     @field_serializer("decimal_value", when_used="json")
     def serialize_decimal_value(self, value: Decimal) -> str:
@@ -685,9 +695,10 @@ def _stable_attribution_graph_hash_payload(
     """Keep additive default-only evidence fields hash-transparent.
 
     Attribution schema v2 snapshots predate semantic keys, source authority,
-    and display transforms. Those fields add no meaning while left at their
-    defaults, so omitting them preserves the original v2 hash contract. Once
-    populated, they remain part of the authenticated graph.
+    display transforms, and quantity semantic roles. Those fields add no
+    meaning while left at their defaults, so omitting them preserves the
+    original v2 hash contract. Once populated, they remain part of the
+    authenticated graph. The live wire still serializes the defaults.
     """
 
     stable = dict(payload)
@@ -713,6 +724,8 @@ def _stable_attribution_graph_hash_payload(
             quantity = dict(raw_quantity)
             if quantity.get("semantic_key") is None:
                 quantity.pop("semantic_key", None)
+            if quantity.get("semantic_role") == "observation":
+                quantity.pop("semantic_role", None)
             item["quantity"] = quantity
         evidence.append(item)
 

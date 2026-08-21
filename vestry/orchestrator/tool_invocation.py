@@ -1,11 +1,9 @@
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
 from typing import Any
 
 from jsonschema import Draft202012Validator
@@ -25,72 +23,6 @@ from vestry.runtime.json_types import thaw_json_value
 
 USE_TOOL_NAME = "use_tool"
 _DISCOVERY_GRANT_SOURCES = frozenset({"exact", "browse", "bm25"})
-_FORMULA_EXTRA_CONTEXT_KEYS = frozenset(
-    {
-        "value",
-        "evidence_ref",
-        "dimension",
-        "provenance",
-        "start_date",
-        "end_date",
-        "day_count",
-        "conversion",
-    }
-)
-
-
-def _coerce_formula_number(value: Any) -> Any:
-    """Accept exact decimal strings on formula input values only."""
-
-    if not isinstance(value, str):
-        return value
-    text = value.strip()
-    if not text:
-        return value
-    try:
-        parsed = Decimal(text)
-    except (InvalidOperation, ValueError):
-        return value
-    if not parsed.is_finite():
-        return value
-    if parsed == parsed.to_integral_value():
-        return int(parsed)
-    converted = float(parsed)
-    if not math.isfinite(converted) or (converted == 0.0 and parsed != 0):
-        return value
-    return converted
-
-
-def _normalize_formula_tool_arguments(arguments: Mapping[str, Any]) -> dict[str, Any]:
-    """Recover common LLM formula argument mistakes before schema validation.
-
-    - Drop misplaced fields on `extra_context` entries (`unit`/`currency` belong
-      on the formula row).
-    - Coerce exact decimal strings on `value` so `"7403.00"` validates as a
-      number without weakening global schema normalization.
-    """
-
-    normalized = dict(arguments)
-    extra_context = normalized.get("extra_context")
-    if not isinstance(extra_context, Mapping):
-        return normalized
-    cleaned: dict[str, Any] = {}
-    for name, raw in extra_context.items():
-        if not isinstance(raw, Mapping):
-            cleaned[str(name)] = raw
-            continue
-        item = {
-            key: value
-            for key, value in raw.items()
-            if key in _FORMULA_EXTRA_CONTEXT_KEYS
-        }
-        if "value" in item:
-            item["value"] = _coerce_formula_number(item["value"])
-        cleaned[str(name)] = item
-    normalized["extra_context"] = cleaned
-    return normalized
-
-
 def _normalize_schema_encoded_structures(
     value: Any,
     schema: Mapping[str, Any],
@@ -385,6 +317,7 @@ class ToolInvocationResolutionError(ValueError):
     def to_output(self) -> dict[str, Any]:
         return {
             "error": True,
+            "retryable": True,
             "kind": "tool_invocation_resolution_error",
             "code": self.code,
             "summary": str(self),
@@ -415,8 +348,6 @@ def validate_tool_arguments(
     if not isinstance(schema, dict):
         raise TypeError("tool input schema must be a JSON object")
     normalized = _normalize_schema_encoded_structures(dict(arguments), schema)
-    if tool_def.name == "quant_eval_formula":
-        normalized = _normalize_formula_tool_arguments(normalized)
     errors = sorted(
         Draft202012Validator(schema).iter_errors(normalized),
         key=lambda item: list(item.path),

@@ -1491,6 +1491,97 @@ def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
     assert first != second
 
 
+def test_goal_percent_evidence_rounds_numeric_values_to_two_decimal_places() -> None:
+    from vestry.agents.quant.evidence import extract_goal_evidence
+
+    observations = extract_goal_evidence(
+        {
+            "goal": {
+                "id": "goal-1",
+                "definition": {
+                    "id": "revision-1",
+                    "title": "2030 net worth",
+                    "effective_from": "2026-08-01",
+                    "factors": [
+                        {
+                            "id": "factor-1",
+                            "metric_key": "savings_rate_percent",
+                            "label": "Savings rate",
+                            "unit": "percent",
+                            "direction": "at_least",
+                            "healthy_boundary": "15.000000",
+                            "critical_boundary": "-10",
+                        }
+                    ],
+                },
+                "assessment": {
+                    "assessed_at": "2026-08-15T00:00:00Z",
+                    "data_as_of": "2026-08-15",
+                    "health": "critical",
+                    "completeness": "complete",
+                    "availability": "available",
+                    "weakest_factor_rule_id": "factor-1",
+                    "evaluator_version": "goal-assessment@2",
+                    "scope_payload": {"ledger_id": "ledger-1"},
+                    "scope_fingerprint": "a" * 64,
+                    "health_inputs": [
+                        {
+                            "factor_rule_id": "factor-1",
+                            "metric_key": "savings_rate_percent",
+                            "health": "critical",
+                            "health_effect": "required",
+                            "availability": "available",
+                            "is_partial": False,
+                            "source_record_key": "ledger-flow-1",
+                            "source_revision": "ledger-flow@1:same",
+                        }
+                    ],
+                    "factors": [
+                        {
+                            "factor_rule_id": "factor-1",
+                            "health": "critical",
+                            "signed_gap": "-18.910945321583281979982818125",
+                            "observation": {
+                                "canonical_value": "-3.910945321583281979982818125",
+                                "window_start": "2026-02-15",
+                                "window_end": "2026-08-15",
+                                "availability": "available",
+                                "measure": "savings_rate_percent",
+                                "aggregation": "ratio_of_average_monthly_flows",
+                                "source_record_key": "ledger-flow-1",
+                                "source_revision": "ledger-flow@1:same",
+                                "scope_payload": {"ledger_id": "ledger-1"},
+                                "scope_fingerprint": "b" * 64,
+                                "evaluator_version": "goal-assessment@2",
+                                "period_state": "closed",
+                                "value_kind": "closed_period_actual",
+                                "captured_at": "2026-08-15T00:00:00Z",
+                            },
+                        }
+                    ],
+                },
+            }
+        }
+    )
+
+    by_locator = {observation.locator: observation for observation in observations}
+
+    actual = by_locator[
+        "goal.assessment.factors.0.observation.canonical_value"
+    ]
+    healthy_boundary = by_locator[
+        "goal.definition.factors.0.healthy_boundary"
+    ]
+    signed_gap = by_locator["goal.assessment.factors.0.signed_gap"]
+
+    assert actual.numeric_value == Decimal("-3.910945321583281979982818125")
+    assert actual.display_value == "-3.91%"
+    assert healthy_boundary.display_value == "15.00%"
+    assert healthy_boundary.semantic_role == "goal_threshold"
+    assert actual.semantic_role == "observation"
+    assert signed_gap.display_value == "-18.91%"
+
+
 @pytest.mark.parametrize(
     "legacy_field",
     ["status", "current_status", "health_score", "points"],

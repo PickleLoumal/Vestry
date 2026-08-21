@@ -19,7 +19,6 @@ from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.ledger_transaction_query_contract import (
     validate_ledger_transaction_query_result,
 )
-from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
 def _parse_optional_string_list(value: Any) -> list[str] | None:
@@ -105,14 +104,14 @@ def build_ledger_read_handlers() -> dict[str, Any]:
                 "with transaction-date sorting; amounts remain grouped by their "
                 "original currencies."
             )
-        return _attach_evidence("ledger_transactions_query", result)
+        return result
 
     async def ledger_accounts_read(_arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().accounts_summary()
         result = LedgerAccountsReadResponse.model_validate(result).model_dump(
             mode="json"
         )
-        return _attach_evidence("ledger_accounts_read", result)
+        return result
 
     async def ledger_merchant_spending_summary(
         arguments: dict[str, Any],
@@ -142,7 +141,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         result = LedgerMerchantSpendingSummaryResponse.model_validate(
             result
         ).model_dump(mode="json")
-        return _attach_evidence("ledger_merchant_spending_summary", result)
+        return result
 
     async def ledger_subscriptions_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().subscriptions_summary(
@@ -152,7 +151,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         result = LedgerSubscriptionsReadResponse.model_validate(result).model_dump(
             mode="json"
         )
-        return _attach_evidence("ledger_subscriptions_read", result)
+        return result
 
     async def ledger_card_statement_read(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await LedgerReadService().card_statement_preview(
@@ -161,7 +160,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         result = LedgerCardStatementReadResponse.model_validate(result).model_dump(
             mode="json"
         )
-        return _attach_evidence("ledger_card_statement_read", result)
+        return result
 
     async def ledger_credit_card_payment_options_read(
         arguments: dict[str, Any],
@@ -176,10 +175,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         result = LedgerCreditCardPaymentOptionsReadResponse.model_validate(
             result
         ).model_dump(mode="json")
-        return _attach_evidence(
-            "ledger_credit_card_payment_options_read",
-            result,
-        )
+        return result
 
     async def ledger_upcoming_payments_read(
         arguments: dict[str, Any],
@@ -196,7 +192,7 @@ def build_ledger_read_handlers() -> dict[str, Any]:
         result = LedgerUpcomingPaymentsReadResponse.model_validate(result).model_dump(
             mode="json"
         )
-        return _attach_evidence("ledger_upcoming_payments_read", result)
+        return result
 
     return {
         "ledger_transactions_query": ledger_transactions_query,

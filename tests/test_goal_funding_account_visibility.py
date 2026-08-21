@@ -13,6 +13,7 @@ from vestry.ledger.account_visibility import (
 )
 from vestry.ledger.models import AccountModel
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.services.account_balance_view import AccountBalanceView
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountResponse,
@@ -63,7 +64,14 @@ def test_account_payload_marks_virtual_goal_account_as_system_managed() -> None:
         system_purpose="goal_funding",
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(account, 5000.0)
+    payload = LedgerAccountRepository()._to_account_dict(
+        account,
+        AccountBalanceView(
+            ledger_balance=Decimal("5000.00"),
+            installment_outstanding_amount=Decimal("0"),
+            current_balance=Decimal("5000.00"),
+        ),
+    )
 
     assert "subtype" not in payload
     assert payload["is_system"] is True

@@ -1,8 +1,8 @@
 """Budget read handlers.
 
 Budget reads are deliberately separate from approval-gated budget mutations.
-The repository owns ledger resolution and calculations; this adapter owns the
-chat-tool contract, evidence attachment, and compact model summary.
+The repository owns ledger resolution and calculations; this adapter returns
+the normalized domain payload. ToolDef runtime owns evidence and model views.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from vestry.application.services.budget_plan import (
     budget_plan_definition_from_read,
 )
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
-from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
 def build_budget_handlers() -> dict[str, Any]:
@@ -70,7 +69,7 @@ def build_budget_handlers() -> dict[str, Any]:
             if available
             else "No effective ledger budget plan is available for the requested month."
         )
-        return _attach_evidence("budget_get_plan", result)
+        return result
 
     async def budget_analyze_execution(
         arguments: dict[str, Any],
@@ -92,7 +91,7 @@ def build_budget_handlers() -> dict[str, Any]:
             if available
             else "No effective budget plan is available to analyze for this month."
         )
-        return _attach_evidence("budget_analyze_execution", result)
+        return result
 
     return {
         "budget_get_plan": budget_get_plan,

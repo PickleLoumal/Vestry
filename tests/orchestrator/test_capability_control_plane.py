@@ -1015,9 +1015,7 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
                     )
                 else:
                     yield ResponseTextDelta(text="done")
-                yield ResponseCompleted(
-                    response_id=f"response-{self.turn}", usage={}, sources=[]
-                )
+                yield ResponseCompleted(response_id=f"response-{self.turn}", usage={})
 
             return stream()
 
@@ -1118,9 +1116,7 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally(
                     )
                 else:
                     yield ResponseTextDelta(text="done")
-                yield ResponseCompleted(
-                    response_id=f"response-{self.turn}", usage={}, sources=[]
-                )
+                yield ResponseCompleted(response_id=f"response-{self.turn}", usage={})
 
             return stream()
 

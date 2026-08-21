@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.ledger.business_date import ledger_business_date
-from vestry.orchestrator.tools.evidence import _attach_evidence
 from vestry.orchestrator.tools.handlers.financial import (
     contractualize_financial_tool_result,
     resolve_financial_tool_context,
@@ -59,19 +58,15 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
         )
         if not isinstance(result, dict):
             result = {"market_data": result}
-        enriched = _attach_evidence("market_snapshot", result)
-        if not enriched.get("evidence"):
-            raise RuntimeError("Market snapshot returned no verifiable evidence")
-        enriched["summary_text"] = _market_summary_text("market_snapshot")
-        return enriched
+        result["summary_text"] = _market_summary_text("market_snapshot")
+        return result
 
     async def market_fx_rates(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _quant_tools().market_fx_rates_impl(
             agent=quant_agent, **arguments
         )
-        enriched = _attach_evidence("market_fx_rates", result)
-        enriched["summary_text"] = _market_summary_text("market_fx_rates")
-        return enriched
+        result["summary_text"] = _market_summary_text("market_fx_rates")
+        return result
 
     async def market_macro_indicators(arguments: dict[str, Any]) -> dict[str, Any]:
         context = await resolve_financial_tool_context(
@@ -94,10 +89,7 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
             result=result,
             context=context,
         )
-        enriched = _attach_evidence("market_macro_indicators", contracted)
-        if not enriched.get("evidence"):
-            raise RuntimeError("Macro indicators returned no verifiable evidence")
-        return enriched
+        return contracted
 
     async def market_quote_history(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _quant_tools().market_quote_history_impl(
@@ -105,11 +97,8 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
         )
         if not isinstance(result, dict):
             result = {"market_data": result}
-        enriched = _attach_evidence("market_quote_history", result)
-        if not enriched.get("evidence"):
-            raise RuntimeError("Market quote/history returned no verifiable evidence")
-        enriched["summary_text"] = _market_summary_text("market_quote_history")
-        return enriched
+        result["summary_text"] = _market_summary_text("market_quote_history")
+        return result
 
     async def market_historical_returns(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _quant_tools().market_historical_returns_impl(
@@ -121,11 +110,10 @@ def build_market_handlers(quant_agent) -> dict[str, Any]:
             "period": str(arguments.get("period") or "5y"),
             "returns": result,
         }
-        enriched = _attach_evidence("market_historical_returns", payload)
-        if not enriched.get("evidence"):
-            raise RuntimeError("Historical returns returned no verifiable evidence")
-        enriched["summary_text"] = _market_summary_text("market_historical_returns")
-        return enriched
+        payload["summary_text"] = _market_summary_text(
+            "market_historical_returns"
+        )
+        return payload
 
     return {
         "market_snapshot": market_snapshot,

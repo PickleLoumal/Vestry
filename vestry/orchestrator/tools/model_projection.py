@@ -1290,8 +1290,37 @@ def project_formula_for_model(output: Any) -> Any:
             ),
             "failed": "Formula evaluation failed; no computed evidence was published.",
         }[status]
+    retryable = output.get("retryable")
+    failed_control = (
+        {
+            "error": True,
+            "retryable": retryable,
+            "error_code": output.get("error_code"),
+        }
+        if status == "failed" and output.get("error") is True
+        else {}
+    )
+    if status == "failed" and retryable is False:
+        recovery_usage = (
+            "This failure is non-retryable for the supplied evidence. Do not retry "
+            "this calculation; use different evidence or state that the calculation "
+            "is unavailable."
+        )
+    elif status == "failed" and retryable is True:
+        recovery_usage = (
+            "On failure, read errors before retrying; repair only the identified schema, "
+            "reference, or unit issue, and then retry once."
+        )
+    elif status == "failed":
+        recovery_usage = (
+            "This failure has no valid retry contract. Do not retry this calculation; "
+            "state that it is unavailable."
+        )
+    else:
+        recovery_usage = "Use only successful returned values."
     return {
         **_base_projection(output),
+        **failed_control,
         "summary_text": summary_text,
         "status": status,
         "evidence": evidence,
@@ -1302,10 +1331,8 @@ def project_formula_for_model(output: Any) -> Any:
             "variables, and evaluator details are private authoring metadata: "
             "never repeat or explain them in the final answer. Describe a useful "
             "method only in domain language. Treat every listed error as a failed "
-            "calculation and never claim it succeeded. On status=failed, read "
-            "errors before retrying: fix schema/path issues, unknown evidence "
-            "refs, or missing unit/currency, then call again — do not invent "
-            "the sum in prose."
+            "calculation and never claim it succeeded. "
+            f"{recovery_usage} Never invent the sum in prose."
         ),
     }
 

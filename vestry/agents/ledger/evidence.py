@@ -2112,6 +2112,7 @@ def extract_budget_plan_evidence(
         expression: str,
         input_keys: tuple[str, ...],
         calculation_method: str,
+        per_unit: str | None = None,
     ) -> None:
         if _coerce_decimal(payload.get(key)) is None or any(
             _coerce_decimal(payload.get(input_key)) is None for input_key in input_keys
@@ -2132,6 +2133,7 @@ def extract_budget_plan_evidence(
             temporal_scope=month or None,
             entity_scope="budget_plan",
             measure="budget_amount",
+            per_unit=per_unit,
             derivation={
                 "expression": expression,
                 "evaluator_version": "decimal-expression-v1",
@@ -2161,6 +2163,7 @@ def extract_budget_plan_evidence(
         expression="round(x0 / x1, 2)",
         input_keys=("total_amount", "period_day_count"),
         calculation_method="Monthly budget / budget period days",
+        per_unit="day",
     )
     add_derived_currency(
         key="daily_budget_amount",
@@ -2168,6 +2171,7 @@ def extract_budget_plan_evidence(
         expression="round(x0 / x1, 2)",
         input_keys=("remaining", "remaining_day_count"),
         calculation_method="Remaining budget / remaining days",
+        per_unit="day",
     )
 
     utilization = _coerce_decimal(payload.get("utilization_pct"))
@@ -2420,6 +2424,7 @@ def extract_budget_plan_evidence(
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="budget_amount",
+                    per_unit="day",
                     derivation={
                         "expression": "round(x0 / x1, 2)",
                         "evaluator_version": "decimal-expression-v1",
@@ -2446,6 +2451,7 @@ def extract_budget_plan_evidence(
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="budget_amount",
+                    per_unit="day",
                     derivation={
                         "expression": "round(x0 / x1, 2)",
                         "evaluator_version": "decimal-expression-v1",

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from vestry.orchestrator.tools.evidence import _attach_evidence
 from vestry.orchestrator.tools.handlers.financial import (
     contractualize_financial_tool_result,
     resolve_financial_tool_context,
@@ -24,7 +23,7 @@ def build_risk_handlers(quant_agent) -> dict[str, Any]:
         )
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_evidence("risk_portfolio_analysis", result)
+        return result
 
     async def risk_optimize_allocation(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _quant_tools().risk_optimize_allocation_impl(
@@ -32,7 +31,7 @@ def build_risk_handlers(quant_agent) -> dict[str, Any]:
         )
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_evidence("risk_optimize_allocation", result)
+        return result
 
     async def risk_stress_test(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _quant_tools().risk_stress_test_impl(
@@ -40,7 +39,7 @@ def build_risk_handlers(quant_agent) -> dict[str, Any]:
         )
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_evidence("risk_stress_test", result)
+        return result
 
     async def risk_analyze_drawdown(arguments: dict[str, Any]) -> dict[str, Any]:
         context = await resolve_financial_tool_context(
@@ -59,7 +58,7 @@ def build_risk_handlers(quant_agent) -> dict[str, Any]:
             result=result,
             context=context,
         )
-        return _attach_evidence("risk_analyze_drawdown", contracted)
+        return contracted
 
     return {
         "risk_portfolio_analysis": risk_portfolio_analysis,

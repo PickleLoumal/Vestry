@@ -6,10 +6,22 @@ from typing import Any
 
 import pytest
 
-from vestry.agents.quant.engines.models import RunwayProjection, RunwayState
+from vestry.agents.quant.engines.models import (
+    RunwayProjection,
+    RunwayState,
+    SpendingRiskAssessment,
+)
 from vestry.orchestrator.tools.registry import create_all_tools
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _validate_and_materialize(tool, output: dict[str, Any]) -> dict[str, Any]:
+    from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+
+    validated = tool.results.validate_output(output)
+    assert isinstance(validated, dict)
+    return attach_tool_evidence(tool.name, validated, tool.evidence)
 
 
 class _LedgerRepo:
@@ -308,6 +320,61 @@ class _ZeroScoringEngine:
         }
 
 
+def test_runway_state_survives_json_boundary_on_strict_models() -> None:
+    projection = RunwayProjection(
+        base_scenario_months=10.0,
+        base_scenario_state=RunwayState.FINITE,
+        optimistic_scenario_months=12.0,
+        optimistic_scenario_state=RunwayState.FINITE,
+        pessimistic_scenario_months=8.0,
+        pessimistic_scenario_state=RunwayState.FINITE,
+        status="WARNING",
+    )
+    restored_projection = RunwayProjection.model_validate(
+        projection.model_dump(mode="json")
+    )
+    assert restored_projection.base_scenario_state is RunwayState.FINITE
+
+    risk = SpendingRiskAssessment(
+        expense_amount=1_050.0,
+        expense_currency="USD",
+        liquid_assets_pre=200_000.0,
+        liquid_assets_post=198_950.0,
+        emergency_coverage_pre_months=31.25,
+        emergency_coverage_post_months=31.09,
+        emergency_coverage_pre_state=RunwayState.FINITE,
+        emergency_coverage_post_state=RunwayState.FINITE,
+        net_burn_runway_pre_months=None,
+        net_burn_runway_post_months=None,
+        net_burn_runway_pre_state=RunwayState.NOT_DEPLETING,
+        net_burn_runway_post_state=RunwayState.NOT_DEPLETING,
+        status="Warning",
+        concentration_ratio=0.005,
+        concentration_risk_level="Low",
+        opportunity_cost_10yr=2_064.0,
+        opportunity_cost_ratio=1.97,
+        liquidity_coverage_pre=31.25,
+        liquidity_coverage_post=31.09,
+        emergency_fund_status="Healthy",
+        net_worth=200_000.0,
+        recommendation="Caution",
+    )
+    restored_risk = SpendingRiskAssessment.model_validate(risk.model_dump(mode="json"))
+    assert restored_risk.emergency_coverage_pre_state is RunwayState.FINITE
+    assert restored_risk.net_burn_runway_pre_state is RunwayState.NOT_DEPLETING
+    runway_schema = RunwayProjection.model_json_schema()
+    assert runway_schema["properties"]["base_scenario_state"]["$ref"] == (
+        "#/$defs/RunwayState"
+    )
+    assert runway_schema["$defs"]["RunwayState"]["enum"] == [
+        "finite",
+        "not_depleting",
+        "beyond_horizon",
+        "depleted",
+        "unavailable",
+    ]
+
+
 @pytest.mark.asyncio
 async def test_cashflow_project_runway_uses_normalized_registry_contract() -> None:
     snapshot = create_all_tools(
@@ -333,7 +400,7 @@ async def test_cashflow_project_runway_uses_normalized_registry_contract() -> No
             "monthly_expense": 10_000.0,
         }
     )
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "available"
     assert validated["health"]["status"] == "healthy"
@@ -424,7 +491,7 @@ async def test_not_depleting_runway_publishes_typed_state_evidence() -> None:
             "monthly_expense": 9_000.0,
         }
     )
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "available"
     assert validated["base_scenario_months"] is None
@@ -453,7 +520,7 @@ async def test_runway_resolves_all_ledger_inputs_at_the_explicit_as_of() -> None
 
     assert tool.handler is not None
     output = await tool.handler({"as_of": "2026-08-14"})
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["input_source"] == "ledger"
     assert validated["cash_flow_window"]["as_of"] == "2026-08-14"
@@ -482,7 +549,7 @@ async def test_explicit_burn_runway_does_not_query_an_unused_cash_flow_window() 
             "monthly_burn": 10_000.0,
         }
     )
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["input_source"] == "explicit"
     assert validated["cash_flow_window"] is None
@@ -504,7 +571,7 @@ async def test_zero_activity_runway_is_typed_empty_not_not_depleting() -> None:
 
     assert tool.handler is not None
     output = await tool.handler({"as_of": "2026-08-14"})
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "empty"
     assert validated["health"]["status"] == "empty"
@@ -538,7 +605,7 @@ async def test_risk_drawdown_preserves_method_and_normalized_scope() -> None:
             "scenario": "2020_covid",
         }
     )
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "available"
     assert validated["health"]["status"] == "healthy"
@@ -578,7 +645,7 @@ async def test_estimated_drawdown_is_typed_partial_not_observed_data() -> None:
             "scenario": "2020_covid",
         }
     )
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "partial"
     assert validated["health"]["status"] == "partial"
@@ -612,7 +679,7 @@ async def test_drawdown_resolves_point_in_time_inputs_without_cash_flow() -> Non
             "scenario": "2020_covid",
         }
     )
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["input_source"] == "ledger"
     assert validated["current_net_worth"] == 200_000.0
@@ -670,7 +737,7 @@ async def test_prepay_vs_invest_uses_ledger_currency_contract() -> None:
             "years": 5,
         }
     )
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "available"
     assert validated["health"] == {
@@ -736,7 +803,7 @@ async def test_macro_indicators_preserve_provider_and_typed_availability(
     assert tool.handler is not None
 
     output = await tool.handler({"as_of": "2026-08-14"})
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "available"
     assert validated["health"]["status"] == "healthy"
@@ -788,7 +855,7 @@ async def test_macro_provider_failure_is_typed_unavailable_without_fake_rates(
 
     assert tool.handler is not None
     output = await tool.handler({"as_of": "2026-08-14"})
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "unavailable"
     assert validated["health"]["status"] == "unavailable"
@@ -841,7 +908,7 @@ async def test_burn_stats_carries_observation_window_and_currency() -> None:
     assert tool.handler is not None
 
     output = await tool.handler({"as_of": "2026-08-14", "months": 2})
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "available"
     assert validated["health"]["status"] == "healthy"
@@ -893,7 +960,7 @@ async def test_zero_transaction_burn_window_is_empty_not_zero_burn_evidence() ->
 
     assert tool.handler is not None
     output = await tool.handler({"as_of": "2026-08-14", "months": 1})
-    validated = tool.results.validate_output(output)
+    validated = _validate_and_materialize(tool, output)
 
     assert validated["availability"] == "empty"
     assert validated["health"]["status"] == "empty"

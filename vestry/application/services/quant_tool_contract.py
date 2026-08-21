@@ -14,6 +14,7 @@ from vestry.agents.quant.engines.models import (
     HistoricalDrawdownAnalysis,
     MacroObservation,
     RunwayProjection,
+    RunwayState,
     SpendingRiskAssessment,
 )
 from vestry.agents.quant.models import QuantReport
@@ -518,12 +519,12 @@ class QuantSimulationState(_StrictQuantModel):
     liquid_assets_post: FiniteNumber
     emergency_coverage_pre_months: FiniteNumber | None
     emergency_coverage_post_months: FiniteNumber | None
-    emergency_coverage_pre_state: str
-    emergency_coverage_post_state: str
+    emergency_coverage_pre_state: RunwayState
+    emergency_coverage_post_state: RunwayState
     net_burn_runway_pre_months: FiniteNumber | None
     net_burn_runway_post_months: FiniteNumber | None
-    net_burn_runway_pre_state: str
-    net_burn_runway_post_state: str
+    net_burn_runway_pre_state: RunwayState
+    net_burn_runway_post_state: RunwayState
     recovery_months_to_restore_spend: FiniteNumber | None = None
     status: str
 
@@ -562,6 +563,40 @@ class QuantAccountSnapshotResult(QuantToolResultEnvelope):
 class QuantFormulaResults(QuantToolResultEnvelope):
     results: list[QuantFormulaResult]
     context_snapshot: dict[str, str]
+    batch_status: Literal["success", "partial", "failed"]
+    success_count: int = Field(ge=0)
+    failure_count: int = Field(ge=0)
+    error: Literal[True] | None = None
+    error_code: Literal["formula_batch_failed"] | None = None
+    retryable: bool | None = None
+
+    @model_validator(mode="after")
+    def validate_batch_lifecycle(self) -> QuantFormulaResults:
+        actual_success = sum(result.ok for result in self.results)
+        actual_failure = len(self.results) - actual_success
+        if self.success_count != actual_success or self.failure_count != actual_failure:
+            raise ValueError("formula batch counts differ from result rows")
+        expected_status = (
+            "failed"
+            if actual_success == 0
+            else "partial"
+            if actual_failure
+            else "success"
+        )
+        if self.batch_status != expected_status:
+            raise ValueError("formula batch status differs from result rows")
+        if expected_status == "failed":
+            if self.error is not True or self.error_code != "formula_batch_failed":
+                raise ValueError("failed formula batch requires a failure envelope")
+            if self.retryable is None:
+                raise ValueError("failed formula batch requires retry semantics")
+        elif (
+            self.error is not None
+            or self.error_code is not None
+            or self.retryable is not None
+        ):
+            raise ValueError("successful formula rows cannot use a failure envelope")
+        return self
 
 
 class QuantRunwayInputValue(_StrictQuantModel):

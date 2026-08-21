@@ -29,7 +29,7 @@ from vestry.attribution.formula_semantics import (
     quantity_signature,
     quantity_signatures_compatible,
 )
-from vestry.attribution.scope import formula_scope_payload
+from vestry.attribution.scope import formula_evidence_scope_payload
 from vestry.domain.financial_metrics import SavingsRate
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.business_date import ledger_business_date
@@ -2194,49 +2194,40 @@ async def quant_eval_formula_impl(
             for name in input_names
             if input_metadata[name].get("evidence_alias")
         ]
-        scoped_input_names = [
-            name
-            for name in evidence_input_names
-            if (_scope_context or {}).get(name, {}).get("scope_status") == "scoped"
-        ]
-        unscoped_input_names = [
-            name
-            for name in evidence_input_names
-            if name not in scoped_input_names
-        ]
-        if scoped_input_names and unscoped_input_names:
-            results.append(
-                {
-                    "formula": formula_str,
-                    "label": label,
-                    "ok": False,
-                    "error_code": "formula_partial_scope",
-                    "error": (
-                        "formula cannot mix scoped and unscoped evidence inputs"
-                    ),
-                }
-            )
-            continue
         try:
-            derived_scope = formula_scope_payload(
+            derived_scope = formula_evidence_scope_payload(
                 [
                     {
-                        key: value
-                        for key, value in (_scope_context or {})[name].items()
-                        if key != "scope_status"
+                        "semantic_role": canonical_quantity_context[
+                            name
+                        ].semantic_role,
+                        "source_authority": (_scope_context or {})
+                        .get(name, {})
+                        .get("source_authority"),
+                        "scope_payload": (_scope_context or {})
+                        .get(name, {})
+                        .get("scope_payload"),
+                        "scope_fingerprint": (_scope_context or {})
+                        .get(name, {})
+                        .get("scope_fingerprint"),
                     }
-                    for name in scoped_input_names
+                    for name in evidence_input_names
                 ],
                 relation=relation,
             )
         except ValueError as exc:
+            message = str(exc)
             results.append(
                 {
                     "formula": formula_str,
                     "label": label,
                     "ok": False,
-                    "error_code": "formula_scope_mismatch",
-                    "error": str(exc),
+                    "error_code": (
+                        "formula_partial_scope"
+                        if "mix scoped and unscoped" in message.lower()
+                        else "formula_scope_mismatch"
+                    ),
+                    "error": message,
                 }
             )
             continue
@@ -2271,7 +2262,18 @@ async def quant_eval_formula_impl(
                 pass
         results.append(entry)
 
-    return {
+    success_count = sum(
+        1 for result in results if isinstance(result, dict) and result.get("ok") is True
+    )
+    failure_count = len(results) - success_count
+    batch_status = (
+        "failed"
+        if success_count == 0
+        else "partial"
+        if failure_count
+        else "success"
+    )
+    payload = {
         "results": results,
         "context_snapshot": {
             key: format(value, "f") for key, value in list(context.items())[:20]
@@ -2284,4 +2286,37 @@ async def quant_eval_formula_impl(
             ),
             None,
         ),
+        "batch_status": batch_status,
+        "success_count": success_count,
+        "failure_count": failure_count,
     }
+    if batch_status == "failed":
+        payload.update(
+            {
+                "error": True,
+                "error_code": "formula_batch_failed",
+                "retryable": all(
+                    str(result.get("error_code") or "")
+                    in {
+                        "formula_input_missing",
+                        "formula_input_proof_failed",
+                        "formula_invalid_expression",
+                        "formula_output_currency_missing",
+                        "formula_output_per_unit_invalid",
+                        "formula_unattributed_numeric_literal",
+                    }
+                    for result in results
+                    if isinstance(result, dict)
+                ),
+                "summary": (
+                    "Formula evaluation failed; no computed result was produced."
+                ),
+            }
+        )
+    elif batch_status == "partial":
+        payload["summary"] = (
+            "Formula evaluation completed with some failed calculations."
+        )
+    else:
+        payload["summary"] = "Formula evaluation completed."
+    return payload

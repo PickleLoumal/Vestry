@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from vestry.orchestrator.tools.evidence import _attach_evidence
 from vestry.orchestrator.tools.handlers.financial import (
     contractualize_financial_tool_result,
     resolve_financial_tool_context,
@@ -24,7 +23,7 @@ def build_scoring_handlers(quant_agent) -> dict[str, Any]:
         )
         if not isinstance(result, dict):
             result = {"anomalies": result}
-        return _attach_evidence("scoring_anomaly_detection", result)
+        return result
 
     async def scoring_burn_stats(arguments: dict[str, Any]) -> dict[str, Any]:
         context = await resolve_financial_tool_context(
@@ -43,7 +42,7 @@ def build_scoring_handlers(quant_agent) -> dict[str, Any]:
             result=result,
             context=context,
         )
-        return _attach_evidence("scoring_burn_stats", contracted)
+        return contracted
 
     return {
         "scoring_anomaly_detection": scoring_anomaly_detection,

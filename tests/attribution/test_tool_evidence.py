@@ -37,10 +37,12 @@ from vestry.attribution.tool_evidence import (
     tool_result_payload_hash,
 )
 from vestry.orchestrator.tool_contract import (
+    ToolDef,
     ToolEvidenceSpec,
     ToolOutputContractError,
 )
 from vestry.orchestrator.tool_evidence_runtime import attach_tool_evidence
+from vestry.orchestrator.tool_outcome import ToolOutcome, ToolOutcomeKind
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tools.evidence import (
     _attach_evidence,
@@ -525,11 +527,11 @@ def test_monthly_income_and_expense_trends_have_row_level_evidence_identity() ->
         expense = by_locator[f"expense_breakdown.trend.{index}.amount"]
         assert income.temporal_scope == period
         assert income.period_id == period
-        assert income.measure == "income_amount"
+        assert income.measure == "cash_flow_amount"
         assert income.metric_id == "monthly_income"
         assert expense.temporal_scope == period
         assert expense.period_id == period
-        assert expense.measure == "expense_amount"
+        assert expense.measure == "cash_flow_amount"
         assert expense.metric_id == "monthly_expense"
         assert by_locator[f"cash_flow.{index}.income"].period_id == period
         assert by_locator[f"cash_flow.{index}.expense"].period_id == period
@@ -1088,7 +1090,7 @@ async def test_formula_tool_rejects_ambiguous_horizon_and_invalid_per_unit() -> 
 
 
 @pytest.mark.asyncio
-async def test_formula_tool_rejects_partial_scope_before_publishing_evidence() -> None:
+async def test_formula_tool_publishes_structured_failure_without_evidence() -> None:
     from vestry.agents.quant.tools import quant_eval_formula_impl
 
     scoped = scope_payload_with_fingerprint(
@@ -1128,15 +1130,169 @@ async def test_formula_tool_rejects_partial_scope_before_publishing_evidence() -
         },
         _quantity_context=quantity_context,
         _scope_context={
-            "scoped_amount": {"scope_status": "scoped", **scoped},
-            "unscoped_amount": {"scope_status": "unscoped"},
+            "scoped_amount": {
+                "semantic_role": "observation",
+                "scope_payload": canonical_scope_payload(scoped),
+                "scope_fingerprint": scoped["scope_fingerprint"],
+            },
+            "unscoped_amount": {
+                "semantic_role": "observation",
+                "scope_payload": None,
+                "scope_fingerprint": None,
+            },
         },
     )
 
     assert payload["results"][0]["ok"] is False
     assert payload["results"][0]["error_code"] == "formula_partial_scope"
-    with pytest.raises(ToolOutputContractError):
-        _attach_evidence("quant_eval_formula", payload)
+    assert payload["batch_status"] == "failed"
+    assert payload["error"] is True
+    assert payload["error_code"] == "formula_batch_failed"
+    attached = _attach_evidence("quant_eval_formula", payload)
+
+    assert attached["results"] == payload["results"]
+    assert attached.get("evidence") in (None, [])
+    outcome = ToolOutcome.from_handler_output(
+        tool_name="quant_eval_formula",
+        output=attached,
+        read_only=True,
+    )
+    assert outcome.kind is ToolOutcomeKind.HANDLER_FAILED
+    assert outcome.event_status == "error"
+    assert outcome.error_code == "formula_batch_failed"
+
+
+@pytest.mark.asyncio
+async def test_formula_tool_applies_source_bound_threshold_to_scoped_observation() -> (
+    None
+):
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+
+    scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-threshold",
+            "entity_scope": "ledger:ledger-threshold",
+            "range": "2026-07",
+        }
+    )
+    run = AttributionRun.open(
+        run_id="run-threshold-formula",
+        session_id="session-threshold-formula",
+    )
+    income, target = run.ingest_tool_result(
+        call_id="call-threshold-inputs",
+        tool_name="quant_get_cashflow",
+        drafts=[
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Monthly income",
+                display_value="HKD 40,000.00",
+                quantity={
+                    "decimal_value": Decimal("40000"),
+                    "dimension": "currency",
+                    "canonical_unit": "HKD",
+                    "currency": "HKD",
+                },
+                source_revision="cashflow-v1",
+                locator="cashflow.income",
+                metadata={
+                    "scope_payload": canonical_scope_payload(scope),
+                    "scope_fingerprint": scope["scope_fingerprint"],
+                },
+            ),
+            EvidenceDraft(
+                source="user",
+                source_authority="historical_profile",
+                kind="fact",
+                label="Savings-rate target",
+                display_value="15%",
+                quantity={
+                    "decimal_value": Decimal("15"),
+                    "dimension": "percentage",
+                    "canonical_unit": "percent",
+                    "semantic_role": "policy_threshold",
+                },
+                source_revision="profile-v1",
+                locator="profile.savings_rate_target",
+            ),
+        ],
+    )
+
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "label": "Monthly savings target",
+                "formula": "income * target_rate / percent_scale",
+                "unit": "currency",
+                "currency": "HKD",
+            }
+        ],
+        extra_context={
+            "income": {"value": 40000, "evidence_alias": income.alias},
+            "target_rate": {"value": 15, "evidence_alias": target.alias},
+            "percent_scale": {
+                "value": 100,
+                "dimension": "scalar",
+                "provenance": "unit_conversion",
+                "conversion": "ratio_to_percentage",
+            },
+        },
+        _quantity_context={
+            "income": {
+                "decimal_value": Decimal("40000"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+            },
+            "target_rate": {
+                "decimal_value": Decimal("15"),
+                "dimension": "percentage",
+                "canonical_unit": "percent",
+                "semantic_role": "policy_threshold",
+            },
+        },
+        _scope_context={
+            "income": {
+                "semantic_role": "observation",
+                "scope_payload": canonical_scope_payload(scope),
+                "scope_fingerprint": scope["scope_fingerprint"],
+            },
+            "target_rate": {
+                "semantic_role": "policy_threshold",
+                "scope_payload": None,
+                "scope_fingerprint": None,
+            },
+        },
+    )
+
+    assert payload["batch_status"] == "success"
+    assert payload["results"][0]["computed"] == "6000"
+    assert payload["results"][0]["derived_scope"]["ledger_id"] == (
+        "ledger-threshold"
+    )
+    attached = _attach_evidence("quant_eval_formula", payload)
+    handles = run.ingest_tool_result(
+        call_id="call-threshold-formula",
+        tool_name="quant_eval_formula",
+        drafts=[
+            EvidenceDraft.model_validate_json(json.dumps(item))
+            for item in attached["evidence"]
+        ],
+    )
+    snapshot = run.freeze()
+
+    assert snapshot.evidence[-2].quantity is not None
+    assert snapshot.evidence[-2].quantity.semantic_role == "formula_constant"
+    assert snapshot.evidence[-1].metadata["scope_payload"]["ledger_id"] == (
+        "ledger-threshold"
+    )
+    assert snapshot.formulas[-1].input_evidence_ids == (
+        income.evidence_id,
+        target.evidence_id,
+        handles[0].evidence_id,
+    )
 
 
 @pytest.mark.asyncio
@@ -1644,6 +1800,7 @@ def test_transaction_query_promotes_matched_count_with_canonical_scope() -> None
         "aggregation": None,
         "scenario_id": None,
         "measure": "transaction_count",
+        "semantic_role": "observation",
         "semantic_key": {
             "metric_id": "transaction_count",
             "entity_id": "ledger:ledger-1",
@@ -1690,19 +1847,51 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
     async def _handler(_arguments: dict[str, object]) -> dict[str, object]:
         return {
             "summary": "Balances loaded",
-            "evidence": [
-                draft_a.model_dump(mode="json"),
-                draft_b.model_dump(mode="json"),
-            ],
+            "opening_balance": "100.00",
+            "closing_balance": "100.00",
         }
+
+    def _extract(_payload: dict[str, object]) -> list[EvidenceObservation]:
+        return [
+            EvidenceObservation(
+                source=draft.source,
+                kind="observation",
+                label=draft.label,
+                display_value=draft.display_value,
+                numeric_value=(
+                    draft.quantity.decimal_value if draft.quantity is not None else None
+                ),
+                unit="currency" if draft.quantity is not None else None,
+                currency=(
+                    draft.quantity.currency if draft.quantity is not None else None
+                ),
+                locator=(
+                    "opening_balance"
+                    if draft.label == "Opening balance"
+                    else "closing_balance"
+                ),
+            )
+            for draft in (draft_a, draft_b)
+        ]
 
     snapshots = []
 
     async def _capture_snapshot(snapshot):
+        from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
+
         snapshots.append(snapshot)
+        return ToolResultProofPersistenceResult(status="available", attempts=1)
 
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={"ledger_accounts_read": _handler},
+        tool_defs=(
+            ToolDef(
+                name="ledger_accounts_read",
+                input_schema={"type": "object", "properties": {}},
+                handler=_handler,
+                evidence=ToolEvidenceSpec(extractors=(_extract,)),
+            ),
+        ),
         attribution_run=run,
         source_snapshot_sink=_capture_snapshot,
         snapshot_user_id="user-1",
@@ -1710,13 +1899,19 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
     )
 
     first = (
-        await handlers["ledger_accounts_read"]({}, call_id="call-7")
+        await handlers["ledger_accounts_read"](
+            {}, call_id="call-7", _singleflight=False  # type: ignore[call-arg]
+        )
     ).public_payload()
     retry = (
-        await handlers["ledger_accounts_read"]({}, call_id="call-7")
+        await handlers["ledger_accounts_read"](
+            {}, call_id="call-7", _singleflight=False  # type: ignore[call-arg]
+        )
     ).public_payload()
     other_call = (
-        await handlers["ledger_accounts_read"]({}, call_id="call-8")
+        await handlers["ledger_accounts_read"](
+            {}, call_id="call-8", _singleflight=False  # type: ignore[call-arg]
+        )
     ).public_payload()
 
     assert "facts" not in first
@@ -1733,7 +1928,7 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
     ]
     assert len(run.freeze().evidence) == 4
     assert "source_content_hash" not in first["evidence"][0]["item"]["metadata"]
-    assert run.freeze().evidence[0].metadata["source_content_hash"] == "a" * 64
+    assert len(run.freeze().evidence[0].metadata["source_content_hash"]) == 64
     assert [snapshot.call_id for snapshot in snapshots] == [
         "call-7",
         "call-7",
@@ -1760,7 +1955,7 @@ async def test_runtime_handler_links_artifact_to_materialized_evidence_sources()
 
     async def _handler(_arguments: dict[str, object]) -> dict[str, object]:
         return {
-            "evidence": [draft.model_dump(mode="json")],
+            "balance": "100.00",
             "_artifacts": [
                 {
                     "artifact_id": "artifact-1",
@@ -1772,9 +1967,28 @@ async def test_runtime_handler_links_artifact_to_materialized_evidence_sources()
             ],
         }
 
+    def _extract(_payload: dict[str, object]) -> list[EvidenceObservation]:
+        return [
+            EvidenceObservation(
+                source=draft.source,
+                kind="observation",
+                label=draft.label,
+                display_value=draft.display_value,
+                locator="balance",
+            )
+        ]
+
     output = (
         await build_runtime_tool_handlers(
             custom_tool_handlers={"quant_balance": _handler},
+            tool_defs=(
+                ToolDef(
+                    name="quant_balance",
+                    input_schema={"type": "object", "properties": {}},
+                    handler=_handler,
+                    evidence=ToolEvidenceSpec(extractors=(_extract,)),
+                ),
+            ),
             attribution_run=run,
         )["quant_balance"]({}, call_id="call-artifact")
     ).public_payload()
@@ -1790,6 +2004,13 @@ async def test_runtime_handler_fails_closed_on_untyped_fact_output() -> None:
 
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={"legacy": _handler},
+        tool_defs=(
+            ToolDef(
+                name="legacy",
+                input_schema={"type": "object", "properties": {}},
+                handler=_handler,
+            ),
+        ),
         attribution_run=AttributionRun.open(run_id="run", session_id="session"),
     )
 
@@ -1803,36 +2024,55 @@ async def test_runtime_handler_fails_closed_on_untyped_fact_output() -> None:
 
 @pytest.mark.asyncio
 async def test_same_call_identity_rejects_changed_evidence_on_retry() -> None:
-    revision = "revision-1"
+    amount = "1.00"
 
     async def _handler(_arguments: dict[str, object]) -> dict[str, object]:
         return {
-            "evidence": [
-                EvidenceDraft(
-                    source="quant",
-                    kind="fact",
-                    label="Balance",
-                    display_value="HKD 1.00",
-                    source_revision=revision,
-                    locator="balance.amount",
-                ).model_dump(mode="json")
-            ]
+            "balance": {"amount": amount},
         }
+
+    def _extract(_payload: dict[str, object]) -> list[EvidenceObservation]:
+        return [
+            EvidenceObservation(
+                source="quant",
+                kind="observation",
+                label="Balance",
+                display_value=f"HKD {_payload['balance']['amount']}",
+                numeric_value=Decimal(str(_payload["balance"]["amount"])),
+                unit="currency",
+                currency="HKD",
+                locator="balance.amount",
+            )
+        ]
 
     run = AttributionRun.open(run_id="run", session_id="session")
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={"balance": _handler},
+        tool_defs=(
+            ToolDef(
+                name="balance",
+                input_schema={"type": "object", "properties": {}},
+                handler=_handler,
+                evidence=ToolEvidenceSpec(extractors=(_extract,)),
+            ),
+        ),
         attribution_run=run,
     )
-    await handlers["balance"]({}, call_id="same-call")
-    revision = "revision-2"
+    await handlers["balance"](
+        {}, call_id="same-call", _singleflight=False  # type: ignore[call-arg]
+    )
+    amount = "2.00"
 
-    output = (await handlers["balance"]({}, call_id="same-call")).public_payload()
+    output = (
+        await handlers["balance"](
+            {}, call_id="same-call", _singleflight=False  # type: ignore[call-arg]
+        )
+    ).public_payload()
 
     assert output["error"] is True
     assert output["error_stage"] == "evidence_materialization"
     assert run.evidence_count == 1
-    assert run.freeze().evidence[0].source_revision == "revision-1"
+    assert run.freeze().evidence[0].source_revision.startswith("sha256:")
 
 
 @pytest.mark.asyncio
@@ -1847,6 +2087,13 @@ async def test_runtime_tool_error_keeps_exception_detail_internal() -> None:
 
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={"onboarding_stage_review": _handler},
+        tool_defs=(
+            ToolDef(
+                name="onboarding_stage_review",
+                input_schema={"type": "object", "properties": {}},
+                handler=_handler,
+            ),
+        ),
         attribution_run=AttributionRun.open(run_id="run", session_id="session"),
     )
     outcome = await handlers["onboarding_stage_review"]({}, call_id="call")

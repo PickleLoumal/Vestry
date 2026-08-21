@@ -201,6 +201,62 @@ def test_compile_tool_execution_snapshot_uses_request_context_predicates() -> No
     assert gemini_pool.rendered_tools == ()
 
 
+def test_deepseek_snapshot_uses_only_wire_supported_request_tools() -> None:
+    registry = ToolRegistry(
+        tool_defs=(
+            ToolDef(
+                name="x_search",
+                input_schema={},
+                handler=NativeToolAdapter(name="x_search"),
+                description_builder="Search X.",
+                display=_display("search"),
+            ),
+            ToolDef(
+                name="code_interpreter",
+                input_schema={},
+                handler=NativeToolAdapter(name="code_interpreter"),
+                description_builder="Run code.",
+                display=_display("command"),
+            ),
+            ToolDef(
+                name="quant_get_balance",
+                input_schema=_closed_input_schema(),
+                handler=_balance_handler,
+                description_builder="Get balance.",
+                display=_display(),
+            ),
+        )
+    )
+    unsupported_only = compile_tool_execution_snapshot(
+        registry,
+        ToolPoolRequest(
+            provider="deepseek",
+            disabled_tool_names=frozenset({"quant_get_balance"}),
+        ),
+    )
+    mixed = compile_tool_execution_snapshot(
+        registry,
+        ToolPoolRequest(provider="deepseek"),
+    )
+
+    assert unsupported_only.provider_tools() == []
+    assert unsupported_only.wire_tools == ()
+    assert unsupported_only.get_tool_def("x_search") is not None
+    assert mixed.provider_tools() == [
+        {
+            "type": "function",
+            "name": "quant_get_balance",
+            "description": "Get balance.",
+            "parameters": _closed_input_schema(),
+            "strict": False,
+        }
+    ]
+    assert [thaw_json_value(tool) for tool in mixed.wire_tools] == (
+        mixed.provider_tools()
+    )
+    assert mixed.get_tool_def("code_interpreter") is not None
+
+
 def test_tool_registry_get_resolves_aliases() -> None:
     registry = ToolRegistry(
         tool_defs=(
@@ -582,9 +638,9 @@ def test_compile_tool_snapshot_for_turn_disables_native_web_search_unless_enable
     ]
     enabled_tools = enabled.provider_tools()
     assert enabled_tools[0] == {"type": "web_search"}
-    assert enabled_tools[1] == {"type": "x_search"}
-    assert enabled_tools[2]["name"] == "quant_get_expenses"
-    assert enabled_tools[3]["name"] == "quant_get_balance"
+    assert enabled_tools[1]["name"] == "quant_get_expenses"
+    assert enabled_tools[2]["name"] == "quant_get_balance"
+    assert enabled.get_tool_def("x_search") is not None
 
 
 def test_compile_tool_snapshot_for_turn_keeps_deferred_tool_handlers() -> None:
@@ -714,7 +770,7 @@ async def test_quant_eval_formula_is_discoverable_by_exact_name() -> None:
     assert result["summary"] == "Found 1 callable capabilities."
     assert result["confidence"] == "exact"
     assert [item["tool_ref"] for item in result["results"]] == [
-        "quant_eval_formula@1"
+        "quant_eval_formula@2"
     ]
 
 
