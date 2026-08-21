@@ -4424,4 +4424,167 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.5',
+    'Aug 21, 2026',
+    ['Chat', 'Finance', 'Goals', 'Automations', 'Desktop', 'Reliability'],
+    'Verified answers, durable financial evidence, and one coherent workspace',
+    'Vestry 0.2.5 makes the path from a financial fact to a visible answer substantially more explicit. Chat now carries one assistant response through provider continuation, tool execution, verification, persistence, replay, and reveal; financial tools share typed scope and evidence contracts; Goal funding, credit-card payments, Dream profiles, and Automations preserve the revisions they actually used. The release also brings account activity, trends, navigation, settings, plugins, onboarding, and the native iOS prototype into the same product language while strengthening the packaged Desktop runtime around PostgreSQL, pgcrypto, migration recovery, privacy, and release provenance.',
+    [
+      group('Highlights', [
+        item(
+          'One verified answer from generation through replay',
+          'Chat preserves a single assistant identity while providers stream, tools run, evidence is checked, and the final answer is published. Reconnects and imported history reveal that same canonical answer instead of rebuilding a competing response from partial events.'
+        ),
+        item(
+          'Financial evidence has explicit meaning',
+          'Ledger, Goal, Quant, and formula results carry record kind, source identity, semantic role, scope, time, availability, and quantity provenance. Formula evaluation consumes evidence references, so a displayed number can be traced to the exact records and operations that produced it.'
+        ),
+        item(
+          'Goal funding remains understandable after change',
+          'Funding occurrences preserve their source revision and balance attribution when a Goal definition or linked account changes. Goal history and transaction views can explain what funded the Goal without duplicating the ledger or rewriting past ownership.'
+        ),
+        item(
+          'Automations publish durable realtime results',
+          'Completed runs store canonical titles, summaries, availability, and verification state, then notify the workspace through a dedicated realtime bridge. Reruns create a new server-owned attempt without forking the associated Chat history.'
+        ),
+        item(
+          'Desktop proves the runtime it ships',
+          'The packaged application builds pg_trgm and pgcrypto against its embedded PostgreSQL tree, verifies the OpenSSL closure and extension behavior before signing, and keeps release recovery bound to the exact source commit and channel.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Persistent workspace tabs',
+          'Routes and Chat sessions can remain open as closeable desktop tabs. Sidebar collapse, hover peek, resizing, titlebar geometry, and session previews share one workspace model instead of resetting the active context during navigation.'
+        ),
+        item(
+          'Built-in Goal and Budget plugins',
+          'A searchable plugin catalog explains each built-in capability, its skills and prompts, and the product surfaces it opens. Chat can mention Goal and Budget plugins with typed identity that survives serialization and replay.'
+        ),
+        item(
+          'Financial-profile CSV onboarding',
+          'A guided setup flow combines upload review, grouped balances, account confirmation, category strategy, and completion. Incomplete units remain selected with the next required decision visible.'
+        ),
+        item(
+          'Account flow trends',
+          'Transactions and Quant Overview share reporting-currency income and expense trends with daily and monthly granularity. The browser renders server-owned buckets instead of reconstructing cash flow from a partial transaction list.'
+        ),
+        item(
+          'Adjacent-period AI usage comparisons',
+          'Usage metrics compare the selected window with the immediately preceding equal-length period, including zero-safe direction for requests, tokens, credits, and cost.'
+        ),
+        item(
+          'Issued Dream evidence snapshots',
+          'Dream profile writes reference an immutable issued snapshot with evidence identities and a consistent ledger read scope. Readiness diagnostics distinguish missing, truncated, stale, and internally inconsistent evidence.'
+        ),
+        item(
+          'Native local-first iOS prototype',
+          'The iOS workspace includes capture, ledger, profile, and transaction editing flows backed by SwiftData, Keychain credentials, Face ID, background refresh, and synchronization through Vestry APIs.'
+        ),
+        item(
+          'VFAS financial conformance profile',
+          'A deterministic benchmark freezes quality gates for financial correctness, execution, evidence, context, and responsiveness, with a scorer and example observation for repeatable evaluation.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Tool execution uses an immutable run snapshot',
+          'Declarations, handlers, capabilities, display metadata, and evidence rules are compiled once and carried through model loops, permissions, resumes, persistence, and audit. Provider schemas and runtime execution can no longer drift within one run.'
+        ),
+        item(
+          'Providers use canonical Responses continuation',
+          'DeepSeek and adjacent adapters preserve response items, reasoning, usage, tool calls, continuation state, and terminal failures through the shared Responses lifecycle. Unsupported reasoning-off requests map to the provider minimum rather than silently changing mode.'
+        ),
+        item(
+          'Tool results use one typed outcome contract',
+          'Execution, durable resume, model projection, answer publication, and audit share one outcome shape with explicit availability, retryability, evidence, and failure semantics. Compaction preserves active requests, tool pairs, checkpoints, and output reserve.'
+        ),
+        item(
+          'Quant engines share scope and availability',
+          'Cash flow, liquidity, risk, valuation, market data, and historical analysis publish self-contained structures tied to one as-of date. Missing observations remain typed empty results instead of becoming fabricated zeroes.'
+        ),
+        item(
+          'Finance surfaces share one hierarchy',
+          'Accounts, Budgeting, Goals, Installments, Subscriptions, Overview, and AI usage reuse compact KPI cards, stat rails, progress, activity tables, and money formatting while preserving their domain-specific actions.'
+        ),
+        item(
+          'Settings use consistent grouped surfaces',
+          'Model, Desktop, privacy, profile, and CSV settings now share the same quiet border, radius, and divider language without changing their workflows or error states.'
+        ),
+        item(
+          'Answer and Dream typography share presentation tokens',
+          'Verified answers, Dream editing and preview, landing examples, and permission stories use the same content scale and spacing. Static examples keep immediate source presentation without pretending to stream a live reveal.'
+        ),
+        item(
+          'Beta feedback is stored in Vestry PostgreSQL',
+          'Authenticated FastAPI routes persist feedback, diagnostics, and a leased Slack outbox atomically. Desktop configuration, privacy inventory, Railway deployment, and observability now describe the same provider-bound data flow.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Read cursors wait for server acknowledgement',
+          'Chat retains a pending cursor until the server acknowledges the same or a later durable position, preventing optimistic local state from losing unread synchronization during reconnects.'
+        ),
+        item(
+          'Replay preserves the authoritative active turn',
+          'Replay-built state is reconciled against the server-owned active turn. Completed tails settle without duplicating Working rows, while active and imported replicas retain the correct lifecycle.'
+        ),
+        item(
+          'Working disclosures merge by tool-call identity',
+          'Live and replayed outcomes, commentary, stages, tools, and user-facing results merge into stable disclosures with consistent animation and scrolling instead of exposing raw invocation payloads or duplicate rows.'
+        ),
+        item(
+          'Malformed provider calls never leak early',
+          'Native and DSML tool calls remain buffered until the provider response is terminal and valid. Partial streams, mirrored blocks, malformed envelopes, and unsupported addressing fail before runtime admission.'
+        ),
+        item(
+          'Automation edits reject stale definitions',
+          'Every definition write is bound to the version the caller read. A conflict preserves the newer definition and its queued runs instead of allowing a stale editor to overwrite them.'
+        ),
+        item(
+          'Dream edits separate revision conflicts from evidence freshness',
+          'Profile concurrency is decided by the active base revision, while financial evidence freshness is evaluated through the issued snapshot. Volatile capture timestamps no longer create false semantic revisions.'
+        ),
+        item(
+          'Credit-card payments serialize balance decisions',
+          'Posted balance, statement attribution, and installment exposure are read through one account view and revalidated under an account-scoped write lock. Stale requests fail before a partial write, while durable action identity keeps retries idempotent.'
+        ),
+        item(
+          'Curated memory rejects superseded edits',
+          'Only the active leaf of a revision chain can be superseded. Stale or missing targets return a stable API failure while explicit confidence values remain intact.'
+        ),
+        item(
+          'Goal analytics scales to real money ranges',
+          'Chart domains and ticks follow the visible series and format compact currency values, avoiding fixed bounds that flattened small goals or clipped larger ones.'
+        ),
+        item(
+          'Canonical account and transaction contracts stay typed',
+          'Account collections, activity rows, funding ownership, credit-card snapshots, evidence roles, and flow buckets now use generated response models throughout the frontend. Superseded wrapper aliases have been removed rather than retained as compatibility debt.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Evidence publication fails closed',
+          'Attribution materializes atomically and accepts only exact canonical quantity replay. Unrelated records, invalid semantic roles, inconsistent snapshots, and unresolved formula references cannot be published as verified support.'
+        ),
+        item(
+          'Desktop startup uses an install-bound secret',
+          'The Electron process and local sidecar exchange a per-install startup token through a protected cookie boundary. Headless release probes use an isolated data home and never touch the user\'s real Vestry application data.'
+        ),
+        item(
+          'Embedded PostgreSQL requires pgcrypto',
+          'Desktop bootstrap and RAG storage require pgcrypto-backed archive manifests, owner-scoped row security, and a verified digest implementation. Missing extension support is a fatal startup error rather than a degraded integrity mode.'
+        ),
+        item(
+          'Release recovery is source-bound and resumable',
+          'An interrupted Apple submission keeps its exact signed App archive, SHA-256, submission ID, source commit, and channel outside the checkout. Recovery resumes that submission and refuses a rebuild or duplicate upload when accepted state already exists.'
+        ),
+        item(
+          'Desktop telemetry remains consent-bound',
+          'Optional analytics and crash reporting default to off, native payloads that cannot be scrubbed are disabled, and preference changes take effect without restarting the financial sidecar.'
+        ),
+      ]),
+    ]
+  ),
 ]
