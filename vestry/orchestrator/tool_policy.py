@@ -115,7 +115,9 @@ class PendingToolPermission:
                 dict(self.runtime_metadata),
             )
         if self.loop_state is None:
-            raise ValueError("Pending tool permission requires a schema 9 loop state")
+            raise ValueError(
+                "Pending tool permission requires the canonical loop state"
+            )
         object.__setattr__(
             self,
             "loop_state",

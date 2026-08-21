@@ -1371,7 +1371,6 @@ class QwenResponsesClient:
         yield ResponseCompleted(
             response_id=response_id,
             usage=usage,
-            sources=[],
             usage_reported=usage_reported,
             active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),

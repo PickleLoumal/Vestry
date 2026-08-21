@@ -8,7 +8,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from vestry.automation.models import Automation, AutomationStatus
-from vestry.automation.triggers import schedule_trigger
+from vestry.automation.triggers import MAX_TRIGGER_WINDOW_SECONDS, schedule_trigger
 from vestry.ledger.business_date import actor_timezone_scope
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_contract import (
@@ -111,6 +111,23 @@ def test_manage_schema_declares_the_canonical_trigger_ast() -> None:
         "onceSchedule",
         "triggerNode",
     }
+    condition_variants = trigger_schema["$defs"]["conditionNode"]["anyOf"]
+    aggregate_windows = [
+        variant["properties"]["window_seconds"]
+        for variant in condition_variants
+        if "window_seconds" in variant["properties"]
+    ]
+    trigger_variants = trigger_schema["$defs"]["triggerNode"]["anyOf"]
+    group_windows = [
+        variant["properties"]["window_seconds"]
+        for variant in trigger_variants
+        if "window_seconds" in variant["properties"]
+    ]
+    assert aggregate_windows + group_windows
+    assert all(
+        window["maximum"] == MAX_TRIGGER_WINDOW_SECONDS
+        for window in aggregate_windows + group_windows
+    )
 
     valid = {
         "action": "create",
@@ -186,8 +203,9 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
         set_runtime_identity(
             user_id="user-1",
             session_id="chat-1",
-            provider="xai",
-            provider_model="grok-4.3-latest",
+            provider="deepseek",
+            provider_model="deepseek-v4-flash",
+            model_profile_id="deepseek-v4-flash-effort-low",
         ),
         actor_timezone_scope("Asia/Hong_Kong"),
     ):
@@ -210,9 +228,66 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
     kwargs = service.create_automation.await_args.kwargs
     assert kwargs["user_id"] == "user-1"
     assert kwargs["triggers"]["root"]["schedule"]["timezone"] == "Asia/Hong_Kong"
-    assert kwargs["execution_config"]["provider"] == "xai"
-    assert kwargs["execution_config"]["model"] == "grok-4.3-latest"
+    assert kwargs["execution_config"]["provider"] == "deepseek"
+    assert kwargs["execution_config"]["model"] == "deepseek-v4-flash"
+    assert kwargs["execution_config"]["options"] == {
+        "mode": "deepseek-v4-flash-effort-low"
+    }
     assert all("session" not in key for key in result["automation"])
+
+
+@pytest.mark.asyncio
+async def test_chat_update_drops_stale_mode_when_model_changes() -> None:
+    automation_id = UUID("00000000-0000-0000-0000-000000000659")
+    now = datetime(2026, 7, 10, tzinfo=timezone.utc)
+    current = Automation(
+        id=automation_id,
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Review upcoming obligations.",
+        status=AutomationStatus.ACTIVE,
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * 1-5",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+        execution_config={
+            "provider": "deepseek",
+            "model": "deepseek-v4-flash",
+            "options": {
+                "mode": "deepseek-v4-flash-effort-low",
+                "temperature": 0.2,
+            },
+        },
+        created_at=now,
+        updated_at=now,
+    )
+    service = AsyncMock()
+    service.get_automation.return_value = current
+    service.update_automation.return_value = current
+    _query, manage, _memory = _defs(service)
+    handler = manage.custom_handler
+    assert handler is not None
+
+    with set_runtime_identity(user_id="user-1", session_id="chat-1"):
+        await handler(
+            {
+                "action": "update",
+                "automation_id": str(automation_id),
+                "model": "deepseek-v4-pro",
+            }
+        )
+
+    config = service.update_automation.await_args.kwargs["changes"][
+        "execution_config"
+    ]
+    assert config == {
+        "provider": "deepseek",
+        "model": "deepseek-v4-pro",
+        "options": {"temperature": 0.2},
+    }
 
 
 @pytest.mark.asyncio

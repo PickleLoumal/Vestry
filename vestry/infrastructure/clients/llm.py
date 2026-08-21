@@ -22,15 +22,15 @@ from vestry.infrastructure.ai_usage import record_ai_usage
 from vestry.infrastructure.clients.deepseek_responses import DeepSeekResponsesClient
 from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
-from vestry.infrastructure.clients.responses_types import (
-    ResponseCompleted,
-    ResponseTextDelta,
-    ResponseToolCall,
-)
-from vestry.infrastructure.clients.xai_responses import (
-    XAIResponsesClient,
+from vestry.infrastructure.clients.response_turn_adapter import (
+    extract_response_delta_text,
     extract_response_text,
 )
+from vestry.infrastructure.clients.responses_types import (
+    ResponseCompleted,
+    ResponseToolCall,
+)
+from vestry.infrastructure.clients.xai_responses import XAIResponsesClient
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
 
@@ -280,10 +280,11 @@ class AsyncLLMClient:
                 )
                 token_count = 0
                 async for item in stream:
-                    if not isinstance(item, ResponseTextDelta):
+                    text = extract_response_delta_text(item)
+                    if text is None:
                         continue
                     token_count += 1
-                    yield item.text
+                    yield text
 
                 logger.debug(
                     "llm_chat_stream_complete",
@@ -373,9 +374,10 @@ class AsyncLLMClient:
                 text_delta_count = 0
                 tool_delta_count = 0
                 async for item in stream:
-                    if isinstance(item, ResponseTextDelta):
+                    text = extract_response_delta_text(item)
+                    if text is not None:
                         text_delta_count += 1
-                        yield TextDelta(text=item.text)
+                        yield TextDelta(text=text)
                         continue
 
                     if isinstance(item, ResponseToolCall):

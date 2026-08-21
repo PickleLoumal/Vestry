@@ -209,6 +209,7 @@ class ToolSchedulerV2:
         *,
         session_id: str | None,
         event_sink: SchedulerEventSink | None = None,
+        max_concurrency: int | None = None,
     ) -> ScheduledTurnResult:
         cv_token = set_active_tool_runtime_state(self._tool_runtime_state)
         try:
@@ -216,6 +217,11 @@ class ToolSchedulerV2:
                 calls,
                 session_id=session_id,
                 event_sink=event_sink,
+                max_concurrency=(
+                    self._max_concurrency
+                    if max_concurrency is None
+                    else min(self._max_concurrency, max(1, max_concurrency))
+                ),
             )
         finally:
             reset_active_tool_runtime_state(cv_token)
@@ -226,6 +232,7 @@ class ToolSchedulerV2:
         *,
         session_id: str | None,
         event_sink: SchedulerEventSink | None,
+        max_concurrency: int,
     ) -> ScheduledTurnResult:
         pending_output_map: dict[str, dict[str, Any]] = {}
         pending_permission_requests: list[dict[str, Any]] = []
@@ -436,6 +443,7 @@ class ToolSchedulerV2:
                 current_turn_chars=turn_result_chars,
                 has_permission_interrupt=has_upcoming_ask,
                 event_sink=event_sink,
+                max_concurrency=max_concurrency,
             )
             ordered_events.extend(group_events)
             pending_output_map.update(group_outputs)
@@ -462,6 +470,7 @@ class ToolSchedulerV2:
         current_turn_chars: int,
         has_permission_interrupt: bool,
         event_sink: SchedulerEventSink | None,
+        max_concurrency: int,
     ) -> tuple[list[SchedulerEvent], dict[str, dict[str, Any]], int]:
         ordered_events: list[SchedulerEvent] = []
         output_map: dict[str, dict[str, Any]] = {}
@@ -496,6 +505,7 @@ class ToolSchedulerV2:
                 ordered_events=ordered_events,
                 session_id=session_id,
                 event_sink=event_sink,
+                max_concurrency=max_concurrency,
             ):
                 raw_results_by_call_id[raw_result.call.call_id] = raw_result
 
@@ -697,8 +707,9 @@ class ToolSchedulerV2:
         ordered_events: list[SchedulerEvent],
         session_id: str | None,
         event_sink: SchedulerEventSink | None,
+        max_concurrency: int,
     ) -> AsyncIterator[_RawToolExecution]:
-        semaphore = asyncio.Semaphore(self._max_concurrency)
+        semaphore = asyncio.Semaphore(max_concurrency)
 
         async def _run(call: BufferedToolCall) -> _RawToolExecution:
             async with semaphore:

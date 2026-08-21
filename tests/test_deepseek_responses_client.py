@@ -20,6 +20,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseToolCall,
+    ResponseWebSearchActivity,
 )
 from vestry.infrastructure.credit_costs import ProviderUsageAttempt
 from vestry.runtime.provider_credentials import provider_credentials_scope
@@ -103,15 +104,16 @@ def test_deepseek_reasoning_effort_matches_native_responses_contract() -> None:
         return {"provider_options": {"thinking": True, "reasoning_effort": effort}}
 
     assert deepseek_module._reasoning_effort(options("low")) == "low"
-    assert deepseek_module._reasoning_effort(options("medium")) == "high"
-    assert deepseek_module._reasoning_effort(options("xhigh")) == "high"
+    assert deepseek_module._reasoning_effort(options("high")) == "high"
     assert deepseek_module._reasoning_effort(options("max")) == "max"
-    assert deepseek_module._reasoning_effort(options("none")) == "low"
     assert deepseek_module._reasoning_effort(None) == "high"
-    assert (
-        deepseek_module._reasoning_effort({"provider_options": {"thinking": False}})
-        == "low"
-    )
+    for legacy_effort in ("none", "medium", "xhigh"):
+        with pytest.raises(ValueError, match="low, high, max"):
+            deepseek_module._reasoning_effort(options(legacy_effort))
+    with pytest.raises(ValueError, match="low, high, or max"):
+        deepseek_module._reasoning_effort(
+            {"provider_options": {"thinking": False}}
+        )
 
 
 @pytest.mark.asyncio
@@ -169,7 +171,7 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
                         "id": "msg_1",
                         "type": "message",
                         "role": "assistant",
-                        "phase": "final_answer",
+                        "phase": "commentary",
                     },
                 },
                 {
@@ -230,6 +232,7 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
         ],
         stream=True,
         tool_choice="required",
+        parallel_tool_calls=False,
         temperature=0.8,
         metadata={"user_id": "user@example.com"},
         extra_body={"provider_options": {"thinking": True, "reasoning_effort": "max"}},
@@ -240,10 +243,8 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
     assert path == "/responses"
     assert body["reasoning"] == {"effort": "max"}
     assert body["tools"][0]["name"] == "automation_finalize"
-    assert body["tools"][1:] == [
-        {"type": "web_search"},
-        {"type": "custom", "name": "apply_patch", "format": "diff"},
-    ]
+    assert body["tools"][1:] == [{"type": "web_search"}]
+    assert all(tool.get("type") != "custom" for tool in body["tools"])
     assert body["tool_choice"] == "required"
     assert body["user"].startswith("vestry_")
     assert "user@example.com" not in body["user"]
@@ -251,6 +252,7 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
     assert "thinking" not in body
     assert "temperature" not in body
     assert "stream_options" not in body
+    assert "parallel_tool_calls" not in body
     assert any(
         isinstance(event, ResponseReasoningDelta)
         and event.text == "Inspect the ledger."
@@ -309,6 +311,380 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
         "instructions": None,
     }
     assert provider_usage_spy["recorded"][0]["strict_credit_receipt"] is True
+    await client.close()
+
+
+@pytest.mark.parametrize(
+    ("stream_event", "terminal_output"),
+    [
+        (
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "ctc_added",
+                    "type": "custom_tool_call",
+                    "call_id": "call_added",
+                    "name": "apply_patch",
+                    "input": "*** Begin Patch",
+                },
+            },
+            [],
+        ),
+        (
+            {
+                "type": "response.custom_tool_call_input.delta",
+                "item_id": "ctc_delta",
+                "delta": "*** Begin Patch",
+            },
+            [],
+        ),
+        (
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {
+                    "id": "ctc_done",
+                    "type": "custom_tool_call",
+                    "call_id": "call_done",
+                    "name": "apply_patch",
+                    "input": "*** Begin Patch",
+                },
+            },
+            [],
+        ),
+        (
+            None,
+            [
+                {
+                    "id": "ctc_terminal",
+                    "type": "custom_tool_call",
+                    "call_id": "call_terminal",
+                    "name": "apply_patch",
+                    "input": "*** Begin Patch",
+                }
+            ],
+        ),
+    ],
+    ids=("item-added", "input-delta", "item-done", "terminal-snapshot"),
+)
+@pytest.mark.asyncio
+async def test_unsolicited_custom_tool_stream_fails_closed(
+    stream_event: dict[str, Any] | None,
+    terminal_output: list[dict[str, Any]],
+) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_custom",
+            "status": "completed",
+            "output": terminal_output,
+            "usage": _usage(),
+        }
+        events = [stream_event] if stream_event is not None else []
+        events.append({"type": "response.completed", "response": response})
+        return httpx.Response(200, content=_sse(*events))
+
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input="Do not call an undeclared custom tool.",
+        stream=True,
+    )
+    emitted: list[object] = []
+    with pytest.raises(RuntimeError, match="undeclared custom tool") as captured:
+        async for event in stream:
+            emitted.append(event)
+
+    assert captured.value.retryable is False
+    assert not any(isinstance(event, ResponseToolCall) for event in emitted)
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_unsolicited_custom_tool_non_stream_response_fails_closed(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_custom",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "ctc_non_stream",
+                        "type": "custom_tool_call",
+                        "call_id": "call_non_stream",
+                        "name": "apply_patch",
+                        "input": "*** Begin Patch",
+                    }
+                ],
+                "usage": _usage(),
+            },
+        )
+
+    client = _client(handler)
+    with pytest.raises(RuntimeError, match="undeclared custom tool") as captured:
+        await client.create(model="deepseek-v4-pro", input="Inspect.")
+
+    assert captured.value.retryable is False
+    assert len(provider_usage_spy["recorded"]) == 1
+    assert provider_usage_spy["uncertain"] == []
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choice(
+) -> None:
+    requests: list[dict[str, Any]] = []
+    answer = "Final answer streamed by DeepSeek."
+    output = [
+        {
+            "id": "msg_final",
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": answer}],
+        }
+    ]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads((await request.aread()).decode()))
+        response = {
+            "id": "resp_final",
+            "status": "completed",
+            "output": output,
+            "usage": _usage(),
+        }
+        return httpx.Response(
+            200,
+            content=_sse(
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {"id": "msg_final", "type": "message", "role": "assistant"},
+                },
+                {
+                    "type": "response.output_text.delta",
+                    "item_id": "msg_final",
+                    "delta": answer,
+                },
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 0,
+                    "item": output[0],
+                },
+                {"type": "response.completed", "response": response},
+            ),
+        )
+
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input=[{"role": "user", "content": "Give the final answer without tools."}],
+        tools=None,
+        stream=True,
+    )
+    events = [event async for event in stream]
+
+    assert "tool_choice" not in requests[0]
+    assert [
+        event
+        for event in events
+        if isinstance(
+            event,
+            (
+                ResponseAssistantMessageStart,
+                ResponseAssistantMessageDelta,
+                ResponseAssistantMessageDone,
+            ),
+        )
+    ] == [
+        ResponseAssistantMessageStart(
+            item_id="msg_final",
+            phase=None,
+            output_index=0,
+        ),
+        ResponseAssistantMessageDelta(
+            item_id="msg_final",
+            phase=None,
+            text=answer,
+            output_index=0,
+        ),
+        ResponseAssistantMessageDone(
+            item_id="msg_final",
+            phase=None,
+            text=answer,
+            output_index=0,
+        ),
+    ]
+    completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    assert completed.finish_reason is None
+    assert completed.continuation_state is not None
+    assert completed.continuation_state["input"][-1] == output[0]
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
+    search_item = {
+        "id": "ws_1",
+        "type": "web_search_call",
+        "status": "completed",
+        "action": {
+            "type": "search",
+            "query": "Hong Kong market outlook",
+            "sources": [
+                {
+                    "url": "https://example.com/outlook",
+                    "title": "Market outlook",
+                }
+            ],
+        },
+    }
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_search",
+            "status": "completed",
+            "output": [search_item],
+            "usage": _usage(),
+        }
+        return httpx.Response(
+            200,
+            content=_sse(
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {
+                        "id": "ws_1",
+                        "type": "web_search_call",
+                        "status": "in_progress",
+                    },
+                },
+                {
+                    "type": "response.web_search_call.searching",
+                    "item_id": "ws_1",
+                    "output_index": 0,
+                    "action": search_item["action"],
+                },
+                {
+                    "type": "response.web_search_call.completed",
+                    "item_id": "ws_1",
+                    "output_index": 0,
+                    "item": search_item,
+                },
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 0,
+                    "item": search_item,
+                },
+                {"type": "response.completed", "response": response},
+            ),
+        )
+
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input=[{"role": "user", "content": "Search the market."}],
+        tools=[{"type": "web_search"}],
+        stream=True,
+    )
+    search_events = [
+        event
+        async for event in stream
+        if isinstance(event, ResponseWebSearchActivity)
+    ]
+
+    assert [event.status for event in search_events] == ["started", "completed"]
+    assert {event.item_id for event in search_events} == {"ws_1"}
+    assert search_events[-1].action is not None
+    assert search_events[-1].action.query == "Hong Kong market outlook"
+    assert [source.url for source in search_events[-1].sources] == [
+        "https://example.com/outlook"
+    ]
+    await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("emit_output_item_done", "item_status", "expected_error"),
+    [
+        (True, "incomplete", "provider_search_incomplete"),
+        (False, "incomplete", "provider_search_incomplete"),
+        (False, "in_progress", "Web search did not complete."),
+    ],
+    ids=("output-item-done", "terminal-snapshot", "nonterminal-snapshot"),
+)
+async def test_native_web_search_incomplete_is_a_failed_activity(
+    emit_output_item_done: bool,
+    item_status: str,
+    expected_error: str,
+) -> None:
+    search_item = {
+        "id": "ws_incomplete",
+        "type": "web_search_call",
+        "status": item_status,
+        "action": {"type": "search", "query": "market outlook"},
+    }
+    if item_status == "incomplete":
+        search_item["incomplete_details"] = {
+            "reason": "provider_search_incomplete"
+        }
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_incomplete",
+            "status": "incomplete",
+            "output": [search_item],
+            "incomplete_details": {"reason": "max_output_tokens"},
+            "usage": _usage(),
+        }
+        events = [
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "ws_incomplete",
+                    "type": "web_search_call",
+                    "status": "in_progress",
+                },
+            }
+        ]
+        if emit_output_item_done:
+            events.append(
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 0,
+                    "item": search_item,
+                }
+            )
+        events.append({"type": "response.incomplete", "response": response})
+        return httpx.Response(200, content=_sse(*events))
+
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input=[{"role": "user", "content": "Search the market."}],
+        tools=[{"type": "web_search"}],
+        stream=True,
+    )
+    events = [event async for event in stream]
+    search_events = [
+        event for event in events if isinstance(event, ResponseWebSearchActivity)
+    ]
+
+    assert [event.status for event in search_events] == ["started", "failed"]
+    assert search_events[-1].item_id == "ws_incomplete"
+    assert search_events[-1].error == expected_error
+    completed = next(
+        event for event in events if isinstance(event, ResponseCompleted)
+    )
+    assert (completed.terminal_status, completed.finish_reason) == (
+        "incomplete",
+        "length",
+    )
+    assert completed.continuation_state is not None
+    assert completed.continuation_state["input"][-1] == search_item
     await client.close()
 
 
@@ -429,46 +805,37 @@ async def test_stateless_followup_replays_exact_input_and_provider_output() -> N
     await resumed_client.close()
 
 
-def test_legacy_chat_checkpoint_migrates_at_read_time() -> None:
-    items, instructions = deepseek_module._load_continuation_state(
-        {
-            "schema_version": 2,
-            "provider": "deepseek",
-            "messages": [
-                {"role": "user", "content": "Inspect."},
-                {
-                    "role": "assistant",
-                    "content": "Checking.",
-                    "reasoning_content": "Need a tool.",
-                    "tool_calls": [
-                        {
-                            "id": "call_1",
-                            "type": "function",
-                            "function": {
-                                "name": "lookup",
-                                "arguments": '{"x":1}',
-                            },
-                        }
-                    ],
-                },
-                {"role": "tool", "tool_call_id": "call_1", "content": "ok"},
-            ],
-        }
-    )
+def test_legacy_chat_checkpoint_is_rejected_after_native_responses_cutover() -> None:
+    with pytest.raises(
+        ValueError,
+        match="Unsupported DeepSeek continuation schema version",
+    ):
+        deepseek_module._load_continuation_state(
+            {
+                "schema_version": 2,
+                "provider": "deepseek",
+                "messages": [{"role": "user", "content": "Inspect."}],
+            }
+        )
 
-    assert instructions is None
-    assert items == [
-        {"role": "user", "content": "Inspect."},
-        {"type": "reasoning", "content": "Need a tool."},
-        {"role": "assistant", "content": "Checking."},
-        {
-            "type": "function_call",
-            "call_id": "call_1",
-            "name": "lookup",
-            "arguments": '{"x":1}',
-        },
-        {"type": "function_call_output", "call_id": "call_1", "output": "ok"},
-    ]
+
+@pytest.mark.asyncio
+async def test_previous_response_id_requires_explicit_continuation_state() -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("A stateless continuation without its durable state must not send")
+
+    client = _client(handler)
+    with pytest.raises(
+        RuntimeError,
+        match="DeepSeek continuation state is required for the prior response",
+    ):
+        await client.create(
+            model="deepseek-v4-flash",
+            input=[{"role": "user", "content": "Continue."}],
+            stream=True,
+            previous_response_id="resp_missing_state",
+        )
+    await client.close()
 
 
 @pytest.mark.asyncio
@@ -557,6 +924,7 @@ async def test_incomplete_stream_maps_max_output_tokens_to_length() -> None:
     stream = await client.create(model="deepseek-v4-pro", input="Analyze.", stream=True)
     events = [event async for event in stream]
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    assert completed.terminal_status == "incomplete"
     assert completed.finish_reason == "length"
     await client.close()
 
@@ -683,6 +1051,52 @@ async def test_stream_failed_terminal_records_usage_then_raises(
     with pytest.raises(RuntimeError, match="invalid input"):
         _ = [event async for event in stream]
 
+    assert len(provider_usage_spy["recorded"]) == 1
+    assert provider_usage_spy["uncertain"] == []
+    await client.close()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.asyncio
+async def test_semantic_failed_terminal_is_never_retried(
+    stream: bool,
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    request_count = 0
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        response = {
+            "id": "resp_semantic_failure",
+            "status": "failed",
+            "output": [],
+            "error": {
+                "code": "insufficient_system_resource",
+                "message": "generation terminated",
+            },
+            "usage": _usage(),
+        }
+        if stream:
+            return httpx.Response(
+                200,
+                content=_sse({"type": "response.failed", "response": response}),
+            )
+        return httpx.Response(200, json=response)
+
+    client = _client(handler)
+    with pytest.raises(RuntimeError, match="generation terminated") as captured:
+        result = await client.create(
+            model="deepseek-v4-pro",
+            input="Fail once.",
+            stream=stream,
+        )
+        if stream:
+            _ = [event async for event in result]
+
+    assert getattr(captured.value, "retryable", None) is False
+    assert getattr(captured.value, "max_attempts", None) == 1
+    assert request_count == 1
     assert len(provider_usage_spy["recorded"]) == 1
     assert provider_usage_spy["uncertain"] == []
     await client.close()

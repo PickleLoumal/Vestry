@@ -19,18 +19,9 @@ _GLM_REASONING_EFFORT_ALIASES = {
     "xhigh": "max",
     "max": "max",
 }
-# DeepSeek V4's stable API exposes low/high/max. The provider accepts the
-# compatibility spellings medium/xhigh as high.
+# DeepSeek V4's native Responses catalog exposes exactly low/high/max.
 _DEEPSEEK_REASONING_EFFORTS = ("low", "high", "max")
 _DEEPSEEK_REASONING_EFFORT_SET = frozenset(_DEEPSEEK_REASONING_EFFORTS)
-_DEEPSEEK_REASONING_EFFORT_ALIASES = {
-    "none": "low",
-    "low": "low",
-    "medium": "high",
-    "high": "high",
-    "xhigh": "high",
-    "max": "max",
-}
 
 
 @dataclass(frozen=True, slots=True)
@@ -198,11 +189,6 @@ _LEGACY_CHAT_MODEL_MODE_IDS = {
         f"glm-5.2-effort-{alias}": f"glm-5.2-effort-{effective}"
         for alias, effective in _GLM_REASONING_EFFORT_ALIASES.items()
     },
-    **{
-        f"{model}-effort-{alias}": f"{model}-effort-{effective}"
-        for model in ("deepseek-v4-flash", "deepseek-v4-pro")
-        for alias, effective in _DEEPSEEK_REASONING_EFFORT_ALIASES.items()
-    },
 }
 
 
@@ -219,22 +205,49 @@ def resolve_chat_model_mode(mode_id: str | None) -> ChatModelMode:
     return resolve_chat_model_mode(DEFAULT_CHAT_MODEL_MODE_ID)
 
 
+def resolve_chat_model_mode_strict(mode_id: object) -> ChatModelMode:
+    """Resolve only a canonical persisted mode; never fall back across providers."""
+
+    if not isinstance(mode_id, str) or not (normalized := mode_id.strip()):
+        raise ValueError("Automation model mode is missing")
+    for mode in CHAT_MODEL_MODES:
+        if mode.id == normalized:
+            return mode
+    raise ValueError(f"Unknown canonical Automation model mode: {normalized}")
+
+
 def resolve_chat_turn_model(
     model: str | None,
     effort: str | None,
+    *,
+    provider: ProviderName | str | None = None,
 ) -> ChatModelMode:
     """Resolve Codex ``turn/start`` model + effort without profile-id overloading."""
 
     default = resolve_chat_model_mode(DEFAULT_CHAT_MODEL_MODE_ID)
     requested_model = (model or default.provider_model).strip()
-    requested_effort = (effort or default.reasoning_effort or "none").strip().lower()
-    candidates = tuple(
-        mode for mode in CHAT_MODEL_MODES if mode.provider_model == requested_model
+    explicit_effort = effort.strip().lower() if isinstance(effort, str) else ""
+    requested_effort = (
+        (explicit_effort or default.reasoning_effort or "none").strip().lower()
     )
-    if candidates and candidates[0].provider is ProviderName.DEEPSEEK:
-        requested_effort = _DEEPSEEK_REASONING_EFFORT_ALIASES.get(
-            requested_effort,
-            requested_effort,
+    requested_provider = (
+        provider
+        if isinstance(provider, ProviderName)
+        else ProviderName(provider.strip())
+        if isinstance(provider, str) and provider.strip()
+        else None
+    )
+    candidates = tuple(
+        mode
+        for mode in CHAT_MODEL_MODES
+        if mode.provider_model == requested_model
+        and (requested_provider is None or mode.provider is requested_provider)
+    )
+    if not explicit_effort and len(candidates) == 1:
+        return candidates[0]
+    if candidates and candidates[0].provider is ProviderName.GLM:
+        requested_effort = (
+            _normalize_glm_reasoning_effort(requested_effort) or requested_effort
         )
     for mode in candidates:
         effective_effort = mode.reasoning_effort or (
@@ -261,6 +274,10 @@ def provider_options_for_chat_model_mode(
     GLM-5.1 never includes ``reasoning_effort`` (unsupported by the API).
     """
     mode = resolve_chat_model_mode(mode_id)
+    return _provider_options_for_mode(mode)
+
+
+def _provider_options_for_mode(mode: ChatModelMode) -> dict[str, Any] | None:
     if mode.provider not in {
         ProviderName.GLM,
         ProviderName.DEEPSEEK,
@@ -304,36 +321,162 @@ def _normalize_glm_reasoning_effort(value: object) -> str | None:
     return _GLM_REASONING_EFFORT_ALIASES.get(value.strip().lower())
 
 
+def _resolve_automation_model_mode(
+    *,
+    provider: object,
+    model: object,
+    options: Mapping[str, Any] | None,
+    require_mode: bool,
+) -> ChatModelMode:
+    raw_options = dict(options) if isinstance(options, Mapping) else {}
+    if "mode" in raw_options:
+        profile = resolve_chat_model_mode_strict(raw_options.get("mode"))
+        if isinstance(provider, str) and provider.strip():
+            try:
+                requested_provider = ProviderName(provider.strip())
+            except ValueError as exc:
+                raise ValueError(
+                    f"Unknown Automation provider: {provider.strip()}"
+                ) from exc
+            if profile.provider is not requested_provider:
+                raise ValueError(
+                    "Automation provider conflicts with canonical mode: "
+                    f"{requested_provider.value}/{profile.id}"
+                )
+        elif isinstance(provider, ProviderName) and profile.provider is not provider:
+            raise ValueError(
+                "Automation provider conflicts with canonical mode: "
+                f"{provider.value}/{profile.id}"
+            )
+        if (
+            isinstance(model, str)
+            and model.strip()
+            and profile.provider_model != model.strip()
+        ):
+            raise ValueError(
+                "Automation model conflicts with canonical mode: "
+                f"{model.strip()}/{profile.id}"
+            )
+        return profile
+    if require_mode:
+        raise ValueError("Automation config is missing canonical options.mode")
+
+    has_provider = isinstance(provider, ProviderName) or (
+        isinstance(provider, str) and bool(provider.strip())
+    )
+    has_model = isinstance(model, str) and bool(model.strip())
+    if has_provider != has_model:
+        if has_model:
+            requested_model = model.strip() if isinstance(model, str) else ""
+            providers = {
+                candidate.provider
+                for candidate in CHAT_MODEL_MODES
+                if candidate.provider_model == requested_model
+            }
+            if len(providers) != 1:
+                raise ValueError(
+                    "Automation model does not identify one provider: "
+                    f"{requested_model}"
+                )
+            provider = next(iter(providers))
+        else:
+            try:
+                requested_provider = (
+                    provider
+                    if isinstance(provider, ProviderName)
+                    else ProviderName(provider.strip())
+                    if isinstance(provider, str)
+                    else None
+                )
+            except ValueError as exc:
+                raise ValueError(f"Unknown Automation provider: {provider}") from exc
+            models = {
+                candidate.provider_model
+                for candidate in CHAT_MODEL_MODES
+                if candidate.provider is requested_provider
+            }
+            if len(models) != 1:
+                provider_label = (
+                    requested_provider.value
+                    if isinstance(requested_provider, ProviderName)
+                    else str(provider)
+                )
+                raise ValueError(
+                    f"Automation provider does not identify one model: {provider_label}"
+                )
+            model = next(iter(models))
+
+    raw_effort = raw_options.get("reasoning_effort")
+    effort = raw_effort if isinstance(raw_effort, str) else None
+    if effort is None and raw_options.get("thinking") is False:
+        effort = "none"
+    elif effort is None and raw_options.get("thinking") is True:
+        effort = "high"
+    return resolve_chat_turn_model(
+        model if isinstance(model, str) else None,
+        effort,
+        provider=provider if isinstance(provider, (ProviderName, str)) else None,
+    )
+
+
+def normalize_automation_model_config(
+    config: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Persist one canonical provider/model/mode selection for an Automation."""
+
+    normalized = dict(config)
+    if (
+        "provider" in normalized
+        and normalized["provider"] is not None
+        and not isinstance(normalized["provider"], (ProviderName, str))
+    ):
+        raise ValueError("Automation provider must be a string")
+    if (
+        "model" in normalized
+        and normalized["model"] is not None
+        and not isinstance(normalized["model"], str)
+    ):
+        raise ValueError("Automation model must be a string")
+    raw_options = normalized.get("options")
+    if "options" in normalized and not isinstance(raw_options, Mapping):
+        raise ValueError("Automation options must be an object")
+    options = dict(raw_options) if isinstance(raw_options, Mapping) else {}
+    profile = _resolve_automation_model_mode(
+        provider=normalized.get("provider"),
+        model=normalized.get("model"),
+        options=options,
+        require_mode=False,
+    )
+    options.pop("thinking", None)
+    options.pop("reasoning_effort", None)
+    options["mode"] = profile.id
+    normalized["provider"] = profile.provider.value
+    normalized["model"] = profile.provider_model
+    normalized["options"] = options
+    return normalized
+
+
 def expand_automation_provider_options(
     options: Mapping[str, Any] | None,
+    *,
+    provider: ProviderName | str | None = None,
+    model: str | None = None,
 ) -> dict[str, Any]:
     """Resolve one authoritative automation mode into provider options.
 
-    Stored configurations without ``mode`` retain the legacy explicit-option
-    fallback. Once a mode exists, stale duplicated thinking fields cannot
-    override the selected profile.
+    Dispatch accepts only the canonical mode persisted by the write boundary.
     """
     expanded = dict(options) if isinstance(options, Mapping) else {}
-    mode_id = expanded.get("mode")
-    if isinstance(mode_id, str):
-        profile = resolve_chat_model_mode(mode_id)
-        expanded["mode"] = profile.id
-        expanded.pop("thinking", None)
-        expanded.pop("reasoning_effort", None)
-        derived = provider_options_for_chat_model_mode(profile.id)
-        if derived:
-            expanded.update(derived)
-        return expanded
-
-    if "thinking" in expanded:
-        if expanded.get("thinking") is False:
-            expanded.pop("reasoning_effort", None)
-            return expanded
-        effort = _normalize_glm_reasoning_effort(expanded.get("reasoning_effort"))
-        if effort == "none":
-            expanded["thinking"] = False
-            expanded.pop("reasoning_effort", None)
-        elif effort is not None:
-            expanded["reasoning_effort"] = effort
-        return expanded
+    profile = _resolve_automation_model_mode(
+        provider=provider,
+        model=model,
+        options=expanded,
+        require_mode=True,
+    )
+    expanded["mode"] = profile.id
+    expanded.pop("thinking", None)
+    expanded.pop("reasoning_effort", None)
+    derived = _provider_options_for_mode(profile)
+    if derived:
+        expanded.update(derived)
     return expanded

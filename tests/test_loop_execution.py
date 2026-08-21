@@ -51,6 +51,16 @@ class _Client:
         raise AssertionError(f"unexpected provider call: {kwargs}")
 
 
+def _final_identity() -> dict[str, object]:
+    return {
+        "response_id": None,
+        "item_id": "test-final-answer",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+
+
 def _empty_tool_snapshot(*, automation_id: str | None = None):
     return compile_tool_execution_snapshot(
         ToolRegistry(tool_defs=()),
@@ -70,6 +80,7 @@ def _execution_context(
     provider_model: str = "glm-test",
     provider_options: dict[str, Any] | None = None,
     extra_metadata: dict[str, Any] | None = None,
+    requires_tool_free_finalization_for_unphased_text: bool = False,
 ) -> TurnExecutionContext:
     metadata: dict[str, Any] = {
         "actor": "user-1",
@@ -99,6 +110,9 @@ def _execution_context(
                 supports_reasoning_encryption=False,
                 supports_non_streaming=True,
                 supports_tool_resumption=True,
+                requires_tool_free_finalization_for_unphased_text=(
+                    requires_tool_free_finalization_for_unphased_text
+                ),
             ),
         ),
         emitter=RunEventEmitter(run_id=request.run_id, start_sequence=7),
@@ -220,7 +234,11 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
         async def run(self, **kwargs: Any):
             captured["run"] = kwargs
             yield RuntimeTextDelta(text="你好!")
-            yield RuntimeCompleted(response_id="response-1", usage={})
+            yield RuntimeCompleted(
+                response_id="response-1",
+                usage={},
+                final_response_identity=_final_identity(),
+            )
 
     async def _unexpected_dependency() -> Any:
         raise AssertionError("direct route loaded a dynamic dependency")
@@ -251,15 +269,26 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
         active_goal_provider=_unexpected_dependency,
         memory_service=object(),  # type: ignore[arg-type]
     )
-    context = _execution_context(route=TurnRoute.DIRECT)
+    context = _execution_context(
+        route=TurnRoute.DIRECT,
+        provider=ProviderName.DEEPSEEK,
+        provider_model="deepseek-test",
+        requires_tool_free_finalization_for_unphased_text=True,
+    )
 
     outcome = await executor(context)
 
     assert outcome.draft_markdown == "你好!"
     assert captured["constructor"]["tool_registry"].provider_tools() == []
+    assert (
+        captured["constructor"][
+            "requires_tool_free_finalization_for_unphased_text"
+        ]
+        is True
+    )
     assert "custom_tool_handlers" not in captured["constructor"]
     assert "tools" not in captured["run"]
-    assert captured["run"]["opening_route"] == "direct"
+    assert "opening_route" not in captured["run"]
     assert captured["run"]["input"] == [
         {"role": "system", "content": execution._DIRECT_SYSTEM_PROMPT},
         {"role": "user", "content": "你好"},
@@ -328,7 +357,11 @@ async def test_deepseek_thinking_uses_provider_specific_output_budget(
         async def run(self, **kwargs: Any):
             captured["run"] = kwargs
             yield RuntimeTextDelta(text="完成")
-            yield RuntimeCompleted(response_id="response-1", usage={})
+            yield RuntimeCompleted(
+                response_id="response-1",
+                usage={},
+                final_response_identity=_final_identity(),
+            )
 
     monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
     executor = execution.AgentTurnExecutor(
@@ -409,7 +442,11 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         async def run(self, **kwargs: Any):
             captured["run"] = kwargs
             yield RuntimeTextDelta(text="HKD 7,500")
-            yield RuntimeCompleted(response_id="response-1", usage={})
+            yield RuntimeCompleted(
+                response_id="response-1",
+                usage={},
+                final_response_identity=_final_identity(),
+            )
 
     async def _system_prompt(*_: Any, **kwargs: Any) -> str:
         captured["prompt_tool_names"] = {
@@ -514,6 +551,7 @@ async def test_answer_verifier_returns_outcome_without_emitting_events() -> None
     agent = AgentOutcome(
         draft_markdown="你好!",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
     guardian = SimpleNamespace(
@@ -566,6 +604,7 @@ async def test_answer_verifier_withholds_invalid_value_markers_claim_locally(
     agent = AgentOutcome(
         draft_markdown=draft,
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 
@@ -597,6 +636,7 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
             "Observed count: 3 [value:e_00000000000000000000]."
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 

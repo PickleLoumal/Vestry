@@ -7,6 +7,10 @@ import pytest
 from vestry.application.services.automation_instruction_improvement import (
     AutomationInstructionImprover,
 )
+from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseCompleted,
+)
 from vestry.runtime.providers.base import ProviderRegistry
 
 
@@ -55,3 +59,49 @@ async def test_improver_uses_selected_model_context_and_returns_instruction_only
     assert request["model"] == "grok-4.3-latest"
     assert "Read current-user ledger data." in request["input"][1]["content"]
     assert request["stream"] is False
+
+
+@pytest.mark.asyncio
+async def test_improver_consumes_canonical_streaming_assistant_deltas() -> None:
+    class _StreamingInstructionClient(_InstructionClient):
+        async def create(self, **kwargs: Any) -> Any:
+            self.requests.append(kwargs)
+
+            async def events() -> Any:
+                yield ResponseAssistantMessageDelta(
+                    item_id="gemini-message-1",
+                    phase=None,
+                    text="Review weekly cash flow and ",
+                    output_index=0,
+                )
+                yield ResponseAssistantMessageDelta(
+                    item_id="gemini-message-1",
+                    phase=None,
+                    text="flag material budget variances.",
+                    output_index=0,
+                )
+                yield ResponseCompleted(
+                    response_id="gemini-response-1",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 0,
+                    },
+                )
+
+            return events()
+
+    client = _StreamingInstructionClient("")
+    service = AutomationInstructionImprover(
+        provider_registry=ProviderRegistry(gemini_factory=lambda: client)
+    )
+
+    improved = await service.improve(
+        instruction="Review my spending.",
+        model_mode="gemini-thinking",
+    )
+
+    assert improved == (
+        "Review weekly cash flow and flag material budget variances."
+    )
+    assert client.requests[0]["stream"] is True

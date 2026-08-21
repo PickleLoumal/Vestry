@@ -34,6 +34,7 @@ from vestry.automation.triggers import (
     validate_trigger_expression,
 )
 from vestry.logging import get_logger
+from vestry.orchestrator.chat_model_modes import normalize_automation_model_config
 
 if TYPE_CHECKING:
     from vestry.application.services.session_read_state import SessionReadStateService
@@ -373,7 +374,7 @@ class AutomationService:
         *,
         catalog: AutomationCapabilityCatalog,
     ) -> dict[str, Any]:
-        config = dict(execution_config)
+        config = normalize_automation_model_config(execution_config)
         config["enabled_tool_names"] = catalog.normalize_enabled(
             config.get("enabled_tool_names", [])
         )
@@ -777,11 +778,21 @@ class AutomationService:
             user_id=user_id,
             automation_id=automation_id,
         )
+        try:
+            normalized_config = self._normalize_execution_config(
+                automation.execution_config,
+                catalog=self._capability_catalog_provider(),
+            )
+        except ValueError as exc:
+            raise AutomationConflictError(
+                "Automation model configuration is invalid; update it before resuming"
+            ) from exc
         now = self._clock().astimezone(timezone.utc)
         next_run_at = compute_next_schedule_match(automation.triggers, after=now)
         return await self._update_definition(
             replace(
                 automation,
+                execution_config=normalized_config,
                 status=AutomationStatus.ACTIVE,
                 next_run_at=next_run_at,
                 consecutive_failures=0,
@@ -808,6 +819,15 @@ class AutomationService:
             raise AutomationConflictError(
                 "completed one-time automations cannot run again"
             )
+        try:
+            normalized_config = self._normalize_execution_config(
+                automation.execution_config,
+                catalog=self._capability_catalog_provider(),
+            )
+        except ValueError as exc:
+            raise AutomationConflictError(
+                "Automation model configuration is invalid; update it before running"
+            ) from exc
         now = self._clock().astimezone(timezone.utc)
         run_id = self._id_factory()
         queued = await self._store.enqueue_run(
@@ -821,7 +841,7 @@ class AutomationService:
                 scheduled_for=None,
                 available_at=now,
                 instruction_snapshot=automation.instruction,
-                config_snapshot=dict(automation.execution_config),
+                config_snapshot=normalized_config,
                 grants_snapshot=tuple(dict(grant) for grant in automation.grants),
                 definition_version=automation.version,
                 created_at=now,

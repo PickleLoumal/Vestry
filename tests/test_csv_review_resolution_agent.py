@@ -124,7 +124,9 @@ async def test_frontier_exposes_only_flat_typed_tools() -> None:
         "propose_csv_disposition",
         "propose_csv_needs_user",
     }
-    for tool, tool_def in zip(registry.provider_tools(), registry.tool_defs, strict=True):
+    for tool, tool_def in zip(
+        registry.provider_tools(), registry.tool_defs, strict=True
+    ):
         _assert_provider_flat(tool["parameters"])
         assert tool_def.results.output_schema is not None
         _assert_provider_flat(tool_def.results.output_schema)
@@ -157,7 +159,9 @@ async def test_frontier_exposes_only_flat_typed_tools() -> None:
     }
 
     expense = next(
-        tool for tool in registry.provider_tools() if tool["name"] == "propose_csv_expense"
+        tool
+        for tool in registry.provider_tools()
+        if tool["name"] == "propose_csv_expense"
     )
     properties = expense["parameters"]["properties"]
     assert "transaction_type" not in properties
@@ -195,7 +199,9 @@ async def test_every_provider_adapter_has_one_flat_input_and_result_contract() -
         "propose_csv_recurring_review",
         "propose_csv_needs_user",
     }
-    for tool, tool_def in zip(registry.provider_tools(), registry.tool_defs, strict=True):
+    for tool, tool_def in zip(
+        registry.provider_tools(), registry.tool_defs, strict=True
+    ):
         _assert_provider_flat(tool["parameters"])
         _assert_provider_flat(tool_def.results.output_schema)
 
@@ -512,7 +518,12 @@ async def test_configured_runtime_uses_pinned_binding_and_direct_tool_mode(
     class Registry:
         def resolve(self, **kwargs: Any) -> Any:
             resolve_calls.append(kwargs)
-            return SimpleNamespace(client=object())
+            return SimpleNamespace(
+                client=object(),
+                capabilities=SimpleNamespace(
+                    requires_tool_free_finalization_for_unphased_text=True
+                ),
+            )
 
     class RecordingLoop:
         def __init__(self, **kwargs: Any) -> None:
@@ -553,6 +564,12 @@ async def test_configured_runtime_uses_pinned_binding_and_direct_tool_mode(
         {"provider": "deepseek", "provider_model": "deepseek-v4-flash"}
     ]
     assert captured_init["client"] is not None
+    assert (
+        captured_init[
+            "requires_tool_free_finalization_for_unphased_text"
+        ]
+        is True
+    )
     assert captured_run["model"] == "deepseek-v4-flash"
     assert captured_run["max_tool_calls"] == 51
     assert captured_run["tool_choice"] == "required"
@@ -569,7 +586,12 @@ async def test_configured_qwen_runtime_delegates_sampling_to_provider_adapter(
 
     class Registry:
         def resolve(self, **_kwargs: Any) -> Any:
-            return SimpleNamespace(client=object())
+            return SimpleNamespace(
+                client=object(),
+                capabilities=SimpleNamespace(
+                    requires_tool_free_finalization_for_unphased_text=False
+                ),
+            )
 
     class RecordingLoop:
         def __init__(self, **_kwargs: Any) -> None:

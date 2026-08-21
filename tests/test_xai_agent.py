@@ -207,15 +207,31 @@ class TestGeminiSearchClient:
         """Test that Gemini grounding sources map to Scout SearchResult rows."""
         from vestry.agents.scout.sources import GeminiSearchClient
         from vestry.infrastructure.clients.responses_types import (
+            ResponseAssistantMessageDelta,
             ResponseCompleted,
-            ResponseSource,
-            ResponseTextDelta,
+            ResponseWebSearchActivity,
+            ResponseWebSearchSource,
         )
 
         class FakeGeminiClient:
             async def create(self, **kwargs):
                 async def stream():
-                    yield ResponseTextDelta(text="Tokyo costs around HKD 900 daily.")
+                    yield ResponseAssistantMessageDelta(
+                        item_id="gemini-message-resp-1",
+                        phase=None,
+                        text="Tokyo costs around HKD 900 daily.",
+                        output_index=0,
+                    )
+                    yield ResponseWebSearchActivity(
+                        item_id="gemini_web_search_resp_1",
+                        status="completed",
+                        sources=(
+                            ResponseWebSearchSource(
+                                url="https://example.com/tokyo",
+                                title="Tokyo Travel Costs",
+                            ),
+                        ),
+                    )
                     yield ResponseCompleted(
                         response_id="resp_1",
                         usage={
@@ -223,13 +239,6 @@ class TestGeminiSearchClient:
                             "output_tokens": 12,
                             "reasoning_tokens": 0,
                         },
-                        sources=[
-                            ResponseSource(
-                                url="https://example.com/tokyo",
-                                title="Tokyo Travel Costs",
-                                source_type="web",
-                            )
-                        ],
                     )
 
                 return stream()
@@ -264,7 +273,6 @@ class TestGeminiSearchClient:
                             "output_tokens": 12,
                             "reasoning_tokens": 0,
                         },
-                        sources=[],
                     )
 
                 return stream()

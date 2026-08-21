@@ -144,12 +144,6 @@ const LEGACY_TO_CANONICAL: Record<string, string> = {
   'glm-5.2-effort-low': 'glm-5.2-effort-high',
   'glm-5.2-effort-medium': 'glm-5.2-effort-high',
   'glm-5.2-effort-xhigh': 'glm-5.2-effort-max',
-  'deepseek-v4-flash-effort-medium': 'deepseek-v4-flash-effort-high',
-  'deepseek-v4-flash-effort-xhigh': 'deepseek-v4-flash-effort-high',
-  'deepseek-v4-flash-effort-none': 'deepseek-v4-flash-effort-low',
-  'deepseek-v4-pro-effort-medium': 'deepseek-v4-pro-effort-high',
-  'deepseek-v4-pro-effort-xhigh': 'deepseek-v4-pro-effort-high',
-  'deepseek-v4-pro-effort-none': 'deepseek-v4-pro-effort-low',
 }
 
 function canonicalizeModelId(id: string): string {

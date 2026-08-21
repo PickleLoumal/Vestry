@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import pytest
 
 from vestry.automation.triggers import (
+    MAX_TRIGGER_WINDOW_SECONDS,
     InvalidTriggerError,
     compile_trigger_description,
     compute_next_schedule_match,
@@ -10,6 +11,49 @@ from vestry.automation.triggers import (
     trigger_history_requirements,
     validate_trigger_expression,
 )
+
+
+@pytest.mark.parametrize("window_seconds", [True, MAX_TRIGGER_WINDOW_SECONDS + 1])
+def test_aggregate_window_rejects_unsafe_integer_values(
+    window_seconds: object,
+) -> None:
+    expression = {
+        "version": 1,
+        "root": {
+            "kind": "event",
+            "event_type": "ledger.transaction.created",
+            "condition": {
+                "op": "aggregate",
+                "function": "count",
+                "window_seconds": window_seconds,
+                "operator": "gte",
+                "value": 1,
+            },
+        },
+    }
+
+    with pytest.raises(InvalidTriggerError, match="window_seconds must be between"):
+        validate_trigger_expression(expression)
+
+
+def test_event_coalesce_rejects_boolean_value() -> None:
+    expression = {
+        "version": 1,
+        "root": {
+            "kind": "event",
+            "event_type": "ledger.transaction.created",
+            "condition": {
+                "op": "compare",
+                "field": "description",
+                "operator": "ne",
+                "value": "",
+            },
+            "coalesce_seconds": False,
+        },
+    }
+
+    with pytest.raises(InvalidTriggerError, match="coalesce_seconds"):
+        validate_trigger_expression(expression)
 
 
 def test_nested_trigger_expression_requires_a_window_for_cross_trigger_and() -> None:

@@ -97,6 +97,8 @@ from vestry.runtime import (
     ToolPermissionRequestEvent,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
+    WebSearchActivityDetails,
+    WebSearchActivitySource,
     WorkActivityEvent,
     WorkUpdateEvent,
 )
@@ -146,13 +148,13 @@ from vestry.runtime.loop.model_loop import (
     RuntimeContextWindowUsage,
     RuntimeReasoningWindowCompleted,
     RuntimeReasoningWindowStarted,
-    RuntimeSource,
     RuntimeStreamError,
     RuntimeTextDelta,
     RuntimeToolEnd,
     RuntimeToolPermissionRequest,
     RuntimeToolPermissionResolved,
     RuntimeToolStart,
+    RuntimeWebSearchActivity,
     RuntimeWorkUpdate,
 )
 from vestry.runtime.loop.model_loop import (
@@ -539,6 +541,17 @@ def _derive_session_environment(
         label = m.get("label_snapshot")
         if not label:
             continue
+        if m.get("type") == "plugin":
+            skill_name = m.get("skill_name")
+            if skill_name:
+                mentions.append(
+                    {
+                        "mention_type": "plugin",
+                        "label": label,
+                        "skill_name": skill_name,
+                    }
+                )
+            continue
         mention: dict[str, str] = {"label": label}
         currency = m.get("currency_code")
         if currency:
@@ -826,6 +839,7 @@ class AgentTurnExecutor:
         phase_node = "agent"
         turn_context = TurnContextSnapshot.from_turn_request(context.request)
         compaction_activity_started_at: dict[str, float] = {}
+        web_search_activity_started_at: dict[str, float] = {}
 
         def publish_context_window_usage(
             active_context_tokens: int,
@@ -863,16 +877,19 @@ class AgentTurnExecutor:
                 "preparing_verification",
                 "starting_analysis",
                 "context_compaction",
+                "web_search",
             ],
             status: Literal["started", "completed", "failed"],
             *,
             duration_ms: int | None = None,
             metadata: Mapping[str, Any] | None = None,
             instance_id: str | None = None,
+            details: WebSearchActivityDetails | None = None,
         ) -> None:
-            item_id = turn_context.work_activity_item_id(activity_key)
-            if instance_id is not None:
-                item_id = f"{item_id}:{instance_id}"
+            item_id = turn_context.work_activity_item_id(
+                activity_key,
+                instance_key=instance_id,
+            )
             context.emitter.emit(
                 WorkActivityEvent,
                 node=phase_node,
@@ -881,6 +898,7 @@ class AgentTurnExecutor:
                 status=status,
                 duration_ms=duration_ms,
                 metadata=dict(metadata or {}),
+                details=details,
             )
 
         def publish_compaction_activity(
@@ -948,9 +966,6 @@ class AgentTurnExecutor:
         is_resume = isinstance(resume_payload, Mapping) and not restart_from_admission
 
         is_direct = context.route is TurnRoute.DIRECT and not is_resume
-        opening_route: Literal["agentic", "direct"] = (
-            "direct" if is_direct else "agentic"
-        )
         admitted_tool_names: tuple[str, ...] = ()
         session_transcript_store: CompactionTranscriptStore | None = None
         reporting_context: LedgerReportingContext | None = None
@@ -1320,6 +1335,10 @@ class AgentTurnExecutor:
                 if tool_registry.request.automation_id is not None
                 else None
             ),
+            requires_tool_free_finalization_for_unphased_text=(
+                context.provider.capabilities
+                .requires_tool_free_finalization_for_unphased_text
+            ),
         )
         publish_work_activity(
             "preparing_verification",
@@ -1410,6 +1429,9 @@ class AgentTurnExecutor:
                 system_prompt=system_prompt,
                 query=context.request.query,
                 transcript_store=transcript_store,
+                include_web_search_calls=(
+                    context.provider.capabilities.supports_web_search_call_replay
+                ),
             ).assemble()
             loop_input = context_snapshot.provider_input()
             if initial_evidence_catalog:
@@ -1424,7 +1446,6 @@ class AgentTurnExecutor:
             "temperature": self._temperature,
             "max_output_tokens": self._max_output_tokens,
             "parallel_tool_calls": self._parallel_tool_calls,
-            "opening_route": opening_route,
             "pending_input_source": context.pending_input_source,
         }
         if (
@@ -1654,6 +1675,49 @@ class AgentTurnExecutor:
                     )
                     continue
 
+                if isinstance(event, RuntimeWebSearchActivity):
+                    instance_id = (
+                        f"{event.provider_turn}:{event.provider_item_id}"
+                    )
+                    if event.status == "started":
+                        web_search_activity_started_at[instance_id] = (
+                            time.perf_counter()
+                        )
+                        duration_ms = None
+                    else:
+                        started_at = web_search_activity_started_at.pop(
+                            instance_id,
+                            None,
+                        )
+                        duration_ms = (
+                            max(0, int((time.perf_counter() - started_at) * 1000))
+                            if started_at is not None
+                            else None
+                        )
+                    action = event.action
+                    publish_work_activity(
+                        "web_search",
+                        event.status,
+                        duration_ms=duration_ms,
+                        instance_id=instance_id,
+                        details=WebSearchActivityDetails(
+                            action=action.kind if action is not None else None,
+                            query=action.query if action is not None else None,
+                            queries=action.queries if action is not None else (),
+                            url=action.url if action is not None else None,
+                            pattern=action.pattern if action is not None else None,
+                            sources=tuple(
+                                WebSearchActivitySource(
+                                    url=source.url,
+                                    title=source.title,
+                                )
+                                for source in event.sources
+                            ),
+                            error=event.error,
+                        ),
+                    )
+                    continue
+
                 if isinstance(event, RuntimeContextWindowUsage):
                     publish_context_window_usage(
                         event.active_context_tokens,
@@ -1862,6 +1926,7 @@ class AgentTurnExecutor:
                         output_index=event.output_index,
                         provider_turn=event.provider_turn,
                         decision=event.decision,
+                        answers=event.answers,
                         reason=event.reason,
                         matched_rule=event.matched_rule,
                         display=build_tool_permission_resolved_display(
@@ -1931,12 +1996,6 @@ class AgentTurnExecutor:
                         )
                     )
                     collected_artifacts.extend(artifacts)
-                    continue
-
-                if isinstance(event, RuntimeSource):
-                    # Provider-native source annotations are presentation hints,
-                    # not attribution evidence. Only localized evidence ingested
-                    # through AttributionRun may support a claim.
                     continue
 
                 if isinstance(event, RuntimeCompleted):
@@ -2299,6 +2358,9 @@ class AgentTurnExecutor:
                 system_prompt=system_prompt,
                 query=context.request.query,
                 transcript_store=transcript_store,
+                include_web_search_calls=(
+                    context.provider.capabilities.supports_web_search_call_replay
+                ),
             )
             .assemble()
             .provider_input()
@@ -2375,6 +2437,9 @@ class AgentTurnExecutor:
                 query=context.request.query,
                 transcript_store=MessageTranscriptStore(
                     messages=tuple(dict(message) for message in result.messages)
+                ),
+                include_web_search_calls=(
+                    context.provider.capabilities.supports_web_search_call_replay
                 ),
             )
             .assemble()
@@ -2519,7 +2584,13 @@ class AgentTurnExecutor:
             }:
                 run_options["reasoning"] = {"effort": reasoning_effort}
         chunks: list[str] = []
-        async for event in ModelToolLoop(client=context.provider.client).run(
+        async for event in ModelToolLoop(
+            client=context.provider.client,
+            requires_tool_free_finalization_for_unphased_text=(
+                context.provider.capabilities
+                .requires_tool_free_finalization_for_unphased_text
+            ),
+        ).run(
             model=provider_model or context.provider.model,
             input=input_items,
             metadata=metadata,

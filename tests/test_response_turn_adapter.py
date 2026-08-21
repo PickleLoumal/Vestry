@@ -1,8 +1,14 @@
 from __future__ import annotations
 
 from vestry.infrastructure.clients.response_turn_adapter import (
+    extract_response_delta_text,
     responses_input_to_gemini,
     responses_input_to_openai_chat,
+)
+from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseTextDelta,
 )
 
 TYPED_HISTORY = [
@@ -30,6 +36,35 @@ TYPED_HISTORY = [
         "phase": "final_answer",
     },
 ]
+
+
+def test_response_delta_text_accepts_canonical_and_legacy_delta_contracts() -> None:
+    assert (
+        extract_response_delta_text(
+            ResponseAssistantMessageDelta(
+                item_id="message-1",
+                phase=None,
+                text="canonical",
+                output_index=0,
+            )
+        )
+        == "canonical"
+    )
+    assert extract_response_delta_text(ResponseTextDelta(text="legacy")) == "legacy"
+
+
+def test_response_delta_text_excludes_terminal_message_snapshot() -> None:
+    assert (
+        extract_response_delta_text(
+            ResponseAssistantMessageDone(
+                item_id="message-1",
+                phase=None,
+                text="already streamed",
+                output_index=0,
+            )
+        )
+        is None
+    )
 
 
 def test_openai_chat_adapter_preserves_typed_call_pairing() -> None:

@@ -150,14 +150,11 @@ def _deepseek_responses_declarations(
     projected: list[dict[str, Any]] = []
     for tool in tools:
         tool_type = tool.get("type")
-        supported = tool_type in {
+        if tool_type not in {
             "function",
             "web_search",
             "web_search_2025_08_26",
-        }
-        if tool_type == "custom":
-            supported = tool.get("name") == "apply_patch"
-        if not supported:
+        }:
             continue
         thawed = thaw_json_value(tool)
         if not isinstance(thawed, dict):

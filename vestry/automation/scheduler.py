@@ -16,7 +16,7 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.chat_model_modes import (
     expand_automation_provider_options,
-    resolve_chat_model_mode,
+    resolve_chat_model_mode_strict,
 )
 
 logger = get_logger(__name__)
@@ -120,46 +120,47 @@ class AutomationScheduler:
             return None
 
         config = claimed.run.config_snapshot
-        raw_options = config.get("options")
-        options = expand_automation_provider_options(
-            raw_options if isinstance(raw_options, dict) else {}
-        )
-        mode_id = options.get("mode")
-        profile = (
-            resolve_chat_model_mode(mode_id) if isinstance(mode_id, str) else None
-        )
-        request = AutomationDispatchRequest(
-            automation_id=claimed.run.automation_id,
-            automation_name=claimed.automation_name,
-            attempt_no=claimed.attempt.attempt_no,
-            started_at=claimed.attempt.started_at,
-            automation_run_id=claimed.run.id,
-            attempt_id=claimed.attempt.id,
-            chat_run_id=claimed.attempt.chat_run_id,
-            session_id=claimed.attempt.session_id,
-            user_id=claimed.run.user_id,
-            instruction=claimed.run.instruction_snapshot,
-            provider=(
-                profile.provider.value
-                if profile is not None
-                else _optional_text(config.get("provider"))
-            ),
-            model=(
-                profile.provider_model
-                if profile is not None
-                else _optional_text(config.get("model"))
-            ),
-            options=options,
-            web_search=bool(config.get("web_search", False)),
-            skill_ids=_string_tuple(config.get("skill_ids")),
-            enabled_tool_names=_string_tuple(config.get("enabled_tool_names")),
-            grant_snapshot=tuple(
-                dict(grant) for grant in claimed.run.grants_snapshot
-            ),
-            trigger_evidence=claimed.run.trigger_evidence_snapshot,
-            trigger=claimed.run.trigger,
-            scheduled_for=claimed.run.scheduled_for,
-        )
+        try:
+            raw_options = config.get("options")
+            options = expand_automation_provider_options(
+                raw_options if isinstance(raw_options, dict) else {},
+                provider=_optional_text(config.get("provider")),
+                model=_optional_text(config.get("model")),
+            )
+            profile = resolve_chat_model_mode_strict(options.get("mode"))
+            request = AutomationDispatchRequest(
+                automation_id=claimed.run.automation_id,
+                automation_name=claimed.automation_name,
+                attempt_no=claimed.attempt.attempt_no,
+                started_at=claimed.attempt.started_at,
+                automation_run_id=claimed.run.id,
+                attempt_id=claimed.attempt.id,
+                chat_run_id=claimed.attempt.chat_run_id,
+                session_id=claimed.attempt.session_id,
+                user_id=claimed.run.user_id,
+                instruction=claimed.run.instruction_snapshot,
+                provider=profile.provider.value,
+                model=profile.provider_model,
+                options=options,
+                web_search=bool(config.get("web_search", False)),
+                skill_ids=_string_tuple(config.get("skill_ids")),
+                enabled_tool_names=_string_tuple(config.get("enabled_tool_names")),
+                grant_snapshot=tuple(
+                    dict(grant) for grant in claimed.run.grants_snapshot
+                ),
+                trigger_evidence=claimed.run.trigger_evidence_snapshot,
+                trigger=claimed.run.trigger,
+                scheduled_for=claimed.run.scheduled_for,
+            )
+        except ValueError as exc:
+            with ledger_owner_scope(claimed.run.user_id):
+                await self._service.fail_attempt(
+                    chat_run_id=claimed.attempt.chat_run_id,
+                    error=f"Automation configuration error: {exc}",
+                    now=now,
+                    retryable=False,
+                )
+            return None
         accepted = False
         try:
             accepted = bool(await self._dispatcher(request))

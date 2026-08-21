@@ -13,6 +13,7 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningUpdate,
     ResponseToolCall,
+    ResponseWebSearchActivity,
 )
 from vestry.orchestrator.prompts.memory_extract import EXTRACTOR_OP_SCHEMA
 
@@ -26,7 +27,7 @@ class _FakeStreamResponse:
         self.status_code = status_code
         self._text_body = text_body
 
-    async def __aenter__(self) -> "_FakeStreamResponse":
+    async def __aenter__(self) -> _FakeStreamResponse:
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:
@@ -136,6 +137,65 @@ async def test_gemini_stream_marks_only_provider_usage_as_reported() -> None:
     assert completed.usage_reported is True
     assert completed.usage["input_tokens"] == 17
     assert completed.active_context_tokens == 24
+
+
+@pytest.mark.parametrize("streaming", (True, False))
+@pytest.mark.asyncio
+async def test_gemini_maps_tool_choice_none_to_native_none_mode(
+    streaming: bool,
+) -> None:
+    response_payload = {
+        "candidates": [{"content": {"parts": [{"text": "Done."}]}}]
+    }
+    stream = _FakeStreamResponse(
+        text_body=_sse_payload(response_payload)
+    )
+    http = _FakeHttpClient(
+        stream_response=stream,
+        post_response=_FakePostResponse(payload=response_payload),
+    )
+    client = GeminiResponsesClient(api_key="test-key")
+    client._http = http
+
+    response = await client.create(
+        model="gemini-3.5-flash",
+        input=[{"role": "user", "content": "Answer without tools."}],
+        tools=[
+            {"type": "web_search"},
+            {
+                "type": "function",
+                "name": "read_data",
+                "parameters": {"type": "object", "properties": {}},
+            }
+        ],
+        tool_choice="none",
+        stream=streaming,
+    )
+    if streaming:
+        assert not isinstance(response, dict)
+        _ = [event async for event in response]
+        body = http.stream_calls[0]["body"]
+    else:
+        assert isinstance(response, dict)
+        body = http.post_calls[0]["body"]
+
+    assert body["tools"] == [
+        {
+            "functionDeclarations": [
+                {
+                    "name": "read_data",
+                    "description": "",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            ]
+        }
+    ]
+    assert body["toolConfig"] == {
+        "functionCallingConfig": {"mode": "NONE"}
+    }
+    assert "includeServerSideToolInvocations" not in body["toolConfig"]
+    assert "google_search" not in json.dumps(body)
+    assert "googleSearch" not in json.dumps(body)
 
 
 @pytest.mark.parametrize(
@@ -428,7 +488,7 @@ async def test_gemini_non_stream_structured_output_live_smoke() -> None:
 
 
 @pytest.mark.asyncio
-async def test_gemini_client_sequential_mode_keeps_only_first_tool_call_per_turn() -> None:
+async def test_gemini_sequential_mode_keeps_first_tool_call() -> None:
     stream = _FakeStreamResponse(
         text_body=_sse_payload(
             {
@@ -469,13 +529,19 @@ async def test_gemini_client_sequential_mode_keeps_only_first_tool_call_per_turn
                     "type": "function",
                     "name": "quant_get_income",
                     "description": "Get March income.",
-                    "parameters": {"type": "object", "properties": {"period": {"type": "string"}}},
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"period": {"type": "string"}},
+                    },
                 },
                 {
                     "type": "function",
                     "name": "quant_get_expenses",
                     "description": "Get March expenses.",
-                    "parameters": {"type": "object", "properties": {"period": {"type": "string"}}},
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"period": {"type": "string"}},
+                    },
                 },
             ],
             stream=True,
@@ -540,13 +606,19 @@ async def test_gemini_client_parallel_mode_preserves_multiple_tool_calls() -> No
                     "type": "function",
                     "name": "quant_get_income",
                     "description": "Get March income.",
-                    "parameters": {"type": "object", "properties": {"period": {"type": "string"}}},
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"period": {"type": "string"}},
+                    },
                 },
                 {
                     "type": "function",
                     "name": "quant_get_expenses",
                     "description": "Get March expenses.",
-                    "parameters": {"type": "object", "properties": {"period": {"type": "string"}}},
+                    "parameters": {
+                        "type": "object",
+                        "properties": {"period": {"type": "string"}},
+                    },
                 },
             ],
             stream=True,
@@ -562,7 +634,7 @@ async def test_gemini_client_parallel_mode_preserves_multiple_tool_calls() -> No
 
 
 @pytest.mark.asyncio
-async def test_gemini_client_maps_native_web_search_to_google_search_rest_field() -> None:
+async def test_gemini_maps_web_search_to_rest_field() -> None:
     stream = _FakeStreamResponse(text_body=_sse_payload({"candidates": []}))
     http = _FakeHttpClient(stream_response=stream)
     client = GeminiResponsesClient(api_key="test-key")
@@ -799,7 +871,7 @@ async def test_gemini_fresh_client_replays_complete_private_thought_part() -> No
 
 
 @pytest.mark.asyncio
-async def test_gemini_client_preserves_server_side_tool_context_and_function_id() -> None:
+async def test_gemini_preserves_search_context_and_function_id() -> None:
     first_stream = _FakeStreamResponse(
         text_body=_sse_payload(
             {
@@ -857,9 +929,13 @@ async def test_gemini_client_preserves_server_side_tool_context_and_function_id(
         )
     ]
 
-    first_tool_call = next(event for event in first_events if isinstance(event, ResponseToolCall))
+    first_tool_call = next(
+        event for event in first_events if isinstance(event, ResponseToolCall)
+    )
     assert first_tool_call.call_id == "fn-1"
-    completed = next(event for event in first_events if isinstance(event, ResponseCompleted))
+    completed = next(
+        event for event in first_events if isinstance(event, ResponseCompleted)
+    )
     model_parts = client._conversations[completed.response_id].contents[-1]["parts"]
     assert [next(iter(part)) for part in model_parts] == [
         "toolCall",
@@ -974,12 +1050,19 @@ async def test_gemini_client_extracts_grounding_metadata_sources() -> None:
         and event.text == "Tokyo budget summary."
         for event in events
     )
-    completed = next(event for event in events if isinstance(event, ResponseCompleted))
-    assert [source.url for source in completed.sources] == [
+    searches = [
+        event for event in events if isinstance(event, ResponseWebSearchActivity)
+    ]
+    assert [event.status for event in searches] == ["started", "completed"]
+    assert searches[0].item_id == searches[1].item_id
+    search = searches[1]
+    assert search.status == "completed"
+    assert [source.url for source in search.sources] == [
         "https://example.com/tokyo-costs",
         "https://example.com/hotels",
     ]
-    assert [source.title for source in completed.sources] == [
+    assert [source.title for source in search.sources] == [
         "Tokyo Travel Costs",
         "Tokyo Hotels",
     ]
+    assert any(isinstance(event, ResponseCompleted) for event in events)

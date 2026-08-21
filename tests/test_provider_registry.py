@@ -85,19 +85,25 @@ async def test_registry_prewarms_only_enabled_provider_transports() -> None:
 
 
 @pytest.mark.parametrize(
-    ("provider", "expected_model", "supports_non_streaming"),
     (
-        (ProviderName.XAI, "grok-test", True),
-        (ProviderName.GEMINI, "gemini-test", False),
-        (ProviderName.GLM, "glm-test", True),
-        (ProviderName.DEEPSEEK, "deepseek-test", True),
-        (ProviderName.QWEN, "qwen-test", True),
+        "provider",
+        "expected_model",
+        "supports_non_streaming",
+        "requires_tool_free_finalization",
+    ),
+    (
+        (ProviderName.XAI, "grok-test", True, False),
+        (ProviderName.GEMINI, "gemini-test", False, False),
+        (ProviderName.GLM, "glm-test", True, False),
+        (ProviderName.DEEPSEEK, "deepseek-test", True, True),
+        (ProviderName.QWEN, "qwen-test", True, False),
     ),
 )
 def test_registry_resolves_each_native_provider_adapter(
     provider: ProviderName,
     expected_model: str,
     supports_non_streaming: bool,
+    requires_tool_free_finalization: bool,
 ) -> None:
     clients = {
         ProviderName.XAI: _Client("xai"),
@@ -121,6 +127,10 @@ def test_registry_resolves_each_native_provider_adapter(
     assert resolved.client is clients[provider]
     assert resolved.capabilities.supports_request_metadata is False
     assert resolved.capabilities.supports_non_streaming is supports_non_streaming
+    assert (
+        resolved.capabilities.requires_tool_free_finalization_for_unphased_text
+        is requires_tool_free_finalization
+    )
 
 
 def test_registry_rejects_unknown_and_disabled_providers() -> None:

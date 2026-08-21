@@ -30,9 +30,11 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
-    ResponseSource,
     ResponseStreamEvent,
     ResponseToolCall,
+    ResponseWebSearchActivity,
+    WebSearchActivityStatus,
+    response_web_search_activity_from_item,
 )
 from vestry.infrastructure.credit_costs import (
     ProviderUsageAttempt,
@@ -51,15 +53,7 @@ logger = get_logger(__name__)
 
 _DEEPSEEK_RETRYABLE_HTTP_STATUSES = frozenset({429, 500, 503})
 _DEEPSEEK_ERROR_BODY_MAX_BYTES = 64 * 1024
-_DEEPSEEK_REASONING_EFFORT_ALIASES = {
-    "none": "low",
-    "low": "low",
-    "medium": "high",
-    "high": "high",
-    "xhigh": "high",
-    "max": "max",
-}
-_MAX_RETAINED_CONTINUATIONS = 64
+_DEEPSEEK_REASONING_EFFORTS = frozenset({"low", "high", "max"})
 _CONTINUATION_SCHEMA_VERSION = 3
 _CONTINUATION_PROVIDER = "deepseek"
 _SECRET_PATTERN = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}\b")
@@ -109,16 +103,16 @@ class _DeepSeekResponseError(RuntimeError):
     ) -> None:
         self.error_code = error_code
         self.usage_recorded = usage_recorded
-        self.retryable = error_code in {
-            "server_error",
-            "insufficient_system_resource",
-        }
-        self.max_attempts = 3
+        # A typed Responses terminal is an authoritative, potentially billable
+        # outcome. Only transport/HTTP failures participate in request retry;
+        # replaying a semantic terminal could charge for the same turn twice.
+        self.retryable = False
+        self.max_attempts = 1
         super().__init__(message)
 
 
 class _DeepSeekStreamProtocolError(RuntimeError):
-    """The semantic SSE stream ended without an authoritative terminal event."""
+    """DeepSeek violated Vestry's native Responses protocol contract."""
 
     retryable = False
     max_attempts = 1
@@ -182,12 +176,36 @@ class _AssistantItem:
 
 @dataclass
 class _ToolItem:
-    item_type: str
     call_id: str
     name: str
     output_index: int
     arguments: str = ""
     emitted: bool = False
+
+
+@dataclass
+class _WebSearchItem:
+    item_id: str
+    output_index: int | None
+    snapshot: dict[str, Any] = field(default_factory=dict)
+    started: bool = False
+    completed: bool = False
+
+    def activity(
+        self,
+        *,
+        status: WebSearchActivityStatus,
+    ) -> ResponseWebSearchActivity:
+        activity = response_web_search_activity_from_item(
+            self.snapshot,
+            status=status,
+            output_index=self.output_index,
+        )
+        if activity is None:
+            raise _DeepSeekStreamProtocolError(
+                "DeepSeek web-search lifecycle omitted its canonical item identity"
+            )
+        return activity
 
 
 def _redact_provider_error_text(value: str) -> str:
@@ -323,6 +341,39 @@ def _event_output_index(value: object, *, fallback: int = 0) -> int:
     return fallback if parsed is None else parsed
 
 
+def _undeclared_custom_tool_error(
+    *,
+    usage_recorded: bool = False,
+) -> _DeepSeekStreamProtocolError:
+    return _DeepSeekStreamProtocolError(
+        "DeepSeek emitted an undeclared custom tool call",
+        usage_recorded=usage_recorded,
+    )
+
+
+def _reject_undeclared_custom_tool_item(
+    item: object,
+    *,
+    usage_recorded: bool = False,
+) -> None:
+    if isinstance(item, Mapping) and item.get("type") == "custom_tool_call":
+        raise _undeclared_custom_tool_error(usage_recorded=usage_recorded)
+
+
+def _reject_undeclared_custom_tool_output(
+    output: object,
+    *,
+    usage_recorded: bool = False,
+) -> None:
+    if not isinstance(output, list):
+        return
+    for item in output:
+        _reject_undeclared_custom_tool_item(
+            item,
+            usage_recorded=usage_recorded,
+        )
+
+
 def _input_items(value: object) -> list[dict[str, Any]]:
     if value is None:
         return []
@@ -338,59 +389,6 @@ def _input_items(value: object) -> list[dict[str, Any]]:
     if isinstance(value, Mapping):
         return [copy.deepcopy(dict(value))]
     raise TypeError("DeepSeek Responses input must be text or an input-item list")
-
-
-def _legacy_messages_to_input(messages: object) -> list[dict[str, Any]]:
-    """Migrate durable v1/v2 Chat continuation snapshots at read time."""
-
-    if not isinstance(messages, list):
-        raise ValueError("DeepSeek continuation state is missing input items")
-    items: list[dict[str, Any]] = []
-    for message in messages:
-        if not isinstance(message, Mapping):
-            raise ValueError("DeepSeek continuation contains an invalid message")
-        role = message.get("role")
-        if role == "assistant":
-            reasoning = message.get("reasoning_content")
-            if isinstance(reasoning, str) and reasoning:
-                items.append({"type": "reasoning", "content": reasoning})
-            content = message.get("content")
-            if isinstance(content, str) and content:
-                items.append({"role": "assistant", "content": content})
-            for tool_call in message.get("tool_calls") or []:
-                if not isinstance(tool_call, Mapping):
-                    continue
-                function = tool_call.get("function")
-                if not isinstance(function, Mapping):
-                    continue
-                call_id = tool_call.get("id")
-                name = function.get("name")
-                arguments = function.get("arguments")
-                if all(isinstance(value, str) for value in (call_id, name, arguments)):
-                    items.append(
-                        {
-                            "type": "function_call",
-                            "call_id": call_id,
-                            "name": name,
-                            "arguments": arguments,
-                        }
-                    )
-            continue
-        if role == "tool":
-            call_id = message.get("tool_call_id")
-            if isinstance(call_id, str):
-                items.append(
-                    {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": message.get("content", ""),
-                    }
-                )
-            continue
-        content = message.get("content")
-        if role in {"system", "user"} and isinstance(content, str):
-            items.append({"role": role, "content": content})
-    return items
 
 
 def _continuation_state(
@@ -425,9 +423,6 @@ def _load_continuation_state(
     if state.get("provider") != _CONTINUATION_PROVIDER:
         raise ValueError("Continuation state belongs to a different provider")
     version = state.get("schema_version")
-    if version in {1, 2}:
-        items = _legacy_messages_to_input(state.get("messages"))
-        return items, None
     if version != _CONTINUATION_SCHEMA_VERSION:
         raise ValueError("Unsupported DeepSeek continuation schema version")
     items = _input_items(state.get("input"))
@@ -441,13 +436,18 @@ def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str:
     raw_options = (extra_body or {}).get("provider_options")
     options = raw_options if isinstance(raw_options, Mapping) else {}
     if options.get("thinking") is False:
-        # Read-time migration for callers persisted before DeepSeek exposed its
-        # native Responses API, whose lightest supported mode is low.
-        return "low"
+        raise ValueError(
+            "DeepSeek native Responses requires reasoning effort low, high, or max"
+        )
     value = options.get("reasoning_effort")
     if not isinstance(value, str):
         return "high"
-    return _DEEPSEEK_REASONING_EFFORT_ALIASES.get(value.strip().lower(), "high")
+    effort = value.strip().lower()
+    if effort not in _DEEPSEEK_REASONING_EFFORTS:
+        raise ValueError(
+            "DeepSeek reasoning effort must be one of: low, high, max"
+        )
+    return effort
 
 
 def _usage_reasoning_effort(extra_body: Mapping[str, Any] | None) -> str:
@@ -579,33 +579,6 @@ def _assistant_message_done(
     return tuple(events)
 
 
-def _collect_sources(
-    item: Mapping[str, Any],
-    sources: dict[str, ResponseSource],
-) -> None:
-    if item.get("type") != "web_search_call":
-        return
-    action = item.get("action")
-    raw_sources = action.get("sources") if isinstance(action, Mapping) else None
-    if not isinstance(raw_sources, list):
-        return
-    for raw_source in raw_sources:
-        if not isinstance(raw_source, Mapping):
-            continue
-        url = raw_source.get("url")
-        if not isinstance(url, str) or not url.strip():
-            continue
-        normalized_url = url.strip()
-        if normalized_url in sources:
-            continue
-        title = raw_source.get("title")
-        sources[normalized_url] = ResponseSource(
-            url=normalized_url,
-            title=title.strip() if isinstance(title, str) and title.strip() else None,
-            source_type="web",
-        )
-
-
 def _observe_background_attempt_task(task: asyncio.Task[None]) -> None:
     _uncertain_attempt_tasks.discard(task)
     if task.cancelled():
@@ -675,7 +648,6 @@ class DeepSeekResponsesClient:
         if self._tool_schema_max_bytes < 1_024:
             raise ValueError("DeepSeek tool schema byte budget must be at least 1024")
         self._http: httpx.AsyncClient | None = None
-        self._continuations: dict[str, dict[str, Any]] = {}
 
     @property
     def enabled(self) -> bool:
@@ -770,17 +742,14 @@ class DeepSeekResponsesClient:
         continuation_state: Mapping[str, Any] | None,
         instructions: str | None,
     ) -> tuple[list[dict[str, Any]], str | None]:
-        restored_state: Mapping[str, Any] | None = continuation_state
-        if restored_state is None and previous_response_id is not None:
-            restored_state = self._continuations.get(previous_response_id)
-            if restored_state is None:
-                raise RuntimeError(
-                    "DeepSeek continuation state is unavailable for the prior response"
-                )
+        if continuation_state is None and previous_response_id is not None:
+            raise RuntimeError(
+                "DeepSeek continuation state is required for the prior response"
+            )
         current_items = _input_items(input_payload)
-        if restored_state is None:
+        if continuation_state is None:
             return current_items, instructions
-        prior_items, prior_instructions = _load_continuation_state(restored_state)
+        prior_items, prior_instructions = _load_continuation_state(continuation_state)
         return [*prior_items, *current_items], instructions or prior_instructions
 
     def _request_body(
@@ -810,9 +779,11 @@ class DeepSeekResponsesClient:
         }
         if reasoning is not None and isinstance(reasoning.get("effort"), str):
             requested = str(reasoning["effort"]).strip().lower()
-            body["reasoning"] = {
-                "effort": _DEEPSEEK_REASONING_EFFORT_ALIASES.get(requested, effort)
-            }
+            if requested not in _DEEPSEEK_REASONING_EFFORTS:
+                raise ValueError(
+                    "DeepSeek reasoning effort must be one of: low, high, max"
+                )
+            body["reasoning"] = {"effort": requested}
         optionals = {
             "tools": self._project_tools(tools),
             "instructions": instructions,
@@ -848,6 +819,10 @@ class DeepSeekResponsesClient:
         continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         credential = self._require_enabled()
+        # Native DeepSeek Responses does not support ``include`` and documents
+        # both parallel/max tool-call request controls as ignored.  Keep those
+        # fields off the wire; ModelToolLoop owns the corresponding execution
+        # concurrency and call-budget invariants.
         _ = (include, parallel_tool_calls, max_tool_calls)
         raw_tools = list(tools) if tools is not None else None
         turn_input, effective_instructions = self._turn_input(
@@ -877,7 +852,6 @@ class DeepSeekResponsesClient:
                 body=body,
                 metadata=metadata,
                 extra_body=extra_body,
-                previous_response_id=previous_response_id,
             )
         return await self._create_non_stream(
             credential=credential,
@@ -885,7 +859,6 @@ class DeepSeekResponsesClient:
             body=body,
             metadata=metadata,
             extra_body=extra_body,
-            previous_response_id=previous_response_id,
         )
 
     async def _create_non_stream(
@@ -896,7 +869,6 @@ class DeepSeekResponsesClient:
         body: dict[str, Any],
         metadata: dict[str, str] | None,
         extra_body: Mapping[str, Any] | None,
-        previous_response_id: str | None,
     ) -> dict[str, Any]:
         usage_context = resolve_ai_usage_context(metadata)
         request_attempt = 1
@@ -926,7 +898,6 @@ class DeepSeekResponsesClient:
                     body=body,
                     metadata=metadata,
                     extra_body=extra_body,
-                    previous_response_id=previous_response_id,
                 )
             except BaseException as exc:
                 if not _error_usage_recorded(exc):
@@ -970,7 +941,6 @@ class DeepSeekResponsesClient:
         body: dict[str, Any],
         metadata: dict[str, str] | None,
         extra_body: Mapping[str, Any] | None,
-        previous_response_id: str | None,
     ) -> dict[str, Any]:
         async with self._get_http().stream(
             "POST",
@@ -1051,15 +1021,14 @@ class DeepSeekResponsesClient:
                 error_code="invalid_response_status",
                 usage_recorded=True,
             )
+        _reject_undeclared_custom_tool_output(
+            response_payload.get("output"),
+            usage_recorded=True,
+        )
         continuation = _continuation_state(
             request_input=body["input"],
             response_output=response_payload.get("output"),
             instructions=body.get("instructions"),
-        )
-        self._commit_continuation(
-            response_id=provider_request_id,
-            state=continuation,
-            previous_response_id=previous_response_id,
         )
         response_payload["continuation_state"] = continuation
         response_payload["_provider_request_id"] = provider_request_id
@@ -1073,7 +1042,6 @@ class DeepSeekResponsesClient:
         body: dict[str, Any],
         metadata: dict[str, str] | None,
         extra_body: Mapping[str, Any] | None,
-        previous_response_id: str | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         usage_context = resolve_ai_usage_context(metadata)
         attempt = await start_provider_usage_attempt(
@@ -1101,7 +1069,6 @@ class DeepSeekResponsesClient:
                 body=body,
                 metadata=metadata,
                 extra_body=extra_body,
-                previous_response_id=previous_response_id,
             ):
                 yield event
         except BaseException as exc:
@@ -1125,11 +1092,10 @@ class DeepSeekResponsesClient:
         body: dict[str, Any],
         metadata: dict[str, str] | None,
         extra_body: Mapping[str, Any] | None,
-        previous_response_id: str | None,
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         assistant_items: dict[str, _AssistantItem] = {}
         tool_items: dict[str, _ToolItem] = {}
-        sources: dict[str, ResponseSource] = {}
+        web_search_items: dict[str, _WebSearchItem] = {}
         terminal_response: Mapping[str, Any] | None = None
         terminal_type: str | None = None
         reasoning_started = False
@@ -1189,6 +1155,8 @@ class DeepSeekResponsesClient:
                     raise _DeepSeekStreamProtocolError(
                         "DeepSeek Responses SSE event omitted its type"
                     )
+                if event_type.startswith("response.custom_tool_call"):
+                    raise _undeclared_custom_tool_error()
                 response_snapshot = data.get("response")
                 if isinstance(response_snapshot, Mapping):
                     response_id = response_snapshot.get("id")
@@ -1203,6 +1171,7 @@ class DeepSeekResponsesClient:
                     item = data.get("item")
                     if not isinstance(item, Mapping):
                         continue
+                    _reject_undeclared_custom_tool_item(item)
                     item_id = item.get("id")
                     if not isinstance(item_id, str) or not item_id:
                         continue
@@ -1220,20 +1189,25 @@ class DeepSeekResponsesClient:
                     elif item_type == "reasoning" and not reasoning_started:
                         reasoning_started = True
                         yield ResponseReasoningUpdate(reasoning_tokens=0)
-                    elif item_type in {"function_call", "custom_tool_call"}:
+                    elif item_type == "function_call":
                         name = item.get("name")
                         call_id = item.get("call_id") or item_id
                         if isinstance(name, str) and isinstance(call_id, str):
                             tool_items[item_id] = _ToolItem(
-                                item_type=str(item_type),
                                 call_id=call_id,
                                 name=name,
                                 output_index=output_index,
-                                arguments=str(
-                                    item.get("arguments") or item.get("input") or ""
-                                ),
+                                arguments=str(item.get("arguments") or ""),
                             )
-                    _collect_sources(item, sources)
+                    elif item_type == "web_search_call":
+                        tracked_search = _WebSearchItem(
+                            item_id=item_id,
+                            output_index=output_index,
+                            snapshot=dict(item),
+                            started=True,
+                        )
+                        web_search_items[item_id] = tracked_search
+                        yield tracked_search.activity(status="started")
                     continue
 
                 if event_type == "response.output_text.delta":
@@ -1290,10 +1264,7 @@ class DeepSeekResponsesClient:
                         yield ResponseReasoningDelta(text=delta)
                     continue
 
-                if event_type in {
-                    "response.function_call_arguments.delta",
-                    "response.custom_tool_call_input.delta",
-                }:
+                if event_type == "response.function_call_arguments.delta":
                     item_id = data.get("item_id")
                     delta = data.get("delta")
                     item = tool_items.get(item_id) if isinstance(item_id, str) else None
@@ -1301,15 +1272,12 @@ class DeepSeekResponsesClient:
                         item.arguments += delta
                     continue
 
-                if event_type in {
-                    "response.function_call_arguments.done",
-                    "response.custom_tool_call_input.done",
-                }:
+                if event_type == "response.function_call_arguments.done":
                     item_id = data.get("item_id")
                     item = tool_items.get(item_id) if isinstance(item_id, str) else None
                     if item is None or item.emitted:
                         continue
-                    authoritative = data.get("arguments") or data.get("input")
+                    authoritative = data.get("arguments")
                     if isinstance(authoritative, str):
                         item.arguments = authoritative
                     if item.arguments:
@@ -1323,14 +1291,53 @@ class DeepSeekResponsesClient:
                         )
                     continue
 
+                if event_type in {
+                    "response.web_search_call.in_progress",
+                    "response.web_search_call.searching",
+                    "response.web_search_call.completed",
+                }:
+                    item_id = data.get("item_id")
+                    if not isinstance(item_id, str) or not item_id:
+                        continue
+                    tracked_search = web_search_items.get(item_id)
+                    if tracked_search is None:
+                        tracked_search = _WebSearchItem(
+                            item_id=item_id,
+                            output_index=_event_output_index(
+                                data.get("output_index")
+                            ),
+                            snapshot={"type": "web_search_call", "id": item_id},
+                        )
+                        web_search_items[item_id] = tracked_search
+                    raw_item = data.get("item")
+                    if isinstance(raw_item, Mapping):
+                        tracked_search.snapshot.update(dict(raw_item))
+                    raw_action = data.get("action")
+                    if isinstance(raw_action, Mapping):
+                        tracked_search.snapshot["action"] = dict(raw_action)
+                    if not tracked_search.started:
+                        tracked_search.started = True
+                        yield tracked_search.activity(status="started")
+                    if (
+                        event_type == "response.web_search_call.completed"
+                        and not tracked_search.completed
+                        and (
+                            isinstance(raw_item, Mapping)
+                            or isinstance(raw_action, Mapping)
+                        )
+                    ):
+                        tracked_search.completed = True
+                        yield tracked_search.activity(status="completed")
+                    continue
+
                 if event_type == "response.output_item.done":
                     item = data.get("item")
                     if not isinstance(item, Mapping):
                         continue
+                    _reject_undeclared_custom_tool_item(item)
                     item_id = item.get("id")
                     if not isinstance(item_id, str) or not item_id:
                         continue
-                    _collect_sources(item, sources)
                     if item.get("type") == "message":
                         tracked = assistant_items.get(item_id)
                         if tracked is None:
@@ -1347,14 +1354,13 @@ class DeepSeekResponsesClient:
                             authoritative_text,
                         ):
                             yield message_event
-                    elif item.get("type") in {"function_call", "custom_tool_call"}:
+                    elif item.get("type") == "function_call":
                         tracked_tool = tool_items.get(item_id)
                         if tracked_tool is None:
                             name = item.get("name")
                             call_id = item.get("call_id") or item_id
                             if isinstance(name, str) and isinstance(call_id, str):
                                 tracked_tool = _ToolItem(
-                                    item_type=str(item.get("type")),
                                     call_id=call_id,
                                     name=name,
                                     output_index=_event_output_index(
@@ -1363,7 +1369,7 @@ class DeepSeekResponsesClient:
                                 )
                                 tool_items[item_id] = tracked_tool
                         if tracked_tool is not None and not tracked_tool.emitted:
-                            arguments = item.get("arguments") or item.get("input")
+                            arguments = item.get("arguments")
                             if isinstance(arguments, str) and arguments:
                                 tracked_tool.emitted = True
                                 tracked_tool.arguments = arguments
@@ -1374,6 +1380,23 @@ class DeepSeekResponsesClient:
                                     item_id=item_id,
                                     output_index=tracked_tool.output_index,
                                 )
+                    elif item.get("type") == "web_search_call":
+                        tracked_search = web_search_items.get(item_id)
+                        if tracked_search is None:
+                            tracked_search = _WebSearchItem(
+                                item_id=item_id,
+                                output_index=_event_output_index(
+                                    data.get("output_index")
+                                ),
+                            )
+                            web_search_items[item_id] = tracked_search
+                        tracked_search.snapshot.update(dict(item))
+                        if not tracked_search.started:
+                            tracked_search.started = True
+                            yield tracked_search.activity(status="started")
+                        if not tracked_search.completed:
+                            tracked_search.completed = True
+                            yield tracked_search.activity(status="completed")
                     continue
 
                 if event_type in {
@@ -1440,11 +1463,14 @@ class DeepSeekResponsesClient:
             response_id = observation.provider_request_id
         observation.provider_request_id = response_id
         response_output = terminal_response.get("output")
+        _reject_undeclared_custom_tool_output(
+            response_output,
+            usage_recorded=True,
+        )
         if isinstance(response_output, list):
-            for item in response_output:
+            for terminal_output_index, item in enumerate(response_output):
                 if not isinstance(item, Mapping):
                     continue
-                _collect_sources(item, sources)
                 item_id = item.get("id")
                 if not isinstance(item_id, str) or not item_id:
                     continue
@@ -1452,7 +1478,10 @@ class DeepSeekResponsesClient:
                 if item_type == "message":
                     tracked = assistant_items.setdefault(
                         item_id,
-                        _AssistantItem(item_id=item_id, output_index=0),
+                        _AssistantItem(
+                            item_id=item_id,
+                            output_index=terminal_output_index,
+                        ),
                     )
                     for message_event in _assistant_message_done(
                         tracked,
@@ -1460,19 +1489,18 @@ class DeepSeekResponsesClient:
                         usage_recorded=True,
                     ):
                         yield message_event
-                elif item_type in {"function_call", "custom_tool_call"}:
+                elif item_type == "function_call":
                     tracked_tool = tool_items.get(item_id)
                     name = item.get("name")
                     call_id = item.get("call_id") or item_id
                     if tracked_tool is None and isinstance(name, str):
                         tracked_tool = _ToolItem(
-                            item_type=str(item_type),
                             call_id=str(call_id),
                             name=name,
-                            output_index=0,
+                            output_index=terminal_output_index,
                         )
                         tool_items[item_id] = tracked_tool
-                    arguments = item.get("arguments") or item.get("input")
+                    arguments = item.get("arguments")
                     if (
                         tracked_tool is not None
                         and not tracked_tool.emitted
@@ -1488,15 +1516,31 @@ class DeepSeekResponsesClient:
                             item_id=item_id,
                             output_index=tracked_tool.output_index,
                         )
+                elif item_type == "web_search_call":
+                    tracked_search = web_search_items.get(item_id)
+                    if tracked_search is None:
+                        tracked_search = _WebSearchItem(
+                            item_id=item_id,
+                            output_index=terminal_output_index,
+                        )
+                        web_search_items[item_id] = tracked_search
+                    tracked_search.snapshot.update(dict(item))
+                    if not tracked_search.started:
+                        tracked_search.started = True
+                        yield tracked_search.activity(status="started")
+                    if not tracked_search.completed:
+                        tracked_search.completed = True
+                        yield tracked_search.activity(status="completed")
+        for tracked_search in web_search_items.values():
+            if tracked_search.completed:
+                continue
+            tracked_search.completed = True
+            tracked_search.snapshot.setdefault("status", "incomplete")
+            yield tracked_search.activity(status="failed")
         continuation = _continuation_state(
             request_input=body["input"],
             response_output=response_output,
             instructions=body.get("instructions"),
-        )
-        self._commit_continuation(
-            response_id=response_id,
-            state=continuation,
-            previous_response_id=previous_response_id,
         )
         usage = normalized_usage_dict(raw_usage)
         reasoning_tokens = usage.get("reasoning_tokens", 0)
@@ -1517,7 +1561,11 @@ class DeepSeekResponsesClient:
         yield ResponseCompleted(
             response_id=response_id,
             usage=usage,
-            sources=list(sources.values()),
+            terminal_status=(
+                "incomplete"
+                if terminal_type == "response.incomplete"
+                else "completed"
+            ),
             usage_reported=True,
             active_context_tokens=reported_active_context_tokens(raw_usage),
             continuation_state=continuation,
@@ -1550,21 +1598,7 @@ class DeepSeekResponsesClient:
             strict_credit_receipt=True,
         )
 
-    def _commit_continuation(
-        self,
-        *,
-        response_id: str,
-        state: dict[str, Any],
-        previous_response_id: str | None,
-    ) -> None:
-        self._continuations[response_id] = copy.deepcopy(state)
-        if previous_response_id is not None:
-            self._continuations.pop(previous_response_id, None)
-        while len(self._continuations) > _MAX_RETAINED_CONTINUATIONS:
-            self._continuations.pop(next(iter(self._continuations)))
-
     async def close(self) -> None:
-        self._continuations.clear()
         if self._http is not None and not self._http.is_closed:
             await self._http.aclose()
             self._http = None

@@ -17,6 +17,7 @@ import json
 import time
 import uuid
 from collections.abc import AsyncGenerator, Iterable
+from dataclasses import dataclass
 from typing import Any
 
 import httpx
@@ -37,10 +38,14 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageStart,
     ResponseCompleted,
     ResponseReasoningUpdate,
-    ResponseSource,
     ResponseStreamEvent,
     ResponseTextDelta,
     ResponseToolCall,
+    ResponseWebSearchAction,
+    ResponseWebSearchActivity,
+    ResponseWebSearchSource,
+    merge_web_search_query,
+    merge_web_search_source,
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
@@ -58,6 +63,12 @@ _NATIVE_GEMINI_SEARCH_TOOL_NAMES = frozenset({"google_search", "googleSearch"})
 _GEMINI_3X_STREAM_MAX_OUTPUT_TOKEN_FLOOR = 16_384
 _CONTINUATION_SCHEMA_VERSION = 1
 _CONTINUATION_PROVIDER = "gemini"
+
+_GEMINI_FUNCTION_CALLING_MODES = {
+    "none": "NONE",
+    "auto": "AUTO",
+    "required": "ANY",
+}
 
 
 def _is_gemini_3x(model: str) -> bool:
@@ -78,6 +89,29 @@ def _stream_max_output_tokens(model: str, requested: int | None) -> int | None:
         # 4k cap left only ~150 answer tokens after a deep thinking pass.
         return max(requested, _GEMINI_3X_STREAM_MAX_OUTPUT_TOKEN_FLOOR)
     return requested
+
+
+def _function_calling_config(tool_choice: Any | None) -> dict[str, str] | None:
+    if tool_choice is None:
+        return None
+    if not isinstance(tool_choice, str):
+        raise ValueError("Gemini tool_choice must be none, auto, or required")
+    mode = _GEMINI_FUNCTION_CALLING_MODES.get(tool_choice.strip().lower())
+    if mode is None:
+        raise ValueError("Gemini tool_choice must be none, auto, or required")
+    return {"mode": mode}
+
+
+def _apply_function_calling_mode(
+    tools: list[dict[str, Any]] | None,
+    function_calling_config: dict[str, str] | None,
+) -> list[dict[str, Any]] | None:
+    if function_calling_config != {"mode": "NONE"}:
+        return tools
+    function_declarations = [
+        tool for tool in tools or () if "functionDeclarations" in tool
+    ]
+    return function_declarations or None
 
 
 def _native_assistant_phase(data: dict[str, Any]) -> AssistantMessagePhase | None:
@@ -180,31 +214,27 @@ def _coerce_gemini_usage(usage_meta: dict[str, Any] | None) -> dict[str, int]:
     return normalized_usage_dict(usage_meta)
 
 
-def _add_source(
-    source_map: dict[str, ResponseSource],
-    *,
-    url: str | None,
-    title: str | None = None,
-    source_type: str = "web",
-) -> None:
-    if not isinstance(url, str) or not url.strip():
-        return
-    normalized_url = url.strip()
-    if normalized_url in source_map:
-        return
-    source_map[normalized_url] = ResponseSource(
-        url=normalized_url,
-        title=title.strip() if isinstance(title, str) and title.strip() else None,
-        source_type=source_type,
-    )
+@dataclass(slots=True)
+class _WebSearchAggregate:
+    sources: dict[str, ResponseWebSearchSource]
+    queries: dict[str, None]
+    observed: bool = False
+    started: bool = False
+
+    def add_query(self, value: Any) -> None:
+        self.observed = merge_web_search_query(self.queries, value) or self.observed
 
 
 def _collect_grounding_sources(
     grounding_metadata: dict[str, Any] | None,
-    source_map: dict[str, ResponseSource],
+    aggregate: _WebSearchAggregate,
 ) -> None:
     if not isinstance(grounding_metadata, dict):
         return
+    queries = grounding_metadata.get("webSearchQueries")
+    if isinstance(queries, list):
+        for query in queries:
+            aggregate.add_query(query)
     chunks = grounding_metadata.get("groundingChunks")
     if not isinstance(chunks, list):
         return
@@ -214,12 +244,11 @@ def _collect_grounding_sources(
         web = chunk.get("web")
         if not isinstance(web, dict):
             continue
-        _add_source(
-            source_map,
+        aggregate.observed = merge_web_search_source(
+            aggregate.sources,
             url=web.get("uri") or web.get("url"),
             title=web.get("title"),
-            source_type="web",
-        )
+        ) or aggregate.observed
 
 
 class _ConversationState:
@@ -492,7 +521,7 @@ class GeminiResponsesClient:
         continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         self._require_enabled()
-        _ = (include, reasoning, tool_choice, extra_body)
+        _ = (include, reasoning, extra_body)
         raw_tools = list(tools) if tools is not None else None
         started_at = time.perf_counter()
         if not stream:
@@ -505,6 +534,7 @@ class GeminiResponsesClient:
                 temperature=temperature,
                 max_output_tokens=max_output_tokens,
                 text=text,
+                tool_choice=tool_choice,
             )
             await record_ai_usage(
                 provider="gemini",
@@ -524,6 +554,7 @@ class GeminiResponsesClient:
             max_output_tokens=max_output_tokens,
             parallel_tool_calls=parallel_tool_calls,
             max_tool_calls=max_tool_calls,
+            tool_choice=tool_choice,
             continuation_state=continuation_state,
             metadata=metadata,
             started_at=started_at,
@@ -540,6 +571,7 @@ class GeminiResponsesClient:
         temperature: float | None,
         max_output_tokens: int | None,
         text: dict[str, Any] | None,
+        tool_choice: Any | None,
     ) -> dict[str, Any]:
         if previous_response_id is not None:
             raise NotImplementedError(
@@ -555,9 +587,17 @@ class GeminiResponsesClient:
         body: dict[str, Any] = {"contents": contents}
         if system_instruction:
             body["systemInstruction"] = system_instruction
-        gemini_tools = self._tools_to_gemini(tools)
+        function_calling_config = _function_calling_config(tool_choice)
+        gemini_tools = _apply_function_calling_mode(
+            self._tools_to_gemini(tools),
+            function_calling_config,
+        )
         if gemini_tools:
             body["tools"] = gemini_tools
+            if function_calling_config is not None:
+                body["toolConfig"] = {
+                    "functionCallingConfig": function_calling_config,
+                }
 
         gen_config: dict[str, Any] = {}
         if temperature is not None and not _should_omit_sampling_params(model):
@@ -606,6 +646,7 @@ class GeminiResponsesClient:
         max_output_tokens: int | None,
         parallel_tool_calls: bool | None,
         max_tool_calls: int | None,
+        tool_choice: Any | None,
         continuation_state: dict[str, Any] | None,
         metadata: dict[str, str] | None,
         started_at: float,
@@ -631,13 +672,18 @@ class GeminiResponsesClient:
             system_instruction, contents = self._messages_to_gemini(input)
             state = _ConversationState(system_instruction, contents)
 
-        gemini_tools = self._tools_to_gemini(tools)
+        function_calling_config = _function_calling_config(tool_choice)
+        gemini_tools = _apply_function_calling_mode(
+            self._tools_to_gemini(tools),
+            function_calling_config,
+        )
 
         body: dict[str, Any] = {"contents": contents}
         if system_instruction:
             body["systemInstruction"] = system_instruction
         if gemini_tools:
             body["tools"] = gemini_tools
+            tool_config: dict[str, Any] = {}
             has_google_search = any(
                 "google_search" in tool or "googleSearch" in tool
                 for tool in gemini_tools
@@ -650,9 +696,11 @@ class GeminiResponsesClient:
                 and has_function_declarations
                 and not self._use_vertex
             ):
-                body["toolConfig"] = {
-                    "includeServerSideToolInvocations": True,
-                }
+                tool_config["includeServerSideToolInvocations"] = True
+            if function_calling_config is not None:
+                tool_config["functionCallingConfig"] = function_calling_config
+            if tool_config:
+                body["toolConfig"] = tool_config
 
         gen_config: dict[str, Any] = {
             "thinkingConfig": self._stream_thinking_config(model),
@@ -700,7 +748,7 @@ class GeminiResponsesClient:
         usage_reported = False
         active_context_tokens: int | None = None
         thinking_started = False
-        source_map: dict[str, ResponseSource] = {}
+        web_search = _WebSearchAggregate(sources={}, queries={})
         buffered_output_events: list[
             tuple[ResponseStreamEvent, AssistantMessagePhase | None]
         ] = []
@@ -787,7 +835,7 @@ class GeminiResponsesClient:
                         function_calls,
                         usage,
                         thinking_started,
-                        source_map,
+                        web_search,
                         max_function_calls=max_function_calls,
                     ):
                         if isinstance(event, ResponseReasoningUpdate):
@@ -796,6 +844,16 @@ class GeminiResponsesClient:
                             buffered_output_events.append((event, native_phase))
                         else:
                             yield event
+                    if web_search.observed and not web_search.started:
+                        yield ResponseWebSearchActivity(
+                            item_id=f"gemini_web_search_{response_id}",
+                            status="started",
+                            action=ResponseWebSearchAction(
+                                kind="search",
+                                queries=tuple(web_search.queries),
+                            ),
+                        )
+                        web_search.started = True
 
         for event in _typed_assistant_turn_events(
             response_id=response_id,
@@ -822,10 +880,28 @@ class GeminiResponsesClient:
             metadata=metadata,
             duration_ms=int((time.perf_counter() - started_at) * 1000),
         )
+        if web_search.observed:
+            if not web_search.started:
+                yield ResponseWebSearchActivity(
+                    item_id=f"gemini_web_search_{response_id}",
+                    status="started",
+                    action=ResponseWebSearchAction(
+                        kind="search",
+                        queries=tuple(web_search.queries),
+                    ),
+                )
+            yield ResponseWebSearchActivity(
+                item_id=f"gemini_web_search_{response_id}",
+                status="completed",
+                action=ResponseWebSearchAction(
+                    kind="search",
+                    queries=tuple(web_search.queries),
+                ),
+                sources=tuple(web_search.sources.values()),
+            )
         yield ResponseCompleted(
             response_id=response_id,
             usage=usage,
-            sources=list(source_map.values()),
             usage_reported=usage_reported,
             active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),
@@ -838,7 +914,7 @@ class GeminiResponsesClient:
         function_calls: list[dict[str, str]],
         usage: dict[str, int],
         thinking_started: bool,
-        source_map: dict[str, ResponseSource],
+        web_search: _WebSearchAggregate,
         *,
         max_function_calls: int | None,
     ) -> list[ResponseStreamEvent]:
@@ -849,7 +925,7 @@ class GeminiResponsesClient:
             usage.update(_coerce_gemini_usage(usage_meta))
 
         for candidate in data.get("candidates", []):
-            _collect_grounding_sources(candidate.get("groundingMetadata"), source_map)
+            _collect_grounding_sources(candidate.get("groundingMetadata"), web_search)
             content = candidate.get("content") or {}
             for part in content.get("parts", []):
                 if part.get("thought"):
@@ -869,6 +945,11 @@ class GeminiResponsesClient:
                     fc = part["functionCall"]
                     name = fc.get("name", "")
                     if name in _NATIVE_GEMINI_SEARCH_TOOL_NAMES:
+                        args = fc.get("args")
+                        if isinstance(args, dict):
+                            web_search.add_query(args.get("query"))
+                        else:
+                            web_search.observed = True
                         model_parts.append(part)
                         continue
                     if (
@@ -906,6 +987,15 @@ class GeminiResponsesClient:
                     or "toolResponse" in part
                     or "thoughtSignature" in part
                 ):
+                    tool_call = part.get("toolCall")
+                    if isinstance(tool_call, dict) and (
+                        tool_call.get("toolType") == "GOOGLE_SEARCH"
+                        or tool_call.get("name") in _NATIVE_GEMINI_SEARCH_TOOL_NAMES
+                    ):
+                        web_search.observed = True
+                        args = tool_call.get("args")
+                        if isinstance(args, dict):
+                            web_search.add_query(args.get("query"))
                     model_parts.append(part)
 
         return results

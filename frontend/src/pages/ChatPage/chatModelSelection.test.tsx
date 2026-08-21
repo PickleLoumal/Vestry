@@ -32,9 +32,9 @@ describe('DeepSeek V4 chat model selection', () => {
     expect(chatModelReasoningEffort(lowModeId)).toBe('low')
     expect(chatModelIsThinking(lowModeId)).toBe(true)
     expect(effortOptionsForProvider(provider)).toEqual(['low', 'high', 'max'])
-    expect(chatModelReasoningEffort('deepseek-v4-pro-effort-none')).toBe('low')
-    expect(isAllowedChatModelId('deepseek-v4-pro-effort-xhigh')).toBe(true)
-    expect(chatModelReasoningEffort('deepseek-v4-pro-effort-xhigh')).toBe('high')
+    expect(isAllowedChatModelId('deepseek-v4-pro-effort-none')).toBe(false)
+    expect(isAllowedChatModelId('deepseek-v4-pro-effort-medium')).toBe(false)
+    expect(isAllowedChatModelId('deepseek-v4-pro-effort-xhigh')).toBe(false)
   })
 })
 

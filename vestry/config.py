@@ -1318,9 +1318,10 @@ class Settings(BaseSettings):
         default=True,
         validation_alias=AliasChoices("parallel_tool_calls", "PARALLEL_TOOL_CALLS"),
         description=(
-            "Allow the LLM to call multiple tools per turn. "
-            "Set to false for Cursor-like sequential reasoning "
-            "where the model thinks before each individual tool call (slower)."
+            "Request sequential tool generation from providers that support it and "
+            "always execute handlers sequentially when false. Providers that ignore "
+            "the request setting may still emit multiple calls in one model turn, "
+            "but their handlers run one at a time."
         ),
     )
 

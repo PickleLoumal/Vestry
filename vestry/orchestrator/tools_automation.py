@@ -30,6 +30,7 @@ from vestry.automation.service import (
     AutomationService,
 )
 from vestry.automation.triggers import (
+    MAX_TRIGGER_WINDOW_SECONDS,
     apply_schedule_timezone,
     compute_next_schedule_match,
 )
@@ -40,6 +41,7 @@ from vestry.orchestrator.automation_capabilities import (
 )
 from vestry.orchestrator.runtime_context import (
     get_runtime_automation_id,
+    get_runtime_model_profile_id,
     get_runtime_provider,
     get_runtime_provider_model,
     get_runtime_run_id,
@@ -362,6 +364,7 @@ def _automation_trigger_schema() -> dict[str, Any]:
             "window_seconds": {
                 "type": "integer",
                 "minimum": 1,
+                "maximum": MAX_TRIGGER_WINDOW_SECONDS,
                 "description": "Positive lookback window in seconds.",
             },
             "operator": {"type": "string", "enum": compare_operators},
@@ -382,6 +385,7 @@ def _automation_trigger_schema() -> dict[str, Any]:
             "window_seconds": {
                 "type": "integer",
                 "minimum": 1,
+                "maximum": MAX_TRIGGER_WINDOW_SECONDS,
                 "description": "Positive lookback window in seconds.",
             },
             "operator": {"type": "string", "enum": compare_operators},
@@ -527,6 +531,7 @@ def _automation_trigger_schema() -> dict[str, Any]:
             "window_seconds": {
                 "type": "integer",
                 "minimum": 1,
+                "maximum": MAX_TRIGGER_WINDOW_SECONDS,
                 "description": "Positive cross-trigger matching window in seconds.",
             },
             "children": {
@@ -901,12 +906,15 @@ def make_automation_tool_defs(
                 arguments.get("enabled_tool_names")
             )
             skills = validate_skills(arguments.get("skill_ids"))
+            raw_options = arguments.get("options")
+            options = dict(raw_options) if isinstance(raw_options, dict) else {}
+            runtime_mode = get_runtime_model_profile_id()
+            if "mode" not in options and runtime_mode is not None:
+                options["mode"] = runtime_mode
             execution_config = {
                 "provider": get_runtime_provider(),
                 "model": get_runtime_provider_model(),
-                "options": arguments.get("options")
-                if isinstance(arguments.get("options"), dict)
-                else {},
+                "options": options,
                 "web_search": arguments.get("web_search") is True,
                 "skill_ids": skills,
                 "enabled_tool_names": enabled,
@@ -984,6 +992,14 @@ def make_automation_tool_defs(
                         if isinstance(arguments.get("options"), dict)
                         else {}
                     )
+                elif "provider" in arguments or "model" in arguments:
+                    options = (
+                        dict(config.get("options"))
+                        if isinstance(config.get("options"), dict)
+                        else {}
+                    )
+                    options.pop("mode", None)
+                    config["options"] = options
                 if "web_search" in arguments:
                     config["web_search"] = arguments.get("web_search") is True
                 if "skill_ids" in arguments:

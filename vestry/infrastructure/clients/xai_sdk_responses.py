@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import inspect
+import json
 import time
+import uuid
 from collections.abc import AsyncGenerator, Iterable
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any
@@ -21,10 +23,15 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageStart,
     ResponseCompleted,
     ResponseReasoningUpdate,
-    ResponseSource,
     ResponseStreamEvent,
     ResponseTextDelta,
     ResponseToolCall,
+    ResponseWebSearchAction,
+    ResponseWebSearchActivity,
+    ResponseWebSearchSource,
+    merge_web_search_query,
+    merge_web_search_source,
+    normalize_web_search_query,
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
@@ -239,40 +246,75 @@ def _coerce_sdk_cost_ticks(response: Any) -> int | None:
 
 
 def _add_source(
-    source_map: dict[str, ResponseSource],
+    source_map: dict[str, ResponseWebSearchSource],
     source: Any,
-    *,
-    source_type: str = "web",
-) -> None:
-    url = source if isinstance(source, str) else _get_attr_or_item(source, "url")
-    if not isinstance(url, str) or not url.strip():
-        return
-
-    normalized_url = url.strip()
-    if normalized_url in source_map:
-        return
-
-    title = _get_attr_or_item(source, "title")
-    source_map[normalized_url] = ResponseSource(
-        url=normalized_url,
-        title=title.strip() if isinstance(title, str) and title.strip() else None,
-        source_type=source_type,
+) -> bool:
+    url: Any = source if isinstance(source, str) else _get_attr_or_item(source, "url")
+    title: Any = None
+    if not isinstance(url, str):
+        web_citation = _get_attr_or_item(source, "web_citation")
+        if web_citation is not None:
+            url = _get_attr_or_item(web_citation, "url")
+            title = _get_attr_or_item(web_citation, "title")
+        elif _get_attr_or_item(source, "x_citation") is not None:
+            return False
+    if title is None:
+        title = _get_attr_or_item(source, "title")
+    return merge_web_search_source(
+        source_map,
+        url=url,
+        title=title,
     )
 
 
-def _collect_sources(source_map: dict[str, ResponseSource], sources: Any) -> None:
+def _collect_sources(
+    source_map: dict[str, ResponseWebSearchSource],
+    sources: Any,
+) -> bool:
     if sources is None:
-        return
+        return False
     if isinstance(sources, str):
-        _add_source(source_map, sources)
-        return
+        return _add_source(source_map, sources)
     try:
         source_iter = iter(sources)
     except TypeError:
-        _add_source(source_map, sources)
-        return
+        return _add_source(source_map, sources)
+    observed = False
     for source in source_iter:
-        _add_source(source_map, source)
+        observed = _add_source(source_map, source) or observed
+    return observed
+
+
+def _web_search_query(tool_call: Any) -> str | None:
+    function = getattr(tool_call, "function", None)
+    arguments = getattr(function, "arguments", None)
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except json.JSONDecodeError:
+            return None
+    if not isinstance(arguments, dict):
+        return None
+    return normalize_web_search_query(arguments.get("query"))
+
+
+def _tool_call_type(tool_call: Any) -> str:
+    try:
+        from xai_sdk.tools import get_tool_call_type
+
+        return str(get_tool_call_type(tool_call))
+    except Exception:
+        return "client_side_tool"
+
+
+def _is_web_search_tool_call(tool_call: Any, tool_call_type: str) -> bool:
+    if tool_call_type == "web_search_tool":
+        return True
+    function = getattr(tool_call, "function", None)
+    return (
+        tool_call_type != "client_side_tool"
+        and getattr(function, "name", None) == "web_search"
+    )
 
 
 class XAISDKResponsesClient:
@@ -430,6 +472,40 @@ class XAISDKResponsesClient:
             sdk_include.append(item)
         return sdk_include, use_encrypted_content
 
+    def _sdk_chat_create_kwargs(
+        self,
+        *,
+        model: str,
+        messages: list[Any] | None,
+        tools: Iterable[dict[str, Any]] | None,
+        tool_choice: Any | None,
+        parallel_tool_calls: bool | None,
+        include: list[str] | None,
+        max_tool_calls: int | None,
+        force_encrypted_content: bool,
+    ) -> tuple[dict[str, Any], bool]:
+        kwargs: dict[str, Any] = {"model": model, "store_messages": False}
+        if messages is not None:
+            kwargs["messages"] = messages
+        sdk_tools = self._sdk_tools(tools)
+        if sdk_tools:
+            kwargs["tools"] = sdk_tools
+        if tool_choice is not None:
+            kwargs["tool_choice"] = tool_choice
+        if parallel_tool_calls is not None:
+            kwargs["parallel_tool_calls"] = parallel_tool_calls
+        sdk_include, use_encrypted_content = self._sdk_include_options(include)
+        if sdk_include:
+            kwargs["include"] = sdk_include
+        require_encrypted_content = (
+            force_encrypted_content or use_encrypted_content or bool(sdk_tools)
+        )
+        if require_encrypted_content:
+            kwargs["use_encrypted_content"] = True
+        if isinstance(max_tool_calls, int) and max_tool_calls > 0:
+            kwargs["max_turns"] = max_tool_calls
+        return kwargs, require_encrypted_content
+
     @staticmethod
     def _require_chat_create_options(
         create: Any,
@@ -473,6 +549,8 @@ class XAISDKResponsesClient:
         model: str,
         input_value: Any,
         tools: Iterable[dict[str, Any]] | None,
+        tool_choice: Any | None,
+        parallel_tool_calls: bool | None,
         previous_response_id: str | None,
         include: list[str] | None,
         instructions: str | None,
@@ -480,21 +558,16 @@ class XAISDKResponsesClient:
         continuation_state: dict[str, Any] | None,
     ) -> Any:
         if continuation_state is not None:
-            kwargs: dict[str, Any] = {
-                "model": model,
-                "messages": _restore_xai_messages(continuation_state),
-                "store_messages": False,
-                "use_encrypted_content": True,
-            }
-            sdk_tools = self._sdk_tools(tools)
-            if sdk_tools:
-                kwargs["tools"] = sdk_tools
-            sdk_include, use_encrypted_content = self._sdk_include_options(include)
-            if sdk_include:
-                kwargs["include"] = sdk_include
-            _ = use_encrypted_content
-            if isinstance(max_tool_calls, int) and max_tool_calls > 0:
-                kwargs["max_turns"] = max_tool_calls
+            kwargs, _ = self._sdk_chat_create_kwargs(
+                model=model,
+                messages=_restore_xai_messages(continuation_state),
+                tools=tools,
+                tool_choice=tool_choice,
+                parallel_tool_calls=parallel_tool_calls,
+                include=include,
+                max_tool_calls=max_tool_calls,
+                force_encrypted_content=True,
+            )
             chat = self._create_sdk_chat(
                 kwargs,
                 require_encrypted_content=True,
@@ -509,6 +582,28 @@ class XAISDKResponsesClient:
                     "No xAI SDK conversation found for response "
                     f"{previous_response_id!r}"
                 )
+            if tool_choice is None and parallel_tool_calls is None:
+                self._append_tool_outputs(chat, input_value)
+                return chat
+            checkpoint = _serialize_xai_chat(chat)
+            if checkpoint is None:
+                raise RuntimeError(
+                    "Unable to apply xAI SDK tool policy to cached conversation"
+                )
+            kwargs, _ = self._sdk_chat_create_kwargs(
+                model=model,
+                messages=_restore_xai_messages(checkpoint),
+                tools=tools,
+                tool_choice=tool_choice,
+                parallel_tool_calls=parallel_tool_calls,
+                include=include,
+                max_tool_calls=max_tool_calls,
+                force_encrypted_content=True,
+            )
+            chat = self._create_sdk_chat(
+                kwargs,
+                require_encrypted_content=True,
+            )
             self._append_tool_outputs(chat, input_value)
             return chat
 
@@ -516,20 +611,16 @@ class XAISDKResponsesClient:
             input_value,
             instructions=instructions,
         )
-        kwargs: dict[str, Any] = {"model": model, "store_messages": False}
-        if initial_messages:
-            kwargs["messages"] = initial_messages
-        sdk_tools = self._sdk_tools(tools)
-        if sdk_tools:
-            kwargs["tools"] = sdk_tools
-        sdk_include, use_encrypted_content = self._sdk_include_options(include)
-        if sdk_include:
-            kwargs["include"] = sdk_include
-        require_encrypted_content = use_encrypted_content or bool(sdk_tools)
-        if require_encrypted_content:
-            kwargs["use_encrypted_content"] = True
-        if isinstance(max_tool_calls, int) and max_tool_calls > 0:
-            kwargs["max_turns"] = max_tool_calls
+        kwargs, require_encrypted_content = self._sdk_chat_create_kwargs(
+            model=model,
+            messages=initial_messages or None,
+            tools=tools,
+            tool_choice=tool_choice,
+            parallel_tool_calls=parallel_tool_calls,
+            include=include,
+            max_tool_calls=max_tool_calls,
+            force_encrypted_content=False,
+        )
 
         chat = self._create_sdk_chat(
             kwargs,
@@ -566,8 +657,6 @@ class XAISDKResponsesClient:
             temperature,
             max_output_tokens,
             text,
-            tool_choice,
-            parallel_tool_calls,
             extra_body,
         )
         if not stream:
@@ -580,6 +669,8 @@ class XAISDKResponsesClient:
             model=model,
             input_value=input,
             tools=tools,
+            tool_choice=tool_choice,
+            parallel_tool_calls=parallel_tool_calls,
             previous_response_id=previous_response_id,
             include=include,
             instructions=instructions,
@@ -642,7 +733,12 @@ class XAISDKResponsesClient:
         loop: asyncio.AbstractEventLoop,
         queue: asyncio.Queue[object],
     ) -> None:
-        source_map: dict[str, ResponseSource] = {}
+        fallback_response_id = f"xai_sdk_{uuid.uuid4().hex}"
+        web_search_item_id: str | None = None
+        source_map: dict[str, ResponseWebSearchSource] = {}
+        web_search_queries: dict[str, None] = {}
+        web_search_observed = False
+        web_search_started = False
         final_response: Any | None = None
         reasoning_started = False
         buffered_output_events: list[
@@ -669,7 +765,31 @@ class XAISDKResponsesClient:
                 native_phase: AssistantMessagePhase | None = (
                     raw_phase if raw_phase in {"commentary", "final_answer"} else None
                 )
-                for event in self._events_from_chunk(chunk, source_map):
+                chunk_events, chunk_observed = self._events_from_chunk(
+                    chunk,
+                    source_map,
+                    web_search_queries,
+                )
+                web_search_observed = web_search_observed or chunk_observed
+                if chunk_observed and not web_search_started:
+                    chunk_response_id = str(
+                        getattr(response, "id", "") or fallback_response_id
+                    )
+                    web_search_item_id = f"xai_sdk_web_search_{chunk_response_id}"
+                    self._put_stream_item(
+                        loop,
+                        queue,
+                        ResponseWebSearchActivity(
+                            item_id=web_search_item_id,
+                            status="started",
+                            action=ResponseWebSearchAction(
+                                kind="search",
+                                queries=tuple(web_search_queries),
+                            ),
+                        ),
+                    )
+                    web_search_started = True
+                for event in chunk_events:
                     if isinstance(event, ResponseTextDelta | ResponseToolCall):
                         buffered_output_events.append((event, native_phase))
                     else:
@@ -683,11 +803,32 @@ class XAISDKResponsesClient:
             except Exception:
                 logger.warning("xai_sdk_response_append_failed", exc_info=True)
 
-            response_id = str(getattr(final_response, "id", "") or id(final_response))
+            response_id = str(getattr(final_response, "id", "") or fallback_response_id)
             self._conversations[response_id] = chat
             continuation_state = _serialize_xai_chat(chat)
             provider_usage = getattr(final_response, "usage", None)
-            _collect_sources(source_map, getattr(final_response, "citations", None))
+            web_search_observed = (
+                _collect_sources(
+                    source_map,
+                    getattr(final_response, "citations", None),
+                )
+                or web_search_observed
+            )
+            if web_search_observed and not web_search_started:
+                web_search_item_id = f"xai_sdk_web_search_{response_id}"
+                self._put_stream_item(
+                    loop,
+                    queue,
+                    ResponseWebSearchActivity(
+                        item_id=web_search_item_id,
+                        status="started",
+                        action=ResponseWebSearchAction(
+                            kind="search",
+                            queries=tuple(web_search_queries),
+                        ),
+                    ),
+                )
+                web_search_started = True
             for event in _typed_assistant_turn_events(
                 response_id=response_id,
                 buffered_events=buffered_output_events,
@@ -698,13 +839,29 @@ class XAISDKResponsesClient:
                 ),
             ):
                 self._put_stream_item(loop, queue, event)
+            if web_search_observed:
+                completed_item_id = (
+                    web_search_item_id or f"xai_sdk_web_search_{response_id}"
+                )
+                self._put_stream_item(
+                    loop,
+                    queue,
+                    ResponseWebSearchActivity(
+                        item_id=completed_item_id,
+                        status="completed",
+                        action=ResponseWebSearchAction(
+                            kind="search",
+                            queries=tuple(web_search_queries),
+                        ),
+                        sources=tuple(source_map.values()),
+                    ),
+                )
             self._put_stream_item(
                 loop,
                 queue,
                 ResponseCompleted(
                     response_id=response_id,
                     usage=_coerce_sdk_usage(provider_usage),
-                    sources=list(source_map.values()),
                     usage_reported=provider_usage is not None,
                     active_context_tokens=reported_active_context_tokens(
                         provider_usage
@@ -721,34 +878,42 @@ class XAISDKResponsesClient:
     def _events_from_chunk(
         self,
         chunk: Any,
-        source_map: dict[str, ResponseSource],
-    ) -> list[ResponseStreamEvent]:
+        source_map: dict[str, ResponseWebSearchSource],
+        web_search_queries: dict[str, None],
+    ) -> tuple[list[ResponseStreamEvent], bool]:
         events: list[ResponseStreamEvent] = []
+        web_search_observed = False
 
         content = getattr(chunk, "content", None)
         if isinstance(content, str) and content:
             events.append(ResponseTextDelta(text=content))
 
-        _collect_sources(source_map, getattr(chunk, "inline_citations", None))
-        _collect_sources(source_map, getattr(chunk, "citations", None))
+        web_search_observed = _collect_sources(
+            source_map,
+            getattr(chunk, "inline_citations", None),
+        )
+        web_search_observed = (
+            _collect_sources(source_map, getattr(chunk, "citations", None))
+            or web_search_observed
+        )
 
         tool_calls = getattr(chunk, "tool_calls", None)
         if isinstance(tool_calls, list):
             for tool_call in tool_calls:
+                tool_call_type = _tool_call_type(tool_call)
+                if _is_web_search_tool_call(tool_call, tool_call_type):
+                    web_search_observed = True
+                    query = _web_search_query(tool_call)
+                    merge_web_search_query(web_search_queries, query)
                 event = self._tool_call_event(tool_call)
                 if event is not None:
                     events.append(event)
 
-        return events
+        return events, web_search_observed
 
     @staticmethod
     def _tool_call_event(tool_call: Any) -> ResponseToolCall | None:
-        from xai_sdk.tools import get_tool_call_type
-
-        try:
-            tool_call_type = get_tool_call_type(tool_call)
-        except Exception:
-            tool_call_type = "client_side_tool"
+        tool_call_type = _tool_call_type(tool_call)
         if tool_call_type != "client_side_tool":
             return None
 

@@ -22,9 +22,10 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageStart,
     ResponseCompleted,
     ResponseReasoningUpdate,
-    ResponseSource,
     ResponseStreamEvent,
     ResponseToolCall,
+    ResponseWebSearchActivity,
+    response_web_search_activity_from_item,
 )
 from vestry.logging import get_logger
 from vestry.runtime.provider_credentials import resolve_provider_api_key
@@ -166,71 +167,6 @@ def extract_response_text(response: Any) -> str:
             if isinstance(text, str) and text:
                 text_parts.append(text)
     return "".join(text_parts).strip()
-
-
-def _add_source(
-    source_map: dict[str, ResponseSource],
-    *,
-    url: str | None,
-    title: str | None = None,
-    source_type: str = "web",
-) -> None:
-    if not isinstance(url, str) or not url.strip():
-        return
-    normalized_url = url.strip()
-    if normalized_url in source_map:
-        return
-    source_map[normalized_url] = ResponseSource(
-        url=normalized_url,
-        title=title.strip() if isinstance(title, str) and title.strip() else None,
-        source_type=source_type,
-    )
-
-
-def _collect_sources_from_item(
-    item: dict[str, Any],
-    source_map: dict[str, ResponseSource],
-) -> None:
-    if item.get("type") != "web_search_call":
-        return
-    action = item.get("action") or {}
-    sources = action.get("sources")
-    if not isinstance(sources, list):
-        return
-    for source in sources:
-        _add_source(
-            source_map,
-            url=source.get("url") if isinstance(source, dict) else None,
-            title=source.get("title") if isinstance(source, dict) else None,
-            source_type="web",
-        )
-
-
-def extract_response_sources(response: Any) -> list[ResponseSource]:
-    if isinstance(response, dict):
-        output = response.get("output", [])
-    else:
-        output = getattr(response, "output", None)
-    if not isinstance(output, list):
-        return []
-
-    source_map: dict[str, ResponseSource] = {}
-    for item in output:
-        if isinstance(item, dict):
-            _collect_sources_from_item(item, source_map)
-        else:
-            _collect_sources_from_item(
-                {
-                    "type": getattr(item, "type", None),
-                    "action": {
-                        "sources": getattr(
-                            getattr(item, "action", None), "sources", None
-                        )
-                    },
-                },
-                source_map,
-            )
-    return list(source_map.values())
 
 
 class XAIResponsesClient:
@@ -439,7 +375,9 @@ class XAIResponsesClient:
     ) -> AsyncGenerator[ResponseStreamEvent, None]:
         function_calls: dict[str, dict[str, Any]] = {}
         assistant_messages: dict[str, dict[str, Any]] = {}
-        source_map: dict[str, ResponseSource] = {}
+        web_search_items: dict[str, dict[str, Any]] = {}
+        started_web_search_ids: set[str] = set()
+        completed_web_search_ids: set[str] = set()
         buffered_turn_events: list[ResponseStreamEvent] = []
         reasoning_started = False
         usage_recorded = False
@@ -501,7 +439,9 @@ class XAIResponsesClient:
                         data,
                         function_calls,
                         assistant_messages,
-                        source_map,
+                        web_search_items,
+                        started_web_search_ids,
+                        completed_web_search_ids,
                         request_input=body.get("input"),
                         request_instructions=(
                             body.get("instructions")
@@ -509,6 +449,9 @@ class XAIResponsesClient:
                             else None
                         ),
                     ):
+                        if isinstance(result, ResponseWebSearchActivity):
+                            yield result
+                            continue
                         if isinstance(
                             result,
                             ResponseAssistantMessageStart
@@ -562,7 +505,9 @@ class XAIResponsesClient:
         data: dict[str, Any],
         function_calls: dict[str, dict[str, Any]],
         assistant_messages: dict[str, dict[str, Any]],
-        source_map: dict[str, ResponseSource],
+        web_search_items: dict[str, dict[str, Any]],
+        started_web_search_ids: set[str],
+        completed_web_search_ids: set[str],
         *,
         request_input: Any = None,
         request_instructions: str | None = None,
@@ -598,8 +543,23 @@ class XAIResponsesClient:
                             data.get("output_index")
                         ),
                     }
-            if isinstance(item, dict):
-                _collect_sources_from_item(item, source_map)
+            if isinstance(item, dict) and item.get("type") == "web_search_call":
+                item_id = item.get("id")
+                if isinstance(item_id, str) and item_id:
+                    output_index = _event_output_index(data.get("output_index"))
+                    web_search_items[item_id] = {
+                        **item,
+                        "_output_index": output_index,
+                    }
+                    if item_id not in started_web_search_ids:
+                        activity = response_web_search_activity_from_item(
+                            item,
+                            status="started",
+                            output_index=output_index,
+                        )
+                        if activity is not None:
+                            started_web_search_ids.add(item_id)
+                            results.append(activity)
 
         elif evt == "response.output_item.done":
             item = data.get("item") or {}
@@ -645,9 +605,63 @@ class XAIResponsesClient:
                         **item,
                         "_output_index": output_index,
                     }
-            if isinstance(item, dict):
-                _collect_sources_from_item(item, source_map)
+            if isinstance(item, dict) and item.get("type") == "web_search_call":
+                item_id = item.get("id")
+                if isinstance(item_id, str) and item_id:
+                    prior = web_search_items.get(item_id, {})
+                    output_index = _event_output_index(data.get("output_index"))
+                    if output_index is None:
+                        output_index = _event_output_index(prior.get("_output_index"))
+                    complete_item = {**prior, **item, "_output_index": output_index}
+                    web_search_items[item_id] = complete_item
+                    if item_id not in started_web_search_ids:
+                        started = response_web_search_activity_from_item(
+                            complete_item,
+                            status="started",
+                            output_index=output_index,
+                        )
+                        if started is not None:
+                            started_web_search_ids.add(item_id)
+                            results.append(started)
+                    if item_id not in completed_web_search_ids:
+                        completed = response_web_search_activity_from_item(
+                            complete_item,
+                            status="completed",
+                            output_index=output_index,
+                        )
+                        if completed is not None:
+                            completed_web_search_ids.add(item_id)
+                            results.append(completed)
 
+        elif evt in {
+            "response.web_search_call.in_progress",
+            "response.web_search_call.searching",
+            "response.web_search_call.completed",
+        }:
+            item_id = data.get("item_id")
+            if not isinstance(item_id, str) or not item_id:
+                return results
+            prior = web_search_items.get(item_id, {})
+            raw_item = data.get("item")
+            item = (
+                {**prior, **raw_item}
+                if isinstance(raw_item, dict)
+                else {**prior, "type": "web_search_call", "id": item_id}
+            )
+            output_index = _event_output_index(data.get("output_index"))
+            if output_index is None:
+                output_index = _event_output_index(prior.get("_output_index"))
+            item["_output_index"] = output_index
+            web_search_items[item_id] = item
+            if item_id not in started_web_search_ids:
+                started = response_web_search_activity_from_item(
+                    item,
+                    status="started",
+                    output_index=output_index,
+                )
+                if started is not None:
+                    started_web_search_ids.add(item_id)
+                    results.append(started)
         elif evt == "response.output_text.delta":
             delta = data.get("delta")
             item_id = data.get("item_id")
@@ -713,8 +727,33 @@ class XAIResponsesClient:
             response = data.get("response") or {}
 
             for item in response.get("output") or []:
-                if isinstance(item, dict):
-                    _collect_sources_from_item(item, source_map)
+                if not isinstance(item, dict) or item.get("type") != "web_search_call":
+                    continue
+                item_id = item.get("id")
+                if not isinstance(item_id, str) or not item_id:
+                    continue
+                prior = web_search_items.get(item_id, {})
+                output_index = _event_output_index(prior.get("_output_index"))
+                complete_item = {**prior, **item, "_output_index": output_index}
+                web_search_items[item_id] = complete_item
+                if item_id not in started_web_search_ids:
+                    started = response_web_search_activity_from_item(
+                        complete_item,
+                        status="started",
+                        output_index=output_index,
+                    )
+                    if started is not None:
+                        started_web_search_ids.add(item_id)
+                        results.append(started)
+                if item_id not in completed_web_search_ids:
+                    completed = response_web_search_activity_from_item(
+                        complete_item,
+                        status="completed",
+                        output_index=output_index,
+                    )
+                    if completed is not None:
+                        completed_web_search_ids.add(item_id)
+                        results.append(completed)
 
             provider_usage = response.get("usage")
             usage = _coerce_usage(provider_usage)
@@ -739,7 +778,6 @@ class XAIResponsesClient:
                 ResponseCompleted(
                     response_id=response_id,
                     usage=usage,
-                    sources=list(source_map.values()),
                     usage_reported=isinstance(provider_usage, dict),
                     active_context_tokens=reported_active_context_tokens(
                         provider_usage

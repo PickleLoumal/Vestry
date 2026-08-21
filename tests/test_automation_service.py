@@ -10,15 +10,17 @@ from vestry.automation.capabilities import (
     AutomationCapability,
     AutomationCapabilityCatalog,
 )
-from vestry.automation.models import Automation
+from vestry.automation.models import Automation, AutomationRun
 from vestry.automation.service import AutomationConflictError, AutomationService
 from vestry.automation.starter_experts import STARTER_EXPERTS
 from vestry.automation.triggers import schedule_trigger
+from vestry.presentation.schemas.automations import AutomationExecutionConfig
 
 
 class InMemoryAutomationStore:
     def __init__(self) -> None:
         self.automations: dict[UUID, Automation] = {}
+        self.runs: list[AutomationRun] = []
         self.reject_updates = False
 
     async def create_automation(self, automation: Automation) -> Automation:
@@ -50,11 +52,46 @@ class InMemoryAutomationStore:
         self.automations[automation.id] = automation
         return automation
 
+    async def enqueue_run(self, run: AutomationRun) -> AutomationRun:
+        self.runs.append(run)
+        return run
+
 
 def _catalog(*names: str) -> AutomationCapabilityCatalog:
     return AutomationCapabilityCatalog(
         tuple(AutomationCapability(name=name) for name in names)
     )
+
+
+@pytest.mark.asyncio
+async def test_create_accepts_the_router_default_execution_config_shape() -> None:
+    service = AutomationService(
+        store=InMemoryAutomationStore(),
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+    )
+
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Default model brief",
+        instruction="Summarize my financial position.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+        execution_config=AutomationExecutionConfig().model_dump(mode="json"),
+    )
+
+    assert created.execution_config == {
+        "provider": "glm",
+        "model": "glm-5.2",
+        "options": {"mode": "glm-5.2-effort-high"},
+        "web_search": False,
+        "skill_ids": [],
+        "enabled_tool_names": [],
+    }
 
 
 @pytest.mark.asyncio
@@ -98,6 +135,8 @@ async def test_starter_experts_copy_proven_production_configs_idempotently() -> 
         "timezone": "Asia/Hong_Kong",
     }
     assert dream.execution_config == {
+        "provider": "deepseek",
+        "model": "deepseek-v4-flash",
         "options": {"mode": "deepseek-v4-flash-effort-high"},
         "skill_ids": ["dream-profile"],
         "web_search": False,
@@ -121,6 +160,8 @@ async def test_starter_experts_copy_proven_production_configs_idempotently() -> 
         "timezone": "Asia/Hong_Kong",
     }
     assert cfo.execution_config == {
+        "provider": "deepseek",
+        "model": "deepseek-v4-pro",
         "options": {"mode": "deepseek-v4-pro-effort-high"},
         "skill_ids": ["pf-finance-manager", "pf-personal-finance-coach"],
         "web_search": False,
@@ -163,6 +204,57 @@ async def test_create_uses_one_prompt_and_separate_trigger_capabilities() -> Non
     assert created.instruction == "Summarize my financial position in Chinese."
     assert created.triggers == triggers
     assert "template_id" not in created.execution_config
+
+
+@pytest.mark.asyncio
+async def test_create_and_update_persist_canonical_deepseek_low_mode() -> None:
+    service = AutomationService(
+        store=InMemoryAutomationStore(),
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Low effort brief",
+        instruction="Summarize recent activity.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+        execution_config={
+            "provider": "deepseek",
+            "model": "deepseek-v4-flash",
+            "options": {"thinking": True, "reasoning_effort": "low"},
+        },
+    )
+
+    assert created.execution_config == {
+        "provider": "deepseek",
+        "model": "deepseek-v4-flash",
+        "options": {"mode": "deepseek-v4-flash-effort-low"},
+        "enabled_tool_names": [],
+    }
+
+    updated = await service.update_automation(
+        user_id="user-1",
+        automation_id=created.id,
+        changes={
+            "execution_config": {
+                **created.execution_config,
+                "model": "deepseek-v4-pro",
+                "options": {"thinking": True, "reasoning_effort": "low"},
+            }
+        },
+    )
+
+    assert updated.execution_config == {
+        "provider": "deepseek",
+        "model": "deepseek-v4-pro",
+        "options": {"mode": "deepseek-v4-pro-effort-low"},
+        "enabled_tool_names": [],
+    }
 
 
 @pytest.mark.asyncio
@@ -338,9 +430,7 @@ async def test_create_rejects_capabilities_absent_from_live_catalog() -> None:
                     "timezone": "Asia/Hong_Kong",
                 }
             ),
-            execution_config={
-                "enabled_tool_names": ["retired_finance_read"]
-            },
+            execution_config={"enabled_tool_names": ["retired_finance_read"]},
         )
 
 
@@ -456,6 +546,12 @@ async def test_create_automation_defers_chat_session_until_first_attempt() -> No
     assert created.id == fixed_id
     assert not hasattr(created, "session_id")
     assert created.status == "active"
+    assert created.execution_config == {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash",
+        "options": {"mode": "gemini-thinking"},
+        "enabled_tool_names": [],
+    }
     assert created.next_run_at == datetime(2026, 7, 10, 1, 0, tzinfo=timezone.utc)
 
 
@@ -590,6 +686,177 @@ async def test_resume_recomputes_next_run_from_current_time() -> None:
     assert resumed.next_run_at == datetime(2026, 7, 11, 1, 0, tzinfo=timezone.utc)
     assert resumed.pause_reason is None
     assert resumed.version == 3
+
+
+@pytest.mark.asyncio
+async def test_resume_canonicalizes_a_deterministic_legacy_model_binding() -> None:
+    store = InMemoryAutomationStore()
+    fixed_id = UUID("00000000-0000-0000-0000-000000000225")
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(
+        store=store,
+        clock=lambda: now,
+        id_factory=lambda: fixed_id,
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Summarize my financial position.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    )
+    store.automations[created.id] = replace(
+        created,
+        status="paused",
+        execution_config={"model": "gemini-3.5-flash"},
+        pause_reason="AUTOMATION_MODEL_MODE_CONFIG_INVALID_V2",
+    )
+
+    resumed = await service.resume_automation(
+        user_id="user-1",
+        automation_id=created.id,
+    )
+
+    assert resumed.status == "active"
+    assert resumed.execution_config == {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash",
+        "options": {"mode": "gemini-thinking"},
+        "enabled_tool_names": [],
+    }
+
+
+@pytest.mark.asyncio
+async def test_resume_rejects_an_unresolvable_model_configuration() -> None:
+    store = InMemoryAutomationStore()
+    fixed_id = UUID("00000000-0000-0000-0000-000000000226")
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AutomationService(
+        store=store,
+        clock=lambda: now,
+        id_factory=lambda: fixed_id,
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Summarize my financial position.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    )
+    invalid = replace(
+        created,
+        status="paused",
+        execution_config={"options": {"mode": "retired-mode"}},
+        pause_reason="AUTOMATION_MODEL_MODE_CONFIG_INVALID_V2",
+    )
+    store.automations[created.id] = invalid
+
+    with pytest.raises(
+        AutomationConflictError,
+        match="model configuration is invalid",
+    ):
+        await service.resume_automation(
+            user_id="user-1",
+            automation_id=created.id,
+        )
+
+    assert store.automations[created.id] == invalid
+
+
+@pytest.mark.asyncio
+async def test_run_now_rejects_an_unresolvable_paused_model_configuration() -> None:
+    store = InMemoryAutomationStore()
+    fixed_id = UUID("00000000-0000-0000-0000-000000000227")
+    service = AutomationService(
+        store=store,
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        id_factory=lambda: fixed_id,
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Summarize my financial position.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    )
+    store.automations[created.id] = replace(
+        created,
+        status="paused",
+        execution_config={"options": {"mode": "retired-mode"}},
+        pause_reason="AUTOMATION_MODEL_MODE_CONFIG_INVALID_V2",
+    )
+
+    with pytest.raises(
+        AutomationConflictError,
+        match="model configuration is invalid",
+    ):
+        await service.run_now(
+            user_id="user-1",
+            automation_id=created.id,
+        )
+
+    assert store.runs == []
+
+
+@pytest.mark.asyncio
+async def test_run_now_enqueues_only_a_canonical_model_snapshot() -> None:
+    store = InMemoryAutomationStore()
+    ids = iter(
+        (
+            UUID("00000000-0000-0000-0000-000000000228"),
+            UUID("00000000-0000-0000-0000-000000000229"),
+        )
+    )
+    service = AutomationService(
+        store=store,
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        id_factory=lambda: next(ids),
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Summarize my financial position.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+    )
+    store.automations[created.id] = replace(
+        created,
+        status="paused",
+        execution_config={"model": "gemini-3.5-flash"},
+    )
+
+    run = await service.run_now(
+        user_id="user-1",
+        automation_id=created.id,
+    )
+
+    assert run.config_snapshot == {
+        "provider": "gemini",
+        "model": "gemini-3.5-flash",
+        "options": {"mode": "gemini-thinking"},
+        "enabled_tool_names": [],
+    }
+    assert store.runs == [run]
 
 
 @pytest.mark.asyncio
