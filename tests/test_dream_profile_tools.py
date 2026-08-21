@@ -33,7 +33,7 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
         }
     )
     snapshot_payload = {
-        "schema_version": 2,
+        "schema_version": 3,
         "snapshot_id": "a" * 64,
         "availability": "available",
         "profile": {
@@ -176,6 +176,18 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
     projected = snapshot_tool.results.model_projector(materialized_snapshot)
     assert projected["projection"]["state"] == "complete"
     assert "value" not in projected["context"]["sections"]["financial_position"]
+    assert "context_fingerprint" not in projected
+    assert by_name["dream_profile_snapshot_read"].catalog.contract_version == "3"
+    assert by_name["dream_profile_commit"].catalog.contract_version == "3"
+    commit_issue_schema = by_name["dream_profile_commit"].results.output_schema[
+        "$defs"
+    ]["_DreamCommitIssueResult"]
+    assert commit_issue_schema["properties"]["code"]["enum"] == [
+        "snapshot_not_found",
+        "snapshot_profile_mismatch",
+        "stale_profile_revision",
+        "concurrent_revision",
+    ]
     assert any(
         item.get("dream_ref") == "financial_position.liquid_assets"
         for item in projected["evidence"]

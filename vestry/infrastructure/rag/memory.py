@@ -156,19 +156,10 @@ def _filter_session_context_interactions(
     ]
 
 
-# gen_random_uuid() is core since PG13; pgcrypto is created only when the
-# server actually ships it (the embedded pgembed PostgreSQL 17 does not).
-_PGCRYPTO_IF_AVAILABLE_SQL = """
-DO $$
-BEGIN
-    IF EXISTS (
-        SELECT 1 FROM pg_available_extensions WHERE name = 'pgcrypto'
-    ) THEN
-        CREATE EXTENSION IF NOT EXISTS pgcrypto;
-    END IF;
-END
-$$;
-"""
+# gen_random_uuid() is core since PG13. pgcrypto is required for archive
+# checksums (`public.digest`) and is provisioned into the embedded desktop
+# PostgreSQL tree the same way as pg_trgm.
+_PGCRYPTO_SQL = "CREATE EXTENSION IF NOT EXISTS pgcrypto;"
 
 
 class MemoryService:
@@ -267,16 +258,45 @@ class MemoryService:
             pass
         if self._schema_bootstrap_enabled:
             from vestry.infrastructure.rag.chat_hardcut_migration import (
+                migrate_assistant_phase_hardcut,
                 migrate_canonical_replay_order,
                 migrate_legacy_chat_hardcut,
             )
 
+            phase_report = await migrate_assistant_phase_hardcut(self)
+            if phase_report.applied:
+                logger.info(
+                    "assistant_phase_hardcut_completed",
+                    archived_run_count=phase_report.archived_run_count,
+                    archived_row_count=phase_report.archived_row_count,
+                    prior_destructive_cutover=(
+                        phase_report.prior_destructive_cutover
+                    ),
+                )
             migrated = await migrate_legacy_chat_hardcut(self)
             if migrated:
                 logger.info("canonical_chat_hardcut_completed")
             replay_repaired = await migrate_canonical_replay_order(self)
             if replay_repaired:
                 logger.info("canonical_chat_replay_order_repaired")
+            from vestry.infrastructure.rag.deepseek_reasoning_migration import (
+                migrate_deepseek_reasoning_effort,
+            )
+
+            if await migrate_deepseek_reasoning_effort(self):
+                logger.info("deepseek_reasoning_effort_cutover_completed")
+            from vestry.infrastructure.rag.automation_model_mode_migration import (
+                migrate_automation_model_modes,
+            )
+
+            if await migrate_automation_model_modes(self):
+                logger.info("automation_model_mode_hardcut_completed")
+            from vestry.infrastructure.rag.responses_loop_state_migration import (
+                migrate_responses_loop_state_v10,
+            )
+
+            if await migrate_responses_loop_state_v10(self):
+                logger.info("responses_loop_state_v10_hardcut_completed")
         logger.info("memory_service_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
@@ -284,7 +304,7 @@ class MemoryService:
         # Enable pgvector extension
         await conn.execute("CREATE EXTENSION IF NOT EXISTS vector")
         await conn.execute("CREATE EXTENSION IF NOT EXISTS pg_trgm")
-        await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
+        await conn.execute(_PGCRYPTO_SQL)
 
         # Create conversations table
         await conn.execute(f"""
@@ -644,7 +664,20 @@ class MemoryService:
                 lease_expires_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                PRIMARY KEY (user_id, session_id, call_id)
+                PRIMARY KEY (user_id, session_id, call_id),
+                CONSTRAINT rag_tool_continuations_loop_state_v10_live CHECK (
+                    status NOT IN ('pending', 'resolved', 'claimed')
+                    OR (
+                        jsonb_typeof(snapshot->'loop_state') = 'object'
+                        AND snapshot #> '{loop_state,schema_version}' = '10'::jsonb
+                        AND jsonb_typeof(
+                            snapshot #> '{loop_state,force_final_synthesis}'
+                        ) = 'boolean'
+                        AND NOT (
+                            snapshot->'loop_state' ? 'emitted_source_urls'
+                        )
+                    ) IS TRUE
+                )
             )
         """)
         await conn.execute("""
@@ -683,7 +716,37 @@ class MemoryService:
                 cancel_requested_at TIMESTAMPTZ,
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                PRIMARY KEY (user_id, session_id, run_id)
+                PRIMARY KEY (user_id, session_id, run_id),
+                CONSTRAINT rag_intent_checkpoints_loop_state_v10_live CHECK (
+                    status NOT IN ('active', 'claimed')
+                    OR (
+                        (
+                            frontier_index = 0
+                            AND checkpoint->'phase' = '"admitted"'::jsonb
+                            AND checkpoint->'frontier_index' = '0'::jsonb
+                            AND (
+                                NOT (checkpoint ? 'loop_state')
+                                OR jsonb_typeof(
+                                    checkpoint->'loop_state'
+                                ) = 'null'
+                            )
+                        ) IS TRUE
+                        OR (
+                            jsonb_typeof(
+                                checkpoint->'loop_state'
+                            ) = 'object'
+                            AND checkpoint #> '{loop_state,schema_version}'
+                                = '10'::jsonb
+                            AND jsonb_typeof(
+                                checkpoint #> '{loop_state,force_final_synthesis}'
+                            ) = 'boolean'
+                            AND NOT (
+                                checkpoint->'loop_state'
+                                ? 'emitted_source_urls'
+                            )
+                        ) IS TRUE
+                    )
+                )
             )
         """)
         await conn.execute("""
@@ -865,7 +928,7 @@ class MemoryService:
             )
         """)
 
-        await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
+        await conn.execute(_PGCRYPTO_SQL)
         await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_dream_profile_blocks (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -1009,6 +1072,47 @@ class MemoryService:
             ON rag_dream_profile_revisions (user_id, revision_no)
         """)
         await conn.execute("""
+            CREATE TABLE IF NOT EXISTS rag_dream_consolidation_snapshots (
+                user_id TEXT NOT NULL,
+                snapshot_id TEXT NOT NULL,
+                base_revision_id UUID,
+                payload JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                expires_at TIMESTAMPTZ NOT NULL DEFAULT (NOW() + INTERVAL '30 days'),
+                PRIMARY KEY (user_id, snapshot_id),
+                CHECK (snapshot_id ~ '^[a-f0-9]{64}$'),
+                CHECK (jsonb_typeof(payload) = 'object'),
+                CONSTRAINT dream_consolidation_snapshots_base_revision_fkey
+                    FOREIGN KEY (user_id, base_revision_id)
+                    REFERENCES rag_dream_profile_revisions (user_id, id)
+            )
+        """)
+        await conn.execute("""
+            ALTER TABLE rag_dream_consolidation_snapshots
+            ADD COLUMN IF NOT EXISTS expires_at TIMESTAMPTZ
+                NOT NULL DEFAULT (NOW() + INTERVAL '30 days')
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS idx_dream_snapshots_owner_expires
+            ON rag_dream_consolidation_snapshots (user_id, expires_at)
+        """)
+        await conn.execute("""
+            CREATE OR REPLACE FUNCTION prevent_dream_snapshot_update()
+            RETURNS TRIGGER
+            LANGUAGE plpgsql
+            AS $$
+            BEGIN
+                RAISE EXCEPTION 'Dream consolidation snapshots are immutable';
+            END
+            $$;
+
+            DROP TRIGGER IF EXISTS trg_dream_snapshot_immutable
+            ON rag_dream_consolidation_snapshots;
+            CREATE TRIGGER trg_dream_snapshot_immutable
+            BEFORE UPDATE ON rag_dream_consolidation_snapshots
+            FOR EACH ROW EXECUTE FUNCTION prevent_dream_snapshot_update();
+        """)
+        await conn.execute("""
             CREATE TABLE IF NOT EXISTS rag_dream_profile_evaluations (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
                 user_id TEXT NOT NULL,
@@ -1083,6 +1187,16 @@ class MemoryService:
                     ALTER TABLE rag_dream_profile_evaluations
                     ADD CONSTRAINT dream_profile_evaluations_operations_array
                     CHECK (jsonb_typeof(operations) = 'array');
+                END IF;
+                IF NOT EXISTS (
+                    SELECT 1 FROM pg_constraint
+                    WHERE conname = 'dream_profile_evaluations_snapshot_fkey'
+                ) THEN
+                    ALTER TABLE rag_dream_profile_evaluations
+                    ADD CONSTRAINT dream_profile_evaluations_snapshot_fkey
+                    FOREIGN KEY (user_id, snapshot_id)
+                    REFERENCES rag_dream_consolidation_snapshots (user_id, snapshot_id)
+                    NOT VALID;
                 END IF;
                 IF NOT EXISTS (
                     SELECT 1 FROM pg_constraint
@@ -1400,11 +1514,6 @@ class MemoryService:
             CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_run_events_run_kind_seq
             ON chat_run_events (run_id, item_kind, seq)
         """)
-        from vestry.infrastructure.rag.chat_hardcut_migration import (
-            legacy_event_normalization_sql,
-        )
-
-        await conn.execute(legacy_event_normalization_sql())
         await conn.execute("""
             CREATE INDEX IF NOT EXISTS idx_chat_run_events_session_seq
             ON chat_run_events (session_id, global_seq)
@@ -1776,7 +1885,7 @@ class MemoryService:
         chained-updated without losing history.
         """
         dim = self._embedding_dim
-        await conn.execute(_PGCRYPTO_IF_AVAILABLE_SQL)
+        await conn.execute(_PGCRYPTO_SQL)
         await conn.execute(f"""
             CREATE TABLE IF NOT EXISTS rag_memory_curated (
                 id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -323,6 +323,7 @@ def create_app() -> FastAPI:
             if not await health_check_ledger_db():
                 raise RuntimeError("Vestry PostgreSQL is unavailable")
             await _start_feedback_notification_worker(app)
+            health.api_route_hash(app)
             app.state.startup_complete = True
             app.state.rag_schema_ok = True
 
@@ -489,6 +490,7 @@ def create_app() -> FastAPI:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
                 raise RuntimeError("chat runtime startup failed") from exc
+            health.api_route_hash(app)
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
             # Required database/RAG initialization owns application readiness.

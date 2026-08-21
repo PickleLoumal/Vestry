@@ -7,7 +7,6 @@ from typing import Any
 
 from vestry.attribution.tool_evidence import EvidenceObservation
 
-_MAX_CONTEXT_OBSERVATIONS = 120
 _CENT = Decimal("0.01")
 _CONTEXT_TEXT_FIELDS = frozenset(
     {
@@ -222,8 +221,6 @@ def _walk_context(
     captured_at: str,
     sink: list[EvidenceObservation],
 ) -> None:
-    if len(sink) >= _MAX_CONTEXT_OBSERVATIONS:
-        return
     if isinstance(value, dict):
         for key, item in value.items():
             _walk_context(

@@ -153,7 +153,7 @@ class _DreamQueryScopeResult(_DreamToolResult):
 
 
 class _DreamSnapshotResult(_DreamToolResult):
-    schema_version: Literal[2]
+    schema_version: Literal[3]
     snapshot_id: str = Field(pattern=_SHA256_PATTERN)
     availability: Literal["available", "partial", "unavailable"]
     profile: _DreamSnapshotProfileResult
@@ -170,7 +170,12 @@ class _DreamSnapshotResult(_DreamToolResult):
 
 
 class _DreamCommitIssueResult(_DreamToolResult):
-    code: str
+    code: Literal[
+        "snapshot_not_found",
+        "snapshot_profile_mismatch",
+        "stale_profile_revision",
+        "concurrent_revision",
+    ]
     message: str
 
 
@@ -234,7 +239,6 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
             "schema_version",
             "snapshot_id",
             "availability",
-            "context_fingerprint",
             "query_scope",
             "scope_fingerprint",
             "summary",
@@ -323,7 +327,6 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
                 "schema_version",
                 "snapshot_id",
                 "availability",
-                "context_fingerprint",
                 "query_scope",
                 "scope_fingerprint",
                 "tool_name",
@@ -416,8 +419,8 @@ def make_dream_profile_tool_defs(
         },
         handler=snapshot_handler,
         description_builder=(
-            "Read one immutable snapshot of the authenticated user's Dream profile "
-            "and the authoritative financial context allowed to update it."
+            "Issue and persist one immutable generation-time snapshot of the "
+            "authenticated user's Dream profile and authoritative financial evidence."
         ),
         semantics=ToolSemanticsSpec(),
         results=ToolResultSpec(
@@ -431,7 +434,7 @@ def make_dream_profile_tool_defs(
         evidence=_DREAM_SNAPSHOT_EVIDENCE,
         catalog=ToolCatalogSpec(
             namespace="dream_profile",
-            contract_version="2",
+            contract_version="3",
             permission_class="read",
             resource_claims=(ResourceClaim("dream_profile", "*", "read"),),
         ),
@@ -477,9 +480,10 @@ def make_dream_profile_tool_defs(
         },
         handler=commit_handler,
         description_builder=(
-            "Validate and atomically apply structured edits against one Dream "
-            "snapshot. Returns update, no_change, or blocked; never accepts a "
-            "whole replacement document."
+            "Load an issued Dream snapshot, validate its evidence bindings, and "
+            "atomically apply structured edits when its Profile revision is still "
+            "current. Returns update, no_change, or blocked; never accepts a whole "
+            "replacement document."
         ),
         semantics=ToolSemanticsSpec(),
         results=ToolResultSpec(
@@ -489,7 +493,7 @@ def make_dream_profile_tool_defs(
         ),
         catalog=ToolCatalogSpec(
             namespace="dream_profile",
-            contract_version="2",
+            contract_version="3",
             permission_class="write",
             resource_claims=(ResourceClaim("dream_profile", "*", "write"),),
         ),

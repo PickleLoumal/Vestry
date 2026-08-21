@@ -184,3 +184,41 @@ def test_large_finite_decimal_does_not_abort_dream_evidence_extraction() -> None
     large_draft = next(item for item in drafts if item.locator == large.locator)
     assert large_draft.quantity is not None
     assert large_draft.quantity.decimal_value == large_value
+
+
+def test_dream_evidence_extraction_never_silently_drops_late_sections() -> None:
+    observations = extract_dream_snapshot_evidence(
+        {
+            "snapshot_id": "snap-complete-evidence",
+            "context": {
+                "sections": {
+                    "budget_plan": _section(
+                        {
+                            "categories": [
+                                {"name": f"Category {index}", "amount": index}
+                                for index in range(140)
+                            ]
+                        }
+                    ),
+                    "goals": _section(
+                        {
+                            "items": [
+                                {
+                                    "id": "goal-final",
+                                    "name": "Final goal",
+                                    "current_amount": "25000.00",
+                                }
+                            ]
+                        }
+                    ),
+                }
+            },
+        }
+    )
+
+    assert len(observations) > 120
+    assert any(
+        observation.locator
+        == "context.sections.goals.value.items.0.current_amount"
+        for observation in observations
+    )

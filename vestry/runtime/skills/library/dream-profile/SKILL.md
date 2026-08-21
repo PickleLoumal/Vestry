@@ -1,7 +1,7 @@
 ---
 name: dream-profile
 display_name: Dream profile consolidation
-version: "7"
+version: "8"
 priority: 90
 enabled_by_default: false
 description: Maintain the authenticated user's Dream financial profile from current authoritative context without replacing the whole document.
@@ -25,8 +25,10 @@ never invent a second answer format or a Dream-specific citation renderer.
 1. Resolve `dream_profile_snapshot_read` with `tool_search` using an exact-name
    lookup, invoke the returned `tool_ref` through `use_tool`, and do this exactly
    once for the current attempt. It returns
-   the current revision, snapshot-scoped Markdown blocks, hashes, typed source
-   availability, and the authoritative context permitted for consolidation.
+   an issued immutable generation-time snapshot containing the current revision,
+   snapshot-scoped Markdown blocks, hashes, typed source availability, and the
+   authoritative evidence permitted for consolidation. Later ledger or context
+   changes do not rewrite or invalidate this issued evidence.
    `projection.state=partial` means some block text, evidence, or profile text was
    omitted. Continue only with visible material, treat every `omitted_block_id` as
    read-only, and never reconstruct omitted evidence. Never infer missing content or
@@ -44,8 +46,9 @@ never invent a second answer format or a Dream-specific citation renderer.
 4. If a material change is justified, send only the smallest structured operation
    set. The service derives and validates the candidate document internally.
 5. Treat `blocked` as a completed safe outcome. If the result code is
-   `stale_snapshot` or `concurrent_revision`, read one new snapshot and re-evaluate;
-   never replay old edits against new state. Do not retry any other blocked or invalid
+   `stale_profile_revision` or `concurrent_revision`, read one new snapshot and
+   re-evaluate; never replay old edits against a new Profile revision. Do not retry
+   `snapshot_not_found`, `snapshot_profile_mismatch`, or any other blocked or invalid
    change blindly.
 6. Report the result through the ordinary Chat answer surface. Cite the same source
    facts through Vestry's normal citation chain; do not cite the profile mutation
@@ -66,7 +69,8 @@ Each existing block may be mutated at most once in a change set. Do not insert a
 block removed by the same change set. Keep operations minimal: unchanged blocks must
 remain untouched. The runtime validates block hashes, operation-bound scalar evidence
 paths, document limits, profile revision, context fingerprint, no-change semantics,
-idempotency, and atomic revision creation.
+snapshot integrity, idempotency, and atomic revision creation. The context fingerprint
+identifies the issued evidence; it is not a live-context equality gate at commit time.
 
 ## Evidence and judgment
 

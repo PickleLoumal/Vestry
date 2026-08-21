@@ -34,6 +34,7 @@ from vestry.ledger.business_date import (
     normalize_timezone_name,
 )
 from vestry.ledger.cashflow_windows import CashFlowWindowMode
+from vestry.ledger.db import ledger_read_snapshot_scope
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
 from vestry.ledger.repositories.goal import LedgerGoalRepository
@@ -41,6 +42,12 @@ from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 
 DreamEvaluationDecision = Literal["update", "no_change", "blocked"]
 DreamEvaluationStatus = Literal["planned", "recorded", "committed"]
+DreamCommitIssueCode = Literal[
+    "snapshot_not_found",
+    "snapshot_profile_mismatch",
+    "stale_profile_revision",
+    "concurrent_revision",
+]
 
 _DREAM_EVALUATION_NAMESPACE = UUID("ab57fe96-04cf-46cc-8c86-44ed1ee263ce")
 
@@ -155,6 +162,28 @@ class DreamConsolidationSnapshot:
     context: DreamContextSnapshot
     context_fingerprint: str
 
+    def to_storage_dict(self) -> dict[str, Any]:
+        """Serialize the complete immutable input needed by a later commit."""
+
+        return {
+            "schema_version": 1,
+            "snapshot_id": self.snapshot_id,
+            "profile": {
+                "user_id": self.profile.user_id,
+                "title": self.profile.title,
+                "content_markdown": self.profile.content_markdown,
+                "current_revision_id": (
+                    str(self.profile.current_revision_id)
+                    if self.profile.current_revision_id is not None
+                    else None
+                ),
+                "current_revision_no": self.profile.current_revision_no or 0,
+                "exists": self.profile.exists,
+            },
+            "context": self.context.to_dict(),
+            "context_fingerprint": self.context_fingerprint,
+        }
+
     def to_dict(self) -> dict[str, Any]:
         context_payload = self.context.to_dict()
         context_payload.pop("user_id", None)
@@ -198,7 +227,7 @@ class DreamConsolidationSnapshot:
             }
         )
         return {
-            "schema_version": 2,
+            "schema_version": 3,
             "snapshot_id": self.snapshot_id,
             "availability": availability,
             "profile": {
@@ -223,7 +252,7 @@ class DreamConsolidationSnapshot:
 
 @dataclass(frozen=True, slots=True)
 class DreamCommitIssue:
-    code: str
+    code: DreamCommitIssueCode
     message: str
 
     def to_dict(self) -> dict[str, str]:
@@ -273,22 +302,6 @@ class DreamContextReader:
         observed_at = datetime.now(timezone.utc)
         timezone_name = normalize_timezone_name(get_actor_timezone())
         as_of_date = ledger_business_date()
-        ledger_id = await LedgerAnalyticsRepository(
-            owner_user_id=user_id
-        ).resolved_ledger_id()
-        tasks = (
-            self._financial_position(
-                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
-            ),
-            self._budget_plan(
-                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
-            ),
-            self._installments(
-                user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date
-            ),
-            self._goals(user_id=user_id, ledger_id=ledger_id, as_of_date=as_of_date),
-        )
-        results = await asyncio.gather(*tasks, return_exceptions=True)
         keys = ("financial_position", "budget_plan", "installments", "goals")
         sources = (
             "ledger.analytics",
@@ -296,6 +309,29 @@ class DreamContextReader:
             "ledger.installments",
             "ledger.goals",
         )
+        async with ledger_read_snapshot_scope() as session:
+            ledger_id = await LedgerAnalyticsRepository(
+                owner_user_id=user_id
+            ).resolved_ledger_id()
+            readers = (
+                self._financial_position,
+                self._budget_plan,
+                self._installments,
+                self._goals,
+            )
+            results: list[Any | BaseException] = []
+            for reader in readers:
+                try:
+                    async with session.begin_nested():
+                        result = await reader(
+                            user_id=user_id,
+                            ledger_id=ledger_id,
+                            as_of_date=as_of_date,
+                        )
+                except Exception as exc:
+                    results.append(exc)
+                else:
+                    results.append(result)
         sections: list[DreamContextSection] = []
         for key, source, result in zip(keys, sources, results, strict=True):
             if isinstance(result, BaseException):
@@ -517,39 +553,20 @@ class DreamConsolidationService:
         self._context_reader = context_reader or DreamContextReader()
 
     async def snapshot(self, *, user_id: str) -> DreamConsolidationSnapshot:
-        """Capture the profile and current authoritative context in one contract."""
+        """Issue one immutable profile-and-context input for a later commit."""
 
         profile, context = await asyncio.gather(
             self._profiles.get_current(user_id=user_id),
             self._context_reader.read(user_id=user_id),
         )
-        document = DreamProfileDocument.from_markdown(
-            title=profile.title,
-            content_markdown=profile.content_markdown,
+        snapshot = _build_consolidation_snapshot(profile=profile, context=context)
+        await self._profiles.save_consolidation_snapshot(
+            user_id=user_id,
+            snapshot_id=snapshot.snapshot_id,
+            base_revision_id=profile.current_revision_id,
+            payload=snapshot.to_storage_dict(),
         )
-        context_fingerprint = _context_fingerprint(context.to_dict())
-        snapshot_id = canonical_json_hash(
-            {
-                "schema_version": 2,
-                "ledger_id": context.ledger_id,
-                "base_revision_id": (
-                    str(profile.current_revision_id)
-                    if profile.current_revision_id is not None
-                    else None
-                ),
-                "base_revision_no": profile.current_revision_no or 0,
-                "title_hash": document.title_hash,
-                "document_hash": document.document_hash,
-                "context_fingerprint": context_fingerprint,
-            }
-        )
-        return DreamConsolidationSnapshot(
-            snapshot_id=snapshot_id,
-            profile=profile,
-            document=document,
-            context=context,
-            context_fingerprint=context_fingerprint,
-        )
+        return snapshot
 
     async def get_evaluation(
         self,
@@ -560,9 +577,16 @@ class DreamConsolidationService:
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
                 """
-                SELECT *
-                FROM rag_dream_profile_evaluations
-                WHERE user_id = $1 AND id = $2
+                SELECT evaluation.*,
+                       COALESCE(
+                           snapshot.payload->'context',
+                           evaluation.context_snapshot
+                       ) AS issued_context_snapshot
+                FROM rag_dream_profile_evaluations AS evaluation
+                LEFT JOIN rag_dream_consolidation_snapshots AS snapshot
+                  ON snapshot.user_id = evaluation.user_id
+                 AND snapshot.snapshot_id = evaluation.snapshot_id
+                WHERE evaluation.user_id = $1 AND evaluation.id = $2
                 """,
                 user_id,
                 evaluation_id,
@@ -589,7 +613,7 @@ class DreamConsolidationService:
         normalized_refs = sorted(_bounded_strings(evidence_refs, field="evidence_refs"))
         normalized_operations = normalize_dream_operations(operations)
         change_set_payload = {
-            "schema_version": 2,
+            "schema_version": 3,
             "snapshot_id": normalized_snapshot_id,
             "base_revision_id": (
                 str(base_revision_id) if base_revision_id is not None else None
@@ -610,33 +634,65 @@ class DreamConsolidationService:
                 profile=_profile_from_evaluation(existing),
             )
 
-        current = await self.snapshot(user_id=user_id)
-        if (
-            current.profile.current_revision_id != base_revision_id
-            or current.snapshot_id != normalized_snapshot_id
-        ):
+        stored = await self._profiles.get_consolidation_snapshot(
+            user_id=user_id,
+            snapshot_id=normalized_snapshot_id,
+        )
+        latest_profile = await self._profiles.get_current(user_id=user_id)
+        if stored is None:
             return DreamCommitResult(
                 decision="blocked",
                 created_revision=False,
-                profile=current.profile,
+                profile=latest_profile,
                 conflicts=(
                     DreamCommitIssue(
-                        code="stale_snapshot",
+                        code="snapshot_not_found",
+                        message="Dream snapshot was not issued for this owner",
+                    ),
+                ),
+            )
+        issued = _consolidation_snapshot_from_storage(
+            stored.payload,
+            expected_user_id=user_id,
+            expected_snapshot_id=normalized_snapshot_id,
+        )
+        if issued.profile.current_revision_id != base_revision_id:
+            return DreamCommitResult(
+                decision="blocked",
+                created_revision=False,
+                profile=latest_profile,
+                conflicts=(
+                    DreamCommitIssue(
+                        code="snapshot_profile_mismatch",
                         message=(
-                            "Dream profile or authoritative context changed; "
-                            "read a new snapshot before committing"
+                            "base_revision_id does not belong to the issued snapshot"
+                        ),
+                    ),
+                ),
+            )
+        if latest_profile.current_revision_id != base_revision_id:
+            return DreamCommitResult(
+                decision="blocked",
+                created_revision=False,
+                profile=latest_profile,
+                conflicts=(
+                    DreamCommitIssue(
+                        code="stale_profile_revision",
+                        message=(
+                            "Dream profile changed after this snapshot was issued; "
+                            "read a new snapshot before retrying"
                         ),
                     ),
                 ),
             )
 
-        change = current.document.apply(
+        change = issued.document.apply(
             [operation.to_dict() for operation in normalized_operations]
         )
         if normalized_refs:
             _validate_evidence_refs(
                 normalized_refs,
-                context=current.context,
+                context=issued.context,
                 operation_count=len(normalized_operations),
                 require_operation_binding=change.changed,
             )
@@ -647,7 +703,7 @@ class DreamConsolidationService:
             return await self._persist_change(
                 user_id=user_id,
                 base_revision_id=base_revision_id,
-                current=current,
+                current=issued,
                 change=change,
                 evidence_refs=normalized_refs,
                 change_set_hash=change_set_hash,
@@ -656,11 +712,11 @@ class DreamConsolidationService:
                 automation_attempt_id=automation_attempt_id,
             )
         except DreamProfileConflictError:
-            latest = await self.snapshot(user_id=user_id)
+            latest = await self._profiles.get_current(user_id=user_id)
             return DreamCommitResult(
                 decision="blocked",
                 created_revision=False,
-                profile=latest.profile,
+                profile=latest,
                 conflicts=(
                     DreamCommitIssue(
                         code="concurrent_revision",
@@ -719,7 +775,7 @@ class DreamConsolidationService:
                 change.content_markdown,
                 json.dumps(list(change.evaluated_claims), ensure_ascii=False),
                 json.dumps(evidence_refs, ensure_ascii=False),
-                json.dumps(current.context.to_dict(), ensure_ascii=False),
+                json.dumps({}, ensure_ascii=False),
                 current.snapshot_id,
                 change_set_hash,
                 json.dumps(
@@ -733,8 +789,16 @@ class DreamConsolidationService:
             if row is None:
                 row = await conn.fetchrow(
                     """
-                    SELECT * FROM rag_dream_profile_evaluations
-                    WHERE user_id = $1 AND id = $2
+                    SELECT evaluation.*,
+                           COALESCE(
+                               snapshot.payload->'context',
+                               evaluation.context_snapshot
+                           ) AS issued_context_snapshot
+                    FROM rag_dream_profile_evaluations AS evaluation
+                    LEFT JOIN rag_dream_consolidation_snapshots AS snapshot
+                      ON snapshot.user_id = evaluation.user_id
+                     AND snapshot.snapshot_id = evaluation.snapshot_id
+                    WHERE evaluation.user_id = $1 AND evaluation.id = $2
                     """,
                     user_id,
                     evaluation_id,
@@ -751,7 +815,9 @@ class DreamConsolidationService:
                     profile=_profile_from_evaluation(evaluation),
                 )
 
-            evaluation = self._row_to_evaluation(row)
+            row_data = dict(row)
+            row_data["issued_context_snapshot"] = current.context.to_dict()
+            evaluation = self._row_to_evaluation(row_data)
             if not change.changed:
                 return DreamCommitResult(
                     decision="no_change",
@@ -784,7 +850,9 @@ class DreamConsolidationService:
             )
             if committed_row is None:
                 raise DreamEvaluationStateError("Dream evaluation commit was lost")
-        committed = self._row_to_evaluation(committed_row)
+        committed_data = dict(committed_row)
+        committed_data["issued_context_snapshot"] = current.context.to_dict()
+        committed = self._row_to_evaluation(committed_data)
         return DreamCommitResult(
             decision="update",
             created_revision=True,
@@ -801,8 +869,16 @@ class DreamConsolidationService:
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
                 """
-                SELECT * FROM rag_dream_profile_evaluations
-                WHERE user_id = $1 AND change_set_hash = $2
+                SELECT evaluation.*,
+                       COALESCE(
+                           snapshot.payload->'context',
+                           evaluation.context_snapshot
+                       ) AS issued_context_snapshot
+                FROM rag_dream_profile_evaluations AS evaluation
+                LEFT JOIN rag_dream_consolidation_snapshots AS snapshot
+                  ON snapshot.user_id = evaluation.user_id
+                 AND snapshot.snapshot_id = evaluation.snapshot_id
+                WHERE evaluation.user_id = $1 AND evaluation.change_set_hash = $2
                 """,
                 user_id,
                 change_set_hash,
@@ -827,7 +903,9 @@ class DreamConsolidationService:
             conflicts=tuple(_json_array(data.get("conflicts"))),
             stale_claims=tuple(_json_array(data.get("stale_claims"))),
             evidence_refs=tuple(_json_array(data.get("evidence_refs"))),
-            context_snapshot=_json_object(data.get("context_snapshot")),
+            context_snapshot=_json_object(
+                data.get("issued_context_snapshot") or data.get("context_snapshot")
+            ),
             snapshot_id=data.get("snapshot_id"),
             change_set_hash=data.get("change_set_hash"),
             operations=tuple(_json_object_array(data.get("operations"))),
@@ -894,41 +972,118 @@ def _json_object_array(value: Any) -> list[dict[str, Any]]:
     return [dict(item) for item in value if isinstance(item, dict)]
 
 
-def _semantic_context_value(value: Any) -> Any:
-    if isinstance(value, dict):
-        return {
-            str(key): _semantic_context_value(item)
-            for key, item in value.items()
-            if key != "captured_at"
-        }
-    if isinstance(value, list):
-        return [_semantic_context_value(item) for item in value]
-    return value
-
-
 def _context_fingerprint(snapshot: dict[str, Any]) -> str:
-    snapshot_payload = _json_object(snapshot)
-    sections = snapshot_payload.get("sections")
-    comparable: dict[str, Any] = {}
-    if isinstance(sections, dict):
-        for key, raw_section in sections.items():
-            if not isinstance(raw_section, dict):
-                continue
-            comparable[str(key)] = {
-                "availability": raw_section.get("availability"),
-                "source": raw_section.get("source"),
-                "as_of": raw_section.get("as_of"),
-                "value": _semantic_context_value(raw_section.get("value")),
-                "reason": raw_section.get("reason"),
-            }
-    return canonical_json_hash(
+    payload = _json_object(snapshot)
+    payload.pop("user_id", None)
+    return canonical_json_hash(payload)
+
+
+def _build_consolidation_snapshot(
+    *,
+    profile: DreamProfileBlock,
+    context: DreamContextSnapshot,
+) -> DreamConsolidationSnapshot:
+    if profile.user_id != context.user_id:
+        raise RuntimeError("Dream profile and context owner disagree")
+    document = DreamProfileDocument.from_markdown(
+        title=profile.title,
+        content_markdown=profile.content_markdown,
+    )
+    context_fingerprint = _context_fingerprint(context.to_dict())
+    snapshot_id = canonical_json_hash(
         {
-            "ledger_id": snapshot_payload.get("ledger_id"),
-            "as_of": snapshot_payload.get("as_of"),
-            "timezone": snapshot_payload.get("timezone"),
-            "sections": comparable,
+            "schema_version": 3,
+            "ledger_id": context.ledger_id,
+            "base_revision_id": (
+                str(profile.current_revision_id)
+                if profile.current_revision_id is not None
+                else None
+            ),
+            "base_revision_no": profile.current_revision_no or 0,
+            "title_hash": document.title_hash,
+            "document_hash": document.document_hash,
+            "context_fingerprint": context_fingerprint,
         }
     )
+    return DreamConsolidationSnapshot(
+        snapshot_id=snapshot_id,
+        profile=profile,
+        document=document,
+        context=context,
+        context_fingerprint=context_fingerprint,
+    )
+
+
+def _consolidation_snapshot_from_storage(
+    payload: dict[str, Any],
+    *,
+    expected_user_id: str,
+    expected_snapshot_id: str,
+) -> DreamConsolidationSnapshot:
+    if payload.get("schema_version") != 1:
+        raise RuntimeError("stored Dream snapshot schema is unsupported")
+    raw_profile = _json_object(payload.get("profile"))
+    raw_context = _json_object(payload.get("context"))
+    if str(raw_profile.get("user_id") or "") != expected_user_id:
+        raise RuntimeError("stored Dream snapshot owner is invalid")
+    raw_revision_id = raw_profile.get("current_revision_id")
+    try:
+        revision_id = UUID(str(raw_revision_id)) if raw_revision_id else None
+        observed_at = datetime.fromisoformat(str(raw_context["observed_at"]))
+    except (KeyError, TypeError, ValueError) as exc:
+        raise RuntimeError("stored Dream snapshot identity is invalid") from exc
+    raw_sections = raw_context.get("sections")
+    if not isinstance(raw_sections, dict):
+        raise RuntimeError("stored Dream snapshot sections are invalid")
+    sections: list[DreamContextSection] = []
+    for key, candidate in raw_sections.items():
+        section = _json_object(candidate)
+        availability = section.get("availability")
+        if availability not in {"available", "unavailable"}:
+            raise RuntimeError("stored Dream snapshot availability is invalid")
+        try:
+            section_observed_at = datetime.fromisoformat(str(section["observed_at"]))
+        except (KeyError, TypeError, ValueError) as exc:
+            raise RuntimeError("stored Dream snapshot observation is invalid") from exc
+        sections.append(
+            DreamContextSection(
+                key=str(key),
+                availability=availability,
+                source=str(section.get("source") or ""),
+                as_of=str(section.get("as_of") or ""),
+                observed_at=section_observed_at,
+                value=section.get("value"),
+                reason=(
+                    str(section["reason"])
+                    if section.get("reason") is not None
+                    else None
+                ),
+            )
+        )
+    profile = DreamProfileBlock(
+        user_id=expected_user_id,
+        title=str(raw_profile.get("title") or ""),
+        content_markdown=str(raw_profile.get("content_markdown") or ""),
+        current_revision_id=revision_id,
+        current_revision_no=int(raw_profile.get("current_revision_no") or 0),
+        exists=bool(raw_profile.get("exists")),
+    )
+    context = DreamContextSnapshot(
+        user_id=expected_user_id,
+        ledger_id=str(raw_context.get("ledger_id") or ""),
+        as_of=str(raw_context.get("as_of") or ""),
+        timezone=str(raw_context.get("timezone") or ""),
+        observed_at=observed_at,
+        sections=tuple(sections),
+    )
+    snapshot = _build_consolidation_snapshot(profile=profile, context=context)
+    if (
+        payload.get("snapshot_id") != expected_snapshot_id
+        or snapshot.snapshot_id != expected_snapshot_id
+        or payload.get("context_fingerprint") != snapshot.context_fingerprint
+    ):
+        raise RuntimeError("stored Dream snapshot integrity check failed")
+    return snapshot
 
 
 def _validate_evidence_refs(

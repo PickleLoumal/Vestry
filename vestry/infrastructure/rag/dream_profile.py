@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -83,6 +84,18 @@ class DreamProfileSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class DreamConsolidationSnapshotRecord:
+    """Immutable generation-time input owned by the Dream domain."""
+
+    user_id: str
+    snapshot_id: str
+    base_revision_id: UUID | None
+    payload: dict[str, Any]
+    created_at: datetime
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
 class DreamProfileComparison:
     base: DreamProfileSnapshot
     head: DreamProfileSnapshot
@@ -93,6 +106,83 @@ class DreamProfileService:
 
     def __init__(self, *, memory_service: Any) -> None:
         self._memory = memory_service
+
+    async def save_consolidation_snapshot(
+        self,
+        *,
+        user_id: str,
+        snapshot_id: str,
+        base_revision_id: UUID | None,
+        payload: dict[str, Any],
+    ) -> DreamConsolidationSnapshotRecord:
+        """Issue an immutable snapshot, idempotently, before exposing its ID."""
+
+        encoded = json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
+        async with self._memory._connection() as conn, conn.transaction():
+            await conn.execute(
+                """
+                DELETE FROM rag_dream_consolidation_snapshots AS snapshot
+                WHERE snapshot.user_id = $1
+                  AND snapshot.expires_at <= NOW()
+                  AND NOT EXISTS (
+                      SELECT 1
+                      FROM rag_dream_profile_evaluations AS evaluation
+                      WHERE evaluation.user_id = snapshot.user_id
+                        AND evaluation.snapshot_id = snapshot.snapshot_id
+                  )
+                """,
+                user_id,
+            )
+            await conn.execute(
+                """
+                INSERT INTO rag_dream_consolidation_snapshots (
+                    user_id, snapshot_id, base_revision_id, payload
+                )
+                VALUES ($1, $2, $3, $4::jsonb)
+                ON CONFLICT (user_id, snapshot_id) DO NOTHING
+                """,
+                user_id,
+                snapshot_id,
+                base_revision_id,
+                encoded,
+            )
+            row = await conn.fetchrow(
+                """
+                SELECT user_id, snapshot_id, base_revision_id, payload,
+                       created_at, expires_at
+                FROM rag_dream_consolidation_snapshots
+                WHERE user_id = $1 AND snapshot_id = $2
+                """,
+                user_id,
+                snapshot_id,
+            )
+        if row is None:
+            raise RuntimeError("issued Dream snapshot was not visible")
+        record = self._row_to_consolidation_snapshot(row)
+        if record.base_revision_id != base_revision_id or record.payload != payload:
+            raise RuntimeError("Dream snapshot identity collision")
+        return record
+
+    async def get_consolidation_snapshot(
+        self,
+        *,
+        user_id: str,
+        snapshot_id: str,
+    ) -> DreamConsolidationSnapshotRecord | None:
+        async with self._memory._connection() as conn:
+            row = await conn.fetchrow(
+                """
+                SELECT user_id, snapshot_id, base_revision_id, payload,
+                       created_at, expires_at
+                FROM rag_dream_consolidation_snapshots
+                WHERE user_id = $1 AND snapshot_id = $2 AND expires_at > NOW()
+                """,
+                user_id,
+                snapshot_id,
+            )
+        return (
+            self._row_to_consolidation_snapshot(row) if row is not None else None
+        )
 
     async def get_current(self, *, user_id: str) -> DreamProfileBlock:
         async with self._memory._connection() as conn:
@@ -452,6 +542,25 @@ class DreamProfileService:
         )
 
     @staticmethod
+    def _row_to_consolidation_snapshot(
+        row: Any,
+    ) -> DreamConsolidationSnapshotRecord:
+        data = dict(row)
+        payload = data["payload"]
+        if isinstance(payload, str):
+            payload = json.loads(payload)
+        if not isinstance(payload, dict):
+            raise RuntimeError("stored Dream snapshot payload is invalid")
+        return DreamConsolidationSnapshotRecord(
+            user_id=str(data["user_id"]),
+            snapshot_id=str(data["snapshot_id"]),
+            base_revision_id=data.get("base_revision_id"),
+            payload=dict(payload),
+            created_at=data["created_at"],
+            expires_at=data["expires_at"],
+        )
+
+    @staticmethod
     def _snapshot_from_revision(revision: DreamProfileRevision) -> DreamProfileSnapshot:
         return DreamProfileSnapshot(
             revision_id=revision.id,
@@ -470,6 +579,7 @@ class DreamProfileService:
 
 __all__ = [
     "DREAM_PROFILE_TITLE",
+    "DreamConsolidationSnapshotRecord",
     "DreamProfileBlock",
     "DreamProfileComparison",
     "DreamProfileConflictError",

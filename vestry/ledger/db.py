@@ -222,6 +222,27 @@ async def session_scope() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
+@asynccontextmanager
+async def ledger_read_snapshot_scope() -> AsyncGenerator[AsyncSession, None]:
+    """Own one read-only repeatable-read transaction for coordinated reads."""
+
+    await initialize_ledger_engine()
+    session_factory = get_async_session_factory()
+    async with session_factory() as session:
+        try:
+            await session.connection(
+                execution_options={
+                    "isolation_level": "REPEATABLE READ",
+                    "postgresql_readonly": True,
+                }
+            )
+            await _apply_session_context(session)
+            with ledger_unit_of_work_scope(session):
+                yield session
+        finally:
+            await session.rollback()
+
+
 async def get_ledger_session() -> AsyncGenerator[AsyncSession, None]:
     """
     FastAPI dependency provider for AsyncSession.

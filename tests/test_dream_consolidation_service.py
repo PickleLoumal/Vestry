@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timezone
 
 import pytest
@@ -7,7 +8,10 @@ from vestry.application.services.dream_consolidation import (
     DreamContextSection,
     DreamContextSnapshot,
 )
-from vestry.infrastructure.rag.dream_profile import DreamProfileService
+from vestry.infrastructure.rag.dream_profile import (
+    DreamProfileConflictError,
+    DreamProfileService,
+)
 
 
 class _FixedContextReader:
@@ -22,8 +26,10 @@ class _FixedContextReader:
 class _SequenceContextReader:
     def __init__(self, *snapshots: DreamContextSnapshot) -> None:
         self._snapshots = iter(snapshots)
+        self.call_count = 0
 
     async def read(self, *, user_id: str) -> DreamContextSnapshot:
+        self.call_count += 1
         snapshot = next(self._snapshots)
         assert user_id == snapshot.user_id
         return snapshot
@@ -67,37 +73,251 @@ def _goal_context(
 
 
 @pytest.mark.asyncio
-async def test_snapshot_id_ignores_refreshed_goal_funding_capture_time(
+async def test_commit_uses_issued_snapshot_when_authoritative_context_changes(
     automation_db,
 ) -> None:
     memory, _store, user_id = automation_db
     profiles = DreamProfileService(memory_service=memory)
+    initial = await profiles.write_document(
+        user_id=user_id,
+        title="My Dream",
+        base_revision_id=None,
+        content_markdown="## Position\nOld.",
+    )
+    observed_at = datetime(2026, 8, 13, tzinfo=timezone.utc)
+    context_reader = _SequenceContextReader(
+        _goal_context(
+            user_id=user_id,
+            observed_at=observed_at,
+            captured_at="2026-08-13T02:11:30+00:00",
+        ),
+        _goal_context(
+            user_id=user_id,
+            observed_at=observed_at,
+            captured_at="2026-08-13T02:11:45+00:00",
+            current_amount="24900.00",
+        ),
+    )
+    service = DreamConsolidationService(
+        memory_service=memory,
+        profile_service=profiles,
+        context_reader=context_reader,
+    )
+
+    snapshot = await service.snapshot(user_id=user_id)
+    block = snapshot.document.blocks[0]
+    result = await service.commit(
+        user_id=user_id,
+        snapshot_id=snapshot.snapshot_id,
+        base_revision_id=initial.current_revision_id,
+        operations=[
+            {
+                "op": "replace_block",
+                "block_id": block.block_id,
+                "expected_content_hash": block.content_hash,
+                "markdown": "## Position\nCurrent.",
+            }
+        ],
+        evidence_refs=["0:goals.items.0.funding.current_amount"],
+    )
+
+    assert result.decision == "update"
+    assert result.created_revision is True
+    assert result.evaluation is not None
+    assert (
+        result.evaluation.context_snapshot["sections"]["goals"]["value"]["items"]
+        [0]["funding"]["current_amount"]
+        == "25000.00"
+    )
+    assert context_reader.call_count == 1
+
+
+@pytest.mark.asyncio
+async def test_commit_blocks_only_when_profile_revision_changed(
+    automation_db,
+) -> None:
+    memory, _store, user_id = automation_db
+    profiles = DreamProfileService(memory_service=memory)
+    initial = await profiles.write_document(
+        user_id=user_id,
+        title="My Dream",
+        base_revision_id=None,
+        content_markdown="## Position\nOld.",
+    )
     observed_at = datetime(2026, 8, 13, tzinfo=timezone.utc)
     service = DreamConsolidationService(
         memory_service=memory,
         profile_service=profiles,
-        context_reader=_SequenceContextReader(
+        context_reader=_FixedContextReader(
             _goal_context(
                 user_id=user_id,
                 observed_at=observed_at,
                 captured_at="2026-08-13T02:11:30+00:00",
-            ),
-            _goal_context(
-                user_id=user_id,
-                observed_at=observed_at,
-                captured_at="2026-08-13T02:11:45+00:00",
-            ),
+            )
         ),
+    )
+
+    snapshot = await service.snapshot(user_id=user_id)
+    await profiles.write_document(
+        user_id=user_id,
+        title="My Dream",
+        base_revision_id=initial.current_revision_id,
+        content_markdown="## Position\nEdited elsewhere.",
+    )
+    block = snapshot.document.blocks[0]
+    result = await service.commit(
+        user_id=user_id,
+        snapshot_id=snapshot.snapshot_id,
+        base_revision_id=initial.current_revision_id,
+        operations=[
+            {
+                "op": "replace_block",
+                "block_id": block.block_id,
+                "expected_content_hash": block.content_hash,
+                "markdown": "## Position\nAutomation edit.",
+            }
+        ],
+        evidence_refs=["0:goals.items.0.funding.current_amount"],
+    )
+
+    assert result.decision == "blocked"
+    assert result.created_revision is False
+    assert [issue.code for issue in result.conflicts] == ["stale_profile_revision"]
+
+
+@pytest.mark.asyncio
+async def test_commit_returns_typed_conflict_for_transaction_race(
+    automation_db,
+    monkeypatch,
+) -> None:
+    memory, _store, user_id = automation_db
+    profiles = DreamProfileService(memory_service=memory)
+    initial = await profiles.write_document(
+        user_id=user_id,
+        title="My Dream",
+        base_revision_id=None,
+        content_markdown="## Position\nOld.",
+    )
+    context = _goal_context(
+        user_id=user_id,
+        observed_at=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        captured_at="2026-08-13T02:11:30+00:00",
+    )
+    service = DreamConsolidationService(
+        memory_service=memory,
+        profile_service=profiles,
+        context_reader=_FixedContextReader(context),
+    )
+    snapshot = await service.snapshot(user_id=user_id)
+    block = snapshot.document.blocks[0]
+
+    async def reject_raced_write(**_kwargs):
+        raise DreamProfileConflictError("simulated transaction race")
+
+    monkeypatch.setattr(profiles, "write_document", reject_raced_write)
+    result = await service.commit(
+        user_id=user_id,
+        snapshot_id=snapshot.snapshot_id,
+        base_revision_id=initial.current_revision_id,
+        operations=[
+            {
+                "op": "replace_block",
+                "block_id": block.block_id,
+                "expected_content_hash": block.content_hash,
+                "markdown": "## Position\nAutomation edit.",
+            }
+        ],
+        evidence_refs=["0:goals.items.0.funding.current_amount"],
+    )
+
+    assert result.decision == "blocked"
+    assert result.profile.current_revision_id == initial.current_revision_id
+    assert [issue.code for issue in result.conflicts] == ["concurrent_revision"]
+
+
+@pytest.mark.asyncio
+async def test_snapshot_issuance_is_immutable_and_idempotent(automation_db) -> None:
+    memory, _store, user_id = automation_db
+    profiles = DreamProfileService(memory_service=memory)
+    context = _goal_context(
+        user_id=user_id,
+        observed_at=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        captured_at="2026-08-13T02:11:30+00:00",
+    )
+    service = DreamConsolidationService(
+        memory_service=memory,
+        profile_service=profiles,
+        context_reader=_FixedContextReader(context),
     )
 
     first = await service.snapshot(user_id=user_id)
     second = await service.snapshot(user_id=user_id)
 
     assert second.snapshot_id == first.snapshot_id
+    async with memory._connection() as conn:
+        stored = await conn.fetch(
+            """
+            SELECT payload
+            FROM rag_dream_consolidation_snapshots
+            WHERE user_id = $1 AND snapshot_id = $2
+            """,
+            user_id,
+            first.snapshot_id,
+        )
+    assert len(stored) == 1
+    payload = stored[0]["payload"]
+    if isinstance(payload, str):
+        payload = json.loads(payload)
+    assert payload["context"]["user_id"] == user_id
 
 
 @pytest.mark.asyncio
-async def test_snapshot_id_changes_when_goal_funding_amount_changes(
+async def test_snapshot_issuance_reclaims_expired_unreferenced_inputs(
+    automation_db,
+) -> None:
+    memory, _store, user_id = automation_db
+    expired_snapshot_id = "f" * 64
+    async with memory._connection() as conn:
+        await conn.execute(
+            """
+            INSERT INTO rag_dream_consolidation_snapshots (
+                user_id, snapshot_id, payload, expires_at
+            )
+            VALUES ($1, $2, '{}'::jsonb, NOW() - INTERVAL '1 day')
+            """,
+            user_id,
+            expired_snapshot_id,
+        )
+    context = _goal_context(
+        user_id=user_id,
+        observed_at=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        captured_at="2026-08-13T02:11:30+00:00",
+    )
+    service = DreamConsolidationService(
+        memory_service=memory,
+        profile_service=DreamProfileService(memory_service=memory),
+        context_reader=_FixedContextReader(context),
+    )
+
+    await service.snapshot(user_id=user_id)
+
+    async with memory._connection() as conn:
+        expired_exists = await conn.fetchval(
+            """
+            SELECT EXISTS (
+                SELECT 1
+                FROM rag_dream_consolidation_snapshots
+                WHERE user_id = $1 AND snapshot_id = $2
+            )
+            """,
+            user_id,
+            expired_snapshot_id,
+        )
+    assert expired_exists is False
+
+
+@pytest.mark.asyncio
+async def test_snapshot_identity_covers_exact_generation_time_context(
     automation_db,
 ) -> None:
     memory, _store, user_id = automation_db
@@ -116,7 +336,6 @@ async def test_snapshot_id_changes_when_goal_funding_amount_changes(
                 user_id=user_id,
                 observed_at=observed_at,
                 captured_at="2026-08-13T02:11:45+00:00",
-                current_amount="24900.00",
             ),
         ),
     )
@@ -125,6 +344,32 @@ async def test_snapshot_id_changes_when_goal_funding_amount_changes(
     second = await service.snapshot(user_id=user_id)
 
     assert second.snapshot_id != first.snapshot_id
+
+
+@pytest.mark.asyncio
+async def test_commit_rejects_snapshot_not_issued_for_owner(automation_db) -> None:
+    memory, _store, user_id = automation_db
+    profiles = DreamProfileService(memory_service=memory)
+    context = _goal_context(
+        user_id=user_id,
+        observed_at=datetime(2026, 8, 13, tzinfo=timezone.utc),
+        captured_at="2026-08-13T02:11:30+00:00",
+    )
+    service = DreamConsolidationService(
+        memory_service=memory,
+        profile_service=profiles,
+        context_reader=_FixedContextReader(context),
+    )
+
+    result = await service.commit(
+        user_id=user_id,
+        snapshot_id="a" * 64,
+        base_revision_id=None,
+        operations=[],
+    )
+
+    assert result.decision == "blocked"
+    assert [issue.code for issue in result.conflicts] == ["snapshot_not_found"]
 
 
 @pytest.mark.asyncio
@@ -201,3 +446,22 @@ async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None
     assert replay.evaluation is not None
     assert replay.evaluation.id == first.evaluation.id
     assert replay.profile.current_revision_id == first.profile.current_revision_id
+    async with memory._connection() as conn:
+        stored_context = await conn.fetchval(
+            """
+            SELECT context_snapshot
+            FROM rag_dream_profile_evaluations
+            WHERE user_id = $1 AND id = $2
+            """,
+            user_id,
+            first.evaluation.id,
+        )
+    if isinstance(stored_context, str):
+        stored_context = json.loads(stored_context)
+    assert stored_context == {}
+    loaded = await service.get_evaluation(
+        user_id=user_id,
+        evaluation_id=first.evaluation.id,
+    )
+    assert loaded is not None
+    assert loaded.context_snapshot == first.evaluation.context_snapshot
