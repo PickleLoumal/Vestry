@@ -320,8 +320,8 @@ For a runtime change, cover the smallest relevant set:
 - delayed, superseding, and reconnect read-cursor acknowledgements;
 - live transcript versus history hydration parity;
 - preview-to-final replacement;
-- atomic compaction checkpoint/frontier commit, UTF-8 truncation, committed
-  alias replay, and `thinking=false` synthesis;
+- atomic compaction checkpoint/frontier commit, UTF-8 truncation, canonical
+  provider-option replay, and provider-native synthesis;
 - throttled timeline updates that preserve causal and terminal events;
 - terminalization on verifier/provider failure.
 

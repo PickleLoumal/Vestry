@@ -74,6 +74,7 @@ pytest_cache/
 .ruff_cache/
 __pycache__/
 *.pyc
+.codex-analysis/
 
 # Node/npm — never commit dependencies; use package-lock.json at package root only
 node_modules/

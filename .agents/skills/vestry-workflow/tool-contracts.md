@@ -264,6 +264,14 @@ replay:
   abort the runtime path;
 - side effects are impossible, possible, or require reconciliation.
 
+The result contract has two ordered validation phases. The producer result is
+validated before `error=true` can classify the invocation outcome. Successful
+results then cross ToolDef-owned evidence attachment and, when declared, a
+separate materialized-result validator. A domain failure cannot bypass its
+typed producer contract, and a producer validator must not fabricate runtime
+`evidence`, `summary`, or `tool_name` fields to validate a shape that does not
+exist yet.
+
 Do not reconstruct these facts from `error`, `kind`, or summary strings. Model,
 UI, audit, telemetry, and durable payloads are projections of the same typed
 outcome. Public projections never include exception messages or exception class

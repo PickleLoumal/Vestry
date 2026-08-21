@@ -69,7 +69,8 @@ Vestry adds only its product-owned boundaries: the immutable active user
 request is integrity-bound to the durable turn contract; the full Evidence
 ledger remains canonical while only current-run or explicitly projected refs
 form the model working set; the exact initial provider input is retained in the
-strict schema-9 loop frontier until the first compaction; and the private
+strict schema-10 loop frontier until the first compaction, including the
+durable tool-free final-synthesis intent; and the private
 durable frontier plus public context checkpoint commit in one database
 transaction. Already-committed tool outputs are not copied into the replacement
 prompt.

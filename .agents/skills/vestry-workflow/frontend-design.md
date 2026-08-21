@@ -594,7 +594,7 @@ Two catalogs, one picker component:
 | --- | --- |
 | GLM 5.2 | Off / High / Max. Normalize compatibility aliases: Minimal→Off, Low/Medium→High, XHigh→Max. |
 | GLM 5.1 | Off / High only (thinking on/off; no `reasoning_effort` on the wire) |
-| DeepSeek V4 Flash / Pro | Off / Low / High / Max. Medium / XHigh compatibility values resolve to High; thinking defaults are always explicit in the canonical mode id. |
+| DeepSeek V4 Flash / Pro | Low / High / Max. These are the only canonical native Responses efforts; retired Off / Medium / XHigh values are storage-migration inputs, not selectable modes. |
 | GLM 4.7 Flash / FlashX | **No Effort NavRow**. Mode id is the provider model string |
 
 - Switching Model clamps Effort to what the target supports (`coerceEffortForProvider`).
@@ -720,10 +720,27 @@ mode when import and usage drift.
 
 - Caret-anchored: `VestrySelectionMenuShell` + shared
   `vestrySelectionMenuShellClassName` (same surface as Popover content).
-- No section title (label-less `pt-1 pb-1`, same as transaction Account /
-  Type / Date). Rows are **`AccountVestrySelectionOption`**
-  (`showCheck={false}`). Do not inline a duplicate
-  `VestrySelectionMenuOption` + `AccountNetworkMark` layout in the plugin.
+- The menu is one keyboard-owned list with explicit **Plugins** and **Accounts**
+  groups. Plugin rows show the catalog icon, canonical name, and short
+  description. Account rows retain their account identity and balance metadata.
+  Filtering and arrow-key navigation operate over the flattened visible order;
+  section labels are not selectable.
+- Plugin and account row content stays at full opacity in its resting state;
+  never mute the icon/name with the generic command-row opacity veil. Hover and
+  keyboard selection may change the row background without desaturating its
+  contents.
+- Account rows in this Chat menu always use the same `CreditCardIcon` glyph as
+  Account Detail's **Card setup** action. Do not substitute issuer/network logos
+  or wallet marks in this menu.
+- Plugin identity is a first-class Chat mention (`plugin://<id>`), not styled
+  text. The server re-resolves that ID through its canonical plugin-to-skill
+  registry before the turn reaches `SessionActor`; unknown or unavailable
+  plugins fail closed. Persisted transcript input restores the same typed
+  mention rather than inferring identity from the display label.
+- Committed plugin mentions use a transparent inline icon + label treatment:
+  `h-5`, 16 px icon, compact gap, and exact composer font inheritance. Do not
+  use a filled chip, oversized app tile, monospaced font, or inherited tabular
+  numeral features. Selecting the inline mention opens its plugin detail page.
 - Committed `@` pills use `AccountCardPill` `variant="account"`: white +
   border shell (not filled `bg-zinc-100`), `AccountNetworkMark` always
   (issuer logo or wallet icon). In the composer / transcript, size to
@@ -1347,6 +1364,9 @@ flat presets, business-tag filter, and CSV export. It does not reuse the
 stock-style segmented Tabs (`1D`…`MAX`) or the single-date shortcut menu as
 toolbar chrome.
 
+- The full Transactions workspace uses one centered `max-w-6xl` content rail
+  from toolbar through KPI cards and journal. Do not constrain the section back
+  to the legacy `max-w-4xl`, and do not widen only the KPI row.
 - Lead with a date-range button that shows the active bounds as
   `Mon DD - Mon DD` (e.g. `Jun 01 - Jun 30`) plus a chevron. Clicking it opens
   the custom-range dialog; accessible name includes `Custom date range`.
@@ -1381,6 +1401,14 @@ toolbar chrome.
 - Keep the right cluster as a circular Filter icon trigger (cascade Tag /
   Category) plus optional `Export CSV`. Do not reintroduce a second free-text
   “narrow filter” field unless the list API gains a real search param.
+- The Expense / Income / Balance / Entries summary reuses the exact AI Usage
+  `OVERVIEW_KPI_GRID_CLASS_NAME` + `OverviewKpiCard` +
+  `OverviewKpiValueRow` system: four 18 px rounded white cards with the shared
+  outline/shadow, small title icon, 22 px value, and reserved comparison row.
+  Do not restore the border-y KPI strip or maintain transaction-only card
+  geometry. Preserve the journal's existing reporting-currency values, prior
+  comparison percentage/color logic, and negative-balance tone inside the
+  shared component, but omit the redundant `vs prior` suffix.
 - Active Tag / Category filters render as one Linear-style segmented chip per
   dimension above the journal (`h-6`, `text-[11px]`, field · operator · value ·
   clear). One selected value uses `is` + its label; two or three use `is any of`
@@ -1926,9 +1954,9 @@ Credit-card polish is not a card-only theme.
   for review. Collapse via the toolbar sidebar control only.
 - Account detail and Overview activity share one semantic HTML table: column
   headers and rows must live in the same `<table>` / `<thead>` / `<tbody>`, not
-  parallel CSS grids or ARIA table fragments. Keep each `th` sticky against the
-  owning vertical scrollport and use `text-xs` header labels. Do not insert an
-  intermediate overflow container that disables sticky positioning.
+  parallel CSS grids or ARIA table fragments. Header rows scroll with the
+  activity and must not be sticky; use `text-xs` header labels. Do not insert an
+  intermediate overflow container between the table and its owning scrollport.
 - On Account detail, hover, active, and selection backgrounds retain the queue
   gutter bleed (`32px` left, `24px` right). The bleed ends at the list pane when
   the persistent detail sidebar opens; it must not be clipped to the table
@@ -1954,6 +1982,10 @@ Credit-card polish is not a card-only theme.
   without a financial value.
 - Preserve consistent table-side padding and the first meaningful data-column
   alignment between account overview and detail pages.
+- The Accounts roster remains one semantic `<table>` with interactive column
+  headers. Account, Last activity, Currency, Balance, and Limit all support
+  ascending/descending sorting within each account-type group and expose the
+  active direction through `aria-sort`.
 - Avoid decorative emerald/rose strips for assets versus liabilities. Semantic
   color belongs to trend or exception signals, not to permanent table chrome.
 - Credit-card statement lifecycle pills remain neutral. `open`, `finalized`,
@@ -2207,6 +2239,11 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Dream-unavailable and memory-load errors render as centered
   `VestryStatusPill` content inside `VestryCard`, with deliberate vertical
   breathing room. Do not leave warning copy naked or left-aligned in the card.
+- Dream document typography is the app scale, not a private editorial scale.
+  The profile title uses `vestry-type-display` (26 / 450 / −0.02em), the same
+  role as a Goal name. Body, lists, and `h1`–`h3` use `answerPresentation`
+  (`vestry-type-normal` / `vestry-type-title`). Do not keep a 16/20/24 +
+  `font-semibold` / `tracking-tight` Dream-only voice.
 - Put the compact refresh icon immediately left of `New memory`. The visual
   glyph is smaller and lighter than the button hit target; it must not compete
   with the primary action.
@@ -2562,7 +2599,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Model · Effort is one connected `ChatModelEffortPicker` cascade; it does not auto-open a submenu or dismiss on option select.
 - [ ] Chat/Automations catalogs offer GLM 5.1/5.2 and DeepSeek V4 Flash/Pro; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
 - [ ] GLM 4.7 hides the Effort row; GLM 5.2 uses canonical Off / High / Max ids (`glm-5.2-effort-none`, `glm-5.2-effort-high`, `glm-5.2-effort-max`).
-- [ ] DeepSeek V4 uses canonical Off / Low / High / Max ids, maps legacy Medium / XHigh to High, suppresses unsupported `tool_choice` while thinking, and preserves tool-turn `reasoning_content` for continuation.
+- [ ] DeepSeek V4 uses only the native Responses effort ids Low / High / Max; retired Off / Medium / XHigh values are removed by the one-time storage migration, and tool/search continuation is preserved as typed Responses items rather than Chat-Completions `reasoning_content`.
 - [ ] Settings header subtitles are full-width; Privacy copy does not name EU/Germany hosting.
 - [ ] AI usage PeriodSelector filters chart **and** request table; pager is Previous / Page X of Y / Next with Vestry selection for page size.
 - [ ] Period variants are named by time-window semantics; every period clock tooltip shows the saved region/city plus current UTC offset.
@@ -2577,6 +2614,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Reporting-currency menu is one flat searchable VestrySelection list (no group titles/separators) with unclipped leading-icon rows.
 - [ ] Time-zone dialog uses the open-source map inside the Vestry shell, A-Z visible labels, inline UTC offsets, soft map-edge fades, no header/footer separators, and outline Cancel.
 - [ ] Dream preview is one navigable `VestryCard`: title comes from the profile response, `BookOpen02Icon` is reused at every Dream entry point, no separate “Open profile” label remains, overflow is capped/faded, and unavailable/error copy is a centered status pill.
+- [ ] Dream title uses `vestry-type-display`; Dream body/headings use `answerPresentation` rather than a private 16/20/24 + semibold/tracking-tight scale.
 - [ ] Workspace preparation shows the centered pale Login-page Vestry mark with an accessible label and no visible loading sentence or spinner.
 - [ ] Profile success feedback uses Sonner toast rather than inline status copy.
 - [ ] Compact picker empty copy is centered with tight vertical padding.

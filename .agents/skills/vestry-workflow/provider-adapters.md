@@ -262,22 +262,34 @@ answer publication, verification, and persistence stay in the shared runtime.
 Call `POST /responses` directly. Do not translate canonical Responses input into
 Chat messages, parse `choices[].delta`, wait for `[DONE]`, or recover provider
 control syntax from assistant prose. Consume semantic SSE event types and map
-reasoning text, output text, function/custom-tool calls, web-search sources,
-and terminal response snapshots into Vestry's existing Responses runtime types.
+reasoning text, output text, function calls, web-search activity, and terminal
+response snapshots into Vestry's existing Responses runtime types. Vestry does
+not declare a DeepSeek custom tool; an unsolicited custom-tool event is a
+protocol violation and fails closed.
 
 The DeepSeek Responses API is stateless. Do not send `previous_response_id`,
 `conversation`, or `store`. Durable continuation stores the exact request input
 plus the provider's authoritative `response.output` items, then replays those
-items with the next tool output. Retain a read-time migration for v1/v2 Chat
-continuation checkpoints until every in-flight permission frontier can resume;
-do not keep the old Chat transport or write new legacy checkpoints.
+items with the next tool output. The native Responses cutover is complete:
+DeepSeek continuation state is schema v3 only, and the runtime must pass that
+durable state explicitly when resuming a prior response. The adapter must not
+read v1/v2 Chat checkpoints or maintain a process-local continuation cache as a
+second source of truth. The 2026-08-16 checkpoint audit found no active or
+pending local frontier that depended on the removed Chat checkpoint formats.
 
 DeepSeek's native protocol does not define Codex's `phase` extension. Ignore
-any phase-like field on DeepSeek message items for runtime routing, and keep
-DeepSeek in the shared unlabelled-phase classifier so text followed by a tool
-call becomes commentary and tool-free text becomes the final-answer candidate.
-Never route a tool preamble into the canonical final answer merely because the
-provider now uses the Responses endpoint.
+any phase-like field on DeepSeek message items for runtime routing. When no
+wire tool is advertised, phase-less text is the final-answer candidate and can
+stream immediately. When wire tools are advertised, keep phase-less text
+uncommitted until the provider terminal: a typed tool or native-search event
+classifies it as commentary, while a zero-call terminal commits the provider
+continuation and enters the one bounded final-synthesis turn. That closeout
+retains the declarations required by the stateless Responses transcript, sends
+`tool_choice="none"`, disables execution, and streams its first accepted delta
+as the sole canonical final item. The first draft is never published or added
+to rollout items. Never route a tool preamble into the canonical final answer
+or publish a terminal-sized draft burst merely because the provider now uses
+the Responses endpoint.
 
 DeepSeek does not get a provider-specific citation shortcut. Its tool calls
 must enter the same `ModelToolLoop` tool-result, evidence-catalog,
@@ -299,23 +311,45 @@ Project Vestry's canonical function declarations directly into Responses tool
 objects. Assemble `response.function_call_arguments.delta` only for streaming
 display state; prefer the authoritative arguments from the corresponding
 `done` event or `response.output` item before execution. Preserve provider call
-IDs and output indices. Custom tool calls and web search use their own semantic
-events and must not be coerced into function-call JSON.
+IDs and output indices. Native web search uses its own semantic events. Never
+coerce a custom-tool item or custom input into function-call JSON.
 
 Project the provider capability subset before hashing and sending the snapshot:
-DeepSeek supports functions, native web search, and only the `apply_patch`
-custom tool. Do not advertise ignored built-ins such as code interpreter,
-computer use, file search, or MCP, and do not forward arbitrary custom-tool
-names that the provider rejects.
+DeepSeek receives only Vestry function declarations and native web search. Do
+not advertise custom tools or ignored built-ins such as code interpreter,
+computer use, file search, or MCP. If DeepSeek nevertheless emits a
+`custom_tool_call` or custom-input event, fail at the adapter protocol boundary;
+do not ignore it, translate it to `ResponseToolCall`, or recover it from DSML.
 
-There is no DSML or terminal plain-text recovery on this path. A model string
-that resembles a tool call remains text. Do not reintroduce a parser to compensate
-for a native tool event that the provider did not emit.
+DeepSeek documents `parallel_tool_calls` and `max_tool_calls` as ignored and
+does not support `include`, so its adapter must not place those fields on the
+wire. Vestry still owns the user-visible execution contract: the shared
+`ModelToolLoop` enforces the tool-call budget locally and projects
+`parallel_tool_calls=false` into a concurrency limit of one on the existing
+`ToolSchedulerV2`. Providers that honor the request-side flag may generate one
+call and reason again before the next; DeepSeek may emit several calls in one
+turn, but their handlers must never overlap. Do not add a DeepSeek scheduler or
+claim that local serialization changes the provider's generation behavior.
+
+There is no DSML plain-text tool recovery on this path. Never parse or execute
+DSML-shaped text to compensate for a missing native tool event. A reserved
+DeepSeek DSML `tool_calls` control prefix leaking at the start of a terminal
+candidate (after optional Unicode whitespace) invalidates that candidate: enter
+the one bounded shared final-synthesis turn when it has not already been used,
+then retract and fail closed if the provider leaks it during that closeout.
+Empty, incomplete, DSML-leaking, or otherwise invalid closeout output never
+earns a third request. This integrity rule is DeepSeek-scoped; ordinary DSML
+mentions and literal marker text from other providers remain text.
 
 DeepSeek V4's stable model IDs may roll to dated provider versions without an
 ID change (for example V4 Pro 0813). Keep Vestry on the stable IDs and follow
 the current API contract: canonical thinking efforts are `low`, `high`, and
-`max`; compatibility values `medium` and `xhigh` both normalize to `high`.
+`max`. Runtime requests reject `none`, `medium`, `xhigh`, and
+`thinking=false`; the completed storage cutover maps their persisted meanings
+to `low` or `high` before the canonical runtime reads them. Automation writes
+persist one matching provider/model/`options.mode` triple; dispatch accepts only
+that canonical mode and durably fails stale, missing, or cross-provider config
+instead of applying the lenient UI preference fallback.
 
 ### Native structured output
 
@@ -375,13 +409,13 @@ for V4 Pro High and can be consumed entirely by reasoning output.
 
 When a DeepSeek turn reaches the output limit with reasoning but no answer or
 tool call, preserve the existing provider continuation and enter the shared
-text-only final-synthesis path. Native DeepSeek Responses supports only
-`low/high/max`, so that closeout uses `low`; it must not send the legacy
-`thinking=false` mode. Old saved `effort-none` preferences and explicit
-non-thinking options migrate to `low` at read/request time. Do not retry the
-same high-effort request, create a second continuation/evidence path, or treat
-the provider's 384K capability limit as the production default. Keep
-`finish_reason` in terminal telemetry so repeated truncation remains diagnosable.
+text-only final-synthesis path. The shared closeout preserves the canonical tool
+declarations needed to replay Responses history but sends `tool_choice="none"`
+and disables runtime execution. It does not select a provider-specific reasoning
+mode or mutate the original provider options. Do not retry the same request,
+create a second continuation/evidence path, or treat the provider's 384K
+capability limit as the production default. Keep `finish_reason` in terminal
+telemetry so repeated truncation remains diagnosable.
 
 The invariant is broader than truncation: a successful provider terminal with
 neither a user-facing message nor a tool call is not a completed agent turn.

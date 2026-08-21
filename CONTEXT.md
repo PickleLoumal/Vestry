@@ -86,7 +86,10 @@ dimension, unit, and currency identity. Its producer must reject incompatible
 arithmetic before publishing calculation evidence. A rejected formula is local
 to that derived claim; it does not invalidate other evidence or results in the
 same Attributed tool run. A quantity `measure` names its additive family, while
-the semantic key's `metric_id` names its analytical role. Income, expense, and
+the semantic key's `metric_id` names its analytical role. A quantity
+`semantic_role` distinguishes a live observation from a goal threshold, a
+policy threshold, or a typed formula constant; thresholds and constants do not
+import their own analysis window into a derived result. Income, expense, and
 net-flow observations may therefore have distinct metric IDs while sharing one
 cash-flow amount measure when a producer explicitly derives their difference.
 
@@ -177,6 +180,24 @@ Journal state. Every mutation crosses the Ledger transaction Module and creates,
 supersedes, or voids a Journal revision; no repository, tool, import, admin, or
 automation path writes transaction or Posting rows directly.
 
+## Account balance mutation lock
+
+An Account balance mutation lock is the deterministic account-row lock acquired
+by every Ledger transaction create, revise, void, and reconciliation before it
+reads or changes the posting frontier. Multi-account writes acquire UUID-sorted
+locks through one shared Module. A balance snapshot checked while this lock is
+held remains valid until the enclosing database transaction commits.
+
+## Credit-card payment action
+
+A Credit-card payment action is one durable approval command containing the
+statement identity and snapshot, funding account identity and live balance,
+exact card/funding currency quantities, accounting date, over/under decision,
+query scope, action contract version, and idempotency identity. Its transfer,
+optional reconciliation Journal, statement attribution, and action receipt
+commit atomically. A retry replays only an identical canonical action; a changed
+decision, date, scope, amount, currency, or snapshot is an idempotency conflict.
+
 ## Current transaction projection
 
 A Current transaction projection is the canonical read-only relational view of
@@ -191,9 +212,11 @@ read this same projection.
 ## Dream profile evaluation
 
 A Dream profile evaluation is the durable result of one profile consolidation
-attempt. It records the exact current-fact snapshot, evaluated claims,
-conflicts, stale claims, evidence references, automation provenance, and the
-decision to either create a candidate update or make no change. A no-change
+attempt. It records an issued immutable generation-time Profile and current-fact
+snapshot, evaluated claims, conflicts, stale claims, evidence references,
+automation provenance, and the decision to either create a candidate update or
+make no change. The issued snapshot remains the evaluation's evidence even if
+unrelated live context changes; only Profile revision drift blocks its write. A no-change
 evaluation is an auditable outcome but never creates a Dream profile revision.
 Only a committed update evaluation may create a revision.
 
@@ -223,8 +246,12 @@ whether side effects are impossible, possible, or uncertain, whether result
 publication was allowed or suppressed, and whether the next action is model
 repair, runtime retry, reconciliation, or ordinary continuation. Output and
 evidence validation happen after the physical handler boundary and therefore
-must never be reported as non-execution or rollback. The canonical result,
-model projection, UI projection, public audit record, telemetry preview, and
+must never be reported as non-execution or rollback. The handler's typed
+producer result is validated before a domain failure is
+classified; successful results may then cross a separate ToolDef-owned
+evidence-materialized validation phase. Neither phase may synthesize fields
+owned by the other. The canonical result, model projection, UI projection,
+public audit record, telemetry preview, and
 durable replay envelope are projections of this one outcome. Exception class
 names and messages are internal telemetry only and never enter model- or
 user-visible summaries. Durable tool results carry the versioned outcome
