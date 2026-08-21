@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils'
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
-import type { ChatMention } from './types'
+import type { AccountChatMention } from './types'
 
 /** Same width as `@` cascade preview panel. */
 const PREVIEW_MENU_WIDTH_PX = 280
@@ -17,7 +17,7 @@ export function AccountMentionPill({
   mention,
   disabled = false,
 }: {
-  mention: ChatMention
+  mention: AccountChatMention
   disabled?: boolean
 }) {
   const navigate = useNavigate()

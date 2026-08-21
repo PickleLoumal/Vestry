@@ -6,7 +6,7 @@ import {
   type SerializedLexicalNode,
 } from 'lexical'
 import type { JSX } from 'react'
-import { AccountMentionPill } from './AccountMentionPill'
+import { ChatMentionPill } from './ChatMentionPill'
 import type { ChatMention } from './types'
 
 export type SerializedAccountMentionNode = SerializedLexicalNode & {
@@ -45,6 +45,11 @@ export class AccountMentionNode extends DecoratorNode<JSX.Element> {
   createDOM(_config: EditorConfig): HTMLElement {
     const span = document.createElement('span')
     span.className = 'inline-flex align-middle'
+    // The app-level compact typography selector targets every span/button.
+    // Preserve the editor's exact body font instead of letting a decorator
+    // silently reset tracking, numeric features, or line metrics.
+    span.style.font = 'inherit'
+    span.style.letterSpacing = 'inherit'
     return span
   }
 
@@ -73,7 +78,7 @@ export class AccountMentionNode extends DecoratorNode<JSX.Element> {
   }
 
   decorate(): JSX.Element {
-    return <AccountMentionPill mention={this.__mention} />
+    return <ChatMentionPill mention={this.__mention} />
   }
 }
 

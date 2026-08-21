@@ -1,0 +1,68 @@
+from vestry.orchestrator.prompts.fragments.base import SystemPromptInputs
+from vestry.orchestrator.prompts.fragments.environment import (
+    render_session_environment_fragment,
+)
+from vestry.runtime.loop.context import TurnContextSnapshot
+from vestry.runtime.loop.execution import _derive_session_environment
+from vestry.runtime.plugin_mentions import PLUGIN_MENTION_DEFINITIONS
+from vestry.runtime.skills.registry import SkillRegistry
+
+
+def test_every_mentionable_plugin_maps_to_an_installed_runtime_skill() -> None:
+    registry = SkillRegistry.default()
+
+    assert PLUGIN_MENTION_DEFINITIONS
+    for definition in PLUGIN_MENTION_DEFINITIONS.values():
+        assert registry.get(definition.skill_name) is not None
+
+
+def test_plugin_mention_survives_turn_context_round_trip_and_activates_skill() -> None:
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="run-1",
+        query="Help me plan this month with @Budget",
+        provider="glm",
+        provider_model="glm-5.2",
+        session_id="session-1",
+        actor="user-1",
+        user_id="user-1",
+        mentions=[
+            {
+                "type": "plugin",
+                "id": "budget",
+                "label_snapshot": "Budget",
+                "skill_name": "budget-reallocation",
+            }
+        ],
+    )
+
+    restored = TurnContextSnapshot.from_turn_request(context.to_turn_request())
+
+    assert restored.mentions == context.mentions
+    assert restored.mentioned_account_ids == ()
+    fragment = render_session_environment_fragment(
+        SystemPromptInputs(environment=_derive_session_environment(restored))
+    )
+    assert fragment is not None
+    assert "Referenced plugin: Budget" in fragment
+    assert "runtime skill: budget-reallocation" in fragment
+    assert "load and use that skill" in fragment
+
+
+def test_untrusted_plugin_mention_without_server_skill_mapping_is_dropped() -> None:
+    context = TurnContextSnapshot.from_chat_stream(
+        run_id="run-2",
+        query="@Unknown",
+        provider="glm",
+        provider_model=None,
+        session_id="session-1",
+        actor="user-1",
+        mentions=[
+            {
+                "type": "plugin",
+                "id": "unknown",
+                "label_snapshot": "Unknown",
+            }
+        ],
+    )
+
+    assert context.mentions == ()
