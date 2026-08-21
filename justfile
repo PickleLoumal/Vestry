@@ -255,11 +255,16 @@ db-reset:
 # Desktop app (Electron + local Python sidecar)
 # =====================================================
 
-# One-time desktop setup: pgembed wheel + Electron deps
+# One-time desktop setup: pgembed wheel + required contrib + Electron deps
 vestry-setup:
     . venv/bin/activate && pip install pgembed
+    just vestry-pg-contrib
     cd desktop && npm install
     @echo "✅ Desktop deps installed. Run 'just vestry' to launch."
+
+# Install pg_trgm + pgcrypto into the venv pgembed tree (required for just vestry)
+vestry-pg-contrib:
+    . venv/bin/activate && bash desktop/scripts/install-pg-contrib.sh "$(python -c 'import pgembed, pathlib; print(pathlib.Path(pgembed.__file__).resolve().parent / "pginstall/bin/pg_config")')" pg_trgm pgcrypto
 
 # Build the renderer bundle in local_app mode for packaged/static desktop runs
 vestry-build-ui:

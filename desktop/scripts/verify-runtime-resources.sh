@@ -88,6 +88,14 @@ test -f "$RESOURCES/pg/share/postgresql/extension/pg_trgm.control" || {
   echo "required pg_trgm extension control file is missing" >&2
   exit 1
 }
+test -f "$RESOURCES/pg/lib/postgresql/pgcrypto.dylib" || {
+  echo "required pgcrypto extension library is missing" >&2
+  exit 1
+}
+test -f "$RESOURCES/pg/share/postgresql/extension/pgcrypto.control" || {
+  echo "required pgcrypto extension control file is missing" >&2
+  exit 1
+}
 dev_only_packages=(
   polyfactory
   pytest
@@ -201,6 +209,8 @@ try:
         raise RuntimeError("the packaged PostgreSQL runtime cannot load vector")
     if not postgres.ensure_extension(runtime, "vestry_resource_smoke", "pg_trgm"):
         raise RuntimeError("the packaged PostgreSQL runtime cannot load pg_trgm")
+    if not postgres.ensure_extension(runtime, "vestry_resource_smoke", "pgcrypto"):
+        raise RuntimeError("the packaged PostgreSQL runtime cannot load pgcrypto")
     similarity = postgres.execute_sql(
         runtime,
         "vestry_resource_smoke",
@@ -208,6 +218,13 @@ try:
     )
     if "1" not in similarity:
         raise RuntimeError("the packaged pg_trgm similarity function is unavailable")
+    digest = postgres.execute_sql(
+        runtime,
+        "vestry_resource_smoke",
+        "SELECT encode(digest('vestry', 'sha256'), 'hex')",
+    )
+    if digest != "25a25f4373dd971bb919fe13707a09a5dd1ae3c12844f148a0af0affba50e451":
+        raise RuntimeError("the packaged pgcrypto digest function is unavailable")
 finally:
     postgres.stop()
 PY

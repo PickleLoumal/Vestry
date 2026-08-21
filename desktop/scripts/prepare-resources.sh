@@ -126,13 +126,14 @@ if [ "$SKIP_PYTHON" = false ]; then
     exit 1
   }
   "$RESOURCES/pg/bin/initdb" --version
-  echo "==> installing pg_trgm into embedded PostgreSQL"
-  bash "$SCRIPT_DIR/install-pg-trgm.sh" "$RESOURCES/pg/bin/pg_config"
+  echo "==> installing pg_trgm and pgcrypto into embedded PostgreSQL"
+  bash "$SCRIPT_DIR/install-pg-contrib.sh" "$RESOURCES/pg/bin/pg_config" pg_trgm pgcrypto
 
-  # Vestry's embedded databases use pgvector and pg_trgm. pgembed also ships large
-  # search/analytics extensions plus PostgreSQL build headers and static
-  # libraries. None are loaded by the application, but they add ~125 MB to the
-  # notarization upload and extra native files to the signing queue.
+  # Vestry's embedded databases use pgvector, pg_trgm, and pgcrypto. pgembed
+  # also ships large search/analytics extensions plus PostgreSQL build headers
+  # and static libraries. None are loaded by the application, but they add
+  # ~125 MB to the notarization upload and extra native files to the signing
+  # queue.
   echo "==> pruning unused PostgreSQL extensions and development files"
   find "$RESOURCES/pg/lib/postgresql" -maxdepth 1 -type f \
     \( -name 'pg_duckdb*.dylib' \
@@ -157,6 +158,14 @@ if [ "$SKIP_PYTHON" = false ]; then
   }
   test -f "$RESOURCES/pg/lib/postgresql/pg_trgm.dylib" || {
     echo "pg_trgm missing after PostgreSQL resource pruning" >&2
+    exit 1
+  }
+  test -f "$RESOURCES/pg/lib/postgresql/pgcrypto.dylib" || {
+    echo "pgcrypto missing after PostgreSQL resource pruning" >&2
+    exit 1
+  }
+  test -f "$RESOURCES/pg/share/postgresql/extension/pgcrypto.control" || {
+    echo "pgcrypto control file missing after PostgreSQL resource pruning" >&2
     exit 1
   }
 

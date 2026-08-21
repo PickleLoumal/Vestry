@@ -248,6 +248,9 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     runtime_verifier = (
         ROOT / "desktop/scripts/verify-runtime-resources.sh"
     ).read_text(encoding="utf-8")
+    pg_contrib_installer = (
+        ROOT / "desktop/scripts/install-pg-contrib.sh"
+    ).read_text(encoding="utf-8")
     pg_trgm_installer = (
         ROOT / "desktop/scripts/install-pg-trgm.sh"
     ).read_text(encoding="utf-8")
@@ -277,13 +280,25 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert '"$RESOURCES/pg/include"' in prepare
     assert "-name '*.a' -delete" in prepare
     assert '"$RESOURCES/pg/bin/initdb" --version' in prepare
-    assert 'bash "$SCRIPT_DIR/install-pg-trgm.sh"' in prepare
-    assert "ftp.postgresql.org/pub/source" in pg_trgm_installer
-    assert "shasum -a 256 --check" in pg_trgm_installer
     assert (
-        'USE_PGXS=1 \\\n  PG_CONFIG="$PG_CONFIG_WRAPPER"'
-        in pg_trgm_installer
+        'bash "$SCRIPT_DIR/install-pg-contrib.sh" '
+        '"$RESOURCES/pg/bin/pg_config" pg_trgm pgcrypto'
+        in prepare
     )
+    assert "ftp.postgresql.org/pub/source" in pg_contrib_installer
+    assert "shasum -a 256 --check" in pg_contrib_installer
+    assert (
+        'USE_PGXS=1 \\\n    PG_CONFIG="$PG_CONFIG_WRAPPER"'
+        in pg_contrib_installer
+    )
+    assert "pgcrypto" in pg_contrib_installer
+    assert '@loader_path/../../../.dylibs/libcrypto.3.dylib' in pg_contrib_installer
+    assert "PG_DYLIB_ALIAS" in pg_contrib_installer
+    assert "libssl.3.dylib" in pg_contrib_installer
+    assert "libcrypto.3.dylib" in pg_contrib_installer
+    assert "install-pg-contrib.sh" in pg_trgm_installer
+    assert "pgcrypto.dylib" in prepare
+    assert "pgcrypto.control" in prepare
     assert "pruning non-runtime Python assets" in prepare
     assert "-name tests -o -name test" in prepare
     assert '"$RESOURCES/python/share/jupyter"' in prepare
@@ -326,10 +341,25 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert "postgres.ensure_running()" in runtime_verifier
     assert '"vector"' in runtime_verifier
     assert '"pg_trgm"' in runtime_verifier
+    assert '"pgcrypto"' in runtime_verifier
     assert "similarity('vestry', 'vestry')" in runtime_verifier
+    assert "encode(digest('vestry', 'sha256'), 'hex')" in runtime_verifier
+    assert (
+        "25a25f4373dd971bb919fe13707a09a5dd1ae3c12844f148a0af0affba50e451"
+        in runtime_verifier
+    )
     assert workflow.index("verify-runtime-resources.sh") < workflow.index(
         "Build and sign macOS application"
     )
+    serve = (ROOT / "vestry/desktop/serve.py").read_text(encoding="utf-8")
+    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        "error=required extension pgcrypto is unavailable in vestry_rag" in serve
+    )
+    assert "CREATE EXTENSION IF NOT EXISTS pgcrypto" in memory
+    assert "pg_available_extensions" not in memory
 
 
 def test_release_workflow_uses_external_content_addressed_runtime_cache() -> None:

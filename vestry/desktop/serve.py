@@ -497,7 +497,13 @@ def main(argv: list[str] | None = None) -> int:
         postgres.ensure_database(runtime, LEDGER_DB_NAME)
         postgres.ensure_database(runtime, RAG_DB_NAME)
         postgres.ensure_extension(runtime, RAG_DB_NAME, "vector")
-        postgres.ensure_extension(runtime, RAG_DB_NAME, "pgcrypto")
+        if not postgres.ensure_extension(runtime, RAG_DB_NAME, "pgcrypto"):
+            print(
+                "VESTRY_DESKTOP_FATAL stage=postgres "
+                "error=required extension pgcrypto is unavailable in vestry_rag",
+                flush=True,
+            )
+            return 1
         if not postgres.ensure_extension(runtime, LEDGER_DB_NAME, "pg_trgm"):
             print(
                 "VESTRY_DESKTOP_FATAL stage=postgres "
