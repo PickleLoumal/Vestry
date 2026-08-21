@@ -4396,8 +4396,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           'If one optional context source times out, successful memory, knowledge, or prior-case results can still supply the request instead of failing the complete retrieval fan-out.'
         ),
         item(
-          'DeepSeek control syntax never becomes answer prose',
-          'Malformed, incomplete, undeclared, or tool-free DSML blocks fail as provider protocol errors after usage is accounted for. They are not downgraded into visible final text.'
+          'DeepSeek follows the native Responses lifecycle',
+          'Structured function and web-search items stay on the shared tool path, while a tool-enabled response with zero calls can complete as a normal answer. The adapter no longer parses tool-shaped prose, mutates message phase, buffers the whole response, or adds a provider-specific closeout retry.'
         ),
         item(
           'Recurring tags use one business vocabulary',

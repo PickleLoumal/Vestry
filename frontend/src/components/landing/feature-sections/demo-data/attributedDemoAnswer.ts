@@ -90,6 +90,7 @@ const quantityFrom = (evidence: AttributedDemoEvidence): CanonicalQuantity | nul
     temporal_scope: evidence.temporalScope ?? null,
     aggregation: null,
     scenario_id: null,
+    semantic_role: 'observation',
   }
 }
 

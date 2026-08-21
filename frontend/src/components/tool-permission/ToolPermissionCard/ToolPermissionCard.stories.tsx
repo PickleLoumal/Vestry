@@ -737,7 +737,10 @@ export const BudgetPlanAnalysisResultBlock = () => (
           </div>
           <div className="[&_table]:w-full [&_td:nth-child(1)]:w-[5.5rem] [&_td:nth-child(2)]:w-[9.5rem] [&_td:nth-child(2)]:whitespace-nowrap [&_td:nth-child(3)]:w-[9.5rem] [&_td:nth-child(3)]:whitespace-nowrap [&_td:nth-child(4)]:w-[9.5rem] [&_td:nth-child(4)]:whitespace-nowrap [&_td:nth-child(5)]:min-w-[24rem] [&_td:nth-child(5)]:whitespace-normal [&_th:nth-child(1)]:w-[5.5rem] [&_th:nth-child(2)]:w-[9.5rem] [&_th:nth-child(3)]:w-[9.5rem] [&_th:nth-child(4)]:w-[9.5rem] [&_th:nth-child(5)]:min-w-[24rem]">
             <AttributedAnswerRenderer
-              answer={{
+              source={{
+                kind: 'canonical',
+                itemId: budgetPlanAnalysisDocument.document_id,
+                revealOrigin: 'immediate',
                 document: budgetPlanAnalysisDocument,
                 attribution: budgetPlanAnalysisAttribution,
               }}

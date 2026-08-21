@@ -273,26 +273,26 @@ const financialSpecimens: Specimen[] = [
 const editorialSpecimens: Specimen[] = [
   {
     name: 'Editor h1',
-    source: 'DreamMarkdownEditor',
-    className: 'text-[24px] font-semibold tracking-tight text-zinc-950',
+    source: 'DreamMarkdownEditor · answerPresentation',
+    className: 'vestry-type-title vestry-text-primary',
     sample: 'Financial life profile',
   },
   {
     name: 'Editor h2',
-    source: 'DreamMarkdownEditor',
-    className: 'text-[20px] font-medium tracking-tight text-zinc-900',
+    source: 'DreamMarkdownEditor · answerPresentation',
+    className: 'vestry-type-title vestry-text-primary',
     sample: 'Priorities and constraints',
   },
   {
     name: 'Editor h3',
-    source: 'DreamMarkdownEditor',
-    className: 'text-[16px] font-medium tracking-tight text-zinc-900',
+    source: 'DreamMarkdownEditor · answerPresentation',
+    className: 'vestry-type-title vestry-text-primary',
     sample: 'Near-term commitments',
   },
   {
     name: 'Editor paragraph',
-    source: 'DreamMarkdownEditor',
-    className: 'text-[16px] font-normal leading-7 text-zinc-800',
+    source: 'DreamMarkdownEditor · answerPresentation',
+    className: 'vestry-type-normal vestry-text-primary',
     sample:
       'The household values flexibility while maintaining a durable reserve for education and relocation.',
   },

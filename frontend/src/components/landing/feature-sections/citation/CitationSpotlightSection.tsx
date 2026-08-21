@@ -72,7 +72,13 @@ export function CitationSpotlightSection() {
             >
               <div className={SPOTLIGHT_ANSWER_TYPOGRAPHY}>
                 <AttributedAnswerRenderer
-                  answer={DEMO_CHECKUP_ANSWER}
+                  source={{
+                    kind: 'canonical',
+                    itemId: DEMO_CHECKUP_ANSWER.document.document_id,
+                    revealOrigin: 'immediate',
+                    document: DEMO_CHECKUP_ANSWER.document,
+                    attribution: DEMO_CHECKUP_ANSWER.attribution,
+                  }}
                   initialOpenEvidenceId="liquid"
                 />
               </div>

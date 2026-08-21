@@ -674,7 +674,7 @@ export function AskQuestionCard({
             <input
               id={otherCustomInputId}
               type="text"
-              className="vestry-type-small min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[12px] leading-tight text-zinc-900 outline-none ring-0 placeholder:text-[12px] placeholder:text-zinc-400 focus:ring-0 disabled:opacity-50"
+              className="vestry-type-normal min-w-0 flex-1 border-0 bg-transparent py-0.5 text-[14px] leading-tight text-zinc-900 outline-none ring-0 placeholder:text-[14px] placeholder:text-zinc-400 focus:ring-0 disabled:opacity-50"
               placeholder="other..."
               value={otherText[activeSelectionKey] ?? ''}
               disabled={blocked}

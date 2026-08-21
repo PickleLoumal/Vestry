@@ -1,12 +1,37 @@
 import { Skeleton } from '@/components/ui/skeleton'
 import { VestryCard } from '@/components/ui/VestryCard'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
+import { answerPresentation } from '@/components/widgets/answerPresentation'
 import type { DreamProfileResponse } from '@/hooks/useCuratedMemory'
 import { Alert02Icon, BookOpen02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import ReactMarkdown from 'react-markdown'
+import type { ReactNode } from 'react'
+import ReactMarkdown, { type Components } from 'react-markdown'
 import { Link } from 'react-router'
 import remarkGfm from 'remark-gfm'
+
+const DREAM_PREVIEW_MARKDOWN: Components = {
+  h1: ({ children }) => <h1 className={answerPresentation.heading1}>{children}</h1>,
+  h2: ({ children }) => <h2 className={answerPresentation.heading2}>{children}</h2>,
+  h3: ({ children }) => <h3 className={answerPresentation.heading3}>{children}</h3>,
+  h4: ({ children }) => <h4 className={answerPresentation.heading4}>{children}</h4>,
+  p: ({ children }) => <p className={answerPresentation.paragraph}>{children}</p>,
+  a: ({ children, href }) => (
+    <a href={href} className={answerPresentation.link}>
+      {children}
+    </a>
+  ),
+  ul: ({ children }) => <ul className={`${answerPresentation.list} list-disc`}>{children}</ul>,
+  ol: ({ children }) => <ol className={`${answerPresentation.list} list-decimal`}>{children}</ol>,
+  li: ({ children }) => <li className={answerPresentation.listItem}>{children}</li>,
+  blockquote: ({ children }) => (
+    <blockquote className={answerPresentation.blockquote}>{children}</blockquote>
+  ),
+}
+
+const PreviewMarkdown = ({ children }: { children: ReactNode }) => (
+  <div className={answerPresentation.article}>{children}</div>
+)
 
 interface DreamProfilePreviewProps {
   profile: DreamProfileResponse | null
@@ -64,9 +89,11 @@ export function DreamProfilePreview({
         ) : (
           <div>
             {profile?.content_markdown ? (
-              <div className="prose prose-sm prose-zinc max-w-none text-sm leading-6 text-zinc-700 [&_h1]:text-base [&_h2]:text-sm [&_h3]:text-sm">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{profile.content_markdown}</ReactMarkdown>
-              </div>
+              <PreviewMarkdown>
+                <ReactMarkdown remarkPlugins={[remarkGfm]} components={DREAM_PREVIEW_MARKDOWN}>
+                  {profile.content_markdown}
+                </ReactMarkdown>
+              </PreviewMarkdown>
             ) : (
               <p className="text-sm leading-6 text-zinc-500">
                 Your Dream profile will appear here as Vestry learns what matters to you.

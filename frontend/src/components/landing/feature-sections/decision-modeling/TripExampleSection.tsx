@@ -79,7 +79,13 @@ export function TripExampleSection() {
           textFooter={
             <AffordabilityAnswerCard>
               <AttributedAnswerRenderer
-                answer={APPLE_AFFORDABILITY_ANSWER}
+                source={{
+                  kind: 'canonical',
+                  itemId: APPLE_AFFORDABILITY_ANSWER.document.document_id,
+                  revealOrigin: 'immediate',
+                  document: APPLE_AFFORDABILITY_ANSWER.document,
+                  attribution: APPLE_AFFORDABILITY_ANSWER.attribution,
+                }}
                 className="[&_p]:!mb-0 [&_p]:!text-[13px] [&_p]:!leading-[1.75] [&_p]:!text-zinc-700"
               />
             </AffordabilityAnswerCard>
