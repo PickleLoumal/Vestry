@@ -45,6 +45,8 @@ def test_statement_payment_model_links_statement_and_transaction() -> None:
         statement_id=statement_id,
         transaction_id=transaction_id,
         amount=Decimal("400.00"),
+        request_fingerprint="a" * 64,
+        request_payload={"contract_version": "3"},
     )
 
     assert payment.statement_id == statement_id

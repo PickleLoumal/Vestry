@@ -506,6 +506,8 @@ class CreditCardStatementPaymentModel(Base):
         index=True,
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -1127,6 +1129,10 @@ class AccountReconciliationModel(Base):
         index=True,
     )
     idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    request_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    transaction_date: Mapped[date] = mapped_column(Date, nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,

@@ -9,19 +9,23 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from vestry.application.services.credit_card_payment import CreditCardPaymentService
+from vestry.application.services.reconciliation import AccountReconciliationService
+from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.db import close_ledger_engine, session_scope
+from vestry.ledger.maintenance import purge_ledger_contents
 from vestry.ledger.models import (
     AccountModel,
+    AccountReconciliationModel,
     CreditCardProfileModel,
     CreditCardStatementModel,
     CreditCardStatementPaymentModel,
+    CurrentTransactionModel,
     FxExecutionContextModel,
-    JournalEntryModel,
+    InstallmentModel,
     LedgerModel,
     PostingModel,
-    CurrentTransactionModel,
-    TransactionAggregateModel,
 )
+from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
@@ -43,31 +47,112 @@ async def _dispose_shared_engine_after_test():
 
 async def _delete_test_ledger(ledger_id) -> None:
     async with session_scope() as db:
-        await db.execute(
-            delete(CreditCardStatementPaymentModel).where(
-                CreditCardStatementPaymentModel.transaction_id.in_(
-                    select(TransactionAggregateModel.id).where(
-                        TransactionAggregateModel.ledger_id == ledger_id
-                    )
-                )
-            )
+        owner_user_id = await db.scalar(
+            select(LedgerModel.owner_user_id).where(LedgerModel.id == ledger_id)
         )
-        await db.execute(
-            delete(TransactionAggregateModel).where(
-                TransactionAggregateModel.ledger_id == ledger_id
-            )
-        )
-        await db.execute(
-            delete(JournalEntryModel).where(JournalEntryModel.ledger_id == ledger_id)
-        )
-        await db.execute(
-            delete(CreditCardProfileModel).where(
-                CreditCardProfileModel.account_id.in_(
-                    select(AccountModel.id).where(AccountModel.ledger_id == ledger_id)
-                )
-            )
+        if owner_user_id is None:
+            return
+        await purge_ledger_contents(
+            db,
+            ledger_id=ledger_id,
+            owner_user_id=owner_user_id,
         )
         await db.execute(delete(LedgerModel).where(LedgerModel.id == ledger_id))
+
+
+async def _create_reconciliation_payment_case(
+    db,
+    *,
+    ledger_id,
+    closing_date: date,
+    currency: str,
+    card_opening_balance: Decimal,
+    statement_balance: Decimal,
+    installment_remaining: Decimal | None,
+) -> tuple[str, str, str]:
+    funding = AccountModel(
+        ledger_id=ledger_id,
+        name=f"{currency} correction funding",
+        type="asset",
+        currency=currency,
+        opening_balance=Decimal("5000"),
+        opening_balance_as_of=closing_date,
+    )
+    card = AccountModel(
+        ledger_id=ledger_id,
+        name=f"{currency} correction card",
+        type="credit_card",
+        currency=currency,
+        opening_balance=card_opening_balance,
+        opening_balance_as_of=closing_date,
+    )
+    db.add_all([funding, card])
+    await db.flush()
+    db.add(
+        CreditCardProfileModel(
+            account_id=card.id,
+            statement_day=closing_date.day,
+            payment_due_day=(closing_date + timedelta(days=25)).day,
+            minimum_payment_rule="fixed_amount",
+            minimum_payment_fixed_amount=statement_balance / Decimal("10"),
+            default_funding_account_id=funding.id,
+        )
+    )
+    if installment_remaining is not None:
+        db.add(
+            InstallmentModel(
+                ledger_id=ledger_id,
+                name="Remaining contractual installment",
+                total_amount=installment_remaining * Decimal("6"),
+                original_amount=installment_remaining * Decimal("6"),
+                currency=currency,
+                frequency="monthly",
+                installments_total=6,
+                installments_paid=5,
+                installment_amount=installment_remaining,
+                fee_total=Decimal("0"),
+                fee_per_period=Decimal("0"),
+                amount_basis="repayment_total",
+                input_amount=installment_remaining * Decimal("6"),
+                fee_basis="none",
+                fee_amount=None,
+                contract_version=2,
+                origin="manual",
+                origin_metadata={},
+                progress_basis="historical_reported",
+                start_date=closing_date - timedelta(days=150),
+                next_due_date=closing_date + timedelta(days=30),
+                account_id=card.id,
+                category_id=None,
+                source_transaction_id=None,
+                tags=[],
+                status="active",
+                auto_post=False,
+                exclude_from_budget=True,
+                exclude_from_ei=True,
+                notes=None,
+            )
+        )
+    statement = CreditCardStatementModel(
+        account_id=card.id,
+        ledger_id=ledger_id,
+        cycle_start_date=closing_date - timedelta(days=30),
+        closing_date=closing_date,
+        due_date=closing_date + timedelta(days=25),
+        previous_balance=Decimal("0"),
+        new_charges=statement_balance,
+        payments_credits=Decimal("0"),
+        statement_balance=statement_balance,
+        minimum_payment_due=statement_balance / Decimal("10"),
+        paid_amount=Decimal("0"),
+        cash_paid_amount=Decimal("0"),
+        status="unpaid",
+        source="confirmed",
+        is_confirmed=True,
+    )
+    db.add(statement)
+    await db.flush()
+    return str(card.id), str(funding.id), str(statement.id)
 
 
 async def test_cross_currency_statement_payment_records_sent_and_received_money() -> (
@@ -273,6 +358,444 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
             assert transaction.source_id == statement_id
             assert payment_count == 1
             assert posting_count == 2
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
+    owner_user_id = f"card-payment-correction-{uuid.uuid4().hex[:12]}"
+    idempotency_key = f"card-payment-correction-{uuid.uuid4()}"
+    ledger_id = None
+
+    with ledger_owner_scope(owner_user_id):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner_user_id
+            ).ensure_primary_ledger()
+            closing_date = date.today() - timedelta(days=1)
+            async with session_scope() as db:
+                card_id, funding_id, statement_id = (
+                    await _create_reconciliation_payment_case(
+                        db,
+                        ledger_id=ledger_id,
+                        closing_date=closing_date,
+                        currency="HKD",
+                        card_opening_balance=Decimal("-1000.00"),
+                        statement_balance=Decimal("1000.00"),
+                        installment_remaining=Decimal("200.00"),
+                    )
+                )
+
+            service = CreditCardPaymentService(owner_user_id=owner_user_id)
+            first = await service.pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="custom",
+                custom_amount=Decimal("800.00"),
+                funding_account_id=funding_id,
+                decision="reconcile",
+                idempotency_key=idempotency_key,
+            )
+            retried = await service.pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="custom",
+                custom_amount=Decimal("800.00"),
+                funding_account_id=funding_id,
+                decision="reconcile",
+                idempotency_key=idempotency_key,
+            )
+
+            account = await LedgerAccountRepository(
+                owner_user_id=owner_user_id
+            ).get_account_by_id(card_id)
+            reconciliations = await AccountReconciliationService(
+                owner_user_id=owner_user_id
+            ).list_reconciliations(account_id=card_id)
+
+            assert first["transaction"]["id"] == retried["transaction"]["id"]
+            assert first["statement"]["statement_balance"] == 800.0
+            assert first["statement"]["remaining_due"] == 0.0
+            assert account is not None
+            assert account["current_balance"] == -200.0
+            assert len(reconciliations) == 1
+            assert reconciliations[0]["balance_before"] == -400.0
+            assert reconciliations[0]["difference_amount"] == 200.0
+            assert reconciliations[0]["balance_after"] == -200.0
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+async def test_payment_idempotency_rejects_a_different_reconciliation_decision(
+) -> None:
+    owner_user_id = f"card-payment-action-id-{uuid.uuid4().hex[:12]}"
+    ledger_id = None
+    with ledger_owner_scope(owner_user_id):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner_user_id
+            ).ensure_primary_ledger()
+            closing_date = date.today() - timedelta(days=1)
+            async with session_scope() as db:
+                card_id, funding_id, statement_id = (
+                    await _create_reconciliation_payment_case(
+                        db,
+                        ledger_id=ledger_id,
+                        closing_date=closing_date,
+                        currency="HKD",
+                        card_opening_balance=Decimal("-1000.00"),
+                        statement_balance=Decimal("1000.00"),
+                        installment_remaining=Decimal("200.00"),
+                    )
+                )
+            key = f"card-payment-action-{uuid.uuid4()}"
+            service = CreditCardPaymentService(owner_user_id=owner_user_id)
+            await service.pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="custom",
+                custom_amount=Decimal("800.00"),
+                funding_account_id=funding_id,
+                decision="carry",
+                idempotency_key=key,
+            )
+            with pytest.raises(ValueError, match="different payload"):
+                await service.pay_statement(
+                    account_id=card_id,
+                    statement_id=statement_id,
+                    mode="custom",
+                    custom_amount=Decimal("800.00"),
+                    funding_account_id=funding_id,
+                    decision="reconcile",
+                    idempotency_key=key,
+                )
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+async def test_backdated_payment_and_correction_share_one_accounting_date() -> None:
+    owner_user_id = f"card-payment-date-{uuid.uuid4().hex[:12]}"
+    ledger_id = None
+    with ledger_owner_scope(owner_user_id):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner_user_id
+            ).ensure_primary_ledger()
+            payment_date = date.today() - timedelta(days=3)
+            async with session_scope() as db:
+                card_id, funding_id, statement_id = (
+                    await _create_reconciliation_payment_case(
+                        db,
+                        ledger_id=ledger_id,
+                        closing_date=payment_date,
+                        currency="HKD",
+                        card_opening_balance=Decimal("-1000.00"),
+                        statement_balance=Decimal("1000.00"),
+                        installment_remaining=Decimal("200.00"),
+                    )
+                )
+            await CreditCardPaymentService(
+                owner_user_id=owner_user_id
+            ).pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="custom",
+                custom_amount=Decimal("800.00"),
+                funding_account_id=funding_id,
+                decision="reconcile",
+                payment_date=payment_date,
+                idempotency_key=f"card-payment-date-{uuid.uuid4()}",
+            )
+            async with session_scope() as db:
+                dates = list(
+                    (
+                        await db.execute(
+                            select(CurrentTransactionModel.date).where(
+                                CurrentTransactionModel.ledger_id == ledger_id,
+                                CurrentTransactionModel.entry_kind.in_(
+                                    ("transfer", "reconciliation")
+                                ),
+                            )
+                        )
+                    ).scalars()
+                )
+            assert dates == [payment_date, payment_date]
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+async def test_payment_baseline_unions_date_owned_and_explicit_transactions() -> None:
+    owner_user_id = f"card-payment-union-{uuid.uuid4().hex[:12]}"
+    ledger_id = None
+    with ledger_owner_scope(owner_user_id):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner_user_id
+            ).ensure_primary_ledger()
+            closing_date = date.today() - timedelta(days=10)
+            async with session_scope() as db:
+                card_id, funding_id, statement_id = (
+                    await _create_reconciliation_payment_case(
+                        db,
+                        ledger_id=ledger_id,
+                        closing_date=closing_date,
+                        currency="HKD",
+                        card_opening_balance=Decimal("-1000.00"),
+                        statement_balance=Decimal("1000.00"),
+                        installment_remaining=Decimal("0.00"),
+                    )
+                )
+                statement = await db.get(
+                    CreditCardStatementModel, uuid.UUID(statement_id)
+                )
+                assert statement is not None
+                statement.cash_paid_amount = Decimal("300.00")
+                statement.paid_amount = Decimal("300.00")
+                explicit = await LedgerTransactionModule(
+                    ledger_id=str(ledger_id)
+                ).create(
+                    {
+                        "type": "transfer",
+                        "source_account_id": funding_id,
+                        "destination_account_id": card_id,
+                        "amount": "500.00",
+                        "currency": "HKD",
+                        "date": (statement.due_date + timedelta(days=1)).isoformat(),
+                        "description": "Late explicit statement payment",
+                        "source_type": "credit_card_payment",
+                        "source_id": statement_id,
+                        "idempotency_key": f"explicit-payment-{uuid.uuid4()}",
+                    },
+                    session=db,
+                    ledger_id=ledger_id,
+                )
+                db.add(
+                    CreditCardStatementPaymentModel(
+                        statement_id=statement.id,
+                        transaction_id=uuid.UUID(explicit["transaction"]["id"]),
+                        amount=Decimal("500.00"),
+                        request_fingerprint="a" * 64,
+                        request_payload={"contract_version": "test-fixture"},
+                    )
+                )
+
+            result = await CreditCardPaymentService(
+                owner_user_id=owner_user_id
+            ).pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="full",
+                funding_account_id=funding_id,
+                idempotency_key=f"union-payment-{uuid.uuid4()}",
+            )
+
+            assert Decimal(str(result["transaction"]["amount"])) == Decimal("200.00")
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+async def test_consecutive_late_statement_payments_are_not_double_counted() -> None:
+    owner_user_id = f"card-payment-late-{uuid.uuid4().hex[:12]}"
+    ledger_id = None
+    with ledger_owner_scope(owner_user_id):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner_user_id
+            ).ensure_primary_ledger()
+            async with session_scope() as db:
+                card_id, funding_id, statement_id = (
+                    await _create_reconciliation_payment_case(
+                        db,
+                        ledger_id=ledger_id,
+                        closing_date=date.today() - timedelta(days=20),
+                        currency="HKD",
+                        card_opening_balance=Decimal("-1000.00"),
+                        statement_balance=Decimal("1000.00"),
+                        installment_remaining=Decimal("0.00"),
+                    )
+                )
+                statement = await db.get(
+                    CreditCardStatementModel,
+                    uuid.UUID(statement_id),
+                )
+                assert statement is not None
+                late_payment_date = statement.due_date + timedelta(days=1)
+
+            service = CreditCardPaymentService(owner_user_id=owner_user_id)
+            first = await service.pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="custom",
+                custom_amount=Decimal("300.00"),
+                funding_account_id=funding_id,
+                decision="carry",
+                payment_date=late_payment_date,
+                idempotency_key=f"late-payment-one-{uuid.uuid4()}",
+            )
+            second = await service.pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="full",
+                funding_account_id=funding_id,
+                payment_date=late_payment_date,
+                idempotency_key=f"late-payment-two-{uuid.uuid4()}",
+            )
+
+            assert Decimal(str(first["transaction"]["amount"])) == Decimal("300.00")
+            assert Decimal(str(second["transaction"]["amount"])) == Decimal("700.00")
+            async with session_scope() as db:
+                statement = await db.get(
+                    CreditCardStatementModel,
+                    uuid.UUID(statement_id),
+                )
+                assert statement is not None
+                assert statement.cash_paid_amount == Decimal("0.00")
+                assert statement.paid_amount == Decimal("1000.00")
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+async def test_kwd_overpayment_correction_preserves_installment_exposure() -> None:
+    owner_user_id = f"card-payment-correction-kwd-{uuid.uuid4().hex[:12]}"
+    ledger_id = None
+
+    with ledger_owner_scope(owner_user_id):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner_user_id
+            ).ensure_primary_ledger()
+            closing_date = date.today() - timedelta(days=1)
+            async with session_scope() as db:
+                card_id, funding_id, statement_id = (
+                    await _create_reconciliation_payment_case(
+                        db,
+                        ledger_id=ledger_id,
+                        closing_date=closing_date,
+                        currency="KWD",
+                        card_opening_balance=Decimal("-1.000"),
+                        statement_balance=Decimal("1.000"),
+                        installment_remaining=Decimal("0.200"),
+                    )
+                )
+
+            result = await CreditCardPaymentService(
+                owner_user_id=owner_user_id
+            ).pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="custom",
+                custom_amount=Decimal("1.123"),
+                funding_account_id=funding_id,
+                decision="reconcile",
+                idempotency_key=f"card-payment-correction-kwd-{uuid.uuid4()}",
+            )
+            account = await LedgerAccountRepository(
+                owner_user_id=owner_user_id
+            ).get_account_by_id(card_id)
+            reconciliations = await AccountReconciliationService(
+                owner_user_id=owner_user_id
+            ).list_reconciliations(account_id=card_id)
+
+            assert Decimal(str(result["statement"]["statement_balance"])) == Decimal(
+                "1.123"
+            )
+            assert account is not None
+            assert Decimal(str(account["current_balance"])) == Decimal("-0.200")
+            assert len(reconciliations) == 1
+            assert Decimal(
+                str(reconciliations[0]["balance_before"])
+            ) == Decimal("-0.077")
+            assert Decimal(
+                str(reconciliations[0]["difference_amount"])
+            ) == Decimal("-0.123")
+            assert Decimal(str(reconciliations[0]["balance_after"])) == Decimal(
+                "-0.200"
+            )
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)
+
+
+async def test_statement_payment_rolls_back_when_correction_fails(
+    monkeypatch,
+) -> None:
+    owner_user_id = f"card-payment-correction-rollback-{uuid.uuid4().hex[:12]}"
+    ledger_id = None
+
+    async def _fail_correction(*_args, **_kwargs):
+        raise RuntimeError("forced reconciliation failure")
+
+    monkeypatch.setattr(
+        AccountReconciliationService,
+        "apply_balance_correction",
+        _fail_correction,
+    )
+    with ledger_owner_scope(owner_user_id):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner_user_id
+            ).ensure_primary_ledger()
+            closing_date = date.today() - timedelta(days=1)
+            async with session_scope() as db:
+                card_id, funding_id, statement_id = (
+                    await _create_reconciliation_payment_case(
+                        db,
+                        ledger_id=ledger_id,
+                        closing_date=closing_date,
+                        currency="HKD",
+                        card_opening_balance=Decimal("-1000.00"),
+                        statement_balance=Decimal("1000.00"),
+                        installment_remaining=Decimal("200.00"),
+                    )
+                )
+
+            with pytest.raises(RuntimeError, match="forced reconciliation failure"):
+                await CreditCardPaymentService(
+                    owner_user_id=owner_user_id
+                ).pay_statement(
+                    account_id=card_id,
+                    statement_id=statement_id,
+                    mode="custom",
+                    custom_amount=Decimal("800.00"),
+                    funding_account_id=funding_id,
+                    decision="reconcile",
+                    idempotency_key=f"card-payment-rollback-{uuid.uuid4()}",
+                )
+
+            async with session_scope() as db:
+                statement = await db.get(
+                    CreditCardStatementModel,
+                    uuid.UUID(statement_id),
+                )
+                payment_count = await db.scalar(
+                    select(func.count(CreditCardStatementPaymentModel.id)).where(
+                        CreditCardStatementPaymentModel.statement_id
+                        == uuid.UUID(statement_id)
+                    )
+                )
+                transaction_count = await db.scalar(
+                    select(func.count(CurrentTransactionModel.id)).where(
+                        CurrentTransactionModel.ledger_id == ledger_id
+                    )
+                )
+                reconciliation_count = await db.scalar(
+                    select(func.count(AccountReconciliationModel.id)).where(
+                        AccountReconciliationModel.ledger_id == ledger_id
+                    )
+                )
+
+            assert statement is not None
+            assert statement.paid_amount == Decimal("0.00")
+            assert statement.cash_paid_amount == Decimal("0.00")
+            assert payment_count == 0
+            assert transaction_count == 0
+            assert reconciliation_count == 0
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)

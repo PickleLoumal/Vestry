@@ -86,20 +86,30 @@ class CreditCardProfileInput(BaseModel):
 
 
 class CreditCardProfileResponse(CreditCardProfileInput):
+    credit_limit: float | None = Field(None, ge=0, allow_inf_nan=False)
+    minimum_payment_fixed_amount: float | None = Field(
+        None, ge=0, allow_inf_nan=False
+    )
+    planned_monthly_payment: float | None = Field(
+        None, gt=0, allow_inf_nan=False
+    )
     installment_outstanding_amount: float | None = Field(
         None,
+        allow_inf_nan=False,
         description=(
             "Remaining installment commitments not yet posted into the ledger balance"
         ),
     )
     total_exposure_amount: float | None = Field(
         None,
+        allow_inf_nan=False,
         description=(
             "Combined card exposure = current owed + unposted installment commitments"
         ),
     )
     available_credit: float | None = Field(
         None,
+        allow_inf_nan=False,
         description=(
             "Remaining available credit after current balance and installment "
             "commitments"
@@ -107,14 +117,17 @@ class CreditCardProfileResponse(CreditCardProfileInput):
     )
     utilization_pct: float | None = Field(
         None,
+        allow_inf_nan=False,
         description="Credit utilization percentage including installment commitments",
     )
     next_statement_amount: float | None = Field(
         None,
+        allow_inf_nan=False,
         description="Backend-calculated open-cycle statement amount as of today",
     )
     next_statement_new_charges: float | None = Field(
         None,
+        allow_inf_nan=False,
         description=(
             "Open-cycle net new charges (excludes carryover from prior cycles)"
         ),
@@ -403,6 +416,7 @@ class AccountResponse(BaseModel):
     currency_code: str = Field(..., description="Currency code")
     current_balance: float = Field(
         ...,
+        allow_inf_nan=False,
         description=(
             "Current balance. For credit cards, this reflects the current exposure "
             "including remaining installment commitments."
@@ -410,6 +424,7 @@ class AccountResponse(BaseModel):
     )
     current_balance_reporting: float | None = Field(
         None,
+        allow_inf_nan=False,
         description="Current balance converted to the ledger reporting currency.",
     )
     reporting_currency: str | None = Field(
@@ -458,6 +473,15 @@ class AccountResponse(BaseModel):
             "counterparty account."
         ),
     )
+
+
+class AccountListResponse(BaseModel):
+    """Typed account collection returned by the canonical list endpoint."""
+
+    model_config = ConfigDict(strict=True)
+
+    data: list[AccountResponse]
+    count: int = Field(..., ge=0)
 
 
 class AccountPreviewTransaction(BaseModel):
