@@ -10,14 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from vestry.orchestrator.tools.evidence import _attach_evidence
-from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 from vestry.runtime.skills.skill_tool import skill_tool_handler
 
 
 def build_skill_handler():
     async def skill_tool(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await skill_tool_handler(arguments)
-        return _attach_evidence(SKILL_TOOL_NAME, result)
+        return result
 
     return skill_tool

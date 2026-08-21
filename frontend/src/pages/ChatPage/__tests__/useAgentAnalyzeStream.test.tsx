@@ -10,6 +10,7 @@
  */
 
 import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
+import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification } from '@/shared/api/ws'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { type ReactNode, useEffect } from 'react'
@@ -45,6 +46,14 @@ vi.mock('../chatModelSelection', () => ({
 }))
 
 vi.mock('../utils', () => ({ getTimeCode: () => '10:00:00' }))
+
+const automationApiMocks = vi.hoisted(() => ({
+  runAutomationNow: vi.fn(async () => undefined),
+}))
+
+vi.mock('@/features/automations/api', () => ({
+  runAutomationNow: automationApiMocks.runAutomationNow,
+}))
 
 // ChatStreamProvider now reads the authed user (user-scoped session reset), so
 // the provider-backed harness must supply a UserAuthContext value.
@@ -98,6 +107,9 @@ const wsMocks = vi.hoisted(() => {
       if (message.type === 'turn/started') this.handlers.onTurnStarted?.(message)
       if (message.type === 'turn/completed') this.handlers.onTurnCompleted?.(message)
     }
+    emitSidecar(envelope: RuntimeEnvelope) {
+      this.handlers.onSidecarEnvelope?.(envelope)
+    }
     getLastSeq = vi.fn(() => 0)
     resetSessionSeq = vi.fn()
     resetAllSessionState = vi.fn()
@@ -125,6 +137,7 @@ interface HarnessOptions {
   chatHistory?: ChatMessage[]
   currentRoute?: string | null
   modelPreference?: string
+  sessionId?: string
 }
 
 const setInput = vi.fn()
@@ -139,20 +152,21 @@ class TestBroadcastChannel {
 
 function useHarness(options: HarnessOptions = {}) {
   const stream = useChatStream()
+  const sessionId = options.sessionId ?? SESSION_ID
   useEffect(() => {
-    stream.connect(SESSION_ID)
-  }, [stream.connect])
+    stream.connect(sessionId)
+  }, [sessionId, stream.connect])
   useEffect(() => {
     if (options.chatHistory) {
-      stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(options.chatHistory))
+      stream.store.dispatch(sessionId, chatPageActions.replaceHistory(options.chatHistory))
     }
-  }, [options.chatHistory, stream.store])
+  }, [options.chatHistory, sessionId, stream.store])
   const analyze = useAgentAnalyzeStream({
     input: options.input ?? '',
     setInput,
     mentions: [],
     setMentions,
-    sessionId: SESSION_ID,
+    sessionId,
     currentRoute: options.currentRoute,
     modelPreference: options.modelPreference ?? 'reasoning',
     onThreadForked: (threadId) => {
@@ -218,6 +232,7 @@ describe('useAgentAnalyzeStream — send', () => {
     setInput.mockClear()
     setMentions.mockClear()
     onThreadForked.mockClear()
+    automationApiMocks.runAutomationNow.mockClear()
   })
 
   afterEach(() => {
@@ -343,6 +358,8 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     wsMocks.FakeChatWsClient.latest = null
     setInput.mockClear()
     setMentions.mockClear()
+    onThreadForked.mockClear()
+    automationApiMocks.runAutomationNow.mockClear()
   })
 
   it('edit forks before the target turn and starts a regular turn in the fork', async () => {
@@ -430,6 +447,29 @@ describe('useAgentAnalyzeStream — edit & regenerate', () => {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
+  })
+
+  it('regenerate queues a new Automation run for an Automation attempt session', async () => {
+    const automationId = 'd0cde512-06d7-41d8-8c84-64e1f4581b1d'
+    const sessionId = `automation:${automationId}:run:e98dbda0-b550-48d3-b8bb-54d8c259586e:attempt:2`
+    const history = [userMessage(1, 'consolidate profile', 'int-1'), strategistMessage(2, 'int-1')]
+    const { result } = renderHook(() => useHarness({ chatHistory: history, sessionId }), {
+      wrapper,
+    })
+    await completeInitialReplay()
+    act(() => {
+      result.current.stream.store.dispatch(sessionId, chatPageActions.replaceHistory(history))
+    })
+
+    await act(async () => {
+      await result.current.analyze.handleRegenerate(2)
+    })
+
+    expect(automationApiMocks.runAutomationNow).toHaveBeenCalledWith(automationId)
+    expect(wsMocks.FakeChatWsClient.latest?.send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ method: 'thread/fork' })
+    )
+    expect(onThreadForked).not.toHaveBeenCalled()
   })
 })
 
@@ -523,25 +563,112 @@ describe('useAgentAnalyzeStream — tool permission', () => {
     arguments: {},
   } as ToolPermissionState
 
-  it('resolves a tool permission op and updates the card', async () => {
-    const history = [strategistMessage(5, 'int-x')]
-    const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
-    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
-    act(() => wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0))
-    // Seed the message into the store so the dispatch has a target.
-    act(() =>
-      result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
+  it('keeps permission pending after RPC acknowledgement until the canonical event arrives', async () => {
+    const { result } = renderHook(() => useHarness(), { wrapper })
+    await completeInitialReplay()
+    const runId = 'permission-run'
+    act(() => {
+      wsMocks.FakeChatWsClient.latest?.emitCanonical({
+        type: 'turn/started',
+        threadId: SESSION_ID,
+        turn: {
+          id: runId,
+          items: [],
+          itemsView: 'notLoaded',
+          error: null,
+          status: 'inProgress',
+          startedAt: null,
+          completedAt: null,
+          durationMs: null,
+        },
+      })
+      wsMocks.FakeChatWsClient.latest?.emitSidecar({
+        globalSeq: 1,
+        event: {
+          event: 'tool_permission_request',
+          run_id: runId,
+          sequence: 1,
+          call_id: permission.callId,
+          tool_name: permission.toolName,
+          display: null,
+          arguments: {},
+          reason: null,
+          matched_rule: null,
+        } as RuntimeStreamEvent,
+      })
+    })
+    const pendingMessage = result.current.stream.store
+      .getSnapshot(SESSION_ID)
+      .messages.find((message) =>
+        message.toolPermissions?.some((candidate) => candidate.callId === permission.callId)
+      )
+    const pendingPermission = pendingMessage?.toolPermissions?.find(
+      (candidate) => candidate.callId === permission.callId
     )
+    expect(pendingMessage).toBeDefined()
+    expect(pendingPermission).toMatchObject({ status: 'pending' })
     await act(async () => {
-      await result.current.analyze.handleToolPermissionDecision(5, permission, true)
+      await result.current.analyze.handleToolPermissionDecision(
+        pendingMessage?.id ?? 0,
+        pendingPermission ?? permission,
+        true
+      )
     })
 
     expect(lastOp()).toMatchObject({
       method: 'vestry/toolPermission/resolve',
       params: { callId: 'call-1', approved: true },
     })
+    expect(
+      result.current.stream.store
+        .getSnapshot(SESSION_ID)
+        .messages.flatMap((message) => message.toolPermissions ?? [])
+        .find((candidate) => candidate.callId === permission.callId)
+    ).toMatchObject({ status: 'pending' })
+
+    act(() => {
+      wsMocks.FakeChatWsClient.latest?.emitSidecar({
+        globalSeq: 2,
+        event: {
+          event: 'tool_permission_resolved',
+          run_id: runId,
+          sequence: 2,
+          call_id: permission.callId,
+          tool_name: permission.toolName,
+          display: null,
+          decision: 'allow',
+          reason: 'User decision.',
+          matched_rule: 'user-decision',
+          answers: null,
+        } as RuntimeStreamEvent,
+      })
+    })
+    expect(
+      result.current.stream.store
+        .getSnapshot(SESSION_ID)
+        .messages.flatMap((message) => message.toolPermissions ?? [])
+        .find((candidate) => candidate.callId === permission.callId)
+    ).toMatchObject({ status: 'allowed' })
+  })
+
+  it('keeps a permission pending when the resolution request fails', async () => {
+    const history = [{ ...strategistMessage(5, 'int-x'), toolPermissions: [permission] }]
+    const { result } = renderHook(() => useHarness({ chatHistory: history }), { wrapper })
+    await waitFor(() => expect(wsMocks.FakeChatWsClient.latest).not.toBeNull())
+    act(() => wsMocks.FakeChatWsClient.latest?.handlers.onReplayComplete?.(0))
+    act(() =>
+      result.current.stream.store.dispatch(SESSION_ID, chatPageActions.replaceHistory(history))
+    )
+    wsMocks.FakeChatWsClient.latest?.request.mockRejectedValueOnce(
+      new Error('Permission transport unavailable')
+    )
+
+    await expect(
+      result.current.analyze.handleToolPermissionDecision(5, permission, true)
+    ).rejects.toThrow('Permission transport unavailable')
+
     const msg = result.current.stream.store.getSnapshot(SESSION_ID).messages.find((m) => m.id === 5)
-    expect(msg?.toolPermissions?.[0]?.status).toBe('allowed')
+    expect(msg?.toolPermissions?.[0]?.status).toBe('pending')
   })
 
   it('submits ask-user answers with the tool permission op', async () => {

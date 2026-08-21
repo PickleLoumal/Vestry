@@ -70,7 +70,6 @@ def test_quant_agent_construction_defers_optional_financial_engines() -> None:
             "vestry.agents.quant.engines.cashflow",
             "vestry.agents.quant.engines.market_data",
             "vestry.agents.quant.engines.risk_model",
-            "cashflower",
             "openbb",
             "riskfolio",
             "matplotlib",

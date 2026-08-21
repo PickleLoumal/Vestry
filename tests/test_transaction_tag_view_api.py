@@ -197,6 +197,7 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
             "balance": -388.5,
             "entries": 3,
             "currency": "HKD",
+            "flow_buckets": [],
         }
 
     monkeypatch.setattr(LedgerAnalyticsRepository, "get_transaction_summary", _summary)
@@ -227,6 +228,7 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
         "balance": -388.5,
         "entries": 3,
         "currency": "HKD",
+        "flow_buckets": [],
     }
 
 
@@ -262,6 +264,7 @@ def test_transactions_summary_endpoint_forwards_category_id(monkeypatch):
             "balance": -120.0,
             "entries": 2,
             "currency": "HKD",
+            "flow_buckets": [],
         }
 
     monkeypatch.setattr(LedgerAnalyticsRepository, "get_transaction_summary", _summary)

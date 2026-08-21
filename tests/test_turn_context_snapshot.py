@@ -124,6 +124,9 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
             "currency_code": "HKD",
             "card_network": "unionpay",
             "card_last4": "1785",
+            "is_system": True,
+            "system_purpose": "goal_funding",
+            "managed_by_goal_id": "goal-1",
         },
         {
             "type": "unsupported",
@@ -179,6 +182,9 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
                 "currency_code": "HKD",
                 "card_network": "unionpay",
                 "card_last4": "1785",
+                "is_system": True,
+                "system_purpose": "goal_funding",
+                "managed_by_goal_id": "goal-1",
             }
         ],
         "mentioned_account_ids": ["acc-1"],
@@ -471,7 +477,7 @@ def test_automation_context_scopes_tools_skills_and_grants() -> None:
         enabled_tool_names=frozenset(
             {
                 "Skill",
-                "automation_memory_append",
+                "automation_finalize",
                 "dream_profile_snapshot_read",
                 "dream_profile_commit",
             }
@@ -500,7 +506,7 @@ def test_automation_web_search_adds_only_the_native_search_tools() -> None:
     restored = TurnContextSnapshot.from_turn_request(context.to_turn_request())
 
     assert restored.tool_pool_request().enabled_tool_names == frozenset(
-        {"automation_memory_append", "web_search", "x_search"}
+        {"automation_finalize", "web_search", "x_search"}
     )
 
 
@@ -528,13 +534,14 @@ def test_automation_context_preserves_canonical_capability_snapshot() -> None:
     request = context.tool_pool_request()
 
     assert request.enabled_tool_names == frozenset(
-        {"automation_memory_append", "ledger_transactions_query"}
+        {"automation_finalize", "ledger_transactions_query"}
     )
     assert request.automation_grants[0]["tool_name"] == "ledger_transactions_query"
 
 
 def test_runtime_scope_exposes_provider_model_for_domain_tools() -> None:
     from vestry.orchestrator.runtime_context import (
+        get_runtime_model_profile_id,
         get_runtime_provider,
         get_runtime_provider_model,
     )
@@ -546,14 +553,17 @@ def test_runtime_scope_exposes_provider_model_for_domain_tools() -> None:
         provider="glm",
         provider_model="glm-5.2",
         actor="tenant-1",
+        extra_metadata={"model_profile_id": "glm-5.2-effort-max"},
     )
 
     with context.install_runtime_scopes(memory_service=None):
         assert get_runtime_provider() == "glm"
         assert get_runtime_provider_model() == "glm-5.2"
+        assert get_runtime_model_profile_id() == "glm-5.2-effort-max"
 
     assert get_runtime_provider() is None
     assert get_runtime_provider_model() is None
+    assert get_runtime_model_profile_id() is None
 
 
 def test_runtime_scope_resets_ledger_owner_after_exception() -> None:
@@ -610,3 +620,21 @@ def test_work_activity_ids_are_stable_within_and_distinct_across_frontiers() -> 
     assert permission.work_activity_item_id(
         "reviewing_context"
     ) != recovered.work_activity_item_id("reviewing_context")
+
+    first_search = initial.work_activity_item_id(
+        "web_search",
+        instance_key="provider-turn-0:item-search-1",
+    )
+    second_search = initial.work_activity_item_id(
+        "web_search",
+        instance_key="provider-turn-0:item-search-2",
+    )
+    assert first_search == initial.work_activity_item_id(
+        "web_search",
+        instance_key="provider-turn-0:item-search-1",
+    )
+    assert first_search != second_search
+    assert "item-search" not in first_search
+
+    with pytest.raises(ValueError, match="instance key"):
+        initial.work_activity_item_id("web_search", instance_key="  ")

@@ -14,12 +14,13 @@ import {
 } from '@/lib/performanceMetrics'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { ProtocolViolation } from './attribution'
-import { getApiBaseUrl, isLocalAppMode } from './runtime'
+import { isLocalAppMode } from './runtime'
 import {
   type RuntimeEnvelope,
   type RuntimeStreamEvent,
   safeParseRuntimeStreamEvent,
 } from './streaming'
+import { VESTRY_WS_SUBPROTOCOL, apiWebSocketUrl } from './websocket'
 
 export type ChatClientRequest =
   | {
@@ -110,7 +111,13 @@ export type ChatThreadItem =
       clientId: string | null
       content: ChatUserInput[]
     }
-  | { type: 'agentMessage'; id: string; text: string; phase?: string | null }
+  | {
+      type: 'agentMessage'
+      id: string
+      text: string
+      phase: 'commentary' | 'final_answer'
+      status?: 'completed' | 'retracted'
+    }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
   | {
       type: 'commandExecution'
@@ -131,6 +138,7 @@ export type ChatThreadItem =
   | {
       type: 'mcpToolCall'
       id: string
+      callId?: string | null
       server: string
       tool: string
       status: 'inProgress' | 'completed' | 'failed'
@@ -142,6 +150,7 @@ export type ChatThreadItem =
   | {
       type: 'dynamicToolCall'
       id: string
+      callId?: string | null
       namespace: string | null
       tool: string
       status: 'inProgress' | 'completed' | 'failed'
@@ -260,7 +269,6 @@ export interface SessionStateMessage {
   interactions: SessionStateInteraction[]
 }
 
-const WS_MARKER_SUBPROTOCOL = 'vestry.v2'
 const MAX_BACKOFF_MS = 15_000
 const MAX_DISTINCT_PROTOCOL_WARNINGS = 50
 const MAX_QUEUED_OPS = 512
@@ -285,7 +293,11 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
           typeof value.clientId === 'string')
       )
     case 'agentMessage':
-      return typeof value.text === 'string'
+      return (
+        typeof value.text === 'string' &&
+        (value.phase === 'commentary' || value.phase === 'final_answer') &&
+        (value.status === undefined || value.status === 'completed' || value.status === 'retracted')
+      )
     case 'reasoning':
       return Array.isArray(value.summary) && Array.isArray(value.content)
     case 'commandExecution':
@@ -296,18 +308,18 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
       return (
         typeof value.server === 'string' &&
         typeof value.tool === 'string' &&
-        typeof value.status === 'string'
+        typeof value.status === 'string' &&
+        (value.callId == null || typeof value.callId === 'string')
       )
     case 'dynamicToolCall':
-      return typeof value.tool === 'string' && typeof value.status === 'string'
+      return (
+        typeof value.tool === 'string' &&
+        typeof value.status === 'string' &&
+        (value.callId == null || typeof value.callId === 'string')
+      )
     default:
       return false
   }
-}
-
-const toWsUrl = (httpBase: string): string => {
-  const base = httpBase.startsWith('http') ? httpBase : `${window.location.origin}${httpBase}`
-  return `${base.replace(/^http/, 'ws')}/agents/ws`
 }
 
 const dispatchSidecarEvent = (
@@ -440,9 +452,9 @@ export class ChatWsClient {
     try {
       const token = isLocalAppMode() ? '' : ((await getSupabaseAccessToken()) ?? '')
       if (epoch !== this.connectEpoch || this.closedByCaller || !this.sessionId) return
-      const protocols = [WS_MARKER_SUBPROTOCOL]
+      const protocols = [VESTRY_WS_SUBPROTOCOL]
 
-      const url = toWsUrl(getApiBaseUrl())
+      const url = apiWebSocketUrl('/agents/ws')
       const socket = new WebSocket(url, protocols)
       this.socket = socket
 
@@ -542,9 +554,18 @@ export class ChatWsClient {
       durableSeq = Number(message.seq)
       if (durableSeq <= this.lastSeq) return
     }
+    const reportCanonicalContractViolation = (detail: string, runId: unknown): void => {
+      recordWebSocketProtocolError()
+      this.handlers.onProtocolViolation?.(
+        new ProtocolViolation(detail),
+        typeof runId === 'string' ? runId : null,
+        durableSeq as number
+      )
+    }
     switch (message.method) {
       case 'vestry/work/update':
       case 'vestry/work/activity':
+      case 'vestry/contextWindow/usageUpdated':
       case 'vestry/retrieval':
       case 'vestry/toolPermission/requested':
       case 'vestry/toolPermission/resolved':
@@ -556,6 +577,7 @@ export class ChatWsClient {
         const eventNameByMethod = {
           'vestry/work/update': 'work_update',
           'vestry/work/activity': 'work_activity',
+          'vestry/contextWindow/usageUpdated': 'context_window_usage',
           'vestry/retrieval': 'retrieval',
           'vestry/toolPermission/requested': 'tool_permission_request',
           'vestry/toolPermission/resolved': 'tool_permission_resolved',
@@ -648,7 +670,10 @@ export class ChatWsClient {
           typeof (turn as Record<string, unknown>).status !== 'string' ||
           typeof params?.threadId !== 'string'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(
+            `Invalid ${message.method} contract`,
+            isRecord(turn) ? turn.id : null
+          )
           return
         }
         const lifecycleMessage: TurnLifecycleMessage = {
@@ -673,7 +698,7 @@ export class ChatWsClient {
           typeof params.turnId !== 'string' ||
           typeof params.startedAtMs !== 'number'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation('Invalid item/started contract', params?.turnId)
           return
         }
         const notification: ItemStartedMessage = {
@@ -696,7 +721,7 @@ export class ChatWsClient {
           typeof params.turnId !== 'string' ||
           typeof params.completedAtMs !== 'number'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation('Invalid item/completed contract', params?.turnId)
           return
         }
         const notification: ItemCompletedMessage = {
@@ -722,14 +747,14 @@ export class ChatWsClient {
           typeof params.turnId !== 'string' ||
           typeof params.itemId !== 'string'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params?.turnId)
           return
         }
         const needsDelta =
           message.method !== 'item/reasoning/summaryPartAdded' &&
           message.method !== 'item/fileChange/patchUpdated'
         if (needsDelta && typeof params.delta !== 'string') {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
         if (
@@ -737,18 +762,18 @@ export class ChatWsClient {
             message.method === 'item/reasoning/summaryPartAdded') &&
           typeof params.summaryIndex !== 'number'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
         if (
           message.method === 'item/reasoning/textDelta' &&
           typeof params.contentIndex !== 'number'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
         if (message.method === 'item/fileChange/patchUpdated' && !Array.isArray(params.changes)) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation(`Invalid ${message.method} contract`, params.turnId)
           return
         }
         const notification: ChatItemDeltaMessage = {
@@ -774,7 +799,7 @@ export class ChatWsClient {
           typeof params.threadId !== 'string' ||
           typeof params.turnId !== 'string'
         ) {
-          recordWebSocketProtocolError()
+          reportCanonicalContractViolation('Invalid error notification contract', params?.turnId)
           return
         }
         const notification: ChatErrorNotification = {

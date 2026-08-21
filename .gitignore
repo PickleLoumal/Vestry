@@ -47,6 +47,8 @@ docs/architecture/*
 !.agents/skills/vestry-workflow/release-handoff.md
 !.agents/skills/vestry-desktop-release/
 !.agents/skills/vestry-desktop-release/**
+!.agents/skills/vestry-canonical-migration-recovery/
+!.agents/skills/vestry-canonical-migration-recovery/**
 !.agents/skills/credit-card-statement-lifecycle/
 .agents/skills/credit-card-statement-lifecycle/*
 !.agents/skills/credit-card-statement-lifecycle/SKILL.md
@@ -72,6 +74,7 @@ pytest_cache/
 .ruff_cache/
 __pycache__/
 *.pyc
+.codex-analysis/
 
 # Node/npm — never commit dependencies; use package-lock.json at package root only
 node_modules/

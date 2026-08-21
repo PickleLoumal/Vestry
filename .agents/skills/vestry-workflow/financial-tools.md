@@ -109,6 +109,16 @@ validated input
 - Serialize `date`, `datetime`, `Decimal`, UUID, and Pydantic models at the
   event/wire boundary. Keep canonical Decimal/date types inside calculations
   and hashing until then.
+- `RunwayState` is the single depletion-state vocabulary for engines, REST,
+  and Chat. Its JSON value is the wire form; do not keep a second `str`
+  state field or a parallel wire model just to revalidate a dump.
+- A derived currency-per-period amount must declare `per_unit` at the
+  evidence producer (`day` for daily budget, `month` for recurring charges).
+  Formula multiplication already uses that identity; do not infer a rate
+  from the label.
+- A tool-owned model projector projects that tool's completed payload,
+  including a typed domain failure. Generic runtime envelopes (`error=True`
+  with `error_type`) stay on the shared evidence-only failure view.
 - Keep raw financial Decimal identity separate from presentation. A Quant
   producer may declare exact whole-unit or decimal-place quantization, but the
   compiler must never infer nearest-value tolerance.
@@ -222,6 +232,10 @@ approval contract in `tool-contracts.md`.
 ## Financial Formula Rules
 
 - Validate units and scope before evaluating.
+- Treat quantity `measure` as the additive family. Producers put compatible
+  income, expense, budget, and net-flow amounts in an explicit shared family
+  while retaining their analytical role in `metric_id`; the evaluator never
+  makes two named families compatible by dropping `measure`.
 - Derived evidence lists all input evidence IDs and the formula/method.
 - Output quantity identity is derived and checked, not supplied optimistically.
 - Output scope matches input scopes unless explicitly a comparison.
@@ -230,6 +244,8 @@ approval contract in `tool-contracts.md`.
   deterministic formula. Visible rounding is a presentation transform, not
   the formula output identity.
 - Reject only the invalid formula in a batch; retain valid sibling results.
+  A fully failed batch is still a typed result: keep the row-level errors
+  on the model projection so the caller can repair arguments.
 - Never let a Dream/memory number enter a ledger formula as an untyped scalar.
   Convert it to a source-preserving alias first.
 - Historical Dream/profile evidence never auto-binds as current ledger truth;

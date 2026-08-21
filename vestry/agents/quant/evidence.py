@@ -114,6 +114,19 @@ def _meta_payload(payload: dict[str, Any]) -> dict[str, Any]:
     return nested_meta if isinstance(nested_meta, dict) else {}
 
 
+def _meta_payload_with_locator(
+    payload: dict[str, Any],
+) -> tuple[dict[str, Any], str]:
+    meta = payload.get("meta")
+    if isinstance(meta, dict):
+        return meta, "meta"
+    report = _nested_report(payload)
+    nested_meta = report.get("meta") if isinstance(report, dict) else None
+    if isinstance(nested_meta, dict):
+        return nested_meta, "report.meta"
+    return {}, "meta"
+
+
 def _section_payload_with_locator(
     payload: dict[str, Any], key: str
 ) -> tuple[dict[str, Any] | None, str]:
@@ -525,7 +538,7 @@ def _append_income_breakdown_evidence(
                 "locator": "income_breakdown.total_income",
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_total",
-                "measure": "income_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "income_total",
                 "aggregation": "sum",
                 "metadata": {
@@ -542,7 +555,7 @@ def _append_income_breakdown_evidence(
         total_key="total_income",
         total_locator="income_breakdown.total_income",
         metric_id="income_total",
-        quantity_measure="income_amount",
+        quantity_measure="cash_flow_amount",
         metric_label="Income",
         currency=currency,
         api_endpoint="ledger_sql/get_income_by_period",
@@ -580,7 +593,7 @@ def _append_income_breakdown_evidence(
                 "raw_fields": item,
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_source",
-                "measure": "income_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "income_source",
                 "metadata": {
                     "metric_type": "income_source",
@@ -661,7 +674,7 @@ def _append_income_breakdown_evidence(
                 "api_endpoint": "ledger_sql/get_income_by_period",
                 "group": "income_trend",
                 "temporal_scope": trend_period,
-                "measure": "income_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "monthly_income",
                 "metadata": {
                     "metric_type": "monthly_income",
@@ -742,7 +755,7 @@ def _append_expense_category_comparison_evidence(
                     "temporal_scope": previous_period,
                     "period_id": previous_period,
                     "entity_scope": entity_scope,
-                    "measure": "expense_amount",
+                    "measure": "cash_flow_amount",
                     "metric_id": "expense_category_total",
                     "aggregation": "sum",
                     "metadata": metadata,
@@ -764,7 +777,7 @@ def _append_expense_category_comparison_evidence(
                     "group": "expense_category_comparison",
                     "period_id": comparison_period,
                     "entity_scope": entity_scope,
-                    "measure": "expense_amount",
+                    "measure": "cash_flow_amount",
                     "metric_id": "expense_category_change",
                     "aggregation": "sum",
                     "metadata": metadata,
@@ -891,7 +904,7 @@ def _append_expense_breakdown_evidence(
             "locator": "expense_breakdown.total_expense",
             "api_endpoint": "ledger_sql/get_expenses_by_period",
             "group": "expense_total",
-            "measure": "expense_amount",
+            "measure": "cash_flow_amount",
             "metric_id": "expense_total",
             "aggregation": "sum",
             "metadata": _clean_metadata(
@@ -916,7 +929,7 @@ def _append_expense_breakdown_evidence(
         total_key="total_expense",
         total_locator="expense_breakdown.total_expense",
         metric_id="expense_total",
-        quantity_measure="expense_amount",
+        quantity_measure="cash_flow_amount",
         metric_label="Expense",
         currency=currency,
         api_endpoint="ledger_sql/get_expenses_by_period",
@@ -962,7 +975,7 @@ def _append_expense_breakdown_evidence(
                 "temporal_scope": period,
                 "period_id": period,
                 "entity_scope": f"category:{category_id or record_key}",
-                "measure": "expense_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "expense_category_total",
                 "aggregation": "sum",
                 "metadata": _clean_metadata(
@@ -1059,7 +1072,7 @@ def _append_expense_breakdown_evidence(
                 "api_endpoint": "ledger_sql/get_expenses_by_period",
                 "group": "expense_trend",
                 "temporal_scope": trend_period,
-                "measure": "expense_amount",
+                "measure": "cash_flow_amount",
                 "metric_id": "monthly_expense",
                 "metadata": _clean_metadata(
                     {
@@ -1298,7 +1311,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
     if health_status in {"empty", "unavailable"}:
         return []
     metrics, metrics_locator = _metrics_payload(payload)
-    meta = _meta_payload(payload)
+    meta, meta_locator = _meta_payload_with_locator(payload)
     query_type = str(meta.get("query_type") or "").strip().lower()
     cash_flow_window_months = _coerce_int(
         meta.get("cash_flow_months")
@@ -1428,6 +1441,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                         ),
                         "unit": "currency",
                         "currency": base_currency_hint or None,
+                        "per_unit": "month",
                         "scope": "user_financial",
                         "locator": f"{metrics_locator}.burn_rate.mean",
                         "raw_fields": ["avg_monthly_expense"],
@@ -1449,6 +1463,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     ),
                     "unit": "currency",
                     "currency": base_currency_hint,
+                    "per_unit": "month",
                     "scope": "user_financial",
                     "locator": f"{metrics_locator}.avg_monthly_income",
                     "api_endpoint": "ledger_sql/get_monthly_cashflow",
@@ -1474,6 +1489,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     ),
                     "unit": "currency",
                     "currency": base_currency_hint,
+                    "per_unit": "month",
                     "scope": "user_financial",
                     "locator": f"{metrics_locator}.avg_monthly_expense",
                     "api_endpoint": "ledger_sql/get_monthly_cashflow",
@@ -1499,6 +1515,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     ),
                     "unit": "currency",
                     "currency": base_currency_hint,
+                    "per_unit": "month",
                     "scope": "user_financial",
                     "locator": f"{metrics_locator}.avg_monthly_net_flow",
                     "api_endpoint": "ledger_sql/get_monthly_cashflow",
@@ -1518,7 +1535,7 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "kind": "ratio",
                     "label": f"Savings Rate ({window}-mo)",
                     "numeric_value": sav,
-                    "display_value": f"{sav:.1f}%",
+                    "display_value": f"{sav:.2f}%",
                     "unit": "percent",
                     "scope": "derived",
                     "locator": f"{metrics_locator}.savings_rate_percent",
@@ -1660,7 +1677,10 @@ def extract_quant_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
                     "display_value": str(int(high_confidence_count)),
                     "unit": "count",
                     "scope": "user_financial",
-                    "locator": "meta.duplicate_scan.high_confidence_group_count",
+                    "locator": (
+                        f"{meta_locator}.duplicate_scan."
+                        "high_confidence_group_count"
+                    ),
                     "api_endpoint": "ledger_sql/duplicate_review_groups",
                     "group": "duplicate_review_scan",
                 }
@@ -1975,11 +1995,13 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
     rows: list[dict[str, Any]] = []
 
     def display(value: Decimal, unit_name: str, currency: str | None) -> str:
-        return (
-            _display_currency_amount(value, currency)
-            if currency
-            else f"{value} {unit_name}".strip()
-        )
+        if currency:
+            return _display_currency_amount(value, currency)
+        if unit_name.lower() in {"percent", "percentage"}:
+            return f"{value:.2f}%"
+        if unit_name.lower() in {"month", "months"}:
+            return f"{value:.1f} months"
+        return f"{value:.2f} {unit_name}".strip()
 
     def append_state_literal(
         *,
@@ -2093,6 +2115,8 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         temporal_scope: Any,
         captured_at: Any = None,
         query_timestamp: Any = None,
+        source_scope_payload: dict[str, Any] | None = None,
+        source_scope_fingerprint: str | None = None,
     ) -> None:
         unit_name = str(factor.get("unit") or "scalar")
         currency = unit_name.upper() if len(unit_name) == 3 else None
@@ -2127,6 +2151,16 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             "enabled": factor.get("enabled", True),
             "direction": factor.get("direction"),
             "source_record_key": factor.get("id"),
+            **(
+                {"scope_payload": source_scope_payload}
+                if source_scope_payload is not None
+                else {}
+            ),
+            **(
+                {"scope_fingerprint": source_scope_fingerprint}
+                if source_scope_fingerprint
+                else {}
+            ),
         }
         boundary_source_revision = definition_revision_id
         for field, label in (
@@ -2141,6 +2175,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "source": "ledger",
                     "source_revision": boundary_source_revision,
                     "kind": "metric",
+                    "semantic_role": "goal_threshold",
                     "label": f"{title} {factor.get('label')} {label}",
                     "numeric_value": value,
                     "display_value": display(value, unit_name, currency),
@@ -2780,6 +2815,57 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
             }
         )
 
+        health_goal_total = _coerce_decimal(payload.get("health_goal_total"))
+        if health_goal_total is not None:
+            rows.append(
+                {
+                    "source": "ledger",
+                    "kind": "metric",
+                    "label": "Goal portfolio assessed count",
+                    "numeric_value": health_goal_total,
+                    "display_value": f"{health_goal_total} assessed Goals",
+                    "unit": "count",
+                    "locator": "health_goal_total",
+                    "scope": "user_financial",
+                    "entity_scope": query_scope.get("entity_scope"),
+                    "temporal_scope": query_scope.get("as_of"),
+                    "measure": "goal_portfolio_assessed_count",
+                    "metric_id": "goal_portfolio_assessed_count",
+                    "metadata": {
+                        **query_scope_metadata,
+                        "count_source_locator": "goals",
+                        "count_source_identity": "assessment",
+                    },
+                }
+            )
+        health_counts = payload.get("health_counts")
+        if isinstance(health_counts, dict):
+            for state in ("healthy", "at_risk", "critical", "unknown"):
+                count = _coerce_decimal(health_counts.get(state))
+                if count is None:
+                    continue
+                rows.append(
+                    {
+                        "source": "ledger",
+                        "kind": "metric",
+                        "label": f"Goal portfolio {state} count",
+                        "numeric_value": count,
+                        "display_value": f"{count} {state} Goals",
+                        "unit": "count",
+                        "locator": f"health_counts.{state}",
+                        "scope": "user_financial",
+                        "entity_scope": query_scope.get("entity_scope"),
+                        "temporal_scope": query_scope.get("as_of"),
+                        "measure": f"goal_portfolio_{state}_count",
+                        "metric_id": f"goal_portfolio_{state}_count",
+                        "metadata": {
+                            **query_scope_metadata,
+                            "count_source_locator": "goals",
+                            "count_source_identity": f"assessment.health:{state}",
+                        },
+                    }
+                )
+
     if payload.get("found") is False and payload.get("goal") is None:
         goal_id = str(query_scope.get("goal_id") or "missing").strip()
         append_state_literal(
@@ -2860,6 +2946,8 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         "source_record_key": (
                             source_record_identifier(point) or revision_id
                         ),
+                        "scope_payload": point.get("scope_payload"),
+                        "scope_fingerprint": point.get("scope_fingerprint"),
                     },
                     captured_at=point.get("captured_at"),
                 )
@@ -2889,6 +2977,15 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         ),
                         temporal_scope=point.get("period_end"),
                         captured_at=point.get("captured_at"),
+                        source_scope_payload=(
+                            point.get("scope_payload")
+                            if isinstance(point.get("scope_payload"), dict)
+                            else None
+                        ),
+                        source_scope_fingerprint=(
+                            str(point.get("scope_fingerprint") or "").strip()
+                            or None
+                        ),
                     )
                 last_state_revision = append_assessment_state_rows(
                     goal_id=goal_id,
@@ -3106,6 +3203,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
 
         literal_entity_id = f"goal:{goal_id}:funding"
         for field, field_id, label in (
+            ("funding_mode", "goal_funding_mode", "funding mode"),
             ("status", "goal_funding_status", "funding status"),
             ("availability", "goal_funding_availability", "funding availability"),
         ):
@@ -3140,4 +3238,38 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "metadata": funding_metadata,
                 }
             )
+        if isinstance(account, dict):
+            account_record_key = str(account.get("id") or "").strip()
+            account_metadata = {
+                **funding_metadata,
+                "source_record_key": account_record_key or None,
+            }
+            for field, datatype, field_id, label in (
+                ("id", "identifier", "goal_funding_account_id", "funding account ID"),
+                ("name", "string", "goal_funding_account_name", "funding account name"),
+                (
+                    "currency_code",
+                    "identifier",
+                    "goal_funding_account_currency",
+                    "funding account currency",
+                ),
+                (
+                    "is_virtual",
+                    "boolean",
+                    "goal_funding_account_is_virtual",
+                    "funding account virtual state",
+                ),
+            ):
+                append_state_literal(
+                    label=f"{title} {label}",
+                    lexical_value=account.get(field),
+                    datatype=datatype,
+                    field_id=field_id,
+                    locator=f"{goal_locator}.funding.funding_account.{field}",
+                    source_revision=funding_source_revision or None,
+                    entity_id=literal_entity_id,
+                    period_id=funding_as_of or None,
+                    metadata=account_metadata,
+                    captured_at=funding.get("captured_at"),
+                )
     return _materialize_observations(rows)

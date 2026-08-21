@@ -1,9 +1,11 @@
 import asyncio
+from datetime import date
 from unittest.mock import ANY, AsyncMock
 
 import pytest
 
 from vestry.agents.quant.agent import QuantAgent
+from vestry.domain.health import DataHealthStatus
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.fx import MissingFxRatesError
@@ -80,6 +82,44 @@ async def test_deep_scan_sql_mode(mock_sql_repo):
     assert report.metrics.net_worth.net_worth == 1000000.0
     assert len(report.metrics.cash_flow) == 1
     assert report.metrics.cash_flow[0].net == 30000.0
+
+
+@pytest.mark.asyncio
+async def test_deep_scan_as_of_anchors_every_point_in_time_ledger_read(
+    mock_sql_repo,
+):
+    agent = QuantAgent()
+    agent.sql_repo = mock_sql_repo
+    analysis_date = date(2026, 7, 31)
+
+    report = await agent.perform_deep_scan(
+        use_sql=True,
+        as_of=analysis_date,
+    )
+
+    primary_call = next(
+        call
+        for call in mock_sql_repo.get_monthly_cashflow.call_args_list
+        if call.kwargs.get("tag") is None
+    )
+    assert primary_call.kwargs["window"].as_of == analysis_date
+    mock_sql_repo.get_net_worth.assert_called_once_with(
+        avg_monthly_expense=20_000.0,
+        as_of=analysis_date,
+    )
+    mock_sql_repo.get_expense_mtd_vs_prior_mtd.assert_called_once_with(
+        None,
+        as_of=analysis_date,
+    )
+    mock_sql_repo.get_income_mtd_vs_prior_mtd.assert_called_once_with(
+        None,
+        as_of=analysis_date,
+    )
+    mock_sql_repo.get_resilience_floor_inputs.assert_called_once_with(
+        as_of=analysis_date,
+        horizon_days=30,
+    )
+    assert report.meta["analysis_scope"]["window"]["as_of"] == "2026-07-31"
 
 
 @pytest.mark.asyncio
@@ -179,6 +219,27 @@ async def test_deep_scan_sql_failure_raises(mock_sql_repo):
     assert report.metrics.survival_runway.status == "error"
     assert "DB Connection Refused" in report.metrics.survival_runway.recommendation
     mock_sql_repo.get_monthly_cashflow.assert_called()
+
+
+@pytest.mark.asyncio
+async def test_deep_scan_health_preserves_sql_failure_as_unavailable(mock_sql_repo):
+    agent = QuantAgent()
+    agent.sql_repo = mock_sql_repo
+    mock_sql_repo.get_monthly_cashflow.side_effect = RuntimeError(
+        "DB Connection Refused"
+    )
+
+    report, health = await agent._deep_scan_with_health()
+
+    assert health.status is DataHealthStatus.UNAVAILABLE
+    assert health.failed_sources == ["ledger_sql"]
+    assert health.user_action_required == "check_connection"
+    assert health.error_details == {"error": "DB Connection Refused"}
+    assert report.metrics.survival_runway.status == "error"
+    assert report.meta["source_failure"] == {
+        "source": "ledger_sql",
+        "error": "DB Connection Refused",
+    }
 
 
 @pytest.mark.asyncio

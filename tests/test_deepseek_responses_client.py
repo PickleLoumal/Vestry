@@ -13,23 +13,29 @@ from vestry.infrastructure.clients.deepseek_responses import (
     DeepSeekResponsesClient,
 )
 from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseAssistantMessageDone,
+    ResponseAssistantMessageStart,
     ResponseCompleted,
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
-    ResponseTextDelta,
     ResponseToolCall,
+    ResponseWebSearchActivity,
 )
 from vestry.infrastructure.credit_costs import ProviderUsageAttempt
 from vestry.runtime.provider_credentials import provider_credentials_scope
 
 
 @pytest.fixture(autouse=True)
-def recorded_credit_usage(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    calls: list[dict[str, Any]] = []
+def provider_usage_spy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> dict[str, list[dict[str, Any]]]:
+    recorded: list[dict[str, Any]] = []
+    uncertain: list[dict[str, Any]] = []
     attempt_number = 0
 
     async def record(**kwargs: Any) -> None:
-        calls.append(kwargs)
+        recorded.append(kwargs)
 
     async def start_attempt(**kwargs: Any) -> ProviderUsageAttempt:
         nonlocal attempt_number
@@ -47,1162 +53,1088 @@ def recorded_credit_usage(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any
             run_id=kwargs["run_id"],
             session_id=kwargs["session_id"],
             provider_pricing_version="deepseek-v4-usd-2026-07-25",
-            request_started_at=datetime(2026, 7, 25, tzinfo=timezone.utc),
+            request_started_at=datetime(2026, 8, 15, tzinfo=timezone.utc),
             status="started",
             payload_hash=f"deepseek-attempt-hash-{attempt_number}",
         )
 
-    async def mark_uncertain(*_args: Any, **_kwargs: Any) -> None:
-        return None
+    async def mark_uncertain(*_args: Any, **kwargs: Any) -> None:
+        uncertain.append(kwargs)
 
     monkeypatch.setattr(deepseek_module, "record_ai_usage", record)
-    monkeypatch.setattr(
-        deepseek_module,
-        "start_provider_usage_attempt",
-        start_attempt,
-    )
+    monkeypatch.setattr(deepseek_module, "start_provider_usage_attempt", start_attempt)
     monkeypatch.setattr(
         deepseek_module,
         "mark_provider_usage_attempt_uncertain",
         mark_uncertain,
     )
-    return calls
+    return {"recorded": recorded, "uncertain": uncertain}
+
+
+def _sse(*events: dict[str, Any]) -> bytes:
+    return "".join(
+        f"data: {json.dumps(event, ensure_ascii=False)}\n\n" for event in events
+    ).encode()
+
+
+def _usage(
+    *,
+    input_tokens: int = 5,
+    output_tokens: int = 7,
+    cached_tokens: int = 0,
+    reasoning_tokens: int = 0,
+) -> dict[str, Any]:
+    return {
+        "input_tokens": input_tokens,
+        "input_tokens_details": {"cached_tokens": cached_tokens},
+        "output_tokens": output_tokens,
+        "output_tokens_details": {"reasoning_tokens": reasoning_tokens},
+        "total_tokens": input_tokens + output_tokens,
+    }
+
+
+def _client(handler: Any, **kwargs: Any) -> DeepSeekResponsesClient:
+    client = DeepSeekResponsesClient(api_key="test-key", **kwargs)
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    return client
+
+
+def test_deepseek_reasoning_effort_matches_native_responses_contract() -> None:
+    def options(effort: str) -> dict[str, Any]:
+        return {"provider_options": {"thinking": True, "reasoning_effort": effort}}
+
+    assert deepseek_module._reasoning_effort(options("low")) == "low"
+    assert deepseek_module._reasoning_effort(options("high")) == "high"
+    assert deepseek_module._reasoning_effort(options("max")) == "max"
+    assert deepseek_module._reasoning_effort(None) == "high"
+    for legacy_effort in ("none", "medium", "xhigh"):
+        with pytest.raises(ValueError, match="low, high, max"):
+            deepseek_module._reasoning_effort(options(legacy_effort))
+    with pytest.raises(ValueError, match="low, high, or max"):
+        deepseek_module._reasoning_effort(
+            {"provider_options": {"thinking": False}}
+        )
 
 
 @pytest.mark.asyncio
-async def test_deepseek_v4_stream_replays_reasoning_and_tool_chain_exactly(
-    recorded_credit_usage: list[dict[str, Any]],
+async def test_native_stream_projects_semantic_events_and_responses_request(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
 ) -> None:
-    requests: list[dict[str, Any]] = []
-    raw_reasoning = "完整保留的 reasoning"
+    requests: list[tuple[str, dict[str, Any]]] = []
+    response_output = [
+        {"id": "rs_1", "type": "reasoning", "content": "Inspect the ledger."},
+        {
+            "id": "msg_1",
+            "type": "message",
+            "role": "assistant",
+            "phase": "final_answer",
+            "content": [{"type": "output_text", "text": "I will inspect."}],
+        },
+        {
+            "id": "fc_1",
+            "type": "function_call",
+            "call_id": "call_1",
+            "name": "automation_finalize",
+            "arguments": '{"status":"ready"}',
+        },
+    ]
 
     async def handler(request: httpx.Request) -> httpx.Response:
-        body = json.loads((await request.aread()).decode())
-        requests.append(body)
-        if len(requests) == 1:
-            chunks = [
+        requests.append(
+            (request.url.path, json.loads((await request.aread()).decode()))
+        )
+        response = {
+            "id": "resp_1",
+            "status": "completed",
+            "created_at": 1_787_000_000,
+            "output": response_output,
+            "usage": _usage(cached_tokens=3, reasoning_tokens=2),
+        }
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"type": "response.created", "response": {"id": "resp_1"}},
                 {
-                    "id": "deepseek-provider-1",
-                    "created": 1784937600,
-                    "choices": [{"delta": {"reasoning_content": raw_reasoning}}],
-                },
-                {"choices": [{"delta": {"content": "I will inspect."}}]},
-                {
-                    "choices": [
-                        {
-                            "delta": {
-                                "tool_calls": [
-                                    {
-                                        "index": 0,
-                                        "id": "call_1",
-                                        "function": {
-                                            "name": "lookup",
-                                            "arguments": "",
-                                        },
-                                    }
-                                ]
-                            },
-                        }
-                    ]
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {"id": "rs_1", "type": "reasoning"},
                 },
                 {
-                    "choices": [
-                        {
-                            "delta": {
-                                "tool_calls": [
-                                    {
-                                        "index": 0,
-                                        "function": {"arguments": '{"x"'},
-                                    }
-                                ]
-                            },
-                        }
-                    ]
+                    "type": "response.reasoning_text.delta",
+                    "item_id": "rs_1",
+                    "delta": "Inspect the ledger.",
                 },
                 {
-                    "choices": [
-                        {
-                            "delta": {
-                                "tool_calls": [
-                                    {
-                                        "index": 0,
-                                        "function": {"arguments": ":1}"},
-                                    }
-                                ]
-                            },
-                            "finish_reason": "tool_calls",
-                        }
-                    ]
-                },
-                {
-                    "choices": [],
-                    "usage": {
-                        "prompt_tokens": 5,
-                        "prompt_cache_hit_tokens": 3,
-                        "completion_tokens": 7,
-                        "completion_tokens_details": {"reasoning_tokens": 2},
+                    "type": "response.output_item.added",
+                    "output_index": 1,
+                    "item": {
+                        "id": "msg_1",
+                        "type": "message",
+                        "role": "assistant",
+                        "phase": "commentary",
                     },
                 },
-            ]
-        else:
-            chunks = [
                 {
-                    "id": "deepseek-provider-2",
-                    "choices": [
-                        {
-                            "delta": {"content": "Done."},
-                            "finish_reason": "stop",
-                        }
-                    ],
-                    "usage": {"prompt_tokens": 8, "completion_tokens": 1},
-                }
-            ]
-        content = (
-            "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
-            + "data: [DONE]\n\n"
+                    "type": "response.output_text.delta",
+                    "item_id": "msg_1",
+                    "delta": "I will inspect.",
+                },
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 1,
+                    "item": response_output[1],
+                },
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 2,
+                    "item": {
+                        "id": "fc_1",
+                        "type": "function_call",
+                        "call_id": "call_1",
+                        "name": "automation_finalize",
+                        "arguments": "",
+                    },
+                },
+                {
+                    "type": "response.function_call_arguments.delta",
+                    "item_id": "fc_1",
+                    "delta": '{"status":',
+                },
+                {
+                    "type": "response.function_call_arguments.done",
+                    "item_id": "fc_1",
+                    "arguments": '{"status":"ready"}',
+                },
+                {"type": "response.completed", "response": response},
+            ),
         )
-        return httpx.Response(200, content=content.encode())
 
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    tools = [
-        {
-            "type": "function",
-            "name": "lookup",
-            "parameters": {"type": "object", "properties": {}},
-        }
-    ]
-    first_events = [
-        event
-        async for event in await client.create(
-            model="deepseek-v4-pro",
-            input=[{"role": "user", "content": "Inspect."}],
-            tools=tools,
-            stream=True,
-            tool_choice="required",
-            temperature=0.8,
-            metadata={"user_id": "user@example.com"},
-            extra_body={
-                "provider_options": {
-                    "thinking": True,
-                    "reasoning_effort": "max",
-                }
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input=[{"role": "user", "content": "Inspect."}],
+        tools=[
+            {
+                "type": "function",
+                "name": "automation_finalize",
+                "description": "Finalize the automation.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"status": {"type": "string"}},
+                    "required": ["status"],
+                    "additionalProperties": False,
+                },
             },
+            {"type": "web_search"},
+            {"type": "code_interpreter"},
+            {"type": "custom", "name": "unsupported_custom"},
+            {"type": "custom", "name": "apply_patch", "format": "diff"},
+        ],
+        stream=True,
+        tool_choice="required",
+        parallel_tool_calls=False,
+        temperature=0.8,
+        metadata={"user_id": "user@example.com"},
+        extra_body={"provider_options": {"thinking": True, "reasoning_effort": "max"}},
+    )
+    events = [event async for event in stream]
+
+    path, body = requests[0]
+    assert path == "/responses"
+    assert body["reasoning"] == {"effort": "max"}
+    assert body["tools"][0]["name"] == "automation_finalize"
+    assert body["tools"][1:] == [{"type": "web_search"}]
+    assert all(tool.get("type") != "custom" for tool in body["tools"])
+    assert body["tool_choice"] == "required"
+    assert body["user"].startswith("vestry_")
+    assert "user@example.com" not in body["user"]
+    assert "messages" not in body
+    assert "thinking" not in body
+    assert "temperature" not in body
+    assert "stream_options" not in body
+    assert "parallel_tool_calls" not in body
+    assert any(
+        isinstance(event, ResponseReasoningDelta)
+        and event.text == "Inspect the ledger."
+        for event in events
+    )
+    assert any(isinstance(event, ResponseReasoningUpdate) for event in events)
+    assistant_events = [
+        event
+        for event in events
+        if isinstance(
+            event,
+            (
+                ResponseAssistantMessageStart,
+                ResponseAssistantMessageDelta,
+                ResponseAssistantMessageDone,
+            ),
         )
     ]
-
-    assert requests[0]["thinking"] == {"type": "enabled"}
-    assert requests[0]["reasoning_effort"] == "max"
-    assert requests[0]["stream_options"] == {"include_usage": True}
-    assert "tool_choice" not in requests[0]
-    assert "temperature" not in requests[0]
-    assert requests[0]["user_id"].startswith("vestry_")
-    assert "user@example.com" not in requests[0]["user_id"]
-    assert any(
-        isinstance(event, ResponseReasoningDelta) and event.text == raw_reasoning
-        for event in first_events
+    assert assistant_events == [
+        ResponseAssistantMessageStart(
+            item_id="msg_1",
+            phase=None,
+            output_index=1,
+        ),
+        ResponseAssistantMessageDelta(
+            item_id="msg_1",
+            phase=None,
+            text="I will inspect.",
+            output_index=1,
+        ),
+        ResponseAssistantMessageDone(
+            item_id="msg_1",
+            phase=None,
+            text="I will inspect.",
+            output_index=1,
+        ),
+    ]
+    tool_call = next(event for event in events if isinstance(event, ResponseToolCall))
+    assert (tool_call.call_id, tool_call.tool_name, tool_call.arguments) == (
+        "call_1",
+        "automation_finalize",
+        '{"status":"ready"}',
     )
-    assert any(isinstance(event, ResponseReasoningUpdate) for event in first_events)
-    assert any(
-        isinstance(event, ResponseTextDelta) and event.text == "I will inspect."
-        for event in first_events
-    )
-    assert any(
-        isinstance(event, ResponseToolCall) and event.call_id == "call_1"
-        for event in first_events
-    )
-    first_completed = next(
-        event for event in first_events if isinstance(event, ResponseCompleted)
-    )
-    assert first_completed.usage_reported is True
-    assert first_completed.usage == {
+    completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    assert completed.usage == {
         "input_tokens": 5,
         "cached_input_tokens": 3,
         "output_tokens": 7,
         "reasoning_tokens": 2,
     }
-    checkpoint = first_completed.continuation_state
-    assert checkpoint is not None
-    assert checkpoint["messages"][-1] == {
-        "role": "assistant",
-        "content": "I will inspect.",
-        "reasoning_content": raw_reasoning,
-        "tool_calls": [
-            {
-                "id": "call_1",
-                "type": "function",
-                "function": {"name": "lookup", "arguments": '{"x":1}'},
-            }
-        ],
+    assert completed.active_context_tokens == 12
+    assert completed.continuation_state == {
+        "schema_version": 3,
+        "provider": "deepseek",
+        "input": [{"role": "user", "content": "Inspect."}, *response_output],
+        "instructions": None,
     }
-    assert recorded_credit_usage[0]["provider_account_id"] == (
-        "deepseek-platform-default"
-    )
-    assert recorded_credit_usage[0]["strict_credit_receipt"] is True
+    assert provider_usage_spy["recorded"][0]["strict_credit_receipt"] is True
+    await client.close()
 
-    resumed_client = DeepSeekResponsesClient(api_key="test-key")
-    resumed_client._http = client._http
-    resumed_events = [
-        event
-        async for event in await resumed_client.create(
-            model="deepseek-v4-pro",
-            input=[
-                {
-                    "type": "function_call_output",
-                    "call_id": "call_1",
-                    "output": '{"result":"ok"}',
+
+@pytest.mark.parametrize(
+    ("stream_event", "terminal_output"),
+    [
+        (
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "ctc_added",
+                    "type": "custom_tool_call",
+                    "call_id": "call_added",
+                    "name": "apply_patch",
+                    "input": "*** Begin Patch",
                 },
-                {
-                    "role": "user",
-                    "content": (
-                        "<evidence-authoring-closure>\n"
-                        "- e_amount = HKD 148.00\n"
-                        "</evidence-authoring-closure>"
-                    ),
+            },
+            [],
+        ),
+        (
+            {
+                "type": "response.custom_tool_call_input.delta",
+                "item_id": "ctc_delta",
+                "delta": "*** Begin Patch",
+            },
+            [],
+        ),
+        (
+            {
+                "type": "response.output_item.done",
+                "output_index": 0,
+                "item": {
+                    "id": "ctc_done",
+                    "type": "custom_tool_call",
+                    "call_id": "call_done",
+                    "name": "apply_patch",
+                    "input": "*** Begin Patch",
                 },
+            },
+            [],
+        ),
+        (
+            None,
+            [
+                {
+                    "id": "ctc_terminal",
+                    "type": "custom_tool_call",
+                    "call_id": "call_terminal",
+                    "name": "apply_patch",
+                    "input": "*** Begin Patch",
+                }
             ],
-            previous_response_id=first_completed.response_id,
-            continuation_state=checkpoint,
-            stream=True,
-            extra_body={"provider_options": {"thinking": True}},
-        )
-    ]
+        ),
+    ],
+    ids=("item-added", "input-delta", "item-done", "terminal-snapshot"),
+)
+@pytest.mark.asyncio
+async def test_unsolicited_custom_tool_stream_fails_closed(
+    stream_event: dict[str, Any] | None,
+    terminal_output: list[dict[str, Any]],
+) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_custom",
+            "status": "completed",
+            "output": terminal_output,
+            "usage": _usage(),
+        }
+        events = [stream_event] if stream_event is not None else []
+        events.append({"type": "response.completed", "response": response})
+        return httpx.Response(200, content=_sse(*events))
 
-    assert requests[1]["messages"][-3:] == [
-        checkpoint["messages"][-1],
-        {
-            "role": "tool",
-            "tool_call_id": "call_1",
-            "content": '{"result":"ok"}',
-        },
-        {
-            "role": "user",
-            "content": (
-                "<evidence-authoring-closure>\n"
-                "- e_amount = HKD 148.00\n"
-                "</evidence-authoring-closure>"
-            ),
-        },
-    ]
-    resumed_completed = next(
-        event for event in resumed_events if isinstance(event, ResponseCompleted)
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input="Do not call an undeclared custom tool.",
+        stream=True,
     )
-    assert resumed_completed.finish_reason == "stop"
-    await resumed_client.close()
+    emitted: list[object] = []
+    with pytest.raises(RuntimeError, match="undeclared custom tool") as captured:
+        async for event in stream:
+            emitted.append(event)
+
+    assert captured.value.retryable is False
+    assert not any(isinstance(event, ResponseToolCall) for event in emitted)
+    await client.close()
 
 
 @pytest.mark.asyncio
-async def test_deepseek_replays_exact_call_after_late_argument_fragments() -> None:
+async def test_unsolicited_custom_tool_non_stream_response_fails_closed(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_custom",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "ctc_non_stream",
+                        "type": "custom_tool_call",
+                        "call_id": "call_non_stream",
+                        "name": "apply_patch",
+                        "input": "*** Begin Patch",
+                    }
+                ],
+                "usage": _usage(),
+            },
+        )
+
+    client = _client(handler)
+    with pytest.raises(RuntimeError, match="undeclared custom tool") as captured:
+        await client.create(model="deepseek-v4-pro", input="Inspect.")
+
+    assert captured.value.retryable is False
+    assert len(provider_usage_spy["recorded"]) == 1
+    assert provider_usage_spy["uncertain"] == []
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choice(
+) -> None:
     requests: list[dict[str, Any]] = []
-    arguments = '{"bullets":["daily brief completed"]}'
+    answer = "Final answer streamed by DeepSeek."
+    output = [
+        {
+            "id": "msg_final",
+            "type": "message",
+            "role": "assistant",
+            "content": [{"type": "output_text", "text": answer}],
+        }
+    ]
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads((await request.aread()).decode()))
+        response = {
+            "id": "resp_final",
+            "status": "completed",
+            "output": output,
+            "usage": _usage(),
+        }
+        return httpx.Response(
+            200,
+            content=_sse(
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {"id": "msg_final", "type": "message", "role": "assistant"},
+                },
+                {
+                    "type": "response.output_text.delta",
+                    "item_id": "msg_final",
+                    "delta": answer,
+                },
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 0,
+                    "item": output[0],
+                },
+                {"type": "response.completed", "response": response},
+            ),
+        )
+
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input=[{"role": "user", "content": "Give the final answer without tools."}],
+        tools=None,
+        stream=True,
+    )
+    events = [event async for event in stream]
+
+    assert "tool_choice" not in requests[0]
+    assert [
+        event
+        for event in events
+        if isinstance(
+            event,
+            (
+                ResponseAssistantMessageStart,
+                ResponseAssistantMessageDelta,
+                ResponseAssistantMessageDone,
+            ),
+        )
+    ] == [
+        ResponseAssistantMessageStart(
+            item_id="msg_final",
+            phase=None,
+            output_index=0,
+        ),
+        ResponseAssistantMessageDelta(
+            item_id="msg_final",
+            phase=None,
+            text=answer,
+            output_index=0,
+        ),
+        ResponseAssistantMessageDone(
+            item_id="msg_final",
+            phase=None,
+            text=answer,
+            output_index=0,
+        ),
+    ]
+    completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    assert completed.finish_reason is None
+    assert completed.continuation_state is not None
+    assert completed.continuation_state["input"][-1] == output[0]
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
+    search_item = {
+        "id": "ws_1",
+        "type": "web_search_call",
+        "status": "completed",
+        "action": {
+            "type": "search",
+            "query": "Hong Kong market outlook",
+            "sources": [
+                {
+                    "url": "https://example.com/outlook",
+                    "title": "Market outlook",
+                }
+            ],
+        },
+    }
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_search",
+            "status": "completed",
+            "output": [search_item],
+            "usage": _usage(),
+        }
+        return httpx.Response(
+            200,
+            content=_sse(
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {
+                        "id": "ws_1",
+                        "type": "web_search_call",
+                        "status": "in_progress",
+                    },
+                },
+                {
+                    "type": "response.web_search_call.searching",
+                    "item_id": "ws_1",
+                    "output_index": 0,
+                    "action": search_item["action"],
+                },
+                {
+                    "type": "response.web_search_call.completed",
+                    "item_id": "ws_1",
+                    "output_index": 0,
+                    "item": search_item,
+                },
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 0,
+                    "item": search_item,
+                },
+                {"type": "response.completed", "response": response},
+            ),
+        )
+
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input=[{"role": "user", "content": "Search the market."}],
+        tools=[{"type": "web_search"}],
+        stream=True,
+    )
+    search_events = [
+        event
+        async for event in stream
+        if isinstance(event, ResponseWebSearchActivity)
+    ]
+
+    assert [event.status for event in search_events] == ["started", "completed"]
+    assert {event.item_id for event in search_events} == {"ws_1"}
+    assert search_events[-1].action is not None
+    assert search_events[-1].action.query == "Hong Kong market outlook"
+    assert [source.url for source in search_events[-1].sources] == [
+        "https://example.com/outlook"
+    ]
+    await client.close()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("emit_output_item_done", "item_status", "expected_error"),
+    [
+        (True, "incomplete", "provider_search_incomplete"),
+        (False, "incomplete", "provider_search_incomplete"),
+        (False, "in_progress", "Web search did not complete."),
+    ],
+    ids=("output-item-done", "terminal-snapshot", "nonterminal-snapshot"),
+)
+async def test_native_web_search_incomplete_is_a_failed_activity(
+    emit_output_item_done: bool,
+    item_status: str,
+    expected_error: str,
+) -> None:
+    search_item = {
+        "id": "ws_incomplete",
+        "type": "web_search_call",
+        "status": item_status,
+        "action": {"type": "search", "query": "market outlook"},
+    }
+    if item_status == "incomplete":
+        search_item["incomplete_details"] = {
+            "reason": "provider_search_incomplete"
+        }
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_incomplete",
+            "status": "incomplete",
+            "output": [search_item],
+            "incomplete_details": {"reason": "max_output_tokens"},
+            "usage": _usage(),
+        }
+        events = [
+            {
+                "type": "response.output_item.added",
+                "output_index": 0,
+                "item": {
+                    "id": "ws_incomplete",
+                    "type": "web_search_call",
+                    "status": "in_progress",
+                },
+            }
+        ]
+        if emit_output_item_done:
+            events.append(
+                {
+                    "type": "response.output_item.done",
+                    "output_index": 0,
+                    "item": search_item,
+                }
+            )
+        events.append({"type": "response.incomplete", "response": response})
+        return httpx.Response(200, content=_sse(*events))
+
+    client = _client(handler)
+    stream = await client.create(
+        model="deepseek-v4-pro",
+        input=[{"role": "user", "content": "Search the market."}],
+        tools=[{"type": "web_search"}],
+        stream=True,
+    )
+    events = [event async for event in stream]
+    search_events = [
+        event for event in events if isinstance(event, ResponseWebSearchActivity)
+    ]
+
+    assert [event.status for event in search_events] == ["started", "failed"]
+    assert search_events[-1].item_id == "ws_incomplete"
+    assert search_events[-1].error == expected_error
+    completed = next(
+        event for event in events if isinstance(event, ResponseCompleted)
+    )
+    assert (completed.terminal_status, completed.finish_reason) == (
+        "incomplete",
+        "length",
+    )
+    assert completed.continuation_state is not None
+    assert completed.continuation_state["input"][-1] == search_item
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_stateless_followup_replays_exact_input_and_provider_output() -> None:
+    requests: list[dict[str, Any]] = []
+    first_output = [
+        {"id": "rs_1", "type": "reasoning", "content": "Need the balance."},
+        {
+            "id": "fc_1",
+            "type": "function_call",
+            "call_id": "call_balance",
+            "name": "quant_get_balance",
+            "arguments": "{}",
+        },
+    ]
 
     async def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads((await request.aread()).decode())
         requests.append(body)
         if len(requests) == 1:
-            chunks = [
-                {
-                    "id": "deepseek-provider-tool",
-                    "choices": [
-                        {
-                            "delta": {
-                                "tool_calls": [
-                                    {
-                                        "index": 0,
-                                        "id": "call_memory",
-                                        "function": {
-                                            "name": "automation_memory_append",
-                                            "arguments": arguments,
-                                        },
-                                    }
-                                ]
-                            }
-                        }
-                    ],
-                },
-                {
-                    "choices": [
-                        {
-                            "delta": {
-                                "tool_calls": [
-                                    {
-                                        "index": 0,
-                                        "function": {"arguments": arguments},
-                                    }
-                                ]
-                            },
-                            "finish_reason": "tool_calls",
-                        }
-                    ],
-                    "usage": {"prompt_tokens": 8, "completion_tokens": 4},
-                },
-            ]
+            response = {
+                "id": "resp_tool",
+                "status": "completed",
+                "output": first_output,
+                "usage": _usage(),
+            }
         else:
-            chunks = [
-                {
-                    "id": "deepseek-provider-final",
-                    "choices": [
-                        {
-                            "delta": {"content": "Done."},
-                            "finish_reason": "stop",
-                        }
-                    ],
-                    "usage": {"prompt_tokens": 10, "completion_tokens": 1},
-                }
-            ]
-        content = (
-            "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
-            + "data: [DONE]\n\n"
-        )
-        return httpx.Response(200, content=content.encode())
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    tools = [
-        {
-            "type": "function",
-            "name": "automation_memory_append",
-            "parameters": {"type": "object", "properties": {}},
-        }
-    ]
-    first_events = [
-        event
-        async for event in await client.create(
-            model="deepseek-v4-flash",
-            input=[{"role": "user", "content": "Create the daily brief."}],
-            tools=tools,
-            stream=True,
-            extra_body={"provider_options": {"thinking": True}},
-        )
-    ]
-
-    tool_calls = [
-        event for event in first_events if isinstance(event, ResponseToolCall)
-    ]
-    assert [(call.call_id, call.arguments) for call in tool_calls] == [
-        ("call_memory", arguments)
-    ]
-    first_completed = next(
-        event for event in first_events if isinstance(event, ResponseCompleted)
-    )
-    checkpoint = first_completed.continuation_state
-    assert checkpoint is not None
-    assert checkpoint["messages"][-1]["tool_calls"] == [
-        {
-            "id": "call_memory",
-            "type": "function",
-            "function": {
-                "name": "automation_memory_append",
-                "arguments": arguments,
-            },
-        }
-    ]
-
-    resumed_events = [
-        event
-        async for event in await client.create(
-            model="deepseek-v4-flash",
-            input=[
-                {
-                    "type": "function_call_output",
-                    "call_id": "call_memory",
-                    "output": '{"memory_status":"staged"}',
-                }
-            ],
-            previous_response_id=first_completed.response_id,
-            continuation_state=checkpoint,
-            tools=tools,
-            stream=True,
-            extra_body={"provider_options": {"thinking": True}},
-        )
-    ]
-    assert requests[1]["messages"][-2:] == [
-        checkpoint["messages"][-1],
-        {
-            "role": "tool",
-            "tool_call_id": "call_memory",
-            "content": '{"memory_status":"staged"}',
-        },
-    ]
-    assert any(isinstance(event, ResponseCompleted) for event in resumed_events)
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_recovers_streamed_dsml_tool_call_and_replays_it() -> None:
-    requests: list[dict[str, Any]] = []
-    double_fullwidth_pipe = "\uff5c" * 2
-    token = f"{double_fullwidth_pipe}DSML{double_fullwidth_pipe}"
-    dsml_chunks = [
-        f"<{double_fullwidth_pipe}DS",
-        f'ML{double_fullwidth_pipe}tool_calls><{token}invoke name="tool_search">',
-        f'<{token}parameter name="exact" string="true">',
-        f"dream_profile_commit</{token}parameter>",
-        f"</{token}invoke></{token}tool_calls>",
-    ]
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(json.loads((await request.aread()).decode()))
-        if len(requests) == 1:
-            chunks = [
-                {
-                    "id": "deepseek-dsml-1",
-                    "choices": [{"delta": {"content": "Committing now. "}}],
-                },
-                *[
-                    {"choices": [{"delta": {"content": chunk}}]}
-                    for chunk in dsml_chunks
+            response = {
+                "id": "resp_final",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "msg_final",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": "Balance ready."}],
+                    }
                 ],
-                {
-                    "choices": [{"delta": {}, "finish_reason": "stop"}],
-                    "usage": {"prompt_tokens": 10, "completion_tokens": 20},
-                },
-            ]
-        else:
-            chunks = [
-                {
-                    "id": "deepseek-dsml-2",
-                    "choices": [
-                        {
-                            "delta": {"content": "Committed."},
-                            "finish_reason": "stop",
-                        }
-                    ],
-                    "usage": {"prompt_tokens": 12, "completion_tokens": 4},
-                }
-            ]
-        payload = (
-            "".join(
-                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n" for chunk in chunks
-            )
-            + "data: [DONE]\n\n"
+                "usage": _usage(input_tokens=12, output_tokens=2),
+            }
+        return httpx.Response(
+            200,
+            content=_sse({"type": "response.completed", "response": response}),
         )
-        return httpx.Response(200, content=payload.encode())
 
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    tools = [
-        {
-            "type": "function",
-            "name": "tool_search",
-            "parameters": {
-                "type": "object",
-                "properties": {"exact": {"type": "string"}},
-            },
-        }
-    ]
+    client = _client(handler)
     first_stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "Update Dream"}],
-        tools=tools,
+        model="deepseek-v4-flash",
+        input=[{"role": "user", "content": "Get balance."}],
         stream=True,
-        extra_body={"provider_options": {"thinking": True}},
+        instructions="Use ledger evidence.",
     )
     first_events = [event async for event in first_stream]
-
-    assert (
-        "".join(
-            event.text for event in first_events if isinstance(event, ResponseTextDelta)
-        )
-        == "Committing now. "
-    )
-    tool_calls = [
-        event for event in first_events if isinstance(event, ResponseToolCall)
-    ]
-    assert len(tool_calls) == 1
-    assert tool_calls[0].tool_name == "tool_search"
-    assert json.loads(tool_calls[0].arguments) == {"exact": "dream_profile_commit"}
-    first_completed = next(
+    checkpoint = next(
         event for event in first_events if isinstance(event, ResponseCompleted)
-    )
-    assert first_completed.finish_reason == "tool_calls"
-    checkpoint = first_completed.continuation_state
+    ).continuation_state
     assert checkpoint is not None
-    assert checkpoint["messages"][-1] == {
-        "role": "assistant",
-        "content": "Committing now. ",
-        "reasoning_content": "",
-        "tool_calls": [
-            {
-                "id": tool_calls[0].call_id,
-                "type": "function",
-                "function": {
-                    "name": "tool_search",
-                    "arguments": '{"exact":"dream_profile_commit"}',
-                },
-            }
-        ],
-    }
 
-    resumed_stream = await client.create(
-        model="deepseek-v4-pro",
+    resumed_client = _client(handler)
+    second_stream = await resumed_client.create(
+        model="deepseek-v4-flash",
         input=[
             {
                 "type": "function_call_output",
-                "call_id": tool_calls[0].call_id,
-                "output": '{"status":"ready"}',
+                "call_id": "call_balance",
+                "output": '{"balance":100}',
             }
         ],
-        previous_response_id=first_completed.response_id,
-        continuation_state=checkpoint,
-        tools=tools,
         stream=True,
-        extra_body={"provider_options": {"thinking": True}},
+        previous_response_id="resp_tool",
+        continuation_state=checkpoint,
     )
-    _ = [event async for event in resumed_stream]
-    assert requests[1]["messages"][-2:] == [
-        checkpoint["messages"][-1],
+    second_events = [event async for event in second_stream]
+
+    assert requests[1]["input"] == [
+        {"role": "user", "content": "Get balance."},
+        *first_output,
         {
-            "role": "tool",
-            "tool_call_id": tool_calls[0].call_id,
-            "content": '{"status":"ready"}',
+            "type": "function_call_output",
+            "call_id": "call_balance",
+            "output": '{"balance":100}',
         },
     ]
-    await client.close()
-
-
-def test_deepseek_dsml_decoder_emits_each_closed_invocation_online() -> None:
-    decoder = deepseek_module._DSMLContentDecoder(frozenset({"lookup", "commit"}))
-
-    visible, first_calls = decoder.feed(
-        "<||DSML||tool_calls>"
-        '<||DSML||invoke name="lookup">'
-        '<||DSML||parameter name="query" string="true">cashflow'
-        "</||DSML||parameter>"
-        "</||DSML||invoke>"
-    )
-
-    assert visible == []
-    assert [call.name for call in first_calls] == ["lookup"]
-    assert json.loads(first_calls[0].arguments) == {"query": "cashflow"}
-
-    visible, second_calls = decoder.feed(
-        '<||DSML||invoke name="commit"></||DSML||invoke></||DSML||tool_calls>'
-    )
-
-    assert visible == []
-    assert [call.name for call in second_calls] == ["commit"]
-    assert decoder.candidate_closed is True
-
-
-@pytest.mark.asyncio
-async def test_deepseek_recovers_multiple_dsml_calls_from_reasoning() -> None:
-    dsml = (
-        "Checked the plan. "
-        "<||DSML||tool_calls>"
-        '<||DSML||invoke name="lookup">'
-        '<||DSML||parameter name="query" string="true">cashflow</||DSML||parameter>'
-        "</||DSML||invoke>"
-        '<||DSML||invoke name="commit">'
-        '<||DSML||parameter name="dry_run" string="false">false</||DSML||parameter>'
-        '<||DSML||parameter name="payload" string="false">'
-        '{"amount":12}</||DSML||parameter>'
-        "</||DSML||invoke>"
-        "</||DSML||tool_calls>"
-    )
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        chunks = [
-            {"choices": [{"delta": {"reasoning_content": dsml[:47]}}]},
-            {
-                "choices": [
-                    {
-                        "delta": {"reasoning_content": dsml[47:]},
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {"prompt_tokens": 10, "completion_tokens": 20},
-            },
-        ]
-        payload = (
-            "".join(
-                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n" for chunk in chunks
-            )
-            + "data: [DONE]\n\n"
+    assert requests[1]["instructions"] == "Use ledger evidence."
+    assert "previous_response_id" not in requests[1]
+    assert [
+        event
+        for event in second_events
+        if isinstance(
+            event,
+            (
+                ResponseAssistantMessageStart,
+                ResponseAssistantMessageDelta,
+                ResponseAssistantMessageDone,
+            ),
         )
-        return httpx.Response(200, content=payload.encode())
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "Run both"}],
-        tools=[
-            {"type": "function", "name": "lookup", "parameters": {"type": "object"}},
-            {"type": "function", "name": "commit", "parameters": {"type": "object"}},
-        ],
-        stream=True,
-        extra_body={"provider_options": {"thinking": True}},
-    )
-    events = [event async for event in stream]
-
-    assert (
-        "".join(
-            event.text for event in events if isinstance(event, ResponseReasoningDelta)
-        )
-        == "Checked the plan. "
-    )
-    calls = [event for event in events if isinstance(event, ResponseToolCall)]
-    assert [call.tool_name for call in calls] == ["lookup", "commit"]
-    assert json.loads(calls[0].arguments) == {"query": "cashflow"}
-    assert json.loads(calls[1].arguments) == {
-        "dry_run": False,
-        "payload": {"amount": 12},
-    }
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_merges_native_and_dsml_calls_without_losing_repeats() -> None:
-    repeated_dsml = (
-        "<||DSML||tool_calls>"
-        '<||DSML||invoke name="commit"></||DSML||invoke>'
-        '<||DSML||invoke name="commit"></||DSML||invoke>'
-        "</||DSML||tool_calls>"
-    )
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        chunks = [
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "content": repeated_dsml,
-                            "reasoning_content": repeated_dsml,
-                        }
-                    }
-                ]
-            },
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_native",
-                                    "function": {
-                                        "name": "lookup",
-                                        "arguments": '{"query":"safe"}',
-                                    },
-                                },
-                                {
-                                    "index": 1,
-                                    "id": "call_incomplete",
-                                    "function": {
-                                        "name": "commit",
-                                        "arguments": "",
-                                    },
-                                },
-                            ]
-                        },
-                        "finish_reason": "tool_calls",
-                    }
-                ],
-                "usage": {"prompt_tokens": 10, "completion_tokens": 20},
-            },
-        ]
-        payload = (
-            "".join(
-                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n" for chunk in chunks
-            )
-            + "data: [DONE]\n\n"
-        )
-        return httpx.Response(200, content=payload.encode())
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "Run all calls"}],
-        tools=[
-            {"type": "function", "name": "lookup", "parameters": {"type": "object"}},
-            {"type": "function", "name": "commit", "parameters": {"type": "object"}},
-        ],
-        stream=True,
-        extra_body={"provider_options": {"thinking": True}},
-    )
-    events = [event async for event in stream]
-
-    calls = [event for event in events if isinstance(event, ResponseToolCall)]
-    assert [call.tool_name for call in calls] == ["commit", "commit", "lookup"]
-    completed = next(event for event in events if isinstance(event, ResponseCompleted))
-    checkpoint = completed.continuation_state
-    assert checkpoint is not None
-    stored_calls = checkpoint["messages"][-1]["tool_calls"]
-    assert [call["function"]["name"] for call in stored_calls] == [
-        "commit",
-        "commit",
-        "lookup",
+    ] == [
+        ResponseAssistantMessageStart(
+            item_id="msg_final",
+            phase=None,
+            output_index=0,
+        ),
+        ResponseAssistantMessageDelta(
+            item_id="msg_final",
+            phase=None,
+            text="Balance ready.",
+            output_index=0,
+        ),
+        ResponseAssistantMessageDone(
+            item_id="msg_final",
+            phase=None,
+            text="Balance ready.",
+            output_index=0,
+        ),
     ]
-    assert all(call["id"] != "call_incomplete" for call in stored_calls)
     await client.close()
+    await resumed_client.close()
 
 
-@pytest.mark.asyncio
-async def test_deepseek_rejects_tool_finish_without_a_complete_tool_call() -> None:
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        chunks = [
-            {"choices": [{"delta": {"content": "最后两个确认项需要你拍板。"}}]},
-            {
-                "choices": [
-                    {
-                        "delta": {
-                            "tool_calls": [
-                                {
-                                    "index": 0,
-                                    "id": "call_incomplete_question",
-                                    "function": {
-                                        "name": "ask_user_question",
-                                        "arguments": '{"questions":[',
-                                    },
-                                }
-                            ]
-                        },
-                        "finish_reason": "tool_calls",
-                    }
-                ],
-                "usage": {"prompt_tokens": 10, "completion_tokens": 20},
-            },
-        ]
-        payload = (
-            "".join(
-                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n" for chunk in chunks
-            )
-            + "data: [DONE]\n\n"
-        )
-        return httpx.Response(200, content=payload.encode())
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "Ask the remaining questions"}],
-        tools=[
-            {
-                "type": "function",
-                "name": "ask_user_question",
-                "parameters": {"type": "object"},
-            }
-        ],
-        stream=True,
-    )
-
+def test_legacy_chat_checkpoint_is_rejected_after_native_responses_cutover() -> None:
     with pytest.raises(
-        RuntimeError,
-        match="tool_calls without a complete valid tool call",
+        ValueError,
+        match="Unsupported DeepSeek continuation schema version",
     ):
-        _ = [event async for event in stream]
-
-    await client.close()
+        deepseek_module._load_continuation_state(
+            {
+                "schema_version": 2,
+                "provider": "deepseek",
+                "messages": [{"role": "user", "content": "Inspect."}],
+            }
+        )
 
 
 @pytest.mark.asyncio
-async def test_deepseek_fails_closed_on_tool_free_dsml_and_deduplicates_native_calls(
-) -> None:
-    token = f"{chr(0xFF5C)}DSML{chr(0xFF5C)}"
-    rejected_dsml = (
-        f'<{token}tool_calls><{token}invoke name="use_tool">'
-        f"</{token}invoke></{token}tool_calls>"
-    )
-    duplicate_dsml = (
-        f'<{token}tool_calls><{token}invoke name="lookup">'
-        f'<{token}parameter name="query" string="true">safe</{token}parameter>'
-        f"</{token}invoke></{token}tool_calls>"
-    )
-    request_count = 0
-
+async def test_previous_response_id_requires_explicit_continuation_state() -> None:
     async def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        if request_count == 1:
-            chunks = [
-                {
-                    "choices": [
-                        {
-                            "delta": {"content": rejected_dsml},
-                            "finish_reason": "stop",
-                        }
-                    ]
-                }
-            ]
-        else:
-            chunks = [
-                {"choices": [{"delta": {"content": duplicate_dsml}}]},
-                {
-                    "choices": [
-                        {
-                            "delta": {
-                                "tool_calls": [
-                                    {
-                                        "index": 0,
-                                        "id": "call_native",
-                                        "function": {
-                                            "name": "lookup",
-                                            "arguments": '{"query":"safe"}',
-                                        },
-                                    }
-                                ]
-                            },
-                            "finish_reason": "tool_calls",
-                        }
-                    ]
-                },
-            ]
-        chunks.append(
-            {
-                "choices": [],
-                "usage": {"prompt_tokens": 10, "completion_tokens": 20},
-            }
-        )
-        payload = (
-            "".join(
-                f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n" for chunk in chunks
-            )
-            + "data: [DONE]\n\n"
-        )
-        return httpx.Response(200, content=payload.encode())
+        pytest.fail("A stateless continuation without its durable state must not send")
 
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    tools = [
-        {
-            "type": "function",
-            "name": "lookup",
-            "parameters": {"type": "object"},
-        }
-    ]
-    rejected_stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "Explain markup"}],
-        tools=None,
-        stream=True,
-        extra_body={"provider_options": {"thinking": True}},
-    )
-    rejected_events = []
-    with pytest.raises(RuntimeError, match="invalid DSML tool-call block"):
-        async for event in rejected_stream:
-            rejected_events.append(event)
-    assert rejected_events == []
-
-    native_stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "Use lookup"}],
-        tools=tools,
-        stream=True,
-        extra_body={"provider_options": {"thinking": True}},
-    )
-    native_events = [event async for event in native_stream]
-    native_calls = [
-        event for event in native_events if isinstance(event, ResponseToolCall)
-    ]
-    assert len(native_calls) == 1
-    assert native_calls[0].call_id.startswith("call_recovered_")
-    assert all(
-        "DSML" not in event.text
-        for event in native_events
-        if isinstance(event, ResponseTextDelta)
-    )
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_recovers_only_exact_terminal_plain_tool_call() -> None:
-    request_count = 0
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        if request_count == 1:
-            chunks = [
-                {"choices": [{"delta": {"content": "look"}}]},
-                {
-                    "choices": [
-                        {
-                            "delta": {"content": 'up {"query":"cashflow"}'},
-                            "finish_reason": "stop",
-                        }
-                    ]
-                },
-            ]
-        else:
-            chunks = [
-                {
-                    "choices": [
-                        {
-                            "delta": {
-                                "content": (
-                                    'I will explain lookup {"query":"cashflow"} '
-                                    "in prose."
-                                )
-                            },
-                            "finish_reason": "stop",
-                        }
-                    ]
-                }
-            ]
-        chunks.append(
-            {
-                "choices": [],
-                "usage": {"prompt_tokens": 8, "completion_tokens": 4},
-            }
-        )
-        payload = (
-            "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
-            + "data: [DONE]\n\n"
-        )
-        return httpx.Response(200, content=payload.encode())
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    tools = [
-        {
-            "type": "function",
-            "name": "lookup",
-            "parameters": {"type": "object", "properties": {}},
-        }
-    ]
-
-    recovered_stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "lookup"}],
-        tools=tools,
-        stream=True,
-        extra_body={"provider_options": {"thinking": True}},
-    )
-    recovered_events = [event async for event in recovered_stream]
-    assert [
-        event for event in recovered_events if isinstance(event, ResponseTextDelta)
-    ] == []
-    recovered_calls = [
-        event for event in recovered_events if isinstance(event, ResponseToolCall)
-    ]
-    assert len(recovered_calls) == 1
-    assert recovered_calls[0].tool_name == "lookup"
-    assert json.loads(recovered_calls[0].arguments) == {"query": "cashflow"}
-    completed = next(
-        event for event in recovered_events if isinstance(event, ResponseCompleted)
-    )
-    assert completed.finish_reason == "tool_calls"
-
-    prose_stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "explain"}],
-        tools=tools,
-        stream=True,
-        extra_body={"provider_options": {"thinking": True}},
-    )
-    prose_events = [event async for event in prose_stream]
-    assert [
-        event for event in prose_events if isinstance(event, ResponseToolCall)
-    ] == []
-    assert (
-        "".join(
-            event.text for event in prose_events if isinstance(event, ResponseTextDelta)
-        )
-        == 'I will explain lookup {"query":"cashflow"} in prose.'
-    )
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_ambiguous_streamed_plain_tool_call_fails_closed(
-    recorded_credit_usage: list[dict[str, Any]],
-) -> None:
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        chunks = [
-            {
-                "choices": [
-                    {
-                        "delta": {"content": 'lookup {"query":'},
-                        "finish_reason": "stop",
-                    }
-                ]
-            },
-            {
-                "choices": [],
-                "usage": {"prompt_tokens": 8, "completion_tokens": 4},
-            },
-        ]
-        payload = (
-            "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
-            + "data: [DONE]\n\n"
-        )
-        return httpx.Response(200, content=payload.encode())
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    stream = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "lookup"}],
-        tools=[
-            {
-                "type": "function",
-                "name": "lookup",
-                "parameters": {"type": "object", "properties": {}},
-            }
-        ],
-        stream=True,
-    )
-
+    client = _client(handler)
     with pytest.raises(
         RuntimeError,
-        match="ambiguous plain-text tool call",
-    ) as raised:
-        _ = [event async for event in stream]
-
-    assert getattr(raised.value, "retryable", False) is True
-    assert getattr(raised.value, "max_attempts", None) == 2
-    assert len(recorded_credit_usage) == 1
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_ambiguous_plain_tool_call_retries_once_then_fails_closed(
-    recorded_credit_usage: list[dict[str, Any]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    requests = 0
-    uncertain_calls: list[dict[str, Any]] = []
-
-    async def no_sleep(_delay: float) -> None:
-        return None
-
-    async def mark_uncertain(*_args: Any, **kwargs: Any) -> None:
-        uncertain_calls.append(kwargs)
-
-    monkeypatch.setattr(deepseek_module.asyncio, "sleep", no_sleep)
-    monkeypatch.setattr(
-        deepseek_module,
-        "mark_provider_usage_attempt_uncertain",
-        mark_uncertain,
-    )
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal requests
-        requests += 1
-        return httpx.Response(
-            200,
-            json={
-                "id": f"plain-invalid-{requests}",
-                "choices": [
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "content": 'lookup {"query":',
-                        },
-                        "finish_reason": "stop",
-                    }
-                ],
-                "usage": {"prompt_tokens": 8, "completion_tokens": 4},
-            },
-        )
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    with pytest.raises(RuntimeError, match="ambiguous plain-text tool call"):
+        match="DeepSeek continuation state is required for the prior response",
+    ):
         await client.create(
-            model="deepseek-v4-pro",
-            input=[{"role": "user", "content": "lookup"}],
-            tools=[
-                {
-                    "type": "function",
-                    "name": "lookup",
-                    "parameters": {"type": "object", "properties": {}},
-                }
-            ],
-            stream=False,
+            model="deepseek-v4-flash",
+            input=[{"role": "user", "content": "Continue."}],
+            stream=True,
+            previous_response_id="resp_missing_state",
         )
-
-    assert requests == 2
-    assert len(recorded_credit_usage) == 2
-    assert uncertain_calls == []
     await client.close()
 
 
-@pytest.mark.parametrize(
-    ("invalid_content", "invalid_finish_reason"),
-    [
-        ("", "stop"),
-        ("not json", "stop"),
-        ('{"ok":"yes"}', "stop"),
-        ('{"ok":true}', "length"),
-    ],
-)
 @pytest.mark.asyncio
-async def test_deepseek_json_contract_retries_invalid_outputs_once(
-    invalid_content: str,
-    invalid_finish_reason: str,
-    recorded_credit_usage: list[dict[str, Any]],
+async def test_non_stream_uses_native_structured_output_and_byok(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests: list[dict[str, Any]] = []
 
-    async def no_sleep(_delay: float) -> None:
-        return None
-
-    monkeypatch.setattr(deepseek_module.asyncio, "sleep", no_sleep)
-
     async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Authorization"] == "Bearer user-deepseek-secret"
         requests.append(json.loads((await request.aread()).decode()))
-        content = invalid_content if len(requests) == 1 else '{"ok":true}'
-        finish_reason = invalid_finish_reason if len(requests) == 1 else "stop"
         return httpx.Response(
             200,
             json={
-                "id": f"json-contract-{len(requests)}",
-                "choices": [
+                "id": "resp_json",
+                "status": "completed",
+                "output": [
                     {
-                        "message": {"role": "assistant", "content": content},
-                        "finish_reason": finish_reason,
+                        "id": "msg_json",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [{"type": "output_text", "text": '{"ok":true}'}],
                     }
                 ],
-                "usage": {"prompt_tokens": 5, "completion_tokens": 3},
+                "usage": _usage(input_tokens=2, output_tokens=3),
             },
         )
 
-    schema = {
-        "type": "object",
-        "properties": {"ok": {"type": "boolean"}},
-        "required": ["ok"],
-        "additionalProperties": False,
-    }
-    client = DeepSeekResponsesClient(api_key="test-key")
+    monkeypatch.setattr(deepseek_module.settings, "deepseek_api_key", "platform-key")
+    monkeypatch.setattr(
+        deepseek_module.settings,
+        "deepseek_provider_account_id",
+        "deepseek-platform-account",
+    )
+    client = DeepSeekResponsesClient()
     client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    response = await client.create(
-        model="deepseek-v4-flash",
-        input=[{"role": "user", "content": "return status"}],
-        stream=False,
-        text={
-            "format": {
-                "type": "json_schema",
-                "name": "status",
-                "schema": schema,
-                "strict": True,
-            }
-        },
-    )
+    with provider_credentials_scope({"deepseek": "user-deepseek-secret"}):
+        response = await client.create(
+            model="deepseek-v4-flash",
+            input="Return JSON.",
+            stream=False,
+            text={
+                "format": {
+                    "type": "json_schema",
+                    "name": "result",
+                    "schema": {
+                        "type": "object",
+                        "properties": {"ok": {"type": "boolean"}},
+                        "required": ["ok"],
+                        "additionalProperties": False,
+                    },
+                }
+            },
+            metadata={"user_id": "user-1"},
+            extra_body={
+                "provider_options": {"thinking": True, "reasoning_effort": "low"}
+            },
+        )
 
-    assert len(requests) == 2
-    assert all(
-        request["response_format"] == {"type": "json_object"} for request in requests
-    )
-    contract_prompt = requests[0]["messages"][0]["content"]
-    assert "Return exactly one JSON object" in contract_prompt
-    assert "JSON Schema" in contract_prompt
-    assert "Example JSON shape" in contract_prompt
-    assert response["output"][0]["content"][0]["text"] == '{"ok":true}'
-    assert len(recorded_credit_usage) == 2
-    assert all(call["strict_credit_receipt"] is True for call in recorded_credit_usage)
+    assert requests[0]["input"] == [{"role": "user", "content": "Return JSON."}]
+    assert requests[0]["text"]["format"]["type"] == "json_schema"
+    assert response["_provider_request_id"] == "resp_json"
+    assert response["continuation_state"]["schema_version"] == 3
+    attempt = provider_usage_spy["recorded"][0]["provider_attempt"]
+    assert attempt.provider_account_id == "deepseek-platform-account"
     await client.close()
 
 
 @pytest.mark.asyncio
-async def test_deepseek_enforces_tool_count_and_utf8_schema_budget_before_request(
-    recorded_credit_usage: list[dict[str, Any]],
+async def test_incomplete_stream_maps_max_output_tokens_to_length() -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_incomplete",
+            "status": "incomplete",
+            "output": [],
+            "incomplete_details": {"reason": "max_output_tokens"},
+            "usage": _usage(output_tokens=32_768, reasoning_tokens=32_768),
+        }
+        return httpx.Response(
+            200,
+            content=_sse({"type": "response.incomplete", "response": response}),
+        )
+
+    client = _client(handler)
+    stream = await client.create(model="deepseek-v4-pro", input="Analyze.", stream=True)
+    events = [event async for event in stream]
+    completed = next(event for event in events if isinstance(event, ResponseCompleted))
+    assert completed.terminal_status == "incomplete"
+    assert completed.finish_reason == "length"
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_incomplete_non_stream_fails_after_recording_usage(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_incomplete_non_stream",
+                "status": "incomplete",
+                "output": [],
+                "incomplete_details": {"reason": "max_output_tokens"},
+                "usage": _usage(output_tokens=32_768, reasoning_tokens=32_768),
+            },
+        )
+
+    client = _client(handler)
+    with pytest.raises(RuntimeError, match="was incomplete: length"):
+        await client.create(model="deepseek-v4-pro", input="Analyze.")
+
+    assert len(provider_usage_spy["recorded"]) == 1
+    assert provider_usage_spy["uncertain"] == []
+    await client.close()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.asyncio
+async def test_missing_usage_fails_closed_without_retry(
+    stream: bool,
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    request_count = 0
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        response = {"id": "resp_missing_usage", "status": "completed", "output": []}
+        if stream:
+            return httpx.Response(
+                200,
+                content=_sse({"type": "response.completed", "response": response}),
+            )
+        return httpx.Response(200, json=response)
+
+    client = _client(handler)
+    with pytest.raises(RuntimeError, match="omitted required") as captured:
+        result = await client.create(
+            model="deepseek-v4-flash",
+            input="Hello.",
+            stream=stream,
+        )
+        if stream:
+            _ = [event async for event in result]
+
+    assert captured.value.retryable is False
+    assert request_count == 1
+    assert provider_usage_spy["recorded"] == []
+    assert len(provider_usage_spy["uncertain"]) == 1
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_http_retry_is_bounded_and_redacts_provider_error(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    request_count = 0
+    sleep_delays: list[float] = []
+
+    async def capture_sleep(delay: float) -> None:
+        sleep_delays.append(delay)
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        return httpx.Response(
+            429,
+            headers={"Retry-After": "1.5", "X-Request-ID": "req_rate_limited"},
+            json={
+                "error": {
+                    "code": "rate_limit_exceeded",
+                    "message": "retry with sk-secret123456789",
+                }
+            },
+        )
+
+    monkeypatch.setattr(deepseek_module.asyncio, "sleep", capture_sleep)
+    client = _client(handler)
+    with pytest.raises(DeepSeekHTTPError) as captured:
+        await client.create(model="deepseek-v4-flash", input="Hello.")
+
+    assert captured.value.provider_request_id == "req_rate_limited"
+    assert captured.value.retry_after_seconds == 1.5
+    assert "sk-secret123456789" not in str(captured.value)
+    assert request_count == 3
+    assert sleep_delays == [1.5, 1.5]
+    assert len(provider_usage_spy["uncertain"]) == 3
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_stream_failed_terminal_records_usage_then_raises(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_failed",
+            "status": "failed",
+            "output": [],
+            "error": {"code": "invalid_request_error", "message": "invalid input"},
+            "usage": _usage(),
+        }
+        return httpx.Response(
+            200,
+            content=_sse({"type": "response.failed", "response": response}),
+        )
+
+    client = _client(handler)
+    stream = await client.create(model="deepseek-v4-pro", input="Fail.", stream=True)
+    with pytest.raises(RuntimeError, match="invalid input"):
+        _ = [event async for event in stream]
+
+    assert len(provider_usage_spy["recorded"]) == 1
+    assert provider_usage_spy["uncertain"] == []
+    await client.close()
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.asyncio
+async def test_semantic_failed_terminal_is_never_retried(
+    stream: bool,
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    request_count = 0
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal request_count
+        request_count += 1
+        response = {
+            "id": "resp_semantic_failure",
+            "status": "failed",
+            "output": [],
+            "error": {
+                "code": "insufficient_system_resource",
+                "message": "generation terminated",
+            },
+            "usage": _usage(),
+        }
+        if stream:
+            return httpx.Response(
+                200,
+                content=_sse({"type": "response.failed", "response": response}),
+            )
+        return httpx.Response(200, json=response)
+
+    client = _client(handler)
+    with pytest.raises(RuntimeError, match="generation terminated") as captured:
+        result = await client.create(
+            model="deepseek-v4-pro",
+            input="Fail once.",
+            stream=stream,
+        )
+        if stream:
+            _ = [event async for event in result]
+
+    assert getattr(captured.value, "retryable", None) is False
+    assert getattr(captured.value, "max_attempts", None) == 1
+    assert request_count == 1
+    assert len(provider_usage_spy["recorded"]) == 1
+    assert provider_usage_spy["uncertain"] == []
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_stream_failed_terminal_without_usage_preserves_provider_error(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        response = {
+            "id": "resp_failed_without_usage",
+            "status": "failed",
+            "output": [],
+            "error": {"code": "invalid_request_error", "message": "bad input"},
+            "usage": None,
+        }
+        return httpx.Response(
+            200,
+            content=_sse({"type": "response.failed", "response": response}),
+        )
+
+    client = _client(handler)
+    stream = await client.create(model="deepseek-v4-pro", input="Fail.", stream=True)
+    with pytest.raises(RuntimeError, match="bad input"):
+        _ = [event async for event in stream]
+
+    assert provider_usage_spy["recorded"] == []
+    assert len(provider_usage_spy["uncertain"]) == 1
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_tool_limits_fail_before_network_or_usage(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
 ) -> None:
     client = DeepSeekResponsesClient(api_key="test-key")
-    too_many_tools = [
+    tools = [
         {
             "type": "function",
             "name": f"tool_{index}",
@@ -1211,11 +1143,7 @@ async def test_deepseek_enforces_tool_count_and_utf8_schema_budget_before_reques
         for index in range(129)
     ]
     with pytest.raises(ValueError, match="at most 128"):
-        await client.create(
-            model="deepseek-v4-pro",
-            input=[{"role": "user", "content": "hello"}],
-            tools=too_many_tools,
-        )
+        await client.create(model="deepseek-v4-pro", input="Hello.", tools=tools)
 
     budget_client = DeepSeekResponsesClient(
         api_key="test-key",
@@ -1224,7 +1152,7 @@ async def test_deepseek_enforces_tool_count_and_utf8_schema_budget_before_reques
     with pytest.raises(ValueError, match="UTF-8 byte budget"):
         await budget_client.create(
             model="deepseek-v4-pro",
-            input=[{"role": "user", "content": "hello"}],
+            input="Hello.",
             tools=[
                 {
                     "type": "function",
@@ -1235,368 +1163,6 @@ async def test_deepseek_enforces_tool_count_and_utf8_schema_budget_before_reques
             ],
         )
 
-    compatible = {
-        "type": "object",
-        "properties": {"query": {"type": "string"}},
-        "required": ["query"],
-        "additionalProperties": False,
-    }
-    assert deepseek_module._strict_schema_compatible(compatible) is True
-    assert (
-        deepseek_module._strict_schema_compatible(
-            {"type": "object", "properties": {"query": {"type": "string"}}}
-        )
-        is False
-    )
-    assert recorded_credit_usage == []
+    assert provider_usage_spy["recorded"] == []
     await client.close()
     await budget_client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_http_error_preserves_retry_contract_and_redacts_secret(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    request_count = 0
-    sleep_delays: list[float] = []
-    uncertain_calls: list[dict[str, Any]] = []
-
-    async def capture_sleep(delay: float) -> None:
-        sleep_delays.append(delay)
-
-    async def mark_uncertain(*_args: Any, **kwargs: Any) -> None:
-        uncertain_calls.append(kwargs)
-
-    monkeypatch.setattr(deepseek_module.asyncio, "sleep", capture_sleep)
-    monkeypatch.setattr(
-        deepseek_module,
-        "mark_provider_usage_attempt_uncertain",
-        mark_uncertain,
-    )
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        nonlocal request_count
-        request_count += 1
-        return httpx.Response(
-            429,
-            headers={"Retry-After": "1.5", "X-Request-ID": "request-rate-limited"},
-            json={
-                "error": {
-                    "code": "rate_limit_exceeded",
-                    "message": "retry with sk-secret123456789",
-                }
-            },
-        )
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    with pytest.raises(DeepSeekHTTPError) as captured:
-        await client.create(
-            model="deepseek-v4-flash",
-            input=[{"role": "user", "content": "hello"}],
-        )
-
-    error = captured.value
-    assert error.status_code == 429
-    assert error.error_code == "rate_limit_exceeded"
-    assert error.provider_request_id == "request-rate-limited"
-    assert error.retry_after_seconds == 1.5
-    assert error.retryable is True
-    assert "sk-secret123456789" not in str(error)
-    assert request_count == 3
-    assert sleep_delays == [1.5, 1.5]
-    assert len(uncertain_calls) == 3
-    assert all(
-        call["provider_request_id"] == "request-rate-limited"
-        for call in uncertain_calls
-    )
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_failed_followup_keeps_previous_response_state(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    requests: list[dict[str, Any]] = []
-    uncertain_calls: list[dict[str, Any]] = []
-
-    async def mark_uncertain(*_args: Any, **kwargs: Any) -> None:
-        uncertain_calls.append(kwargs)
-
-    monkeypatch.setattr(
-        deepseek_module,
-        "mark_provider_usage_attempt_uncertain",
-        mark_uncertain,
-    )
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(json.loads((await request.aread()).decode()))
-        if len(requests) == 1:
-            return httpx.Response(
-                200,
-                content=(
-                    b'data: {"choices":[{"delta":{"tool_calls":[{'
-                    b'"index":0,"id":"call_safe","function":{'
-                    b'"name":"lookup","arguments":"{}"}}]}}]}\n\n'
-                    b'data: {"choices":[],"usage":{'
-                    b'"prompt_tokens":4,"completion_tokens":2}}\n\n'
-                    b"data: [DONE]\n\n"
-                ),
-            )
-        if len(requests) == 2:
-            return httpx.Response(503, content=b"temporarily unavailable")
-        return httpx.Response(
-            200,
-            content=(
-                b'data: {"choices":[{"delta":{"content":"done"}}]}\n\n'
-                b'data: {"choices":[],"usage":{'
-                b'"prompt_tokens":6,"completion_tokens":1}}\n\n'
-                b"data: [DONE]\n\n"
-            ),
-        )
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    first_stream = await client.create(
-        model="deepseek-v4-flash",
-        input=[{"role": "user", "content": "use tool"}],
-        tools=[
-            {
-                "type": "function",
-                "name": "lookup",
-                "parameters": {"type": "object", "properties": {}},
-            }
-        ],
-        stream=True,
-        extra_body={"provider_options": {"thinking": False}},
-    )
-    first_events = [event async for event in first_stream]
-    completed = next(
-        event for event in first_events if isinstance(event, ResponseCompleted)
-    )
-    tool_output = [
-        {
-            "type": "function_call_output",
-            "call_id": "call_safe",
-            "output": '{"ok":true}',
-        }
-    ]
-
-    failed_stream = await client.create(
-        model="deepseek-v4-flash",
-        input=tool_output,
-        previous_response_id=completed.response_id,
-        stream=True,
-        extra_body={"provider_options": {"thinking": False}},
-    )
-    with pytest.raises(RuntimeError, match="503"):
-        _ = [event async for event in failed_stream]
-    assert uncertain_calls[-1]["error_code"] == "DeepSeekHTTPError"
-
-    retry_stream = await client.create(
-        model="deepseek-v4-flash",
-        input=tool_output,
-        previous_response_id=completed.response_id,
-        stream=True,
-        extra_body={"provider_options": {"thinking": False}},
-    )
-    retry_events = [event async for event in retry_stream]
-
-    assert [
-        event.text for event in retry_events if isinstance(event, ResponseTextDelta)
-    ] == ["done"]
-    assert requests[1]["messages"] == requests[2]["messages"]
-    assert requests[2]["messages"][-1] == {
-        "role": "tool",
-        "tool_call_id": "call_safe",
-        "content": '{"ok":true}',
-    }
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_non_stream_thinking_tool_call_replays_empty_reasoning() -> None:
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json={
-                "id": "deepseek-empty-reasoning",
-                "choices": [
-                    {
-                        "message": {
-                            "role": "assistant",
-                            "content": "",
-                            "tool_calls": [
-                                {
-                                    "id": "call_empty_reasoning",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "lookup",
-                                        "arguments": "{}",
-                                    },
-                                }
-                            ],
-                        }
-                    }
-                ],
-                "usage": {"prompt_tokens": 4, "completion_tokens": 1},
-            },
-        )
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    response = await client.create(
-        model="deepseek-v4-pro",
-        input=[{"role": "user", "content": "lookup"}],
-        tools=[
-            {
-                "type": "function",
-                "name": "lookup",
-                "parameters": {"type": "object", "properties": {}},
-            }
-        ],
-        stream=False,
-        extra_body={"provider_options": {"thinking": True}},
-    )
-
-    checkpoint = response["continuation_state"]
-    assert checkpoint["messages"][-1]["reasoning_content"] == ""
-    await client.close()
-
-
-@pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.asyncio
-async def test_deepseek_missing_usage_fails_closed_and_marks_attempt_uncertain(
-    stream: bool,
-    recorded_credit_usage: list[dict[str, Any]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    uncertain_calls: list[dict[str, Any]] = []
-
-    async def mark_uncertain(*_args: Any, **kwargs: Any) -> None:
-        uncertain_calls.append(kwargs)
-
-    monkeypatch.setattr(
-        deepseek_module,
-        "mark_provider_usage_attempt_uncertain",
-        mark_uncertain,
-    )
-
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        if stream:
-            return httpx.Response(
-                200,
-                content=(
-                    b'data: {"id":"missing-stream-usage","choices":[{'
-                    b'"delta":{"content":"unbilled"}}]}\n\n'
-                    b"data: [DONE]\n\n"
-                ),
-            )
-        return httpx.Response(
-            200,
-            json={
-                "id": "missing-non-stream-usage",
-                "choices": [{"message": {"role": "assistant", "content": "unbilled"}}],
-            },
-        )
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-
-    with pytest.raises(RuntimeError, match="omitted required") as captured:
-        result = await client.create(
-            model="deepseek-v4-flash",
-            input=[{"role": "user", "content": "hello"}],
-            stream=stream,
-            extra_body={"provider_options": {"thinking": False}},
-        )
-        if stream:
-            _ = [event async for event in result]
-
-    assert getattr(captured.value, "retryable", False) is True
-    assert recorded_credit_usage == []
-    assert len(uncertain_calls) == 1
-    assert uncertain_calls[0]["provider_request_id"].startswith("missing-")
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_v4_non_stream_supports_json_and_non_thinking_controls(
-    recorded_credit_usage: list[dict[str, Any]],
-) -> None:
-    requests: list[dict[str, Any]] = []
-
-    async def handler(request: httpx.Request) -> httpx.Response:
-        requests.append(json.loads((await request.aread()).decode()))
-        return httpx.Response(
-            200,
-            json={
-                "id": "deepseek-json-1",
-                "choices": [
-                    {"message": {"role": "assistant", "content": '{"ok":true}'}}
-                ],
-                "usage": {"prompt_tokens": 2, "completion_tokens": 3},
-            },
-        )
-
-    client = DeepSeekResponsesClient(api_key="test-key")
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    response = await client.create(
-        model="deepseek-v4-flash",
-        input=[{"role": "user", "content": "JSON"}],
-        stream=False,
-        temperature=0.2,
-        tool_choice="auto",
-        text={"format": {"type": "json_schema", "schema": {"type": "object"}}},
-        extra_body={"provider_options": {"thinking": False}},
-    )
-
-    assert requests[0]["stream"] is False
-    assert requests[0]["thinking"] == {"type": "disabled"}
-    assert requests[0]["temperature"] == 0.2
-    assert requests[0]["tool_choice"] == "auto"
-    assert requests[0]["response_format"] == {"type": "json_object"}
-    assert response["output"][0]["content"][0]["text"] == '{"ok":true}'
-    assert response["_provider_request_id"] == "deepseek-json-1"
-    assert recorded_credit_usage[0]["strict_credit_receipt"] is True
-    await client.close()
-
-
-@pytest.mark.asyncio
-async def test_deepseek_uses_actor_byok_and_keeps_usage_account_identity(
-    recorded_credit_usage: list[dict[str, Any]],
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def handler(request: httpx.Request) -> httpx.Response:
-        assert request.headers["Authorization"] == "Bearer user-deepseek-secret"
-        return httpx.Response(
-            200,
-            json={
-                "id": "deepseek-byok-1",
-                "choices": [{"message": {"role": "assistant", "content": "ok"}}],
-                "usage": {"prompt_tokens": 4, "completion_tokens": 2},
-            },
-        )
-
-    monkeypatch.setattr(
-        deepseek_module.settings,
-        "deepseek_api_key",
-        "platform-deepseek-key",
-    )
-    monkeypatch.setattr(
-        deepseek_module.settings,
-        "deepseek_provider_account_id",
-        "deepseek-platform-account",
-    )
-    client = DeepSeekResponsesClient()
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
-    with provider_credentials_scope({"deepseek": "user-deepseek-secret"}):
-        await client.create(
-            model="deepseek-v4-flash",
-            input=[{"role": "user", "content": "hello"}],
-            metadata={"user_id": "user-1"},
-        )
-
-    attempt = recorded_credit_usage[0]["provider_attempt"]
-    assert attempt.provider_account_id == "deepseek-platform-account"
-    await client.close()

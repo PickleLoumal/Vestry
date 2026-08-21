@@ -37,7 +37,6 @@ project accordingly.
 | FastAPI, uvicorn, pydantic | MIT |
 | SQLAlchemy, asyncpg, alembic | MIT / PostgreSQL-style |
 | Riskfolio-Lib | BSD-3-Clause |
-| cashflower | MIT |
 | numpy, scipy | BSD-3-Clause |
 | chromadb | Apache-2.0 |
 | langchain-core | MIT |

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 from dataclasses import replace
 from datetime import datetime, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
@@ -205,6 +206,121 @@ async def test_global_scheduler_discovers_owner_before_scoped_claims() -> None:
 
 
 @pytest.mark.asyncio
+async def test_scheduler_expands_canonical_deepseek_low_without_glm_aliasing() -> None:
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    run_id = uuid4()
+    automation_id = uuid4()
+    attempt_id = uuid4()
+    service = AsyncMock()
+    service.recover_expired_leases.return_value = []
+    service.materialize_due_runs.return_value = []
+    service.claim_next_run.return_value = SimpleNamespace(
+        automation_name="Low effort brief",
+        run=SimpleNamespace(
+            id=run_id,
+            automation_id=automation_id,
+            user_id="user-1",
+            instruction_snapshot="Summarize recent activity.",
+            config_snapshot={
+                "provider": "deepseek",
+                "model": "deepseek-v4-flash",
+                "options": {"mode": "deepseek-v4-flash-effort-low"},
+            },
+            grants_snapshot=(),
+            trigger_evidence_snapshot=(),
+            trigger=AutomationRunTrigger.MANUAL,
+            scheduled_for=None,
+        ),
+        attempt=SimpleNamespace(
+            id=attempt_id,
+            attempt_no=1,
+            started_at=now,
+            chat_run_id="automation-attempt:low",
+            session_id="automation-session:low",
+        ),
+    )
+    dispatcher = AsyncMock(return_value=True)
+
+    request = await AutomationScheduler(
+        service=service,
+        dispatcher=dispatcher,
+        worker_id="worker-1",
+        user_id="user-1",
+        clock=lambda: now,
+    ).run_once()
+
+    assert request is not None
+    assert request.provider == "deepseek"
+    assert request.model == "deepseek-v4-flash"
+    assert request.options == {
+        "mode": "deepseek-v4-flash-effort-low",
+        "thinking": True,
+        "reasoning_effort": "low",
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "options",
+    (
+        {},
+        {"mode": "deepseek-v4-pro-effort-low"},
+        {"mode": "deepseek-v4-flash-effort-medium"},
+        {"mode": "not-a-mode"},
+    ),
+)
+async def test_scheduler_durably_fails_invalid_canonical_model_config(
+    options: dict[str, str],
+) -> None:
+    now = datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc)
+    service = AsyncMock()
+    service.recover_expired_leases.return_value = []
+    service.materialize_due_runs.return_value = []
+    service.claim_next_run.return_value = SimpleNamespace(
+        automation_name="Invalid model config",
+        run=SimpleNamespace(
+            id=uuid4(),
+            automation_id=uuid4(),
+            user_id="user-1",
+            instruction_snapshot="Summarize recent activity.",
+            config_snapshot={
+                "provider": "deepseek",
+                "model": "deepseek-v4-flash",
+                "options": options,
+            },
+            grants_snapshot=(),
+            trigger_evidence_snapshot=(),
+            trigger=AutomationRunTrigger.MANUAL,
+            scheduled_for=None,
+        ),
+        attempt=SimpleNamespace(
+            id=uuid4(),
+            attempt_no=1,
+            started_at=now,
+            chat_run_id="automation-attempt:invalid-config",
+            session_id="automation-session:invalid-config",
+        ),
+    )
+    dispatcher = AsyncMock(return_value=True)
+
+    request = await AutomationScheduler(
+        service=service,
+        dispatcher=dispatcher,
+        worker_id="worker-1",
+        user_id="user-1",
+        clock=lambda: now,
+    ).run_once()
+
+    assert request is None
+    dispatcher.assert_not_awaited()
+    service.fail_attempt.assert_awaited_once()
+    failure = service.fail_attempt.await_args.kwargs
+    assert failure["chat_run_id"] == "automation-attempt:invalid-config"
+    assert failure["retryable"] is False
+    assert "Automation configuration error" in failure["error"]
+
+
+@pytest.mark.asyncio
 async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
     automation_db,
 ) -> None:
@@ -235,14 +351,13 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
                 }
             ),
             execution_config={
-                "provider": "google",
+                "provider": "gemini",
                 "model": "gemini-3.5-flash",
                 "options": {"temperature": 0.2},
                 "web_search": True,
                 "skill_ids": ["financial-review"],
                 "enabled_tool_names": ["get_net_worth"],
             },
-            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
         queued = await service.run_now(
             user_id=user_id,
@@ -278,9 +393,12 @@ async def test_scheduler_claims_a_run_and_dispatches_its_frozen_chat_request(
     assert request.session_id == expected_session_id
     assert not hasattr(automation, "session_id")
     assert request.instruction == "Review my finances."
-    assert request.provider == "google"
+    assert request.provider == "gemini"
     assert request.model == "gemini-3.5-flash"
-    assert request.options == {"temperature": 0.2}
+    assert request.options == {
+        "mode": "gemini-thinking",
+        "temperature": 0.2,
+    }
     assert request.web_search is True
     assert request.skill_ids == ("financial-review",)
     assert request.enabled_tool_names == ("get_net_worth",)
@@ -763,6 +881,13 @@ async def test_persisted_activity_extends_attempt_lease_before_recovery(
     )
     request = await scheduler.run_once()
     assert request is not None
+    with ledger_owner_scope(user_id):
+        running_before_heartbeat = (
+            await service.list_runs(
+                user_id=user_id,
+                automation_id=automation.id,
+            )
+        )[0]
     current["value"] = datetime(2026, 7, 10, 0, 4, tzinfo=timezone.utc)
     with ledger_owner_scope(user_id):
         renewed = await service.touch_attempt(
@@ -780,6 +905,11 @@ async def test_persisted_activity_extends_attempt_lease_before_recovery(
             automation_id=automation.id,
         )
     assert runs[0].status == "running"
+    assert runs[0].updated_at == running_before_heartbeat.updated_at
+    assert (
+        runs[0].attempts[0].updated_at
+        == running_before_heartbeat.attempts[0].updated_at
+    )
 
 
 @pytest.mark.asyncio
@@ -870,7 +1000,6 @@ async def test_claim_cancels_a_racing_stale_definition_snapshot(
                 }
             ),
             execution_config={"enabled_tool_names": ["get_net_worth"]},
-            grants=[{"tool_name": "get_net_worth", "actions": ["invoke"]}],
         )
         old_snapshot = await service.run_now(
             user_id=user_id,
@@ -879,7 +1008,7 @@ async def test_claim_cancels_a_racing_stale_definition_snapshot(
         await service.update_automation(
             user_id=user_id,
             automation_id=automation.id,
-            changes={"grants": []},
+            changes={"execution_config": {"enabled_tool_names": []}},
         )
         stale_id = uuid4()
         await store.enqueue_run(

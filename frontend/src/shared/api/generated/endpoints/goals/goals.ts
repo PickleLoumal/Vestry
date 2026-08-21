@@ -33,9 +33,11 @@ import type {
   GoalCreateRequest,
   GoalDefinitionRevisionRequest,
   GoalFactorCatalogResponse,
+  GoalFundingBalanceInclusionRequest,
   GoalFundingBindRequest,
   GoalFundingBindingActionability,
   GoalFundingBindingPreviewRequest,
+  GoalFundingHistoryResponse,
   GoalFundingRebindRequest,
   GoalFundingUnbindRequest,
   GoalFundsMutationResponse,
@@ -848,6 +850,164 @@ export function useGetGoalGoalsGoalIdGet<
 }
 
 /**
+ * @summary Get Goal Funding History
+ */
+export const getGetGoalFundingHistoryGoalsGoalIdFundingHistoryGetUrl = (goalId: string) => {
+  return `/goals/${goalId}/funding-history`
+}
+
+export const getGoalFundingHistoryGoalsGoalIdFundingHistoryGet = async (
+  goalId: string,
+  options?: RequestInit
+): Promise<GoalFundingHistoryResponse> => {
+  return customFetch<GoalFundingHistoryResponse>(
+    getGetGoalFundingHistoryGoalsGoalIdFundingHistoryGetUrl(goalId),
+    {
+      ...options,
+      method: 'GET',
+    }
+  )
+}
+
+export const getGetGoalFundingHistoryGoalsGoalIdFundingHistoryGetQueryKey = (goalId?: string) => {
+  return [`/goals/${goalId}/funding-history`] as const
+}
+
+export const getGetGoalFundingHistoryGoalsGoalIdFundingHistoryGetQueryOptions = <
+  TData = Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  }
+) => {
+  const { query: queryOptions } = options ?? {}
+
+  const queryKey =
+    queryOptions?.queryKey ?? getGetGoalFundingHistoryGoalsGoalIdFundingHistoryGetQueryKey(goalId)
+
+  const queryFn: QueryFunction<
+    Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>
+  > = () => getGoalFundingHistoryGoalsGoalIdFundingHistoryGet(goalId)
+
+  return { queryKey, queryFn, enabled: !!goalId, ...queryOptions } as UseQueryOptions<
+    Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+    TError,
+    TData
+  > & { queryKey: DataTag<QueryKey, TData> }
+}
+
+export type GetGoalFundingHistoryGoalsGoalIdFundingHistoryGetQueryResult = NonNullable<
+  Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>
+>
+export type GetGoalFundingHistoryGoalsGoalIdFundingHistoryGetQueryError = HTTPValidationError
+
+export function useGetGoalFundingHistoryGoalsGoalIdFundingHistoryGet<
+  TData = Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  options: {
+    query: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetGoalFundingHistoryGoalsGoalIdFundingHistoryGet<
+  TData = Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+        TError,
+        TData
+      >
+    > &
+      Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+          TError,
+          Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>
+        >,
+        'initialData'
+      >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+export function useGetGoalFundingHistoryGoalsGoalIdFundingHistoryGet<
+  TData = Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
+/**
+ * @summary Get Goal Funding History
+ */
+
+export function useGetGoalFundingHistoryGoalsGoalIdFundingHistoryGet<
+  TData = Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+  TError = HTTPValidationError,
+>(
+  goalId: string,
+  options?: {
+    query?: Partial<
+      UseQueryOptions<
+        Awaited<ReturnType<typeof getGoalFundingHistoryGoalsGoalIdFundingHistoryGet>>,
+        TError,
+        TData
+      >
+    >
+  },
+  queryClient?: QueryClient
+): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
+  const queryOptions = getGetGoalFundingHistoryGoalsGoalIdFundingHistoryGetQueryOptions(
+    goalId,
+    options
+  )
+
+  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
+    queryKey: DataTag<QueryKey, TData>
+  }
+
+  query.queryKey = queryOptions.queryKey
+
+  return query
+}
+
+/**
  * @summary Create Goal
  */
 export const getCreateGoalGoalsPostUrl = () => {
@@ -1205,6 +1365,129 @@ export const useRebindGoalFundingGoalsGoalIdFundingBindingsRebindPost = <
 > => {
   const mutationOptions =
     getRebindGoalFundingGoalsGoalIdFundingBindingsRebindPostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
+/**
+ * @summary Set Goal Funding Balance Inclusion
+ */
+export const getSetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostUrl = (
+  goalId: string
+) => {
+  return `/goals/${goalId}/funding-bindings/balance-inclusion`
+}
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost = async (
+  goalId: string,
+  goalFundingBalanceInclusionRequest: GoalFundingBalanceInclusionRequest,
+  options?: RequestInit
+): Promise<GoalMutationResponse> => {
+  return customFetch<GoalMutationResponse>(
+    getSetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostUrl(goalId),
+    {
+      ...options,
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...options?.headers },
+      body: JSON.stringify(goalFundingBalanceInclusionRequest),
+    }
+  )
+}
+
+export const getSetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostMutationOptions =
+  <TError = HTTPValidationError, TContext = unknown>(options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost
+        >
+      >,
+      TError,
+      { goalId: string; data: GoalFundingBalanceInclusionRequest },
+      TContext
+    >
+  }): UseMutationOptions<
+    Awaited<
+      ReturnType<
+        typeof setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost
+      >
+    >,
+    TError,
+    { goalId: string; data: GoalFundingBalanceInclusionRequest },
+    TContext
+  > => {
+    const mutationKey = [
+      'setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost',
+    ]
+    const { mutation: mutationOptions } = options
+      ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+        ? options
+        : { ...options, mutation: { ...options.mutation, mutationKey } }
+      : { mutation: { mutationKey } }
+
+    const mutationFn: MutationFunction<
+      Awaited<
+        ReturnType<
+          typeof setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost
+        >
+      >,
+      { goalId: string; data: GoalFundingBalanceInclusionRequest }
+    > = (props) => {
+      const { goalId, data } = props ?? {}
+
+      return setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost(
+        goalId,
+        data
+      )
+    }
+
+    return { mutationFn, ...mutationOptions }
+  }
+
+export type SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostMutationResult =
+  NonNullable<
+    Awaited<
+      ReturnType<
+        typeof setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost
+      >
+    >
+  >
+export type SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostMutationBody =
+  GoalFundingBalanceInclusionRequest
+export type SetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostMutationError =
+  HTTPValidationError
+
+/**
+ * @summary Set Goal Funding Balance Inclusion
+ */
+export const useSetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<
+        ReturnType<
+          typeof setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost
+        >
+      >,
+      TError,
+      { goalId: string; data: GoalFundingBalanceInclusionRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<
+    ReturnType<typeof setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPost>
+  >,
+  TError,
+  { goalId: string; data: GoalFundingBalanceInclusionRequest },
+  TContext
+> => {
+  const mutationOptions =
+    getSetGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostMutationOptions(
+      options
+    )
 
   return useMutation(mutationOptions, queryClient)
 }

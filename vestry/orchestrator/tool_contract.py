@@ -1,16 +1,160 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
-from collections.abc import Awaitable, Callable, Sequence
+import types
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from enum import Enum
+from functools import partial
 from typing import Any, Literal, TypeAlias
 
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 
 ToolArgs: TypeAlias = dict[str, Any]
 ToolHandler: TypeAlias = Callable[..., Awaitable[Any]]
-ToolBoolFn: TypeAlias = Callable[[Any], bool]
+
+_RUNTIME_WRAPPER_ORIGIN_ATTR = "__vestry_tool_handler_origin__"
+
+
+def _code_contract_payload(code: types.CodeType) -> dict[str, Any]:
+    constants: list[Any] = []
+    for value in code.co_consts:
+        if isinstance(value, types.CodeType):
+            constants.append({"code": _code_contract_payload(value)})
+        elif isinstance(value, (str, int, float, bool, type(None))):
+            constants.append(value)
+        elif isinstance(value, tuple):
+            constants.append([repr(item) for item in value])
+        else:
+            constants.append({"type": type(value).__qualname__})
+    return {
+        "bytecode": code.co_code.hex(),
+        "constants": constants,
+        "names": code.co_names,
+        "varnames": code.co_varnames,
+        "argcount": code.co_argcount,
+        "posonlyargcount": code.co_posonlyargcount,
+        "kwonlyargcount": code.co_kwonlyargcount,
+        "flags": code.co_flags,
+    }
+
+
+def _closure_contract_value(value: Any) -> Any:
+    if isinstance(value, (str, int, float, bool, type(None))):
+        return value
+    if isinstance(value, Enum):
+        return {
+            "enum": f"{type(value).__module__}.{type(value).__qualname__}",
+            "value": _closure_contract_value(value.value),
+        }
+    if isinstance(value, (tuple, list)):
+        return [_closure_contract_value(item) for item in value]
+    if isinstance(value, (set, frozenset)):
+        normalized = [_closure_contract_value(item) for item in value]
+        return sorted(normalized, key=lambda item: json.dumps(item, sort_keys=True))
+    if isinstance(value, Mapping):
+        return {
+            str(key): _closure_contract_value(item)
+            for key, item in sorted(value.items(), key=lambda item: str(item[0]))
+        }
+    if callable(value):
+        return {"callable": callable_contract_digest(value)}
+    return {"instance_type": f"{type(value).__module__}.{type(value).__qualname__}"}
+
+
+def callable_contract_digest(value: Callable[..., Any] | None) -> str | None:
+    """Fingerprint callable behavior without runtime instance identity.
+
+    Function bytecode, constants, defaults, referenced names, and semantic
+    closure values are included. Captured service instances contribute their
+    stable class identity rather than an address-dependent repr.
+    """
+
+    if value is None:
+        return None
+    if isinstance(value, partial):
+        payload: dict[str, Any] = {
+            "kind": "partial",
+            "callable": callable_contract_digest(value.func),
+            "args": [_closure_contract_value(item) for item in value.args],
+            "keywords": _closure_contract_value(value.keywords or {}),
+        }
+    else:
+        target = value.__func__ if inspect.ismethod(value) else value
+        code = getattr(target, "__code__", None)
+        if type(code) is types.CodeType:
+            closure = getattr(target, "__closure__", None) or ()
+            payload = {
+                "kind": "python",
+                "module": getattr(target, "__module__", ""),
+                "qualname": getattr(target, "__qualname__", ""),
+                "code": _code_contract_payload(code),
+                "defaults": _closure_contract_value(
+                    getattr(target, "__defaults__", None)
+                ),
+                "kwdefaults": _closure_contract_value(
+                    getattr(target, "__kwdefaults__", None)
+                ),
+                "closure": [
+                    _closure_contract_value(cell.cell_contents) for cell in closure
+                ],
+            }
+        else:
+            call = type(value).__call__
+            call_code = getattr(call, "__code__", None)
+            payload = {
+                "kind": "callable_object",
+                "type": f"{type(value).__module__}.{type(value).__qualname__}",
+                "call": (
+                    {
+                        "module": getattr(call, "__module__", ""),
+                        "qualname": getattr(call, "__qualname__", ""),
+                        "code": _code_contract_payload(call_code),
+                    }
+                    if type(call_code) is types.CodeType
+                    else {
+                        "type": f"{type(call).__module__}.{type(call).__qualname__}"
+                    }
+                ),
+            }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+
+def mark_runtime_tool_handler_wrapper(
+    wrapper: ToolHandler,
+    *,
+    origin: ToolHandler,
+) -> ToolHandler:
+    """Mark a one-for-one runtime wrapper with its exact in-memory origin."""
+
+    setattr(wrapper, _RUNTIME_WRAPPER_ORIGIN_ATTR, origin)
+    return wrapper
+
+
+def is_runtime_tool_handler_wrapper(
+    candidate: ToolHandler,
+    *,
+    origin: ToolHandler,
+) -> bool:
+    current: ToolHandler | None = candidate
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        current = getattr(current, _RUNTIME_WRAPPER_ORIGIN_ATTR, None)
+        if current is origin:
+            return True
+    return False
+ToolRequestPredicate: TypeAlias = Callable[[Any], bool]
+ToolArgumentPredicate: TypeAlias = Callable[[ToolArgs], bool]
 InputComparator: TypeAlias = Callable[[ToolArgs, ToolArgs], bool]
 InputValidator: TypeAlias = Callable[[ToolArgs], ToolArgs]
 PermissionChecker: TypeAlias = Callable[[Any], Any]
@@ -105,6 +249,7 @@ class ToolCatalogSpec:
     readiness: ToolReadiness = "ready"
     permission_class: Literal["read", "write", "dynamic"] = "read"
     resource_claims: tuple[ResourceClaim, ...] | ResourceClaimBuilder = ()
+    open_input_schema_paths: tuple[str, ...] = ()
 
 
 def always_true(_context: Any = None) -> bool:
@@ -113,17 +258,16 @@ def always_true(_context: Any = None) -> bool:
 
 @dataclass(frozen=True, slots=True)
 class ToolSemanticsSpec:
-    is_enabled: ToolBoolFn | None = None
+    is_enabled: ToolRequestPredicate | None = None
     inputs_equivalent: InputComparator | None = None
-    is_read_only: ToolBoolFn = always_true
     # Explicitly permits a completed tool call to execute while the provider
     # response is still streaming. Reserve this for idempotent, run-owned
     # checkpoint materialization; external actions remain sealed by default.
-    can_execute_online: ToolBoolFn | None = None
-    is_destructive: ToolBoolFn | None = None
+    can_execute_online: ToolArgumentPredicate | None = None
+    is_destructive: ToolArgumentPredicate | None = None
     interrupt_behavior: Literal["cancel", "block"] = "block"
     deadline_seconds: float | None = None
-    is_open_world: ToolBoolFn | None = None
+    is_open_world: ToolRequestPredicate | None = None
     requires_user_interaction: bool = False
     aliases: tuple[str, ...] = ()
 
@@ -137,8 +281,16 @@ class ToolPermissionSpec:
 
 @dataclass(frozen=True, slots=True)
 class ToolResultSpec:
-    output_schema: dict[str, Any] | None = None
+    """Typed producer and evidence-materialized result contracts.
+
+    ``validate_output`` owns the handler's domain result. The optional
+    materialized contract owns the result after ToolDef evidence attachment.
+    """
+
+    output_schema: Mapping[str, Any] | None = None
     validate_output: ToolResultValidator | None = None
+    materialized_output_schema: Mapping[str, Any] | None = None
+    validate_materialized_output: ToolResultValidator | None = None
     persist_above_chars: int | None = None
     never_persist: bool = False
     fetch_tool_name: str | None = "tool_result_fetch"
@@ -197,14 +349,17 @@ class ToolEvidenceSpec:
 @dataclass(frozen=True, slots=True)
 class NativeToolAdapter:
     name: str
-    payload: dict[str, Any] | None = None
+    payload: Mapping[str, Any] | None = None
     payload_builder: Callable[[Any], dict[str, Any]] | None = None
 
     def render(self, context: Any = None) -> dict[str, Any]:
         if self.payload_builder is not None:
             return dict(self.payload_builder(context))
         if self.payload is not None:
-            return dict(self.payload)
+            rendered = thaw_json_value(self.payload)
+            if isinstance(rendered, dict):
+                return rendered
+            raise TypeError("native tool payload must be a JSON object")
         return {"type": self.name}
 
 
@@ -221,7 +376,7 @@ def _resolve_text(
 @dataclass(frozen=True, slots=True)
 class ToolDef:
     name: str
-    input_schema: dict[str, Any] | None
+    input_schema: Mapping[str, Any] | None
     handler: ToolHandler | NativeToolAdapter | None
     description_builder: ToolDescriptionBuilder = ""
     prompt_builder: ToolPromptBuilder | None = None
@@ -239,7 +394,177 @@ class ToolDef:
     @property
     def schema_digest(self) -> str:
         encoded = json.dumps(
-            self.input_schema or {"type": "object", "properties": {}},
+            thaw_json_value(
+                self.input_schema or {"type": "object", "properties": {}}
+            ),
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
+
+    @property
+    def contract_digest(self) -> str:
+        """Hash the declarative contract consumed by the execution runtime.
+
+        Direct Python callable behavior is fingerprinted from stable code and
+        closure semantics; live service identities are retained only in the
+        in-memory snapshot. Changes in transitive service behavior remain an
+        explicit contract change and require ``contract_version`` to advance.
+        """
+
+        claims = self.catalog.resource_claims
+        if callable(claims):
+            rendered_claims: object = {
+                "builder": callable_contract_digest(claims),
+            }
+        else:
+            rendered_claims = [
+                {
+                    "resource_type": claim.resource_type,
+                    "resource_id": claim.resource_id,
+                    "access": claim.access,
+                }
+                for claim in claims
+            ]
+        payload = {
+            "tool_ref": self.tool_ref,
+            "description": self.render_description(),
+            "description_builder": (
+                callable_contract_digest(self.description_builder)
+                if callable(self.description_builder)
+                else None
+            ),
+            "prompt": self.render_prompt(),
+            "prompt_builder": (
+                callable_contract_digest(self.prompt_builder)
+                if callable(self.prompt_builder)
+                else None
+            ),
+            "input_schema": thaw_json_value(self.input_schema),
+            "output_schema": thaw_json_value(self.results.output_schema),
+            "catalog": {
+                "namespace": self.catalog.namespace,
+                "exposure": self.catalog.exposure,
+                "provider_compatibility": self.catalog.provider_compatibility,
+                "readiness": self.catalog.readiness,
+                "permission_class": self.catalog.permission_class,
+                "resource_claims": rendered_claims,
+                "open_input_schema_paths": self.catalog.open_input_schema_paths,
+            },
+            "semantics": {
+                "interrupt_behavior": self.semantics.interrupt_behavior,
+                "deadline_seconds": self.semantics.deadline_seconds,
+                "requires_user_interaction": (
+                    self.semantics.requires_user_interaction
+                ),
+                "aliases": self.semantics.aliases,
+                "enablement_policy": callable_contract_digest(
+                    self.semantics.is_enabled
+                ),
+                "inputs_equivalent": callable_contract_digest(
+                    self.semantics.inputs_equivalent
+                ),
+                "can_execute_online": callable_contract_digest(
+                    self.semantics.can_execute_online
+                ),
+                "destructive_policy": callable_contract_digest(
+                    self.semantics.is_destructive
+                ),
+                "open_world_policy": callable_contract_digest(
+                    self.semantics.is_open_world
+                ),
+            },
+            "permissions": {
+                "input_validator": callable_contract_digest(
+                    self.permissions.validate_input
+                ),
+                "permission_checker": callable_contract_digest(
+                    self.permissions.check_permissions
+                ),
+                "permission_matcher": callable_contract_digest(
+                    self.permissions.prepare_permission_matcher
+                ),
+            },
+            "results": {
+                "output_validator": callable_contract_digest(
+                    self.results.validate_output
+                ),
+                "materialized_output_schema": thaw_json_value(
+                    self.results.materialized_output_schema
+                ),
+                "materialized_output_validator": callable_contract_digest(
+                    self.results.validate_materialized_output
+                ),
+                "persist_above_chars": self.results.persist_above_chars,
+                "never_persist": self.results.never_persist,
+                "fetch_tool_name": self.results.fetch_tool_name,
+                "reference_kind": self.results.reference_kind,
+                "model_view": self.results.model_view,
+                "model_projector": callable_contract_digest(
+                    self.results.model_projector
+                ),
+            },
+            "display": {
+                "user_facing_name": self.display.user_facing_name,
+                "group": self.display.group,
+                "search_hint": self.display.search_hint,
+                "capability_kind": self.display.capability_kind,
+                "interaction_kind": self.display.interaction_kind,
+                "activity_surface": self.display.activity_surface,
+                "result_surface": self.display.result_surface,
+                "collapse_kind": self.display.collapse_kind,
+                "result_kind": self.display.result_kind,
+                "transparent_wrapper": self.display.transparent_wrapper,
+                "render_grouped": self.display.render_grouped,
+                "activity_description": callable_contract_digest(
+                    self.display.activity_description
+                ),
+                "tool_use_summary": callable_contract_digest(
+                    self.display.tool_use_summary
+                ),
+                "result_summary": callable_contract_digest(
+                    self.display.result_summary
+                ),
+                "error_summary": callable_contract_digest(
+                    self.display.error_summary
+                ),
+                "rejection_summary": callable_contract_digest(
+                    self.display.rejection_summary
+                ),
+                "tag_builder": callable_contract_digest(
+                    self.display.tag_builder
+                ),
+            },
+            "evidence": {
+                "extractors": [
+                    callable_contract_digest(extractor)
+                    for extractor in self.evidence.extractors
+                ],
+                "source_override": self.evidence.source_override,
+                "default_summary": self.evidence.default_summary,
+                "requires_evidence": self.evidence.requires_evidence,
+                "fail_on_unresolved_locator": (
+                    self.evidence.fail_on_unresolved_locator
+                ),
+                "empty_result_policy": callable_contract_digest(
+                    self.evidence.is_empty_result
+                ),
+            },
+            "handler": (
+                {
+                    "native_name": self.handler.name,
+                    "native_payload": thaw_json_value(self.handler.payload),
+                    "native_payload_builder": callable_contract_digest(
+                        self.handler.payload_builder
+                    ),
+                }
+                if isinstance(self.handler, NativeToolAdapter)
+                else callable_contract_digest(self.custom_handler)
+            ),
+        }
+        encoded = json.dumps(
+            payload,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -249,6 +574,19 @@ class ToolDef:
     def supports_provider(self, provider: str | None) -> bool:
         compatibility = self.catalog.provider_compatibility
         return not compatibility or provider is None or provider in compatibility
+
+    @property
+    def is_read_only(self) -> bool:
+        """Return the canonical mutation classification for this capability.
+
+        ``permission_class`` is the single source of truth shared by policy,
+        scheduling, Automations, and manual execution. Dynamic protocol tools
+        such as ``use_tool`` do not mutate by themselves: they resolve to a
+        concrete target whose own permission class is evaluated before
+        scheduling.
+        """
+
+        return self.catalog.permission_class != "write"
 
     def resolve_resource_claims(self, arguments: ToolArgs) -> tuple[ResourceClaim, ...]:
         claims = self.catalog.resource_claims
@@ -279,11 +617,11 @@ class ToolDef:
         if isinstance(self.handler, NativeToolAdapter):
             return self.handler.render(context)
 
-        parameters = (
-            dict(self.input_schema)
-            if self.input_schema is not None
-            else {"type": "object", "properties": {}}
+        parameters = thaw_json_value(
+            self.input_schema or {"type": "object", "properties": {}}
         )
+        if not isinstance(parameters, dict):
+            raise TypeError("tool input schema must be a JSON object")
         return {
             "type": "function",
             "name": self.name,
@@ -297,4 +635,51 @@ class ToolDef:
         return replace(
             self,
             semantics=replace(self.semantics, aliases=merged_aliases),
+        )
+
+    def freeze_contract(self) -> ToolDef:
+        """Return the same contract with every declarative JSON branch frozen."""
+
+        input_schema = (
+            freeze_json_value(self.input_schema)
+            if self.input_schema is not None
+            else None
+        )
+        if input_schema is not None and not isinstance(input_schema, Mapping):
+            raise TypeError("tool input schema must be a JSON object")
+
+        output_schema = (
+            freeze_json_value(self.results.output_schema)
+            if self.results.output_schema is not None
+            else None
+        )
+        if output_schema is not None and not isinstance(output_schema, Mapping):
+            raise TypeError("tool output schema must be a JSON object")
+
+        materialized_output_schema = (
+            freeze_json_value(self.results.materialized_output_schema)
+            if self.results.materialized_output_schema is not None
+            else None
+        )
+        if materialized_output_schema is not None and not isinstance(
+            materialized_output_schema, Mapping
+        ):
+            raise TypeError("tool materialized output schema must be a JSON object")
+
+        handler = self.handler
+        if isinstance(handler, NativeToolAdapter) and handler.payload is not None:
+            payload = freeze_json_value(handler.payload)
+            if not isinstance(payload, Mapping):
+                raise TypeError("native tool payload must be a JSON object")
+            handler = replace(handler, payload=payload)
+
+        return replace(
+            self,
+            input_schema=input_schema,
+            handler=handler,
+            results=replace(
+                self.results,
+                output_schema=output_schema,
+                materialized_output_schema=materialized_output_schema,
+            ),
         )

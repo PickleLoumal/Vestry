@@ -13,10 +13,11 @@ vi.mock('@/hooks/useProfileTimezone', () => ({
 }))
 
 const AUTOMATION = {
-  id: 'automation-1',
+  id: '00000000-0000-4000-8000-000000000101',
   user_id: 'user-1',
   name: 'Monday cash-flow brief',
   instruction: 'Review upcoming obligations and leave a concise briefing.',
+  meta: { avatar: null },
   status: 'active',
   triggers: {
     version: 1,
@@ -44,7 +45,7 @@ const AUTOMATION = {
 }
 
 const REVIEW_RUN = {
-  id: 'run-1',
+  id: '00000000-0000-4000-8000-000000000102',
   automation_id: AUTOMATION.id,
   user_id: 'user-1',
   trigger: 'scheduled',
@@ -54,12 +55,14 @@ const REVIEW_RUN = {
   coalesced_count: 0,
   reviewed_at: null,
   error: null,
+  trigger_evidence_snapshot: [],
+  contributing_event_ids: [],
   attempts: [
     {
-      id: 'attempt-1',
-      run_id: 'run-1',
+      id: '00000000-0000-4000-8000-000000000103',
+      run_id: '00000000-0000-4000-8000-000000000102',
       attempt_no: 1,
-      chat_run_id: 'automation-attempt:attempt-1',
+      chat_run_id: 'automation-attempt:00000000-0000-4000-8000-000000000103',
       session_id: 'automation-session-1',
       status: 'succeeded',
       error: null,
@@ -72,6 +75,7 @@ const REVIEW_RUN = {
       updated_at: '2026-07-10T01:02:00Z',
     },
   ],
+  result: null,
   created_at: '2026-07-10T01:00:00Z',
   updated_at: '2026-07-10T01:02:00Z',
 }
@@ -112,7 +116,7 @@ function renderDetailPage({ seedList = false }: { seedList?: boolean } = {}) {
   if (seedList) queryClient.setQueryData(automationKeys.list(), [AUTOMATION])
   return render(
     <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/automations/automation-1']}>
+      <MemoryRouter initialEntries={['/automations/00000000-0000-4000-8000-000000000101']}>
         <Routes>
           <Route path="/automations/:id" element={<AutomationDetailPage />} />
           <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
@@ -138,17 +142,23 @@ describe('AutomationsPage', () => {
             total: 1,
           })
         }
-        if (url.endsWith('/automations/automation-1') && method === 'GET') {
+        if (url.endsWith('/automations/00000000-0000-4000-8000-000000000101') && method === 'GET') {
           return json(200, { ...currentAutomation, status: currentAutomationStatus })
         }
-        if (url.endsWith('/automations/automation-1/memory') && method === 'GET') {
+        if (
+          url.endsWith('/automations/00000000-0000-4000-8000-000000000101/memory') &&
+          method === 'GET'
+        ) {
           return json(200, {
             automation_id: AUTOMATION.id,
             content:
               '# Monday cash-flow brief automation memory\n\n## 2026-07-10T11:19:10Z\n\n- Retrieved weekly spending summary.\n- Analyzed July budget progress.\n',
           })
         }
-        if (url.endsWith('/automations/automation-1/runs') && method === 'GET') {
+        if (
+          url.endsWith('/automations/00000000-0000-4000-8000-000000000101/runs') &&
+          method === 'GET'
+        ) {
           return json(200, {
             runs: [{ ...REVIEW_RUN, reviewed_at: currentRunReviewedAt }],
             total: 1,
@@ -162,6 +172,10 @@ describe('AutomationsPage', () => {
                 display_name: 'Ledger read',
                 description: 'Read current-user ledger data.',
                 group: 'Ledger',
+                capability_kind: 'read',
+                interaction_kind: 'none',
+                activity_surface: 'work',
+                result_surface: 'work',
                 is_read_only: true,
                 requires_user_interaction: false,
                 is_executable: true,
@@ -171,6 +185,10 @@ describe('AutomationsPage', () => {
                 display_name: 'Travel budget builder',
                 description: 'Build a destination-aware travel budget.',
                 group: 'Travel',
+                capability_kind: 'analysis',
+                interaction_kind: 'none',
+                activity_surface: 'work',
+                result_surface: 'work',
                 is_read_only: false,
                 requires_user_interaction: false,
                 is_executable: true,
@@ -212,9 +230,10 @@ describe('AutomationsPage', () => {
               'Review this week’s cash flow, flag material budget variances, and return a concise action summary.',
           })
         }
-        if (url.endsWith('/automation-1') && method === 'DELETE') return json(204)
+        if (url.endsWith('/00000000-0000-4000-8000-000000000101') && method === 'DELETE')
+          return json(204)
         if (url.endsWith('/automations') && method === 'POST') return json(201, AUTOMATION)
-        if (url.endsWith('/automation-1') && method === 'PATCH') {
+        if (url.endsWith('/00000000-0000-4000-8000-000000000101') && method === 'PATCH') {
           return json(200, currentAutomation)
         }
         throw new Error(`Unhandled request: ${method} ${url}`)
@@ -239,7 +258,7 @@ describe('AutomationsPage', () => {
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/automations/automation-1'),
+        expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101'),
         expect.objectContaining({
           method: 'PATCH',
           body: expect.stringContaining('glm-5.1'),
@@ -316,7 +335,7 @@ describe('AutomationsPage', () => {
 
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/automations/automation-1/pause'),
+        expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101/pause'),
         expect.objectContaining({ method: 'POST' })
       )
     })
@@ -326,9 +345,9 @@ describe('AutomationsPage', () => {
   it('renders the automation roster without a review queue', async () => {
     renderPage()
 
-    expect(await screen.findByTestId('automation-card-automation-1')).toHaveTextContent(
-      'Monday cash-flow brief'
-    )
+    expect(
+      await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
+    ).toHaveTextContent('Monday cash-flow brief')
     expect(screen.getAllByText(/Weekdays at 9:00 AM/).length).toBeGreaterThan(0)
     expect(screen.queryByText('Review queue')).not.toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalledWith(
@@ -339,7 +358,7 @@ describe('AutomationsPage', () => {
 
   it('runs, pauses, edits, and deletes an automation through the public endpoints', async () => {
     renderPage()
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
 
     const sessionListInvalidated = vi.fn()
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, sessionListInvalidated, {
@@ -350,7 +369,7 @@ describe('AutomationsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Run Monday cash-flow brief now' }))
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/automations/automation-1/run-now'),
+        expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101/run-now'),
         expect.objectContaining({ method: 'POST' })
       )
     })
@@ -360,7 +379,7 @@ describe('AutomationsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/automations/automation-1/pause'),
+        expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101/pause'),
         expect.objectContaining({ method: 'POST' })
       )
     })
@@ -368,7 +387,7 @@ describe('AutomationsPage', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Resume' }))
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/automations/automation-1/resume'),
+        expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101/resume'),
         expect.objectContaining({ method: 'POST' })
       )
     })
@@ -385,7 +404,7 @@ describe('AutomationsPage', () => {
     fireEvent.click(screen.getByTestId('automation-save'))
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/automations/automation-1'),
+        expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101'),
         expect.objectContaining({
           method: 'PATCH',
           body: expect.stringContaining('Updated cash-flow brief'),
@@ -393,13 +412,13 @@ describe('AutomationsPage', () => {
       )
     })
     fireEvent.click(await screen.findByRole('button', { name: 'Close automation details' }))
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Delete automation' }))
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('/automations/automation-1'),
+        expect.stringContaining('/automations/00000000-0000-4000-8000-000000000101'),
         expect.objectContaining({ method: 'DELETE' })
       )
     })
@@ -407,7 +426,7 @@ describe('AutomationsPage', () => {
 
   it('uses capability selection as the access decision when creating an automation', async () => {
     renderPage()
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     fireEvent.click(await screen.findByTestId('automation-manual-create-open'))
 
@@ -459,7 +478,7 @@ describe('AutomationsPage', () => {
 
   it('improves an instruction with the selected Automation model and access context', async () => {
     renderPage()
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     fireEvent.click(await screen.findByTestId('automation-manual-create-open'))
 
@@ -511,7 +530,7 @@ describe('AutomationsPage', () => {
       trigger_summary: 'When a transaction description contains Apple',
     }
     renderPage()
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
 
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Monday cash-flow brief' }))
@@ -537,7 +556,8 @@ describe('AutomationsPage', () => {
         .mocked(fetch)
         .mock.calls.find(
           ([url, init]) =>
-            String(url).endsWith('/automations/automation-1') && init?.method === 'PATCH'
+            String(url).endsWith('/automations/00000000-0000-4000-8000-000000000101') &&
+            init?.method === 'PATCH'
         )
       expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
         name: 'Updated event watch',
@@ -566,7 +586,7 @@ describe('AutomationsPage', () => {
       trigger_summary: 'When a transaction description contains Apple',
     }
     renderPage()
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
 
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Monday cash-flow brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Monday cash-flow brief' }))
@@ -587,7 +607,8 @@ describe('AutomationsPage', () => {
         .mocked(fetch)
         .mock.calls.find(
           ([url, init]) =>
-            String(url).endsWith('/automations/automation-1') && init?.method === 'PATCH'
+            String(url).endsWith('/automations/00000000-0000-4000-8000-000000000101') &&
+            init?.method === 'PATCH'
         )
       expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
         triggers: {
@@ -635,7 +656,7 @@ describe('AutomationsPage', () => {
       trigger_summary: 'Saturdays at 9:00 AM',
     }
     renderPage()
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
 
     fireEvent.click(screen.getByRole('button', { name: 'Actions for Saturday social brief' }))
     fireEvent.click(await screen.findByRole('button', { name: 'Edit Saturday social brief' }))
@@ -654,7 +675,8 @@ describe('AutomationsPage', () => {
         .mocked(fetch)
         .mock.calls.find(
           ([url, init]) =>
-            String(url).endsWith('/automations/automation-1') && init?.method === 'PATCH'
+            String(url).endsWith('/automations/00000000-0000-4000-8000-000000000101') &&
+            init?.method === 'PATCH'
         )
       expect(JSON.parse(String(patchCall?.[1]?.body))).toMatchObject({
         triggers: {
@@ -713,7 +735,7 @@ describe('AutomationsPage', () => {
 
   it('creates a one-time schedule with an ISO run time and IANA timezone', async () => {
     renderPage()
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     fireEvent.click(await screen.findByTestId('automation-manual-create-open'))
     fireEvent.change(await screen.findByTestId('automation-name'), {
@@ -750,7 +772,7 @@ describe('AutomationsPage', () => {
 
   it('creates an automation with an explicitly selected domain capability and no skill', async () => {
     renderPage()
-    await screen.findByTestId('automation-card-automation-1')
+    await screen.findByTestId('automation-card-00000000-0000-4000-8000-000000000101')
     fireEvent.click(screen.getByRole('button', { name: 'Create' }))
     fireEvent.click(await screen.findByTestId('automation-manual-create-open'))
     fireEvent.change(await screen.findByTestId('automation-name'), {

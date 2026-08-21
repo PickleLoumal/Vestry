@@ -348,8 +348,8 @@ export function AccountTransactionDetailSidebar({
   const { data: accountsRes } = useListAccountsAccountsGet()
 
   const ledgerAccounts = useMemo((): AccountAssignmentLedgerAccount[] | null => {
-    if (!accountsRes || !('data' in accountsRes) || !Array.isArray(accountsRes.data)) return null
-    return accountsRes.data.map((account) => ({
+    if (!accountsRes) return null
+    return (accountsRes.data ?? []).map((account) => ({
       id: account.id,
       name: account.name,
       card_last4: account.card_last4,

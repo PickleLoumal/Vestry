@@ -19,15 +19,16 @@ inspection without changing meaning.
 5. [Canonical quantities and facts](#canonical-quantities-and-facts)
 6. [Typed availability](#typed-availability)
 7. [Executable derivations](#executable-derivations)
-8. [Generation-time snapshots](#generation-time-snapshots)
-9. [Evidence adapter and model projection](#evidence-adapter-and-model-projection)
-10. [Deterministic post-hoc verification](#deterministic-post-hoc-verification)
-11. [L1 and typed L2](#l1-and-typed-l2)
-12. [Approval-gated action tools](#approval-gated-action-tools)
-13. [Schema, codegen, and migrations](#schema-codegen-and-migrations)
-14. [Implementation and review protocol](#implementation-and-review-protocol)
-15. [Anti-patterns](#anti-patterns)
-16. [Review checklist](#review-checklist)
+8. [Compiled execution snapshot](#compiled-execution-snapshot)
+9. [Generation-time snapshots](#generation-time-snapshots)
+10. [Evidence adapter and model projection](#evidence-adapter-and-model-projection)
+11. [Deterministic post-hoc verification](#deterministic-post-hoc-verification)
+12. [L1 and typed L2](#l1-and-typed-l2)
+13. [Approval-gated action tools](#approval-gated-action-tools)
+14. [Schema, codegen, and migrations](#schema-codegen-and-migrations)
+15. [Implementation and review protocol](#implementation-and-review-protocol)
+16. [Anti-patterns](#anti-patterns)
+17. [Review checklist](#review-checklist)
 
 ## Architectural Boundary
 
@@ -222,7 +223,60 @@ not a formula.
 Do not derive a complete total from an incomplete input frontier. Validate
 unit, currency, entity, and temporal compatibility before evaluation.
 
+## Compiled Execution Snapshot
+
+Read the repository-wide `Tool execution snapshot` contract in
+`../../../CONTEXT.md` before changing registry compilation, provider exposure,
+tool search, execution, permission, resume, or durable frontier behavior.
+
+Compile one immutable request-scoped execution view from the canonical
+`ToolRegistry`. It binds the versioned catalog, exact provider declarations,
+admission request, handlers, capability and resource policy, display metadata,
+and result/evidence contract under one content-derived snapshot identity.
+
+The provider request, `tool_search` / `use_tool` addressing, tool-call
+resolution, scheduling, permission pause, permission resume, persistence, and
+attribution must all use that same snapshot-owned API. Do not rebuild a partial
+registry later in `ModelToolLoop`, invent an open-schema fallback for a missing
+definition, or keep a second handler map as a compatibility path. Searchable
+capabilities remain executable from the snapshot even when the provider sees
+only the search/use indirection.
+
+Unsupported addressing, a missing binding, or a mismatched durable snapshot ID
+fails at the owning boundary. Do not compensate with speculative handler
+wrappers or permissive `additionalProperties` declarations. Attribution may
+wrap a handler only as a complete one-for-one binding without changing its
+contract identity. A direct callable or transitive service change that affects
+behavior advances the explicit tool `contract_version` so the snapshot identity
+remains meaningful.
+
 ## Generation-Time Snapshots
+
+The scheduler and runtime handler share one typed invocation outcome. Preserve
+these distinctions through provider output, runtime events, persistence, and
+replay:
+
+- blocked, input-rejected, or preparation-failed before the handler starts;
+- handler started and failed, timed out, or was cancelled;
+- handler completed but output/evidence validation rejected publication;
+- a write completed but a controlled post-hook suppressed publication;
+- a dependency is retryably unavailable versus an invariant failure that must
+  abort the runtime path;
+- side effects are impossible, possible, or require reconciliation.
+
+The result contract has two ordered validation phases. The producer result is
+validated before `error=true` can classify the invocation outcome. Successful
+results then cross ToolDef-owned evidence attachment and, when declared, a
+separate materialized-result validator. A domain failure cannot bypass its
+typed producer contract, and a producer validator must not fabricate runtime
+`evidence`, `summary`, or `tool_name` fields to validate a shape that does not
+exist yet.
+
+Do not reconstruct these facts from `error`, `kind`, or summary strings. Model,
+UI, audit, telemetry, and durable payloads are projections of the same typed
+outcome. Public projections never include exception messages or exception class
+names. Skill manifests do not execute hook scripts; only process-owned typed
+hook adapters may block before execution or suppress publication afterward.
 
 Persist the tool result that existed while the answer was generated.
 
@@ -390,8 +444,9 @@ the repo venv before replaying the affected path.
 
 Use this sequence:
 
-1. Read producer, query coordinator, handler, extractor, snapshot runtime,
-   verifier, persistence seam, and renderer before designing the fix.
+1. Read registry compiler/execution snapshot, producer, query coordinator,
+   handler, extractor, result snapshot runtime, verifier, persistence seam, and
+   renderer before designing the fix.
 2. State the invariant and identify the earliest divergent owner.
 3. Define or update the typed producer result and query scope.
 4. Centralize source recurrence/filter/identity primitives before adapting the
@@ -432,6 +487,10 @@ Do not:
 - re-read live data for citation L2 or post-hoc verification;
 - declare `verified` after checking only JSON validity or stored hash equality;
 - add renderer fallbacks for fields the producer should own;
+- rebuild provider declarations, handlers, or policy from a second registry
+  after the request-scoped execution snapshot has been compiled;
+- accept a missing tool definition through an open-schema or synthetic-handler
+  fallback;
 - treat tool permission or Chat text as approval to mutate;
 - approve against a stale action snapshot or silently substitute new options;
 - emit a proposal without its stable answer token and server-owned group;
@@ -454,6 +513,10 @@ Do not:
 - [ ] Availability is typed; partial inputs cannot masquerade as complete.
 - [ ] Derived values list executable formulas and real input locators/evidence.
 - [ ] The handler attaches evidence on the actual execution path.
+- [ ] One compiled execution snapshot owns provider exposure, addressing,
+      handlers, policy, permissions, resume, and result/evidence metadata.
+- [ ] No second registry or permissive missing-definition fallback can drift
+      from the snapshot used for the provider call.
 - [ ] The immutable tool snapshot binds call, payload hash, and ledger/entity.
 - [ ] Post-hoc verification compares raw fields, locator, source key, identity,
       value, temporal scope, scope fingerprint, and formula where applicable.

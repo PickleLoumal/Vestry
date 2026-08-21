@@ -1,5 +1,9 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
+import {
+  SETTINGS_GROUP_DIVIDER_CLASS,
+  SETTINGS_GROUP_SURFACE_CLASS,
+} from '@/components/settings/settingsSurface'
 import { Button } from '@/components/ui/Button'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
@@ -207,13 +211,13 @@ export function AiModelsPage() {
           </header>
 
           {query.isLoading ? (
-            <div className="rounded-[16px] border border-zinc-200 px-4 py-6 text-sm text-zinc-500">
+            <div className={cn(SETTINGS_GROUP_SURFACE_CLASS, 'px-4 py-6 text-sm text-zinc-500')}>
               Loading model preferences…
             </div>
           ) : null}
 
           {query.isError ? (
-            <div className="rounded-[16px] border border-zinc-200 px-4 py-6 text-sm text-zinc-600">
+            <div className={cn(SETTINGS_GROUP_SURFACE_CLASS, 'px-4 py-6 text-sm text-zinc-600')}>
               Could not load model preferences. Confirm the API is running and try again.
             </div>
           ) : null}
@@ -221,7 +225,7 @@ export function AiModelsPage() {
           {groups.map(({ group, slots }) => (
             <section key={group} className="space-y-3">
               <h2 className="text-sm font-medium text-zinc-500">{group}</h2>
-              <div className="divide-y divide-zinc-200 overflow-hidden rounded-[16px] border border-zinc-200">
+              <div className={cn(SETTINGS_GROUP_SURFACE_CLASS, SETTINGS_GROUP_DIVIDER_CLASS)}>
                 {slots.map((slot) => {
                   const disabled = slot.hasEnableFlag && !slot.enabled
                   return (

@@ -11,7 +11,7 @@ hardcoded mathematical formulas with industry-standard libraries:
 |--------|---------|---------|
 | `ScoringEngine` | scipy | Statistical scoring, anomaly detection, sigmoid mapping |
 | `ValuationEngine` | numpy-financial, mortgage | Debt analysis, DSCR, amortization |
-| `CashFlowEngine` | cashflower | Multi-scenario projections, Monte Carlo |
+| `CashFlowEngine` | NumPy + deterministic domain formulas | Runway projections, Monte Carlo |
 | `RiskModelEngine` | riskfolio-lib | CVaR, stress testing, portfolio optimization |
 | `MarketDataEngine` | OpenBB, yfinance | Real-time FX, historical data |
 
@@ -249,7 +249,6 @@ scipy>=1.10.0
 Optional (for full engine testing):
 ```
 riskfolio-lib>=4.0.0
-cashflower>=0.7.0
 numpy-financial>=1.0.0
 mortgage>=1.0.0
 yfinance>=0.2.0
@@ -287,4 +286,3 @@ Ensure `pytest-asyncio` is installed and configured:
 ```bash
 pip install pytest-asyncio
 ```
-

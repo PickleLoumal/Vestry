@@ -37,6 +37,8 @@ def _goal(
                 "current_balance": current_amount,
             },
             "current_amount": current_amount,
+            "attributed_amount": current_amount,
+            "source_revision": "funding-revision-1",
             "source_breakdown": list(sources or []),
         },
     }
@@ -143,6 +145,7 @@ async def test_binding_actionability_has_one_typed_expected_state_owner() -> Non
         action="rebind",
         funding_mode="existing",
         existing_account_id="account-1",
+        funds_disposition="transfer",
     )
 
     assert preview.can_execute is True
@@ -169,13 +172,14 @@ async def test_binding_actionability_blocks_owned_account_and_nonzero_unbind() -
         action="rebind",
         funding_mode="existing",
         existing_account_id="account-1",
+        funds_disposition="return",
     )
     unbind = await service.preview_binding(goal_id="goal-1", action="unbind")
 
     assert rebind.can_execute is False
     assert any("another Goal" in blocker for blocker in rebind.blockers)
     assert unbind.can_execute is False
-    assert any("rebinding or unbinding" in blocker for blocker in unbind.blockers)
+    assert any("before unbinding" in blocker for blocker in unbind.blockers)
 
 
 @pytest.mark.asyncio
@@ -210,6 +214,25 @@ async def test_same_currency_transfer_freezes_decimal_identity_and_executes_once
     assert payload["amount"] == Decimal("100.00")
     assert payload["_expected_goal_funding"]["expected_binding_revision"] == 3
     assert payload["_expected_goal_funding"]["expected_quote_date"] == date(2026, 8, 7)
+
+
+@pytest.mark.asyncio
+async def test_release_is_limited_to_goal_attributed_amount() -> None:
+    goal = _goal(funding_mode="existing", current_amount="1000.00")
+    goal["funding"]["attributed_amount"] = "125.00"
+    service = GoalFundingActionService(
+        goal_repository=_Goals(goal),
+        account_repository=_Accounts(_account("destination", currency="HKD")),
+        fx_service=_Fx(),
+    )
+
+    with pytest.raises(ValueError, match="Goal account balance"):
+        await service.quote_transfer(
+            goal_id="goal-1",
+            direction="release",
+            counterparty_account_id="destination",
+            amount=Decimal("126.00"),
+        )
 
 
 @pytest.mark.asyncio

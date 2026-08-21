@@ -168,6 +168,12 @@ describe('ToolPlaygroundPage', () => {
             "display": {
               "user_facing_name": "Market Fx Rates"
             },
+            "proof": {
+              "status": "available",
+              "attempts": 1,
+              "last_error_type": null
+            },
+            "attribution_token": "signed-run-fx-1",
             "evidence": [
               {
                 "handle": {
@@ -230,6 +236,7 @@ describe('ToolPlaygroundPage', () => {
     await screen.findByText('FX rates loaded')
     expect(screen.getByText('run run-fx-1 · call call-fx-1')).toBeInTheDocument()
     expect(screen.getByText('Evidence')).toBeInTheDocument()
+    expect(screen.getByText('proof available')).toBeInTheDocument()
     expect(screen.getByText(/"alias": "e_0123456789abcdef0123"/)).toBeInTheDocument()
     expect(screen.getByText(/"origin_call_id": "call-fx-1"/)).toBeInTheDocument()
     expect(apiMocks.customFetch).toHaveBeenCalledWith('/agents/tools/execute', {
@@ -238,6 +245,22 @@ describe('ToolPlaygroundPage', () => {
         [wire.toolName]: 'market_fx_rates',
         arguments: { [wire.baseCurrency]: 'USD' },
       },
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: /^Run$/ }))
+    await waitFor(() => {
+      const executionCalls = apiMocks.customFetch.mock.calls.filter(
+        ([url]) => url === '/agents/tools/execute'
+      )
+      expect(executionCalls).toHaveLength(2)
+      expect(executionCalls[1]?.[1]).toEqual({
+        method: 'POST',
+        body: {
+          [wire.toolName]: 'market_fx_rates',
+          arguments: { [wire.baseCurrency]: 'USD' },
+          attribution_token: 'signed-run-fx-1',
+        },
+      })
     })
   })
 
@@ -255,6 +278,12 @@ describe('ToolPlaygroundPage', () => {
             "summary": "Shortcut run complete",
             "output": { "ok": true },
             "display": null,
+            "proof": {
+              "status": "not_required",
+              "attempts": 0,
+              "last_error_type": null
+            },
+            "attribution_token": "signed-run-fx-2",
             "evidence": []
           }`)
         )

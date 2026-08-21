@@ -32,7 +32,8 @@ Data home: `~/Library/Application Support/Vestry` (packaged) or
   Profile → "AI provider keys". Keys are encrypted in the local database
   with an installation key stored in the permission-restricted app data
   directory; the renderer can never read them back.
-- **Supabase = auth/license/feedback**: login and beta feedback use Supabase
+- **Supabase = auth/license**: login and access verification use Supabase Auth;
+  beta feedback is sent to Vestry's hosted FastAPI service
   when configured in `config/app-config.json`; the 30-day local session
   cookie plus the 14-day license grace window keep the app usable offline.
 - **AGPL-3.0**: see repo-root `LICENSE` and `THIRD_PARTY_NOTICES.md`
@@ -45,6 +46,7 @@ One-time setup:
 ```bash
 # 1. Backend venv needs the embedded-postgres wheel (Python 3.13+: pgembed, not pgserver)
 source ../venv/bin/activate && pip install pgembed
+just vestry-pg-contrib
 
 # 2. Desktop shell deps
 npm install
@@ -90,7 +92,9 @@ owns the complete development session and reaps the detached sidecar only when
 that session exits.
 
 `pgserver` does not ship wheels for Python 3.13+. Use `pip install pgembed`
-instead; the base wheel bundles PostgreSQL 17 and pgvector.
+instead; the base wheel bundles PostgreSQL 17 and pgvector. `just vestry-pg-contrib`
+then compiles `pg_trgm` and `pgcrypto` into that same tree so archive checksums
+can use `public.digest`.
 
 Backend logs: `~/Library/Logs/<app>/vestry-backend.log` plus
 `postgres.log` inside the data home. The sidecar can also be run
@@ -115,9 +119,10 @@ npm run dist                # electron-builder → release/Vestry-<ver>-<arch>.d
 `prepare-resources.sh` downloads a checksum-verified
 python-build-standalone runtime (relocatable CPython), installs
 `requirements.txt`, extracts PostgreSQL + pgvector and the loader-relative
-`.dylibs` from the pinned `pgembed` wheel, rebuilds the frontend in
-`local_app` mode, and rsyncs the backend source. Everything ships in
-`Resources/` outside the asar so binaries stay executable.
+`.dylibs` from the pinned `pgembed` wheel, compiles `pg_trgm` and `pgcrypto`
+into that tree, rebuilds the frontend in `local_app` mode, and rsyncs the
+backend source. Everything ships in `Resources/` outside the asar so binaries
+stay executable.
 
 Release builds are signed with Developer ID, hardened-runtime enabled, and
 notarized. The `Desktop Beta` workflow fails closed when its signing,

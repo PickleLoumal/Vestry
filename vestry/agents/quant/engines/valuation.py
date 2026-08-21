@@ -9,6 +9,8 @@ Replaces simple ratio calculations with:
 
 from __future__ import annotations
 
+import math
+
 import numpy_financial as npf
 
 from vestry.agents.quant.engines.models import DebtProfile
@@ -209,6 +211,15 @@ class ValuationEngine:
         Returns:
             Dictionary with NPV comparison and recommendation
         """
+        if not math.isfinite(prepay_amount) or prepay_amount <= 0:
+            raise ValueError("prepay_amount must be a positive finite number")
+        if not math.isfinite(mortgage_rate) or mortgage_rate < 0:
+            raise ValueError("mortgage_rate must be a non-negative finite number")
+        if not math.isfinite(expected_return) or expected_return <= -1:
+            raise ValueError("expected_return must be finite and greater than -1")
+        if years < 1:
+            raise ValueError("years must be at least 1")
+
         # === OPTION A: PREPAY MORTGAGE ===
         # Calculate NPV of interest savings from prepayment
         # Interest savings is a stream of reduced interest payments
@@ -216,33 +227,67 @@ class ValuationEngine:
         monthly_mortgage_rate = mortgage_rate / 100 / 12
         discount_rate = expected_return / 12  # Monthly discount rate
 
-        if remaining_principal and remaining_term_years:
+        if remaining_principal is not None and remaining_term_years is not None:
+            if remaining_principal <= 0 or remaining_term_years < 1:
+                raise ValueError("remaining mortgage inputs must be positive")
+            if prepay_amount > remaining_principal:
+                raise ValueError("prepay_amount cannot exceed remaining_principal")
             # Detailed calculation with actual amortization impact
             # Calculate monthly payment reduction from prepayment
+            remaining_months = remaining_term_years * 12
             original_payment = -npf.pmt(
-                monthly_mortgage_rate, remaining_term_years * 12, remaining_principal
+                monthly_mortgage_rate, remaining_months, remaining_principal
             )
+            new_principal = remaining_principal - prepay_amount
             new_payment = -npf.pmt(
                 monthly_mortgage_rate,
-                remaining_term_years * 12,
-                remaining_principal - prepay_amount,
+                remaining_months,
+                new_principal,
             )
             monthly_savings = original_payment - new_payment
 
-            # Cash flows from prepayment: negative initial, positive savings stream
-            prepay_cashflows = [-prepay_amount] + [monthly_savings] * (years * 12)
+            horizon_months = years * 12
+            payment_months = min(horizon_months, remaining_months)
+            prepay_cashflows = [-prepay_amount] + [0.0] * horizon_months
+            for month in range(1, payment_months + 1):
+                prepay_cashflows[month] = monthly_savings
+
+            if horizon_months < remaining_months:
+                def _remaining_balance(
+                    principal: float,
+                    payment: float,
+                    elapsed_months: int,
+                ) -> float:
+                    if monthly_mortgage_rate == 0:
+                        return max(0.0, principal - payment * elapsed_months)
+                    growth = (1 + monthly_mortgage_rate) ** elapsed_months
+                    balance = principal * growth - payment * (
+                        (growth - 1) / monthly_mortgage_rate
+                    )
+                    return max(0.0, balance)
+
+                terminal_principal_benefit = _remaining_balance(
+                    remaining_principal,
+                    original_payment,
+                    horizon_months,
+                ) - _remaining_balance(
+                    new_principal,
+                    new_payment,
+                    horizon_months,
+                )
+                prepay_cashflows[-1] += terminal_principal_benefit
             prepay_npv = float(npf.npv(discount_rate, prepay_cashflows))
             prepay_irr = float(npf.irr(prepay_cashflows)) * 12  # Annualized
         else:
             # Simplified: interest saved is approximately prepay_amount * rate * time
             # But calculate as stream of monthly interest savings
             monthly_interest_saved = prepay_amount * monthly_mortgage_rate
-            prepay_cashflows = [-prepay_amount] + [monthly_interest_saved] * (years * 12)
+            prepay_cashflows = [-prepay_amount] + [monthly_interest_saved] * (
+                years * 12
+            )
+            prepay_cashflows[-1] += prepay_amount
             prepay_npv = float(npf.npv(discount_rate, prepay_cashflows))
-            try:
-                prepay_irr = float(npf.irr(prepay_cashflows)) * 12
-            except Exception:
-                prepay_irr = mortgage_rate / 100  # Fallback to mortgage rate
+            prepay_irr = float(npf.irr(prepay_cashflows)) * 12
 
         # === OPTION B: INVEST ===
         # Calculate NPV of investment returns
@@ -256,15 +301,30 @@ class ValuationEngine:
 
         # === COMPARISON ===
         recommendation = "invest" if invest_npv > prepay_npv else "prepay"
-        difference = abs(invest_npv - prepay_npv)
+        net_benefit_invest_over_prepay = invest_npv - prepay_npv
+        if not all(
+            math.isfinite(value)
+            for value in (
+                prepay_npv,
+                invest_npv,
+                prepay_irr,
+                invest_irr,
+                net_benefit_invest_over_prepay,
+                investment_value,
+            )
+        ):
+            raise ArithmeticError("valuation engine produced a non-finite result")
 
         return {
             "prepay_npv": round(prepay_npv, 2),
             "invest_npv": round(invest_npv, 2),
-            "prepay_irr": round(prepay_irr * 100, 2),  # As percentage
-            "invest_irr": round(invest_irr * 100, 2),  # As percentage
+            "prepay_irr_percent": round(prepay_irr * 100, 2),
+            "invest_irr_percent": round(invest_irr * 100, 2),
             "recommendation": recommendation,
-            "difference": round(difference, 2),
+            "net_benefit_invest_over_prepay": round(
+                net_benefit_invest_over_prepay, 2
+            ),
             "investment_final_value": round(investment_value, 2),
+            "calculation_method": "npv_monthly_cash_flow",
+            "assumption_source": "explicit",
         }
-

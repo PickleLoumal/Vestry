@@ -104,7 +104,7 @@ def _local_master_key() -> str:
                 handle.write(value + "\n")
         except FileExistsError:
             value = key_file.read_text(encoding="utf-8").strip()
-        key_file.chmod(0o600)
+    key_file.chmod(0o600)
     if not value:
         raise RuntimeError("Local provider credential encryption key is empty")
     return value

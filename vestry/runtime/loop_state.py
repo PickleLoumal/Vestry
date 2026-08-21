@@ -12,7 +12,7 @@ from pydantic import Field, field_validator
 
 from vestry.runtime.contracts import RuntimeModel
 
-LOOP_STATE_SCHEMA_VERSION = 9
+LOOP_STATE_SCHEMA_VERSION = 10
 LOOP_USAGE_KEYS = (
     "input_tokens",
     "cached_input_tokens",
@@ -31,14 +31,16 @@ class CompactionPrefill(RuntimeModel):
 class ResponsesLoopState(RuntimeModel):
     """The only accepted persisted provider-loop state schema."""
 
-    schema_version: Literal[9]
-    emitted_source_urls: tuple[str, ...]
+    schema_version: Literal[10]
     accumulated_usage: dict[str, int]
     executed_tool_call_count: int = Field(ge=0)
     turn_index: int = Field(ge=0)
     onboarding_text_only_closeout: bool
     proposal_text_only_closeout: bool
+    force_final_synthesis: bool
     compaction_count: int = Field(ge=0)
+    first_compaction_window_id: str | None = Field(default=None, min_length=1)
+    current_compaction_window_id: str | None = Field(default=None, min_length=1)
     compaction_initial_input: tuple[dict[str, Any], ...]
     compaction_prefill: CompactionPrefill | None
     resolved_max_tool_calls: int | None = Field(ge=0)
@@ -49,7 +51,6 @@ class ResponsesLoopState(RuntimeModel):
     catalog_delivered_risk_evidence_ids: tuple[str, ...]
 
     @field_validator(
-        "emitted_source_urls",
         "compaction_initial_input",
         "response_items",
         "catalog_seen_evidence_ids",
@@ -75,13 +76,15 @@ class ResponsesLoopState(RuntimeModel):
 
         payload: dict[str, object] = {
             "schema_version": LOOP_STATE_SCHEMA_VERSION,
-            "emitted_source_urls": (),
             "accumulated_usage": dict.fromkeys(LOOP_USAGE_KEYS, 0),
             "executed_tool_call_count": 0,
             "turn_index": 0,
             "onboarding_text_only_closeout": False,
             "proposal_text_only_closeout": False,
+            "force_final_synthesis": False,
             "compaction_count": 0,
+            "first_compaction_window_id": None,
+            "current_compaction_window_id": None,
             "compaction_initial_input": (),
             "compaction_prefill": None,
             "resolved_max_tool_calls": None,

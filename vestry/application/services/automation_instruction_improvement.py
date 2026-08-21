@@ -7,8 +7,10 @@ from typing import Any
 
 from vestry.automation.instruction import validate_automation_instruction
 from vestry.infrastructure.ai_usage import ai_usage_scope
-from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
-from vestry.infrastructure.clients.responses_types import ResponseTextDelta
+from vestry.infrastructure.clients.response_turn_adapter import (
+    extract_response_delta_text,
+    extract_response_text,
+)
 from vestry.orchestrator.chat_model_modes import (
     provider_options_for_chat_model_mode,
     resolve_chat_model_mode,
@@ -104,8 +106,9 @@ class AutomationInstructionImprover:
                 response_stream = await resolved.client.create(**request, stream=True)
                 chunks: list[str] = []
                 async for event in response_stream:
-                    if isinstance(event, ResponseTextDelta):
-                        chunks.append(event.text)
+                    text = extract_response_delta_text(event)
+                    if text is not None:
+                        chunks.append(text)
                 output = "".join(chunks)
 
         improved = _normalize_model_output(output)

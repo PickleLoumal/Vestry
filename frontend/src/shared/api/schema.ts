@@ -1553,6 +1553,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/goals/{goal_id}/funding-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Goal Funding History */
+        get: operations["get_goal_funding_history_goals__goal_id__funding_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/goals": {
         parameters: {
             query?: never;
@@ -1615,6 +1632,23 @@ export interface paths {
         put?: never;
         /** Rebind Goal Funding */
         post: operations["rebind_goal_funding_goals__goal_id__funding_bindings_rebind_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/goals/{goal_id}/funding-bindings/balance-inclusion": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Set Goal Funding Balance Inclusion */
+        post: operations["set_goal_funding_balance_inclusion_goals__goal_id__funding_bindings_balance_inclusion_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3511,6 +3545,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Submit Feedback */
+        post: operations["submit_feedback_feedback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/landing/access-requests": {
         parameters: {
             query?: never;
@@ -3756,6 +3807,16 @@ export interface components {
             message: string;
         };
         /**
+         * AccountListResponse
+         * @description Typed account collection returned by the canonical list endpoint.
+         */
+        AccountListResponse: {
+            /** Data */
+            data: components["schemas"]["AccountResponse"][];
+            /** Count */
+            count: number;
+        };
+        /**
          * AccountOption
          * @description Account option for dropdown selection.
          */
@@ -3902,6 +3963,11 @@ export interface components {
              */
             system_purpose?: string | null;
             /**
+             * Managed By Goal Id
+             * @description Goal that owns this system-managed funding account
+             */
+            managed_by_goal_id?: string | null;
+            /**
              * Notes
              * @description Account notes
              */
@@ -4017,6 +4083,17 @@ export interface components {
             /** Destination Accounts */
             destination_accounts: components["schemas"]["AccountOption"][];
         };
+        /** AiUsageComparison */
+        AiUsageComparison: {
+            /** Start Date */
+            start_date?: string | null;
+            /** End Date */
+            end_date?: string | null;
+            requests: components["schemas"]["AiUsageMetricComparison"];
+            total_tokens: components["schemas"]["AiUsageMetricComparison"];
+            shadow_credit_microcredits: components["schemas"]["AiUsageMetricComparison"];
+            shadow_cost_usd_ticks: components["schemas"]["AiUsageMetricComparison"];
+        };
         /** AiUsageDailyPoint */
         AiUsageDailyPoint: {
             /**
@@ -4076,6 +4153,13 @@ export interface components {
             deepseek_credit_microcredits: number;
             /** Date */
             date: string;
+        };
+        /** AiUsageMetricComparison */
+        AiUsageMetricComparison: {
+            /** Percent */
+            percent?: number | null;
+            /** Direction */
+            direction?: ("up" | "down" | "flat") | null;
         };
         /** AiUsageRecentRow */
         AiUsageRecentRow: {
@@ -4157,6 +4241,7 @@ export interface components {
             /** End Date */
             end_date?: string | null;
             totals: components["schemas"]["AiUsageTotals"];
+            comparison: components["schemas"]["AiUsageComparison"];
             /** Daily */
             daily: components["schemas"]["AiUsageDailyPoint"][];
             /** Recent */
@@ -4611,11 +4696,21 @@ export interface components {
              * Schema Version
              * @constant
              */
-            schema_version: 1;
+            schema_version: 2;
             /** Title */
-            title: string;
+            title: string | null;
             /** Summary */
-            summary: string;
+            summary: string | null;
+            /**
+             * Publication Availability
+             * @enum {string}
+             */
+            publication_availability: "available" | "unavailable";
+            /**
+             * Publication Verification Status
+             * @enum {string}
+             */
+            publication_verification_status: "passed" | "flagged" | "unavailable";
             /** Full Text */
             full_text: string;
             /** Document Id */
@@ -4626,12 +4721,7 @@ export interface components {
              * Source
              * @constant
              */
-            source: "answer_document_extract";
-            /**
-             * Verified
-             * @constant
-             */
-            verified: true;
+            source: "verified_answer_output";
         };
         /**
          * AutomationRunStatus
@@ -4777,6 +4867,55 @@ export interface components {
              * Format: binary
              */
             file: string;
+        };
+        /** BookkeepingMatchedTransaction */
+        BookkeepingMatchedTransaction: {
+            /** Transaction Id */
+            transaction_id: string;
+            /** Description */
+            description: string;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /** Date */
+            date: string;
+            /** Score */
+            score?: number | null;
+            /** Source Account Id */
+            source_account_id?: string | null;
+            /** Source Account */
+            source_account?: string | null;
+            /** Category Id */
+            category_id?: string | null;
+            /** Category Path */
+            category_path?: string | null;
+            /** Matched Terms */
+            matched_terms?: string[];
+        };
+        /** BookkeepingRankedAccount */
+        BookkeepingRankedAccount: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Count */
+            count: number;
+            /** Score */
+            score?: number | null;
+        };
+        /** BookkeepingRankedCategory */
+        BookkeepingRankedCategory: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Count */
+            count: number;
+            /** Score */
+            score?: number | null;
         };
         /**
          * BudgetComparisonItem
@@ -5438,6 +5577,12 @@ export interface components {
             /** Scenario Id */
             scenario_id?: string | null;
             semantic_key?: components["schemas"]["QuantitySemanticKey"] | null;
+            /**
+             * Semantic Role
+             * @default observation
+             * @enum {string}
+             */
+            semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant";
         };
         /**
          * CashFlowItem
@@ -5470,6 +5615,12 @@ export interface components {
              * @default false
              */
             is_partial: boolean;
+            /**
+             * Transaction Count
+             * @description Posted income/expense transaction count in this period
+             * @default 0
+             */
+            transaction_count: number;
         };
         /**
          * CategoryBulkDeleteRequest
@@ -5939,7 +6090,7 @@ export interface components {
             /** Issuer */
             issuer?: string | null;
             /** Credit Limit */
-            credit_limit?: string | null;
+            credit_limit?: number | null;
             /** Statement Day */
             statement_day?: number | null;
             /** Payment Due Day */
@@ -5949,7 +6100,7 @@ export interface components {
             /** Minimum Payment Rule */
             minimum_payment_rule?: ("issuer_default" | "fixed_amount") | null;
             /** Minimum Payment Fixed Amount */
-            minimum_payment_fixed_amount?: string | null;
+            minimum_payment_fixed_amount?: number | null;
             /** Default Funding Account Id */
             default_funding_account_id?: string | null;
             /** Repayment Behavior */
@@ -5957,7 +6108,7 @@ export interface components {
             /** Apr */
             apr?: number | null;
             /** Planned Monthly Payment */
-            planned_monthly_payment?: string | null;
+            planned_monthly_payment?: number | null;
             /**
              * Installment Outstanding Amount
              * @description Remaining installment commitments not yet posted into the ledger balance
@@ -7765,6 +7916,12 @@ export interface components {
             period_id?: string | null;
             /** Source Authority */
             source_authority?: ("current_run_live" | "current_run_derivation" | "user_current_turn" | "historical_profile" | "parametric_unattributed") | null;
+            /**
+             * Semantic Role
+             * @default observation
+             * @enum {string}
+             */
+            semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant";
             /** Allowed Display Quantums */
             allowed_display_quantums?: string[];
             derivation?: components["schemas"]["VerifiableDerivationObservation"] | null;
@@ -7916,6 +8073,123 @@ export interface components {
             /** Zscore */
             zscore: number;
         };
+        /** FeedbackContext */
+        FeedbackContext: {
+            /** Session Id */
+            session_id?: string | null;
+            /** Interaction Id */
+            interaction_id?: string | null;
+            /** Message Id */
+            message_id?: string | null;
+        };
+        /** FeedbackCreate */
+        FeedbackCreate: {
+            /**
+             * Idempotency Key
+             * Format: uuid
+             */
+            idempotency_key: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "bug" | "idea" | "question" | "ai_response" | "other";
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "help_menu" | "settings" | "thumbs_down";
+            /** Reasons */
+            reasons?: ("incorrect" | "unclear" | "missing_context" | "tool_data_problem" | "other")[];
+            /** Reason */
+            reason?: ("incorrect" | "unclear" | "missing_context" | "tool_data_problem" | "other") | null;
+            /** Message */
+            message: string;
+            /**
+             * Allow Contact
+             * @default false
+             */
+            allow_contact: boolean;
+            /** Installation Id */
+            installation_id?: string | null;
+            /** App Version */
+            app_version?: string | null;
+            /** Build Sha */
+            build_sha?: string | null;
+            /** Platform */
+            platform?: string | null;
+            /** Architecture */
+            architecture?: string | null;
+            /** Locale */
+            locale?: string | null;
+            diagnostics?: components["schemas"]["FeedbackDiagnostics"] | null;
+            context?: components["schemas"]["FeedbackContext"] | null;
+        };
+        /** FeedbackDiagnostics */
+        FeedbackDiagnostics: {
+            /**
+             * Schema Version
+             * @constant
+             */
+            schema_version: 1;
+            /** App Version */
+            app_version?: string | null;
+            /** Backend Version */
+            backend_version?: string | null;
+            /** Database Schema Version */
+            database_schema_version?: string | null;
+            /** Os Version */
+            os_version?: string | null;
+            /** Architecture */
+            architecture?: string | null;
+            /** Locale */
+            locale?: string | null;
+            /** Sidecar State */
+            sidecar_state?: string | null;
+            /** Error Codes */
+            error_codes?: string[];
+            /** Recent Events */
+            recent_events?: components["schemas"]["FeedbackRecentEvent"][];
+            /** Sentry Event Id */
+            sentry_event_id?: string | null;
+        };
+        /** FeedbackReceipt */
+        FeedbackReceipt: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Shortid */
+            shortId: string;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "received" | "queued_for_notification";
+            /**
+             * Createdat
+             * Format: date-time
+             */
+            createdAt: string;
+        };
+        /** FeedbackRecentEvent */
+        FeedbackRecentEvent: {
+            /**
+             * Name
+             * @enum {string}
+             */
+            name: "app_started" | "app_ready" | "app_start_failed" | "auth_started" | "auth_completed" | "auth_failed" | "onboarding_started" | "onboarding_completed" | "account_created" | "import_started" | "import_completed" | "import_failed" | "chat_run_started" | "chat_run_completed" | "chat_run_failed" | "chat_run_cancelled" | "proposal_reviewed" | "feedback_opened" | "feedback_submitted" | "feedback_queued" | "feedback_failed" | "sidecar_start_failed" | "sidecar_restarted" | "update_available" | "update_installed" | "update_failed" | "telemetry_preference_changed";
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Result */
+            result?: string | null;
+            /** Error Code */
+            error_code?: string | null;
+        };
         /**
          * FinancialStructure
          * @description Financial structure analysis from ledger-derived metrics.
@@ -7930,6 +8204,12 @@ export interface components {
             mortgage_debt: number;
             /** Other Debt */
             other_debt: number;
+            /**
+             * Installment Commitments
+             * @description Remaining installment commitments not yet posted into account balances
+             * @default 0
+             */
+            installment_commitments: number;
             /** Liquid Assets */
             liquid_assets: number;
             /** Diagnosis Tags */
@@ -8226,7 +8506,7 @@ export interface components {
              * Command Kind
              * @enum {string}
              */
-            command_kind: "create" | "definition_revision" | "lifecycle_transition" | "funding_bind" | "funding_rebind" | "funding_unbind" | "funded_archive";
+            command_kind: "create" | "definition_revision" | "lifecycle_transition" | "funding_bind" | "funding_rebind" | "funding_unbind" | "funding_balance_inclusion" | "funded_archive";
             /** Payload Fingerprint */
             payload_fingerprint: string;
             /** Replayed */
@@ -8577,11 +8857,21 @@ export interface components {
             /** Current Balance */
             current_balance: string;
         };
+        /** GoalFundingBalanceInclusionRequest */
+        GoalFundingBalanceInclusionRequest: {
+            /** Include Account Balance */
+            include_account_balance: boolean;
+            expected_state: components["schemas"]["GoalExpectedOperationalState"];
+            /** Idempotency Key */
+            idempotency_key: string;
+        };
         /** GoalFundingBindRequest */
         GoalFundingBindRequest: {
             funding_mode: components["schemas"]["GoalFundingMode"];
             /** Existing Account Id */
             existing_account_id?: string | null;
+            /** Include Account Balance */
+            include_account_balance?: boolean | null;
             expected_state: components["schemas"]["GoalExpectedOperationalState"];
             /** Idempotency Key */
             idempotency_key: string;
@@ -8611,6 +8901,10 @@ export interface components {
             current_binding_revision?: number | null;
             /** Current Funding Amount */
             current_funding_amount: string;
+            /** Current Attributed Amount */
+            current_attributed_amount: string;
+            /** Current Funding Source Revision */
+            current_funding_source_revision?: string | null;
             expected_state: components["schemas"]["GoalExpectedOperationalState"];
             /** Can Execute */
             can_execute: boolean;
@@ -8627,12 +8921,97 @@ export interface components {
             funding_mode?: components["schemas"]["GoalFundingMode"] | null;
             /** Existing Account Id */
             existing_account_id?: string | null;
+            /** Include Account Balance */
+            include_account_balance?: boolean | null;
+            /** Funds Disposition */
+            funds_disposition?: ("transfer" | "return") | null;
+        };
+        /** GoalFundingHistoryResponse */
+        GoalFundingHistoryResponse: {
+            /** Goal Id */
+            goal_id: string;
+            /** Movements */
+            movements: components["schemas"]["GoalFundingMovementResponse"][];
+            availability: components["schemas"]["GoalDataAvailability"];
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /**
+             * Captured At
+             * Format: date-time
+             */
+            captured_at: string;
+            /** Source Record Key */
+            source_record_key: string;
+            /** Source Revision */
+            source_revision: string;
+            scope_payload: components["schemas"]["GoalFundingHistoryScopePayload"];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /** Evaluator Version */
+            evaluator_version: string;
+        };
+        /** GoalFundingHistoryScopePayload */
+        GoalFundingHistoryScopePayload: {
+            /**
+             * Scope Kind
+             * @constant
+             */
+            scope_kind: "goal_funding_history";
+            /** Ledger Id */
+            ledger_id: string;
+            /** Goal Id */
+            goal_id: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Evaluator Version */
+            evaluator_version: string;
         };
         /**
          * GoalFundingMode
          * @enum {string}
          */
         GoalFundingMode: "existing" | "virtual";
+        /** GoalFundingMovementResponse */
+        GoalFundingMovementResponse: {
+            /** Occurrence Key */
+            occurrence_key: string;
+            /**
+             * Movement Kind
+             * @enum {string}
+             */
+            movement_kind: "contribution" | "release" | "migration" | "return";
+            /** Binding Revision */
+            binding_revision: number;
+            /** Transaction Id */
+            transaction_id: string;
+            /**
+             * Date
+             * Format: date
+             */
+            date: string;
+            /** Amount */
+            amount: string;
+            /** Currency */
+            currency: string;
+            /** Settled Amount */
+            settled_amount: string;
+            /** Settled Currency */
+            settled_currency: string;
+            /** Source Account Id */
+            source_account_id: string;
+            /** Source Account Name */
+            source_account_name: string;
+            /** Destination Account Id */
+            destination_account_id: string;
+            /** Destination Account Name */
+            destination_account_name: string;
+        };
         /**
          * GoalFundingPlanInput
          * @description Revisioned funding intent; account binding is an operational command.
@@ -8675,11 +9054,20 @@ export interface components {
             funding_mode: components["schemas"]["GoalFundingMode"];
             /** Existing Account Id */
             existing_account_id?: string | null;
+            /** Include Account Balance */
+            include_account_balance?: boolean | null;
             expected_state: components["schemas"]["GoalExpectedOperationalState"];
             /** Idempotency Key */
             idempotency_key: string;
             /** Reason */
             reason?: string | null;
+            /**
+             * Funds Disposition
+             * @enum {string}
+             */
+            funds_disposition: "transfer" | "return";
+            /** Expected Funding Source Revision */
+            expected_funding_source_revision: string;
         };
         /** GoalFundingResponse */
         GoalFundingResponse: {
@@ -8689,6 +9077,10 @@ export interface components {
             funding_account: components["schemas"]["GoalFundingAccountResponse"];
             /** Current Amount */
             current_amount: string;
+            /** Attributed Amount */
+            attributed_amount: string;
+            /** Include Account Balance */
+            include_account_balance: boolean;
             status: components["schemas"]["GoalFundingStatus"];
             /** Source Breakdown */
             source_breakdown?: components["schemas"]["GoalFundingSourceResponse"][];
@@ -9306,19 +9698,15 @@ export interface components {
         };
         /**
          * HistoricalDrawdownAnalysis
-         * @description Historical drawdown analysis using Riskfolio-Lib.
+         * @description Historical drawdown analysis with explicit source methodology.
          *
-         *     This model contains RAW NUMERICAL DATA only.
-         *     Human-readable advice generation is the responsibility of Strategist/Presenter layers.
-         *
-         *     Quant provides: Numbers
-         *     Strategist interprets: Meaning
-         *     Presenter formats: "虽然你净资产200万，但在2020年这种行情下，你一个月会蒸发40万流动性"
+         *     The engine owns numerical scenario results. Interpretation and user-facing
+         *     advice remain responsibilities of downstream presentation layers.
          */
         HistoricalDrawdownAnalysis: {
             /**
              * Scenario Id
-             * @description Scenario identifier (e.g., '2020_covid', '2008_gfc')
+             * @description Scenario identifier (for example, 2020_covid or 2008_gfc)
              */
             scenario_id: string;
             /**
@@ -9365,7 +9753,7 @@ export interface components {
             portfolio_value_at_trough: number;
             /**
              * Peak To Trough Loss Pct
-             * @description Peak-to-trough loss percentage (0-1, e.g., 0.35 = 35%)
+             * @description Peak-to-trough loss ratio (0.35 = 35%)
              */
             peak_to_trough_loss_pct: number;
             /**
@@ -9375,7 +9763,7 @@ export interface components {
             peak_to_trough_loss_amount: number;
             /**
              * Worst Month Return Pct
-             * @description Worst month return percentage (negative, e.g., -0.20)
+             * @description Worst month return ratio (for example, -0.20)
              */
             worst_month_return_pct: number;
             /**
@@ -9395,7 +9783,7 @@ export interface components {
             liquidity_evaporated_amount: number;
             /**
              * Liquidity Evaporated Pct
-             * @description Liquidity evaporated percentage (0-1)
+             * @description Liquidity evaporated ratio
              */
             liquidity_evaporated_pct: number;
             /**
@@ -9405,23 +9793,23 @@ export interface components {
             months_to_recover?: number | null;
             /**
              * Recovered
-             * @description Whether portfolio recovered to pre-crisis level
+             * @description Whether portfolio recovered to its pre-crisis level
              * @default false
              */
             recovered: boolean;
             /**
              * Max Drawdown
-             * @description Maximum drawdown from Riskfolio (0-1)
+             * @description Maximum drawdown ratio from Riskfolio
              */
             max_drawdown: number;
             /**
              * Volatility Annualized
-             * @description Annualized volatility during crisis
+             * @description Annualized volatility ratio during crisis
              */
             volatility_annualized: number;
             /**
              * Cvar 95
-             * @description 95% CVaR (Conditional Value at Risk)
+             * @description 95% Conditional Value at Risk
              */
             cvar_95?: number | null;
             /**
@@ -9429,6 +9817,17 @@ export interface components {
              * @description 95% VaR (Value at Risk)
              */
             var_95?: number | null;
+            /**
+             * Calculation Method
+             * @description Whether the result used observed returns or a bounded estimate
+             * @enum {string}
+             */
+            calculation_method: "historical_returns" | "benchmark_estimate" | "no_position";
+            /**
+             * Source Issues
+             * @description Stable source limitations affecting result availability
+             */
+            source_issues?: string[];
         };
         /**
          * ImportCookieResponse
@@ -10060,6 +10459,15 @@ export interface components {
             /** Include Net Worth */
             include_net_worth: boolean;
             /**
+             * Is System
+             * @default false
+             */
+            is_system: boolean;
+            /** System Purpose */
+            system_purpose?: "goal_funding" | null;
+            /** Managed By Goal Id */
+            managed_by_goal_id?: string | null;
+            /**
              * Card Network
              * @default generic
              * @enum {string}
@@ -10235,7 +10643,7 @@ export interface components {
             /** Currency */
             currency: string;
             /** Current Balance */
-            current_balance: number;
+            current_balance: string;
         };
         /** LedgerCreditCardPaymentAvailability */
         LedgerCreditCardPaymentAvailability: {
@@ -10297,7 +10705,7 @@ export interface components {
             /** Entity Scope */
             entity_scope: string;
             /** Account Id */
-            account_id?: string | null;
+            account_id: string;
             /** As Of */
             as_of: string;
             /** Timezone */
@@ -10316,13 +10724,13 @@ export interface components {
             /** Due Date */
             due_date: string;
             /** Statement Balance */
-            statement_balance: number;
+            statement_balance: string;
             /** Remaining Due */
-            remaining_due: number;
+            remaining_due: string;
             /** Minimum Payment Due */
-            minimum_payment_due: number;
+            minimum_payment_due: string;
             /** Effective Paid Amount */
-            effective_paid_amount: number;
+            effective_paid_amount: string;
             /**
              * Cycle State
              * @enum {string}
@@ -10911,6 +11319,8 @@ export interface components {
          * @description One model-visible handle paired with its canonical evidence record.
          */
         MaterializedToolEvidence: {
+            /** Model Ref */
+            model_ref: string;
             handle: components["schemas"]["EvidenceHandle"];
             item: components["schemas"]["EvidenceItem"];
         };
@@ -12421,6 +12831,10 @@ export interface components {
         /**
          * RunwayState
          * @description Why a runway month value is present or absent.
+         *
+         *     The JSON boundary uses these string values. Strict in-process models still
+         *     accept the dumped value so a tool result can be serialized and revalidated
+         *     without a second state vocabulary.
          * @enum {string}
          */
         RunwayState: "finite" | "not_depleting" | "beyond_horizon" | "depleted" | "unavailable";
@@ -13324,8 +13738,24 @@ export interface components {
             } | null;
             /** Evidence */
             evidence?: components["schemas"]["MaterializedToolEvidence"][];
+            proof: components["schemas"]["ToolProofStatus"];
             /** Attribution Token */
             attribution_token: string;
+        };
+        /**
+         * ToolProofStatus
+         * @description Generation-time proof durability for one playground execution.
+         */
+        ToolProofStatus: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "available" | "missing" | "not_required";
+            /** Attempts */
+            attempts: number;
+            /** Last Error Type */
+            last_error_type?: string | null;
         };
         /**
          * ToolResultMetadata
@@ -13506,64 +13936,8 @@ export interface components {
             message: string;
         };
         /**
-         * TransactionDefaultsAccountSuggestion
-         * @description Canonical account candidate selected from safe ledger choices.
-         */
-        TransactionDefaultsAccountSuggestion: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Count */
-            count: number;
-            /** Score */
-            score?: number | null;
-        };
-        /**
-         * TransactionDefaultsCategorySuggestion
-         * @description Canonical leaf-category candidate selected from safe ledger choices.
-         */
-        TransactionDefaultsCategorySuggestion: {
-            /** Id */
-            id: string;
-            /** Name */
-            name: string;
-            /** Path */
-            path: string;
-            /** Count */
-            count: number;
-            /** Score */
-            score?: number | null;
-        };
-        /**
-         * TransactionDefaultsRecentMatch
-         * @description Compact evidence row supporting a deterministic bookkeeping suggestion.
-         */
-        TransactionDefaultsRecentMatch: {
-            /** Description */
-            description: string;
-            /** Amount */
-            amount: string;
-            /** Currency */
-            currency: string;
-            /** Date */
-            date: string;
-            /** Source Account Id */
-            source_account_id?: string | null;
-            /** Source Account */
-            source_account?: string | null;
-            /** Category Id */
-            category_id?: string | null;
-            /** Category Path */
-            category_path?: string | null;
-            /** Score */
-            score?: number | null;
-            /** Matched Terms */
-            matched_terms?: string[];
-        };
-        /**
          * TransactionDefaultsSuggestionRequest
-         * @description Sensitive manual-entry text sent to the GLM-backed suggestion service.
+         * @description Sensitive manual-entry text sent to the bookkeeping suggestion service.
          */
         TransactionDefaultsSuggestionRequest: {
             /** Query */
@@ -13578,7 +13952,7 @@ export interface components {
         };
         /**
          * TransactionDefaultsSuggestionResponse
-         * @description Validated GLM defaults with deterministic ledger-history fallback.
+         * @description HTTP projection of the canonical bookkeeping-defaults result.
          */
         TransactionDefaultsSuggestionResponse: {
             /** Summary */
@@ -13604,50 +13978,59 @@ export interface components {
              * Match Basis
              * @enum {string}
              */
-            match_basis: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "glm_rerank";
-            top_account?: components["schemas"]["TransactionDefaultsAccountSuggestion"] | null;
-            top_category?: components["schemas"]["TransactionDefaultsCategorySuggestion"] | null;
+            match_basis: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "llm_rerank";
+            top_account: components["schemas"]["BookkeepingRankedAccount"] | null;
+            top_category: components["schemas"]["BookkeepingRankedCategory"] | null;
             /** Top Accounts */
-            top_accounts?: components["schemas"]["TransactionDefaultsAccountSuggestion"][];
+            top_accounts: components["schemas"]["BookkeepingRankedAccount"][];
             /** Top Categories */
-            top_categories?: components["schemas"]["TransactionDefaultsCategorySuggestion"][];
+            top_categories: components["schemas"]["BookkeepingRankedCategory"][];
             /** Suggested Tags */
-            suggested_tags?: string[];
+            suggested_tags: string[];
             /** Suggested Title */
-            suggested_title?: string | null;
+            suggested_title: string | null;
             /**
              * Title Confidence
-             * @default none
              * @enum {string}
              */
             title_confidence: "none" | "low" | "medium" | "high";
             /** Recent Matches */
-            recent_matches?: components["schemas"]["TransactionDefaultsRecentMatch"][];
+            recent_matches: components["schemas"]["BookkeepingMatchedTransaction"][];
+            /** Matched Transaction Ids */
+            matched_transaction_ids: string[];
             /** Description Signal */
             description_signal: string;
             /**
              * Match Strategy
              * @enum {string}
              */
-            match_strategy: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "glm_rerank";
+            match_strategy: "none" | "text_similarity" | "tag_similarity" | "amount_only_fallback" | "amount_only" | "category_profile" | "llm_rerank";
             /** Overall Score */
-            overall_score?: number | null;
+            overall_score: number | null;
             /** Top Account Score */
-            top_account_score?: number | null;
+            top_account_score: number | null;
             /** Top Category Score */
-            top_category_score?: number | null;
+            top_category_score: number | null;
             /** Matched Terms */
-            matched_terms?: string[];
+            matched_terms: string[];
             /**
              * Candidate Source
              * @enum {string}
              */
-            candidate_source: "none" | "recent_rows" | "expanded_history" | "category_profile" | "glm_canonical";
+            candidate_source: "none" | "recent_rows" | "expanded_history" | "category_profile" | "model_canonical";
             /**
              * Tag Confidence
              * @enum {string}
              */
             tag_confidence: "none" | "low" | "medium" | "high";
+            /** Ledger Id */
+            ledger_id: string;
+            /** As Of */
+            as_of: string;
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+            /** Source Revision */
+            source_revision: string;
         };
         /**
          * TransactionDeleteResponse
@@ -13816,6 +14199,23 @@ export interface components {
             exclude_from_ei: boolean;
         };
         /**
+         * TransactionSummaryFlowBucket
+         * @description Reporting-currency income and expense totals for one trend bucket.
+         */
+        TransactionSummaryFlowBucket: {
+            /**
+             * Period
+             * Format: date
+             */
+            period: string;
+            /** Income */
+            income: number;
+            /** Expense */
+            expense: number;
+            /** Entries */
+            entries: number;
+        };
+        /**
          * TransactionSummaryResponse
          * @description Tag/date/category-filtered transaction summary for the journal header.
          */
@@ -13830,6 +14230,8 @@ export interface components {
             entries: number;
             /** Currency */
             currency: string;
+            /** Flow Buckets */
+            flow_buckets: components["schemas"]["TransactionSummaryFlowBucket"][];
         };
         /**
          * TransactionUpdateRequest
@@ -16383,9 +16785,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["AccountListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -17523,6 +17923,41 @@ export interface operations {
             };
         };
     };
+    get_goal_funding_history_goals__goal_id__funding_history_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalFundingHistoryResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     create_goal_goals_post: {
         parameters: {
             query?: never;
@@ -17654,6 +18089,45 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["GoalFundingRebindRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GoalMutationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_goal_funding_balance_inclusion_goals__goal_id__funding_bindings_balance_inclusion_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                goal_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GoalFundingBalanceInclusionRequest"];
             };
         };
         responses: {
@@ -21960,6 +22434,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    submit_feedback_feedback_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackCreate"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FeedbackReceipt"];
+                };
             };
             /** @description Validation Error */
             422: {

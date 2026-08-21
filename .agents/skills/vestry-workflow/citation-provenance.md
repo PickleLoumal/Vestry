@@ -85,6 +85,8 @@ Every evidence-backed quantity or fact should carry the applicable fields:
 - canonical value and JSON-safe serialized value;
 - explicit quantity identity: currency, percentage, ratio, count, duration,
   date, or scalar;
+- quantity `semantic_role`: observation, goal threshold, policy threshold, or
+  formula constant;
 - human display value;
 - zero or more producer-declared deterministic presentation transforms
   (operation, quantum, rounding mode, notation scale, and exact display value);
@@ -100,7 +102,9 @@ Every evidence-backed quantity or fact should carry the applicable fields:
 
 Do not hash one shape, serialize another, and verify a third. Normalize at the
 wire/persistence boundary while preserving canonical quantity semantics and
-stable content hashes.
+stable content hashes. Default-only additive fields such as
+`semantic_role=observation` stay hash-transparent; the live event still
+carries them, and consumers must accept the same closed set.
 
 ## Model Projection
 

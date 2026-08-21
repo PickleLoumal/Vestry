@@ -74,6 +74,13 @@ def _completed(run_id: str) -> RunCompletedEvent:
             document=document,
             attribution=attribution,
         ),
+        final_response_identity={
+            "response_id": None,
+            "item_id": f"{run_id}:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
 
 

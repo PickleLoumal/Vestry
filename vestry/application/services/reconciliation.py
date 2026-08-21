@@ -23,11 +23,9 @@ from vestry.ledger.currencies import (
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, AccountReconciliationModel, LedgerModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
-from vestry.ledger.services.account_balance import compute_single_account_balance
-from vestry.ledger.services.installment_exposure import (
-    compute_credit_card_current_balance,
-    load_active_installment_exposures,
-)
+from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.services.account_balance_view import compute_account_balance_views
+from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
 
 RECONCILIATION_CONTRA = "reconciliation_contra"
 INSTALLMENT_ADJUSTMENT_CONTRA = "installment_adjustment_contra"
@@ -48,17 +46,38 @@ class ReconciliationIdempotencyConflictError(ReconciliationError, ValueError):
 
 
 @dataclass(frozen=True)
-class _CanonicalReconciliationRequest:
+class _CanonicalReconciliationMetadata:
     account_id: UUID
-    target_balance: Decimal
     currency: str
-    expected_current_balance: Decimal
     idempotency_key: str
     transaction_date: date
     notes: str | None
     trigger_source: str
-    expected_ledger_id: UUID | None
+
+
+@dataclass(frozen=True)
+class _CanonicalTargetBalanceRequest:
+    metadata: _CanonicalReconciliationMetadata
+    target_balance: Decimal
+    expected_current_balance: Decimal
     expected_source_revision: str | None
+
+
+@dataclass(frozen=True)
+class _CanonicalBalanceCorrectionRequest:
+    metadata: _CanonicalReconciliationMetadata
+    difference_amount: Decimal
+
+
+@dataclass(frozen=True)
+class _ResolvedReconciliation:
+    metadata: _CanonicalReconciliationMetadata
+    balance_before: Decimal
+    target_balance: Decimal
+    difference_amount: Decimal
+    request_kind: str
+    request_payload: dict[str, object]
+    request_fingerprint: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +115,8 @@ def reconciliation_row_to_dict(row: AccountReconciliationModel) -> dict[str, Any
         "status": row.status,
         "notes": row.notes,
         "trigger_source": row.trigger_source,
+        "request_kind": row.request_kind,
+        "transaction_date": row.transaction_date.isoformat(),
         "created_at": created_s,
     }
 
@@ -182,9 +203,15 @@ class AccountReconciliationService(LedgerRepositoryBase):
         )
         if self._owner_user_id:
             stmt = stmt.where(LedgerModel.owner_user_id == self._owner_user_id)
-        if for_update:
-            stmt = stmt.with_for_update()
-        return await session.scalar(stmt)
+        account = await session.scalar(stmt)
+        if account is None or not for_update:
+            return account
+        locked = await lock_ledger_accounts_for_write(
+            session,
+            ledger_id=account.ledger_id,
+            account_ids=[account.id],
+        )
+        return locked.get(account.id)
 
     async def get_target_balance_snapshot(
         self,
@@ -255,26 +282,12 @@ class AccountReconciliationService(LedgerRepositoryBase):
         session,
         account: AccountModel,
     ) -> Decimal:
-        current = await compute_single_account_balance(
+        balance_views = await compute_account_balance_views(
             session=session,
-            ledger_id=account.ledger_id,
-            account=account,
+            accounts=[account],
+            fx_rate_resolver=LedgerFxService(str(account.ledger_id)),
         )
-        if account.type == "credit_card":
-            exposures = await load_active_installment_exposures(
-                session=session,
-                ledger_id=account.ledger_id,
-                account_ids={account.id},
-            )
-            installment_outstanding = sum(
-                exposure.contractual_remaining_amount for exposure in exposures
-            )
-            current = compute_credit_card_current_balance(
-                ledger_balance=current,
-                installment_outstanding_amount=installment_outstanding,
-                currency=account.currency,
-            )
-        return quantize_currency_amount(current, str(account.currency))
+        return balance_views[account.id].current_balance
 
     async def apply_target_balance(
         self,
@@ -314,6 +327,81 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 **kwargs,
             )
 
+    async def apply_balance_correction(
+        self,
+        *,
+        account_id: str,
+        difference_amount: str,
+        currency: str,
+        idempotency_key: str,
+        transaction_date: date | str | None = None,
+        notes: str | None = None,
+        trigger_source: str,
+        session=None,
+    ) -> dict[str, Any]:
+        """Post one fixed signed correction without exposing balance snapshots.
+
+        ``difference_amount`` is the signed change the correction must make to the
+        account. The current effective balance and derived target remain owned by
+        this Module, so callers cannot accidentally mix Journal-only and
+        installment-adjusted balance semantics.
+        """
+
+        kwargs = {
+            "account_id": account_id,
+            "difference_amount": difference_amount,
+            "currency": currency,
+            "idempotency_key": idempotency_key,
+            "transaction_date": transaction_date,
+            "notes": notes,
+            "trigger_source": trigger_source,
+        }
+        if session is not None:
+            return await self._apply_balance_correction_in_session(
+                session=session,
+                **kwargs,
+            )
+        async with session_scope() as owned_session:
+            return await self._apply_balance_correction_in_session(
+                session=owned_session,
+                **kwargs,
+            )
+
+    async def _apply_balance_correction_in_session(
+        self,
+        *,
+        session,
+        account_id: str,
+        difference_amount: str,
+        currency: str,
+        idempotency_key: str,
+        transaction_date: date | str | None,
+        notes: str | None,
+        trigger_source: str,
+    ) -> dict[str, Any]:
+        account = await self._load_user_account(
+            session,
+            account_id,
+            for_update=True,
+        )
+        if account is None:
+            raise ReconciliationError("Account not found")
+
+        canonical = self._canonicalize_balance_correction_request(
+            account=account,
+            difference_amount=difference_amount,
+            currency=currency,
+            idempotency_key=idempotency_key,
+            transaction_date=transaction_date,
+            notes=notes,
+            trigger_source=trigger_source,
+        )
+        return await self._execute_reconciliation(
+            session=session,
+            account=account,
+            canonical=canonical,
+        )
+
     async def _apply_target_balance_in_session(
         self,
         *,
@@ -337,7 +425,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
         if account is None:
             raise ReconciliationError("Account not found")
 
-        canonical = self._canonicalize_request(
+        canonical = self._canonicalize_target_balance_request(
             account=account,
             target_balance=target_balance,
             currency=currency,
@@ -349,46 +437,13 @@ class AccountReconciliationService(LedgerRepositoryBase):
             notes=notes,
             trigger_source=trigger_source,
         )
-        dup = await self._load_idempotent_reconciliation(
+        return await self._execute_reconciliation(
             session=session,
-            ledger_id=account.ledger_id,
-            idempotency_key=canonical.idempotency_key,
+            account=account,
+            canonical=canonical,
         )
-        if dup is not None:
-            return self._idempotent_replay(dup, canonical=canonical)
 
-        if canonical.currency != str(account.currency).upper():
-            raise ReconciliationError("currency must match the account currency")
-
-        begin_nested = getattr(session, "begin_nested", None)
-        if begin_nested is None:
-            return await self._create_reconciliation(
-                session=session,
-                account=account,
-                canonical=canonical,
-            )
-
-        try:
-            async with begin_nested():
-                return await self._create_reconciliation(
-                    session=session,
-                    account=account,
-                    canonical=canonical,
-                )
-        except IntegrityError:
-            # The ledger/key unique index is the concurrency boundary. Rolling
-            # back only the savepoint leaves the caller's outer transaction
-            # usable, so the losing request can compare and replay the winner.
-            winner = await self._load_idempotent_reconciliation(
-                session=session,
-                ledger_id=account.ledger_id,
-                idempotency_key=canonical.idempotency_key,
-            )
-            if winner is None:
-                raise
-            return self._idempotent_replay(winner, canonical=canonical)
-
-    def _canonicalize_request(
+    def _canonicalize_target_balance_request(
         self,
         *,
         account: AccountModel,
@@ -401,26 +456,16 @@ class AccountReconciliationService(LedgerRepositoryBase):
         expected_ledger_id: str | None = None,
         expected_source_revision: str | None = None,
         transaction_date: date | str | None = None,
-    ) -> _CanonicalReconciliationRequest:
-        try:
-            cur = normalize_currency_code(currency)
-        except ValueError as exc:
-            raise ReconciliationError(str(exc)) from exc
-
-        key = str(idempotency_key or "").strip()
-        if not 8 <= len(key) <= 255:
-            raise ReconciliationError(
-                "idempotency_key must contain 8 to 255 characters"
-            )
-
-        normalized_notes = _normalize_optional_text(notes)
-        if normalized_notes is not None and len(normalized_notes) > 2048:
-            raise ReconciliationError("notes must not exceed 2048 characters")
-        normalized_trigger_source = _normalize_optional_text(trigger_source)
-        if normalized_trigger_source is None:
-            raise ReconciliationError("trigger_source is required")
-        if len(normalized_trigger_source) > 64:
-            raise ReconciliationError("trigger_source must not exceed 64 characters")
+    ) -> _CanonicalTargetBalanceRequest:
+        metadata = self._canonicalize_metadata(
+            account=account,
+            currency=currency,
+            idempotency_key=idempotency_key,
+            transaction_date=transaction_date,
+            notes=notes,
+            trigger_source=trigger_source,
+        )
+        cur = metadata.currency
 
         ledger_id = None
         if expected_ledger_id is not None:
@@ -436,26 +481,87 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 "expected_source_revision must be a SHA-256 hex digest"
             )
 
-        return _CanonicalReconciliationRequest(
-            account_id=account.id,
+        return _CanonicalTargetBalanceRequest(
+            metadata=metadata,
             target_balance=self._parse_currency_amount(
                 target_balance,
                 currency=cur,
                 field_name="target_balance",
             ),
-            currency=cur,
             expected_current_balance=self._parse_currency_amount(
                 expected_current_balance,
                 currency=cur,
                 field_name="expected_current_balance",
             ),
+            expected_source_revision=(
+                source_revision.lower() if source_revision is not None else None
+            ),
+        )
+
+    def _canonicalize_metadata(
+        self,
+        *,
+        account: AccountModel,
+        currency: str,
+        idempotency_key: str,
+        transaction_date: date | str | None,
+        notes: str | None,
+        trigger_source: str,
+    ) -> _CanonicalReconciliationMetadata:
+        try:
+            cur = normalize_currency_code(currency)
+        except ValueError as exc:
+            raise ReconciliationError(str(exc)) from exc
+        key = str(idempotency_key or "").strip()
+        if not 8 <= len(key) <= 255:
+            raise ReconciliationError(
+                "idempotency_key must contain 8 to 255 characters"
+            )
+
+        normalized_notes = _normalize_optional_text(notes)
+        if normalized_notes is not None and len(normalized_notes) > 2048:
+            raise ReconciliationError("notes must not exceed 2048 characters")
+        normalized_trigger_source = _normalize_optional_text(trigger_source)
+        if normalized_trigger_source is None:
+            raise ReconciliationError("trigger_source is required")
+        if len(normalized_trigger_source) > 64:
+            raise ReconciliationError("trigger_source must not exceed 64 characters")
+
+        return _CanonicalReconciliationMetadata(
+            account_id=account.id,
+            currency=cur,
             idempotency_key=key,
             transaction_date=self._parse_transaction_date(transaction_date),
             notes=normalized_notes,
             trigger_source=normalized_trigger_source,
-            expected_ledger_id=ledger_id,
-            expected_source_revision=(
-                source_revision.lower() if source_revision is not None else None
+        )
+
+    def _canonicalize_balance_correction_request(
+        self,
+        *,
+        account: AccountModel,
+        difference_amount: str,
+        currency: str,
+        idempotency_key: str,
+        transaction_date: date | str | None,
+        notes: str | None,
+        trigger_source: str,
+    ) -> _CanonicalBalanceCorrectionRequest:
+        metadata = self._canonicalize_metadata(
+            account=account,
+            currency=currency,
+            idempotency_key=idempotency_key,
+            transaction_date=transaction_date,
+            notes=notes,
+            trigger_source=trigger_source,
+        )
+
+        return _CanonicalBalanceCorrectionRequest(
+            metadata=metadata,
+            difference_amount=self._parse_currency_amount(
+                difference_amount,
+                currency=metadata.currency,
+                field_name="difference_amount",
             ),
         )
 
@@ -500,65 +606,172 @@ class AccountReconciliationService(LedgerRepositoryBase):
             )
         )
 
-    @staticmethod
-    def _assert_idempotent_request(
-        row: AccountReconciliationModel,
-        *,
-        canonical: _CanonicalReconciliationRequest,
-    ) -> None:
-        recorded_notes = _normalize_optional_text(row.notes)
-        recorded_trigger_source = _normalize_optional_text(row.trigger_source)
-        is_same_request = (
-            row.account_id == canonical.account_id
-            and str(row.currency).upper() == canonical.currency
-            and Decimal(row.target_balance) == canonical.target_balance
-            and Decimal(row.balance_before) == canonical.expected_current_balance
-            and recorded_notes == canonical.notes
-            and recorded_trigger_source == canonical.trigger_source
-        )
-        if not is_same_request:
-            raise ReconciliationIdempotencyConflictError(
-                "idempotency_key was already used with a different payload"
-            )
-
     def _idempotent_replay(
         self,
         row: AccountReconciliationModel,
         *,
-        canonical: _CanonicalReconciliationRequest,
+        canonical: _CanonicalTargetBalanceRequest
+        | _CanonicalBalanceCorrectionRequest,
     ) -> dict[str, Any]:
-        self._assert_idempotent_request(row, canonical=canonical)
+        _payload, fingerprint = self._canonical_request_identity(canonical)
+        if row.request_fingerprint != fingerprint:
+            raise ReconciliationIdempotencyConflictError(
+                "idempotency_key was already used with a different payload"
+            )
         return {
             "reconciliation": reconciliation_row_to_dict(row),
             "idempotent_retry": True,
         }
 
-    async def _create_reconciliation(
+    async def _execute_reconciliation(
         self,
         *,
         session,
         account: AccountModel,
-        canonical: _CanonicalReconciliationRequest,
+        canonical: _CanonicalTargetBalanceRequest
+        | _CanonicalBalanceCorrectionRequest,
     ) -> dict[str, Any]:
-        cur = canonical.currency
-        key = canonical.idempotency_key
+        metadata = canonical.metadata
+        duplicate = await self._load_idempotent_reconciliation(
+            session=session,
+            ledger_id=account.ledger_id,
+            idempotency_key=metadata.idempotency_key,
+        )
+        if duplicate is not None:
+            return self._idempotent_replay(duplicate, canonical=canonical)
+        if metadata.currency != str(account.currency).upper():
+            raise ReconciliationError("currency must match the account currency")
 
+        resolved = await self._resolve_reconciliation(
+            session=session,
+            account=account,
+            canonical=canonical,
+        )
+        begin_nested = getattr(session, "begin_nested", None)
+        if begin_nested is None:
+            return await self._post_reconciliation(
+                session=session,
+                account=account,
+                resolved=resolved,
+            )
+
+        try:
+            async with begin_nested():
+                return await self._post_reconciliation(
+                    session=session,
+                    account=account,
+                    resolved=resolved,
+                )
+        except IntegrityError:
+            # The ledger/key unique index is the concurrency boundary. Rolling
+            # back only the savepoint keeps the caller's outer payment usable.
+            winner = await self._load_idempotent_reconciliation(
+                session=session,
+                ledger_id=account.ledger_id,
+                idempotency_key=metadata.idempotency_key,
+            )
+            if winner is None:
+                raise
+            return self._idempotent_replay(winner, canonical=canonical)
+
+    async def _resolve_reconciliation(
+        self,
+        *,
+        session,
+        account: AccountModel,
+        canonical: _CanonicalTargetBalanceRequest
+        | _CanonicalBalanceCorrectionRequest,
+    ) -> _ResolvedReconciliation:
+        metadata = canonical.metadata
         current_effective = await self._effective_current_balance(
             session=session,
             account=account,
         )
-        if canonical.expected_source_revision is not None:
-            current_source_revision = self._target_balance_source_revision(
-                account=account,
-                current_balance=format(current_effective, "f"),
+        if isinstance(canonical, _CanonicalTargetBalanceRequest):
+            if canonical.expected_source_revision is not None:
+                current_source_revision = self._target_balance_source_revision(
+                    account=account,
+                    current_balance=format(current_effective, "f"),
+                )
+                if current_source_revision != canonical.expected_source_revision:
+                    raise ReconciliationError(
+                        "Account reconciliation snapshot changed"
+                    )
+            if current_effective != canonical.expected_current_balance:
+                raise ReconciliationStaleBalanceError(
+                    current_balance=current_effective
+                )
+            target_balance = canonical.target_balance
+            difference_amount = quantize_currency_amount(
+                target_balance - current_effective,
+                metadata.currency,
             )
-            if current_source_revision != canonical.expected_source_revision:
-                raise ReconciliationError("Account reconciliation snapshot changed")
-        if current_effective != canonical.expected_current_balance:
-            raise ReconciliationStaleBalanceError(current_balance=current_effective)
+        else:
+            difference_amount = canonical.difference_amount
+            target_balance = quantize_currency_amount(
+                current_effective + difference_amount,
+                metadata.currency,
+            )
 
-        target_dec = canonical.target_balance
-        delta = quantize_currency_amount(target_dec - current_effective, cur)
+        request_payload, request_fingerprint = self._canonical_request_identity(
+            canonical
+        )
+        return _ResolvedReconciliation(
+            metadata=metadata,
+            balance_before=current_effective,
+            target_balance=target_balance,
+            difference_amount=difference_amount,
+            request_kind=str(request_payload["request_kind"]),
+            request_payload=request_payload,
+            request_fingerprint=request_fingerprint,
+        )
+
+    @staticmethod
+    def _canonical_request_identity(
+        canonical: _CanonicalTargetBalanceRequest
+        | _CanonicalBalanceCorrectionRequest,
+    ) -> tuple[dict[str, object], str]:
+        metadata = canonical.metadata
+        payload: dict[str, object] = {
+            "account_id": str(metadata.account_id),
+            "currency": metadata.currency,
+            "transaction_date": metadata.transaction_date.isoformat(),
+            "notes": metadata.notes,
+            "trigger_source": metadata.trigger_source,
+        }
+        if isinstance(canonical, _CanonicalTargetBalanceRequest):
+            payload.update(
+                {
+                    "request_kind": "target_balance",
+                    "target_balance": format(canonical.target_balance, "f"),
+                    "expected_current_balance": format(
+                        canonical.expected_current_balance, "f"
+                    ),
+                    "expected_source_revision": canonical.expected_source_revision,
+                }
+            )
+        else:
+            payload.update(
+                {
+                    "request_kind": "balance_correction",
+                    "difference_amount": format(canonical.difference_amount, "f"),
+                }
+            )
+        return payload, scope_fingerprint(payload)
+
+    async def _post_reconciliation(
+        self,
+        *,
+        session,
+        account: AccountModel,
+        resolved: _ResolvedReconciliation,
+    ) -> dict[str, Any]:
+        metadata = resolved.metadata
+        cur = metadata.currency
+        key = metadata.idempotency_key
+        current_effective = resolved.balance_before
+        target_dec = resolved.target_balance
+        delta = resolved.difference_amount
 
         if delta == Decimal("0"):
             row = AccountReconciliationModel(
@@ -571,9 +784,13 @@ class AccountReconciliationService(LedgerRepositoryBase):
                 balance_after=target_dec,
                 correction_transaction_id=None,
                 idempotency_key=key,
+                request_kind=resolved.request_kind,
+                transaction_date=metadata.transaction_date,
+                request_fingerprint=resolved.request_fingerprint,
+                request_payload=resolved.request_payload,
                 status="posted",
-                notes=canonical.notes,
-                trigger_source=canonical.trigger_source,
+                notes=metadata.notes,
+                trigger_source=metadata.trigger_source,
             )
             session.add(row)
             await session.flush()
@@ -592,7 +809,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             source_id, dest_id = str(account.id), str(contra.id)
 
         transactions = LedgerTransactionModule(ledger_id=str(account.ledger_id))
-        transaction_date = canonical.transaction_date.isoformat()
+        transaction_date = metadata.transaction_date.isoformat()
         payload = {
             "type": "transfer",
             "entry_kind": "reconciliation",
@@ -602,7 +819,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             "currency": cur,
             "date": transaction_date,
             "transaction_date": transaction_date,
-            "description": canonical.notes or "Balance reconciliation",
+            "description": metadata.notes or "Balance reconciliation",
             "exclude_from_budget": True,
             "exclude_from_ei": True,
             "tags": [],
@@ -640,9 +857,13 @@ class AccountReconciliationService(LedgerRepositoryBase):
             balance_after=after_effective,
             correction_transaction_id=tx_uuid,
             idempotency_key=key,
+            request_kind=resolved.request_kind,
+            transaction_date=metadata.transaction_date,
+            request_fingerprint=resolved.request_fingerprint,
+            request_payload=resolved.request_payload,
             status="posted",
-            notes=canonical.notes,
-            trigger_source=canonical.trigger_source,
+            notes=metadata.notes,
+            trigger_source=metadata.trigger_source,
         )
         session.add(row)
         await session.flush()

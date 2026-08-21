@@ -10,13 +10,20 @@ from pydantic import ValidationError
 from vestry.attribution import AnswerAttributor, AttributionRun
 from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
+    AttributionRunSnapshot,
     CanonicalLiteral,
     CanonicalQuantity,
+    EvidenceDerivationDraft,
+    EvidenceDerivationInput,
     EvidenceDraft,
     EvidenceIdentity,
     LiteralSemanticKey,
 )
 from vestry.attribution.run import EvidenceIdentityConflict
+from vestry.attribution.scope import (
+    canonical_scope_payload,
+    scope_payload_with_fingerprint,
+)
 
 
 def test_evidence_identity_is_run_scoped_and_quantity_is_decimal_on_the_wire() -> None:
@@ -199,6 +206,115 @@ def test_cross_turn_evidence_keeps_global_identity_and_gets_a_new_local_alias() 
     assert snapshot.evidence[0].origin_run_id == "run-previous"
 
 
+def test_replayed_policy_threshold_remains_scope_neutral_in_new_formula() -> None:
+    origin = AttributionRun.open(run_id="run-policy-origin", session_id="session-a")
+    target = origin.ingest_tool_result(
+        call_id="call-policy-origin",
+        tool_name="retrieved_profile",
+        drafts=[
+            EvidenceDraft(
+                source="user",
+                source_authority="historical_profile",
+                kind="fact",
+                label="Savings-rate target",
+                display_value="15%",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("15"),
+                    dimension="percentage",
+                    canonical_unit="percent",
+                    semantic_role="policy_threshold",
+                ),
+                source_revision="profile-v1",
+                locator="profile.savings_rate_target",
+            )
+        ],
+    )[0]
+    replayed = AttributionRunSnapshot.model_validate_json(
+        origin.freeze().model_dump_json()
+    )
+
+    current = AttributionRun.open(run_id="run-policy-current", session_id="session-a")
+    (imported_target,) = current.import_snapshot(
+        replayed,
+        evidence_ids=(target.evidence_id,),
+    )
+    scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-current",
+            "entity_scope": "ledger:ledger-current",
+            "range": "2026-07",
+        }
+    )
+    income = current.ingest_tool_result(
+        call_id="call-current-income",
+        tool_name="quant_get_cashflow",
+        drafts=[
+            EvidenceDraft(
+                source="quant",
+                kind="fact",
+                label="Monthly income",
+                display_value="HKD 40,000.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("40000"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="cashflow-v1",
+                locator="cashflow.income",
+                metadata={
+                    "scope_payload": canonical_scope_payload(scope),
+                    "scope_fingerprint": scope["scope_fingerprint"],
+                },
+            )
+        ],
+    )[0]
+    output = current.ingest_tool_result(
+        call_id="call-current-formula",
+        tool_name="quant_eval_formula",
+        drafts=[
+            EvidenceDraft(
+                source="calc",
+                kind="calculation",
+                label="Savings target",
+                display_value="HKD 6,000.00",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("6000"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                source_revision="formula-v1",
+                locator="results.0.computed",
+                metadata={
+                    "scope_relation": "same_scope",
+                    "scope_payload": canonical_scope_payload(scope),
+                    "scope_fingerprint": scope["scope_fingerprint"],
+                },
+                derivation=EvidenceDerivationDraft(
+                    expression="x0 * x1",
+                    inputs=(
+                        EvidenceDerivationInput(alias=income.alias),
+                        EvidenceDerivationInput(alias=imported_target.alias),
+                    ),
+                ),
+            )
+        ],
+    )[0]
+    snapshot = current.freeze()
+
+    assert snapshot.evidence[0].quantity is not None
+    assert snapshot.evidence[0].quantity.semantic_role == "policy_threshold"
+    assert snapshot.evidence[-1].metadata["scope_payload"]["ledger_id"] == (
+        "ledger-current"
+    )
+    assert snapshot.formulas[-1].input_evidence_ids == (
+        income.evidence_id,
+        target.evidence_id,
+    )
+    assert snapshot.formulas[-1].output_evidence_id == output.evidence_id
+
+
 def test_graph_hash_accepts_legacy_defaults_but_authenticates_new_semantics() -> None:
     run = AttributionRun.open(run_id="run-legacy", session_id="session-legacy")
     handle = run.ingest_tool_result(
@@ -217,6 +333,7 @@ def test_graph_hash_accepts_legacy_defaults_but_authenticates_new_semantics() ->
         item.pop("literal")
         if item["quantity"] is not None:
             item["quantity"].pop("semantic_key")
+            item["quantity"].pop("semantic_role")
     legacy["graph_hash"] = _payload_hash(
         {key: value for key, value in legacy.items() if key != "graph_hash"}
     )
@@ -231,6 +348,15 @@ def test_graph_hash_accepts_legacy_defaults_but_authenticates_new_semantics() ->
     with pytest.raises(ValidationError, match="hash mismatch"):
         AttributionGraphSnapshot.model_validate_json(
             json.dumps(legacy, ensure_ascii=False)
+        )
+
+    authenticated_role = answer.attribution.model_dump(mode="json")
+    authenticated_role["evidence"][0]["quantity"]["semantic_role"] = (
+        "policy_threshold"
+    )
+    with pytest.raises(ValidationError, match="hash mismatch"):
+        AttributionGraphSnapshot.model_validate_json(
+            json.dumps(authenticated_role, ensure_ascii=False)
         )
 
 

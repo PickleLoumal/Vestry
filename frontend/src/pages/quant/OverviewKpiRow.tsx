@@ -1,6 +1,7 @@
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { Period } from '@/components/transactions/PeriodSelector'
-import { MetricCard } from '@/components/ui/MetricCard'
+import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
+import { OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
@@ -13,12 +14,10 @@ import {
   MoneySend01Icon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
-import { type ReactNode, useId, useMemo } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import { Link } from 'react-router'
-import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 import { type QuantMetricRouteKey, buildQuantMetricHref } from './quantMetricRoutes'
 
 const KPI_TICKS = 40
@@ -38,12 +37,11 @@ const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
   signDisplay: 'never',
 }
 
-const KPI_FAVORABLE_COLOR = '#2F7D45'
-const KPI_LIABILITY_COLOR = '#B45A66'
 const KPI_FAVORABLE_TEXT = 'text-[#2F7D45]'
 const KPI_LIABILITY_TEXT = 'text-[#B45A66]'
 const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
+const KPI_TICK_PROJECTED_MARKER_FILL = '#8b7cf0'
 const KPI_TICK_DEFICIT_FILL = '#dc2626'
 const KPI_TICK_WIDTH = 2
 const KPI_TICK_GAP = 2
@@ -51,33 +49,6 @@ const KPI_TICK_HEIGHT = 8
 const KPI_TICK_NEEDLE_HEIGHT = 14
 const KPI_TICK_SVG_WIDTH = KPI_TICKS * KPI_TICK_WIDTH + (KPI_TICKS - 1) * KPI_TICK_GAP
 const KPI_TICK_SVG_HEIGHT = KPI_TICK_NEEDLE_HEIGHT
-const KPI_SPARKLINE_WIDTH = 240
-const KPI_SPARKLINE_HEIGHT = 40
-const KPI_SPARKLINE_VERTICAL_INSET = 1.5
-
-function KpiTitle({ title }: { title: 'Net wealth' | 'Cash' | 'Income' | 'Expenses' }) {
-  const icon =
-    title === 'Net wealth'
-      ? WalletCardsIcon
-      : title === 'Cash'
-        ? Cash01Icon
-        : title === 'Income'
-          ? MoneyReceive01Icon
-          : MoneySend01Icon
-
-  return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      <HugeiconsIcon
-        icon={icon}
-        size={13}
-        strokeWidth={1.7}
-        className="shrink-0 text-zinc-400"
-        aria-hidden
-      />
-      <span className="truncate">{title}</span>
-    </span>
-  )
-}
 
 function normalizeKpiMoneyValue(value: number, maximumFractionDigits: number): number {
   if (Object.is(value, -0) || value === 0) return 0
@@ -287,192 +258,6 @@ function KpiMomRow({
   )
 }
 
-type KpiSparklineGeometry = {
-  linePath: string
-  areaPath: string
-  baselineY: number
-}
-
-function kpiSparklineGeometry(values: number[]): KpiSparklineGeometry | null {
-  const points = values.filter(Number.isFinite)
-  if (points.length === 0) return null
-
-  const minimum = Math.min(...points)
-  const maximum = Math.max(...points)
-  const range = maximum - minimum
-  const drawableHeight = KPI_SPARKLINE_HEIGHT - KPI_SPARKLINE_VERTICAL_INSET * 2
-
-  const coordinates =
-    points.length === 1
-      ? [
-          { x: 0, y: KPI_SPARKLINE_HEIGHT / 2 },
-          { x: KPI_SPARKLINE_WIDTH, y: KPI_SPARKLINE_HEIGHT / 2 },
-        ]
-      : points.map((value, index) => {
-          const x = (index / (points.length - 1)) * KPI_SPARKLINE_WIDTH
-          const y =
-            range === 0
-              ? KPI_SPARKLINE_HEIGHT / 2
-              : KPI_SPARKLINE_VERTICAL_INSET + (1 - (value - minimum) / range) * drawableHeight
-          return { x, y }
-        })
-
-  const pathParts = [`M ${coordinates[0].x.toFixed(2)} ${coordinates[0].y.toFixed(2)}`]
-  for (let index = 0; index < coordinates.length - 1; index += 1) {
-    const previous = coordinates[index - 1] ?? coordinates[index]
-    const current = coordinates[index]
-    const next = coordinates[index + 1]
-    const following = coordinates[index + 2] ?? next
-    const controlOneX = current.x + (next.x - previous.x) / 6
-    const controlOneY = current.y + (next.y - previous.y) / 6
-    const controlTwoX = next.x - (following.x - current.x) / 6
-    const controlTwoY = next.y - (following.y - current.y) / 6
-    pathParts.push(
-      `C ${controlOneX.toFixed(2)} ${controlOneY.toFixed(2)} ${controlTwoX.toFixed(
-        2
-      )} ${controlTwoY.toFixed(2)} ${next.x.toFixed(2)} ${next.y.toFixed(2)}`
-    )
-  }
-
-  const linePath = pathParts.join(' ')
-  const first = coordinates[0]
-  const last = coordinates.at(-1) ?? first
-  return {
-    linePath,
-    areaPath: `${linePath} L ${last.x.toFixed(2)} ${first.y.toFixed(
-      2
-    )} L ${first.x.toFixed(2)} ${first.y.toFixed(2)} Z`,
-    baselineY: first.y,
-  }
-}
-
-function KpiSparkline({
-  title,
-  values,
-  invertTrend = false,
-}: {
-  title: string
-  values: number[]
-  invertTrend?: boolean
-}) {
-  const id = useId().replace(/:/g, '')
-  const clipAboveId = `kpi-sparkline-above-${id}`
-  const clipBelowId = `kpi-sparkline-below-${id}`
-  const aboveFillId = `kpi-sparkline-above-fill-${id}`
-  const belowFillId = `kpi-sparkline-below-fill-${id}`
-  const geometry = kpiSparklineGeometry(values)
-
-  if (!geometry) {
-    return (
-      <div
-        className="flex h-10 items-center text-[11px] text-zinc-300"
-        role="img"
-        aria-label={`${title} trend unavailable for selected period`}
-      >
-        —
-      </div>
-    )
-  }
-
-  const aboveColor = invertTrend ? KPI_LIABILITY_COLOR : KPI_FAVORABLE_COLOR
-  const belowColor = invertTrend ? KPI_FAVORABLE_COLOR : KPI_LIABILITY_COLOR
-
-  return (
-    <svg
-      viewBox={`0 0 ${KPI_SPARKLINE_WIDTH} ${KPI_SPARKLINE_HEIGHT}`}
-      preserveAspectRatio="none"
-      className="h-10 w-full overflow-visible"
-      role="img"
-      aria-label={`${title} trend for selected period`}
-    >
-      <defs>
-        <clipPath id={clipAboveId}>
-          <rect
-            x={-2}
-            y={-KPI_SPARKLINE_HEIGHT}
-            width={KPI_SPARKLINE_WIDTH + 4}
-            height={KPI_SPARKLINE_HEIGHT + geometry.baselineY}
-          />
-        </clipPath>
-        <clipPath id={clipBelowId}>
-          <rect
-            x={-2}
-            y={geometry.baselineY}
-            width={KPI_SPARKLINE_WIDTH + 4}
-            height={KPI_SPARKLINE_HEIGHT - geometry.baselineY + 2}
-          />
-        </clipPath>
-        <linearGradient
-          id={aboveFillId}
-          data-layer="above-fill"
-          gradientUnits="userSpaceOnUse"
-          x1="0"
-          y1={geometry.baselineY}
-          x2="0"
-          y2="0"
-        >
-          <stop offset="0%" stopColor={aboveColor} stopOpacity="0.025" />
-          <stop offset="100%" stopColor={aboveColor} stopOpacity="0.1" />
-        </linearGradient>
-        <linearGradient
-          id={belowFillId}
-          data-layer="below-fill"
-          gradientUnits="userSpaceOnUse"
-          x1="0"
-          y1={geometry.baselineY}
-          x2="0"
-          y2={KPI_SPARKLINE_HEIGHT}
-        >
-          <stop offset="0%" stopColor={belowColor} stopOpacity="0.04" />
-          <stop offset="100%" stopColor={belowColor} stopOpacity="0.14" />
-        </linearGradient>
-      </defs>
-      <g data-layer="above-area" clipPath={`url(#${clipAboveId})`}>
-        <path d={geometry.areaPath} fill={`url(#${aboveFillId})`} stroke="none" />
-      </g>
-      <g data-layer="below-area" clipPath={`url(#${clipBelowId})`}>
-        <path d={geometry.areaPath} fill={`url(#${belowFillId})`} stroke="none" />
-      </g>
-      <line
-        x1={0}
-        x2={KPI_SPARKLINE_WIDTH}
-        y1={geometry.baselineY}
-        y2={geometry.baselineY}
-        className="text-zinc-300"
-        stroke="currentColor"
-        strokeWidth="1"
-        strokeDasharray="3 3"
-        vectorEffect="non-scaling-stroke"
-        aria-hidden
-      />
-      <g data-layer="above-line" clipPath={`url(#${clipAboveId})`}>
-        <path
-          d={geometry.linePath}
-          fill="none"
-          stroke={aboveColor}
-          strokeOpacity="0.88"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      </g>
-      <g data-layer="below-line" clipPath={`url(#${clipBelowId})`}>
-        <path
-          d={geometry.linePath}
-          fill="none"
-          stroke={belowColor}
-          strokeOpacity="0.88"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
-      </g>
-    </svg>
-  )
-}
-
 function tickFillColor(filledIndex: number, filledCount: number): string {
   if (filledCount <= 0) return KPI_TICK_EMPTY_FILL
   const t = filledIndex / Math.max(filledCount - 1, 1)
@@ -481,16 +266,18 @@ function tickFillColor(filledIndex: number, filledCount: number): string {
   return '#77bba6'
 }
 
-/** Horizontal tick-strip (discrete progress); optional `flat` = uniform segment height (no needle bump). */
+/** Compact top-bar strip; dimensions intentionally remain independent from the Budget page card. */
 function KpiTickStrip({
   ratio,
   flat = false,
   paceMarkerRatio,
+  projectedMarkerRatio,
   deficitOverPace = false,
 }: {
   ratio: number
   flat?: boolean
   paceMarkerRatio?: number
+  projectedMarkerRatio?: number | null
   deficitOverPace?: boolean
 }) {
   const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
@@ -498,18 +285,28 @@ function KpiTickStrip({
     paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
       ? Math.min(1, Math.max(0, paceMarkerRatio))
       : null
+  const projected =
+    projectedMarkerRatio != null && Number.isFinite(projectedMarkerRatio)
+      ? Math.min(1, Math.max(0, projectedMarkerRatio))
+      : null
   const filled = Math.round(r * KPI_TICKS)
   const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
   const markerIdx =
     marker == null ? null : Math.min(KPI_TICKS - 1, Math.max(0, Math.round(marker * KPI_TICKS) - 1))
+  const projectedIdx =
+    projected == null
+      ? null
+      : Math.min(KPI_TICKS - 1, Math.max(0, Math.round(projected * KPI_TICKS) - 1))
   const svgHeight = flat ? KPI_TICK_HEIGHT : KPI_TICK_SVG_HEIGHT
   const paceMarkerLabel =
     marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
+  const projectedMarkerLabel =
+    projected == null ? '' : `, projected marker at ${(projected * 100).toFixed(0)} percent`
   return (
     <div
       className={cn('flex w-full', flat ? 'items-center py-0' : 'items-end py-1')}
       role="img"
-      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? paceMarkerLabel : `, marker on segment ${needleIdx + 1}${paceMarkerLabel}`}`}
+      aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? `${paceMarkerLabel}${projectedMarkerLabel}` : `, marker on segment ${needleIdx + 1}${paceMarkerLabel}${projectedMarkerLabel}`}`}
     >
       <svg
         width={KPI_TICK_SVG_WIDTH}
@@ -520,6 +317,7 @@ function KpiTickStrip({
         focusable="false"
       >
         {KPI_TICK_INDICES.map((tick) => {
+          const isProjectedMarker = projectedIdx === tick
           const isPaceMarker = markerIdx === tick
           const isDeficitOverPace =
             deficitOverPace && markerIdx != null && tick > markerIdx && tick < filled
@@ -534,13 +332,15 @@ function KpiTickStrip({
               rx={KPI_TICK_WIDTH / 2}
               ry={KPI_TICK_WIDTH / 2}
               fill={
-                isPaceMarker
-                  ? KPI_TICK_PACE_MARKER_FILL
-                  : isDeficitOverPace
-                    ? KPI_TICK_DEFICIT_FILL
-                    : tick < filled
-                      ? tickFillColor(tick, filled)
-                      : KPI_TICK_EMPTY_FILL
+                isProjectedMarker
+                  ? KPI_TICK_PROJECTED_MARKER_FILL
+                  : isPaceMarker
+                    ? KPI_TICK_PACE_MARKER_FILL
+                    : isDeficitOverPace
+                      ? KPI_TICK_DEFICIT_FILL
+                      : tick < filled
+                        ? tickFillColor(tick, filled)
+                        : KPI_TICK_EMPTY_FILL
               }
               shapeRendering="geometricPrecision"
             />
@@ -918,12 +718,19 @@ export function ExpenseKpiToolbarPanel({
           <button
             type="button"
             aria-label="Show monthly pace details"
-            className="group relative min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+            className="electron-no-drag group relative min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
           >
             <KpiTickStrip
               ratio={block.tickExpense}
               flat
               paceMarkerRatio={block.expenseBudgetLine?.paceMarker}
+              projectedMarkerRatio={
+                block.expenseBudgetLine?.pace.projected_month_end_amount != null &&
+                block.expenseBudgetLine.budget > 0
+                  ? block.expenseBudgetLine.pace.projected_month_end_amount /
+                    block.expenseBudgetLine.budget
+                  : null
+              }
               deficitOverPace={block.expenseBudgetLine?.pace.status === 'deficit'}
             />
             {block.expenseBudgetLine ? (
@@ -990,17 +797,12 @@ export function OverviewKpiRow({
         )}
       >
         {KPI_LOADING_CARD_KEYS.map((key) => (
-          <MetricCard
+          <OverviewKpiCard
             key={key}
-            layout="kpi"
-            padding="md"
             label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
-            labelClassName="vestry-type-small quant-overview-title"
-            contentClassName="!h-auto pt-3 pb-2"
-            className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}
           >
             <Skeleton className="h-12 w-full rounded-lg" />
-          </MetricCard>
+          </OverviewKpiCard>
         ))}
       </div>
     )
@@ -1009,6 +811,7 @@ export function OverviewKpiRow({
   const cards = [
     {
       title: 'Net wealth',
+      icon: WalletCardsIcon,
       amount: model.balance,
       mom: model.momBalance,
       compareSuffix: '',
@@ -1018,6 +821,7 @@ export function OverviewKpiRow({
     },
     {
       title: 'Cash',
+      icon: Cash01Icon,
       amount: model.cash,
       mom: model.momCash,
       compareSuffix: '',
@@ -1027,6 +831,7 @@ export function OverviewKpiRow({
     },
     {
       title: 'Income',
+      icon: MoneyReceive01Icon,
       amount: model.income,
       mom: model.momIncome,
       compareSuffix: '',
@@ -1036,6 +841,7 @@ export function OverviewKpiRow({
     },
     {
       title: 'Expenses',
+      icon: MoneySend01Icon,
       amount: model.expense,
       mom: model.momExpense,
       compareSuffix: '',
@@ -1067,41 +873,31 @@ export function OverviewKpiRow({
             aria-label={`Open ${c.title} trend`}
             className="group min-w-0 rounded-[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
           >
-            <MetricCard
-              layout="kpi"
-              padding="md"
-              label={<KpiTitle title={c.title} />}
-              labelClassName="vestry-type-small quant-overview-title"
-              contentClassName="!h-auto pt-3 pb-2"
-              className={cn(
-                'relative h-full transition-colors group-hover:bg-zinc-50/40',
-                OVERVIEW_OUTER_CARD_SHADOW_CLASS
-              )}
-            >
-              <div className="flex min-h-7 min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                <p className="vestry-type-money min-w-0 text-foreground">
-                  {c.amount === null ? (
-                    <span aria-label="Total unavailable">—</span>
-                  ) : (
-                    <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
-                  )}
-                </p>
-                <div className="flex min-h-4 shrink-0 items-center gap-x-1 text-[11px] font-normal tabular-nums">
-                  <KpiMomRow
-                    mom={c.mom}
-                    animatePct
-                    compareSuffix={
-                      'compareSuffix' in c && typeof c.compareSuffix === 'string'
-                        ? c.compareSuffix
-                        : undefined
-                    }
-                  />
-                </div>
-              </div>
-              <div className="mt-3 pb-2">
-                <KpiSparkline title={c.title} values={c.trend} invertTrend={c.invertTrend} />
-              </div>
-            </MetricCard>
+            <FlowTrendKpiCard
+              title={c.title}
+              titleIcon={c.icon}
+              value={
+                c.amount === null ? (
+                  <span aria-label="Total unavailable">—</span>
+                ) : (
+                  <KpiCurrencyParts amount={c.amount} currency={model.currency} fadeFractional />
+                )
+              }
+              change={
+                <KpiMomRow
+                  mom={c.mom}
+                  animatePct
+                  compareSuffix={
+                    'compareSuffix' in c && typeof c.compareSuffix === 'string'
+                      ? c.compareSuffix
+                      : undefined
+                  }
+                />
+              }
+              trend={c.trend}
+              invertTrend={c.invertTrend}
+              className="transition-colors group-hover:bg-zinc-50/40"
+            />
           </Link>
         )
       })}

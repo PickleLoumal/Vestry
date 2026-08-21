@@ -1,7 +1,8 @@
-"""Per-tool evidence configuration and extraction.
+"""Single source of truth for ToolDef evidence specifications.
 
-Single source of truth for ``TOOL_EVIDENCE_CONFIGS`` / ``_attach_evidence`` (re-exported
-by ``tools/__init__`` for ``ot._attach_evidence`` / ``ot.TOOL_EVIDENCE_CONFIGS`` access).
+Live handlers return normalized domain payloads. Runtime attaches evidence
+exactly once from these specs. ``_attach_evidence`` is the direct materializer
+used by extractor-level tests and offline verification, not a handler path.
 """
 
 from __future__ import annotations
@@ -29,7 +30,6 @@ from vestry.agents.quant.engine_evidence import (
     extract_bankruptcy_prob_evidence,
     extract_burn_stats_evidence,
     extract_debt_score_evidence,
-    extract_deep_scan_balance_evidence,
     extract_drawdown_evidence,
     extract_formula_evidence,
     extract_fx_rate_evidence,
@@ -75,7 +75,7 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         fail_on_unresolved_locator=True,
     ),
     "quant_deep_scan": ToolEvidenceConfig(
-        extractors=(extract_quant_evidence, extract_deep_scan_balance_evidence),
+        extractors=(extract_quant_evidence,),
         summary="Analyzing financials",
         fail_on_unresolved_locator=True,
     ),
@@ -115,11 +115,6 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         summary="Drawdown analysis",
         source_override="calc",
         fail_on_unresolved_locator=True,
-    ),
-    "quant_get_accounts": ToolEvidenceConfig(
-        extractors=(),
-        summary="Account schema",
-        requires_evidence=False,
     ),
     "quant_account_snapshot": ToolEvidenceConfig(
         extractors=(extract_account_snapshot_evidence,),
@@ -225,7 +220,6 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     "cashflow_project_runway": ToolEvidenceConfig(
         extractors=(extract_runway_projection_evidence,),
         summary="Runway projection",
-        source_override="calc",
     ),
     "cashflow_simulate_life_event": ToolEvidenceConfig(
         extractors=(extract_life_event_evidence,),
@@ -275,7 +269,6 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
     "scoring_burn_stats": ToolEvidenceConfig(
         extractors=(extract_burn_stats_evidence,),
         summary="Burn rate statistics",
-        source_override="quant",
     ),
     "travel_budget_builder": ToolEvidenceConfig(
         extractors=(extract_travel_evidence,),
@@ -324,7 +317,7 @@ def _attach_evidence(
     tool_name: str,
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Extract strict evidence drafts from a tool's structured result."""
+    """Materialize one payload directly from the canonical ToolDef spec."""
     config = TOOL_EVIDENCE_CONFIGS.get(tool_name)
     if config is None:
         enriched = dict(payload)

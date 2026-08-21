@@ -31,6 +31,7 @@ class _FakeSession:
         self.executed: list[tuple[str, dict[str, str] | None]] = []
         self.committed = False
         self.rolled_back = False
+        self.connection_options = None
 
     async def __aenter__(self) -> _FakeSession:
         return self
@@ -46,6 +47,10 @@ class _FakeSession:
 
     async def rollback(self) -> None:
         self.rolled_back = True
+
+    async def connection(self, *, execution_options=None):
+        self.connection_options = execution_options
+        return object()
 
 
 @pytest.mark.asyncio
@@ -137,3 +142,30 @@ def test_ledger_unit_of_work_rejects_a_different_nested_session() -> None:
         ledger_db.ledger_unit_of_work_scope(second),  # type: ignore[arg-type]
     ):
         pass
+
+
+@pytest.mark.asyncio
+async def test_ledger_read_snapshot_scope_is_readonly_repeatable_and_borrowed(
+    monkeypatch,
+) -> None:
+    session = _FakeSession()
+
+    async def _initialize() -> object:
+        return object()
+
+    monkeypatch.setattr(ledger_db, "initialize_ledger_engine", _initialize)
+    monkeypatch.setattr(ledger_db, "get_async_session_factory", lambda: lambda: session)
+    set_ledger_owner_user_id("auth-user-1")
+
+    async with (
+        ledger_db.ledger_read_snapshot_scope() as yielded,
+        ledger_db.session_scope() as borrowed,
+    ):
+        assert borrowed is yielded
+
+    assert session.connection_options == {
+        "isolation_level": "REPEATABLE READ",
+        "postgresql_readonly": True,
+    }
+    assert session.committed is False
+    assert session.rolled_back is True

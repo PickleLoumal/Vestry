@@ -1,187 +1,170 @@
 ---
 title: Goals with Vestry Intelligence
-description: Use verified ledger and Quant context to design a Goal and prepare one approval-gated change.
+description: Use the current Goal catalog and ledger state to design or change one Goal through an approval-gated proposal.
 ---
 
-Vestry Intelligence can translate a natural-language intention into a Savings Goal, a Quantified Goal, or a Savings Goal funds transfer.
+Vestry Intelligence can help create or revise a Goal, change its lifecycle, manage its funding binding, move Goal funds, or prepare a funded archive.
 
-It reads the ledger before recommending a representation. It does not turn a vague intention into an unreviewed financial write.
+It uses the same unified Goal contract as the Goals workspace. A Goal can be factor-only, funding-only, or combined; Savings and Quantified are no longer separate Goal models.
 
 ## State the outcome
 
-Describe what you want to achieve and any constraints that matter.
+Describe the result you want and the constraint that matters.
 
 Examples:
 
-> Help me build an emergency fund without using money needed for recurring commitments. Recommend whether I should bind an existing account or create a separate Goal account.
+> Build an emergency reserve Goal that tracks liquidity coverage and keeps the money in a separate HKD account.
 
-> Create a Goal to keep emergency runway above six months. Use my current ledger data to choose the Quant metric and show the target for approval.
+> Revise my Japan trip Goal so that 80,000 HKD is healthy, 30,000 HKD is critical, and the Goal is High priority.
 
-> Add 5,000 HKD to my Japan trip Goal from an account that can afford it, but ask me before choosing the source.
+> Add 5,000 HKD to my Japan trip Goal, but ask me before choosing the source account.
 
-You can specify:
+Useful inputs include:
 
-- intended outcome;
-- fixed target or open-ended saving;
-- target date;
-- preferred account;
-- acceptable contribution;
-- desired Quant threshold;
-- constraints that should become guardrails.
+- the financial outcome and why it matters;
+- priority or effective date;
+- a target amount and currency;
+- the condition that should be measured;
+- the horizon or measurement window;
+- a preferred funding account;
+- contribution or release amount;
+- liquidity, recurring-commitment, or settlement constraints.
 
-Do not provide account identifiers or repeat balances that Vestry can read from the ledger.
+Do not provide internal IDs or restate balances Vestry can read from the ledger.
 
-## Read Goals and accounts first
+## Vestry reads authoritative state first
 
-Before asking a question, Vestry reads:
+Before authoring a Goal definition, Vestry reads the current Goal portfolio and factor catalog.
 
-- existing Goals and their current state;
-- funding modes and bound accounts;
-- real asset accounts;
-- currencies and available balances;
-- current Savings Goal provenance when relevant.
+For an existing Goal action, it also reads the selected Goal's current:
 
-It can also read:
+- definition revision;
+- lifecycle;
+- factors and assessment;
+- funding plan and binding;
+- funding balance and source provenance when applicable.
 
-- cash flow when a contribution may compete with recurring needs;
-- account activity when a selected balance needs verification;
-- current liquidity and financial position;
-- Quant/deepscan when designing a metric-backed target.
+It reads accounts, cash flow, or FX data only when the requested recommendation or money movement depends on them. Current ledger facts take precedence over an older chat sentence.
 
-Vestry asks only for unresolved choices that materially change the Goal or money movement.
+## Design a factor-backed definition
 
-## Choose Savings or Quantified
+Vestry selects factor keys only from the registered catalog. A proposed factor includes:
 
-Vestry normally recommends a Savings Goal when the outcome is a pool of money for:
+- catalog metric and fixed direction;
+- supported observation window;
+- exactly one Primary presentation role across enabled factors;
+- Required or Informational health effect;
+- healthy and critical boundaries in the factor's real unit.
 
-- emergency reserves;
-- travel;
-- a purchase or deposit;
-- education;
-- an open-ended savings purpose.
+The first question is not “which metric name sounds right?” but “which ledger condition represents the outcome?” Vestry should avoid adding loosely related factors merely because they are available.
 
-It recommends a Quantified Goal when the outcome is a measurable financial condition such as:
+Current factor scope is ledger-wide. An account, category, or tag mentioned in the request does not silently create a custom filtered factor calculation.
 
-- runway;
-- savings rate;
-- expenses or net cash flow;
-- liquid assets;
-- net worth;
-- liabilities or debt structure.
+## Design a funding plan
 
-If either model could reasonably represent the request, Vestry asks you to choose and places the ledger-grounded recommendation first.
+A funding plan declares:
 
-## Choose the Savings Goal account mode
+- currency;
+- optional target amount.
 
-Vestry recommends an existing account only when the ledger shows a real asset account that appears genuinely dedicated to the Goal.
+It does not bind an account and does not move money. Account binding is a separate action after the plan exists.
 
-The proposal makes clear that:
+Vestry can recommend:
 
-- the entire live balance becomes Goal progress;
-- normal activity in the account continues to change progress;
-- the account cannot already belong to another active Savings Goal.
+- **Existing account** when one real asset account is genuinely dedicated to the Goal; or
+- **Virtual account** when clean separation and source provenance are preferable.
 
-Vestry recommends a Goal account when:
-
-- no dedicated account exists;
-- clean separation is preferable;
-- source provenance matters;
-- the new Goal should include a real initial contribution.
-
-The proposal distinguishes a zero-balance Goal account from an initial transfer. It never presents transferred money as remaining available in the source account.
+The whole balance of an existing binding counts toward funding progress. A virtual binding starts at zero; contributions are real transfers from real source accounts.
 
 ## Protect liquidity
 
-When recommending a contribution or source account, Vestry can compare:
+For a contribution, Vestry can compare:
 
 - exact source-account availability;
 - recurring cash needs;
 - recent cash flow;
 - current liquidity;
-- the effect of leaving the source at a low or zero balance.
+- the effect of leaving the source at a low balance.
 
-Aggregate liquid assets are not treated as though they were one source account's spendable balance.
+Aggregate liquid assets are not treated as though they were one account's spendable balance.
 
-If a balance may have changed during a long conversation, Vestry rechecks the selected account before preparing the proposal.
+If a balance or Goal binding may have changed during the conversation, Vestry reads it again before freezing the proposal.
 
-## Handle currency and settlement
+## Keep state changes separate
 
-For cross-currency funding, Vestry keeps separate:
+Goal changes belong to distinct state machines:
 
-- debited amount;
-- credited amount;
-- executed rate;
-- fee amount and currency;
-- dated system reference quote.
+| Intent | Proposal result |
+| --- | --- |
+| Create or revise title, purpose, priority, factors, effective date, or funding target | Complete Goal definition revision |
+| Pause, resume, or archive an unbound Goal | Lifecycle transition |
+| Bind, rebind, or unbind the funding account | Funding-binding change |
+| Contribute or release real money | Goal funds transfer |
+| Archive a bound Goal | Atomic funded archive |
 
-If you supplied a bank actual, the proposal preserves it. Otherwise, the proposal backend freezes a business-date reference settlement for review.
+Vestry prepares exactly one terminal Goal proposal at a time. If the request requires several state machines, approve the first change and then continue from the resulting current state.
 
-An indicative web or market rate can help compare options, but it is not used as though it were the bank's actual settlement.
+For example, adding a funding plan, binding an account, and transferring money are not one hidden mutation. The definition proposal comes first, the binding follows after approval, and the contribution follows only after an active binding exists.
 
-## Build a Quantified Goal
+## Review a definition proposal
 
-For a Quantified Goal, Vestry prepares:
+A creation or revision proposal contains a complete definition rather than a partial field patch. Review:
 
-- one primary metric;
-- an explicit operator;
-- a target value and unit;
-- a concise label;
-- only the guardrails needed to preserve the decision;
-- target date and priority when relevant.
+- title and purpose;
+- priority and effective date;
+- factor metrics and windows;
+- Primary and Supporting roles;
+- Required and Informational effects;
+- healthy and critical boundaries;
+- funding-plan currency and target;
+- the current assessment preview when factors are present;
+- assumptions and source scope.
 
-Vestry should not add metrics merely because they are available. The primary metric defines success; guardrails protect against important side effects.
+New Goal proposals create an Active Goal. Lifecycle is not a separate input to creation.
 
-The current Goal evaluator reads canonical ledger-level Quant/deepscan results. Do not assume an account, category, or tag label automatically creates an independently filtered Quant calculation.
+Editing the proposal replaces the earlier proposal-item revision. Review the current revision before approval.
 
-## Review one proposal
+## Review funding and archive proposals
 
-Vestry completes the builder with exactly one proposal:
+For a funding binding, confirm the Goal, mode, selected account, plan currency, and current binding state.
 
-- create or update one Goal; or
-- contribute to or release funds from one existing Savings Goal.
+For a contribution or release, confirm:
 
-A virtual initial contribution can be included inside the new Savings Goal proposal so Goal creation and the first real transfer remain one reviewable change.
+- source and destination accounts;
+- amount in the debited currency;
+- destination settlement amount;
+- executed rate and reference quote when currencies differ;
+- any fee in the debited currency;
+- current definition and binding revision.
 
-The proposal can be edited before approval. Review:
+For a funded archive, review every return leg and replacement account. The archive proposal freezes the required definition, lifecycle, binding, balance, provenance, quote, and settlement state so approval can return funds and archive the Goal atomically.
 
-- Goal model;
-- title;
-- account mode;
-- target and currency;
-- metric, operator, unit, and guardrails;
-- target date and priority;
-- source or destination account;
-- sent and received amounts;
-- rate and fee;
-- reasoning and assumptions.
+## Approval remains explicit
 
-The Goal or transfer remains pending until you approve the ProposalCard. A normal chat reply does not approve it.
+The Goal remains unchanged until you approve the ProposalCard. Typing “yes,” “approve,” or “go ahead” in chat does not approve it.
 
-## Understand Automation behavior
+Tool permission and proposal approval are also different:
 
-An Automation can prepare a Goal proposal only when its confirmed instruction already resolves every material choice.
+- tool permission authorizes a capability to run;
+- proposal approval authorizes the exact Goal change shown on the card.
 
-If Goal model, account mode, target policy, source or destination, transfer amount, or settlement facts remain unresolved, an unattended run stops with a needs-review result. It does not ask an interactive question or guess.
+After approval, open the Goal workspace to confirm the definition, lifecycle, funding binding, and current analytics. When money moved, also inspect the resulting transfer and affected account balances.
 
-A confirmed Automation capability grant:
+## Automation behavior
 
-- permits the run to prepare the intended proposal without another tool-permission prompt;
-- does not approve the proposal;
-- does not post a transfer automatically;
-- does not authorize a different Goal action.
+An Automation can prepare a Goal proposal only when its confirmed instruction resolves every material choice needed for that one state machine.
 
-The resulting ProposalCard still requires review and approval.
+If the definition, account, amount, settlement, or archive return remains ambiguous, the run stops for review instead of inventing a choice. An Automation capability grant can allow proposal preparation without another tool-permission prompt, but it never approves the ProposalCard or posts Goal funds automatically.
 
 ## Current boundaries
 
-Vestry Intelligence does not archive Savings Goals. Archive can return real funds and is handled from the Goal's dedicated archive workflow.
+Vestry Intelligence does not:
 
-It also does not:
-
-- auto-complete a Goal when the target is reached;
-- use generic transaction proposals for a virtual Goal account;
-- bind one account to several active Savings Goals;
-- invent missing account or settlement choices;
-- create both a Goal change and a separate funds-transfer proposal in one builder completion.
-
-After approval, open **Goals** to verify the definition and progress. When money moved, also verify the affected account balances and transfer.
+- invent an unsupported factor, direction, window, or unit;
+- treat missing factor data as Healthy;
+- patch one field without carrying forward a complete definition revision;
+- bind an account through a funding-plan proposal;
+- move money before a funding binding exists;
+- treat Goal funding as a conceptual allocation that remains in the source account;
+- use an ordinary lifecycle transition to archive a funded Goal;
+- approve its own proposal.

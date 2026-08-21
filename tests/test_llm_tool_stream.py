@@ -127,7 +127,9 @@ class _FakeHttpResponse:
     ) -> None:
         self.status_code = status_code
         self._json_body = json_body
-        self.text = text_body or (json.dumps(json_body) if json_body is not None else "")
+        self.text = text_body or (
+            json.dumps(json_body) if json_body is not None else ""
+        )
         self.request = SimpleNamespace(url="https://api.x.ai/v1/responses")
 
     def json(self) -> object:
@@ -148,7 +150,7 @@ class _FakeStreamResponse(_FakeHttpResponse):
     def __init__(self, *, status_code: int = 200, text_body: str = "") -> None:
         super().__init__(status_code=status_code, text_body=text_body)
 
-    async def __aenter__(self) -> "_FakeStreamResponse":
+    async def __aenter__(self) -> _FakeStreamResponse:
         return self
 
     async def __aexit__(self, exc_type, exc, tb) -> None:
@@ -171,7 +173,13 @@ class _FakeHttpClient:
         self.stream_calls: list[dict[str, object]] = []
         self.is_closed = False
 
-    async def post(self, url: str, *, content: str, **kwargs: object) -> _FakeHttpResponse:
+    async def post(
+        self,
+        url: str,
+        *,
+        content: str,
+        **kwargs: object,
+    ) -> _FakeHttpResponse:
         self.post_calls.append(
             {
                 "url": url,
@@ -181,7 +189,14 @@ class _FakeHttpClient:
         )
         return self.post_response
 
-    def stream(self, method: str, url: str, *, content: str, **kwargs: object) -> _FakeStreamResponse:
+    def stream(
+        self,
+        method: str,
+        url: str,
+        *,
+        content: str,
+        **kwargs: object,
+    ) -> _FakeStreamResponse:
         self.stream_calls.append(
             {
                 "method": method,
@@ -207,12 +222,17 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
         ResponseAssistantMessageStart,
         ResponseCompleted,
         ResponseToolCall,
+        ResponseWebSearchActivity,
     )
 
     events = [
         _event(
             "response.output_item.added",
-            item=_tool_call_item(item_id="fc_1", call_id="call_1", name="quant_deep_scan"),
+            item=_tool_call_item(
+                item_id="fc_1",
+                call_id="call_1",
+                name="quant_deep_scan",
+            ),
             output_index=0,
             sequence_number=1,
         ),
@@ -288,7 +308,9 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
 
     monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
     monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
-    fake_http = _FakeHttpClient(stream_response=_FakeStreamResponse(text_body=_sse_payload(*events)))
+    fake_http = _FakeHttpClient(
+        stream_response=_FakeStreamResponse(text_body=_sse_payload(*events))
+    )
 
     client = responses_module.XAIResponsesClient()
     monkeypatch.setattr(client, "_get_http", lambda: fake_http)
@@ -306,37 +328,51 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     ]
 
     assert [type(item).__name__ for item in stream_items] == [
+        "ResponseWebSearchActivity",
+        "ResponseWebSearchActivity",
         "ResponseAssistantMessageStart",
         "ResponseAssistantMessageDelta",
         "ResponseToolCall",
         "ResponseAssistantMessageDone",
         "ResponseCompleted",
     ]
-    assert stream_items[0] == ResponseAssistantMessageStart(
+    search_started = stream_items[0]
+    search_completed = stream_items[1]
+    assert isinstance(search_started, ResponseWebSearchActivity)
+    assert isinstance(search_completed, ResponseWebSearchActivity)
+    assert search_started.item_id == search_completed.item_id == "ws_1"
+    assert search_started.status == "started"
+    assert search_completed.status == "completed"
+    assert [source.url for source in search_completed.sources] == [
+        "https://example.com/a",
+        "https://example.com/b",
+    ]
+
+    assert stream_items[2] == ResponseAssistantMessageStart(
         item_id="msg_1",
         phase="commentary",
         output_index=1,
     )
-    assert stream_items[1] == ResponseAssistantMessageDelta(
+    assert stream_items[3] == ResponseAssistantMessageDelta(
         item_id="msg_1",
         phase="commentary",
         text="Runway is healthy.",
         output_index=1,
     )
-    assert stream_items[2] == ResponseToolCall(
+    assert stream_items[4] == ResponseToolCall(
         call_id="call_1",
         tool_name="quant_deep_scan",
         arguments='{"window":"12m"}',
         item_id="fc_1",
         output_index=0,
     )
-    assert stream_items[3] == ResponseAssistantMessageDone(
+    assert stream_items[5] == ResponseAssistantMessageDone(
         item_id="msg_1",
         phase="commentary",
         text="Runway is healthy and fully funded.",
         output_index=1,
     )
-    completed = stream_items[4]
+    completed = stream_items[6]
     assert isinstance(completed, ResponseCompleted)
     assert completed.response_id == "resp_123"
     assert completed.usage == {
@@ -347,10 +383,6 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     }
     assert completed.usage_reported is True
     assert completed.cost_usd_ticks == 1_585_000
-    assert [source.url for source in completed.sources] == [
-        "https://example.com/a",
-        "https://example.com/b",
-    ]
     assert completed.continuation_state == {
         "schema_version": 1,
         "provider": "xai_responses",
@@ -375,7 +407,9 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
     ]
     assert fake_http.stream_calls[0]["body"]["stream"] is True
     assert fake_http.stream_calls[0]["body"]["store"] is False
-    assert fake_http.stream_calls[0]["body"]["include"] == ["reasoning.encrypted_content"]
+    assert fake_http.stream_calls[0]["body"]["include"] == [
+        "reasoning.encrypted_content"
+    ]
     assert "previous_response_id" not in fake_http.stream_calls[0]["body"]
 
 
@@ -592,6 +626,72 @@ async def test_xai_responses_tool_turn_preserves_optional_native_phase(
 
 
 @pytest.mark.asyncio
+async def test_xai_sdk_forwards_none_tool_policy_with_declared_tools(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
+
+    fake_chat = MagicMock()
+    fake_client = MagicMock()
+    fake_client.chat.create.return_value = fake_chat
+
+    with patch.dict(
+        "sys.modules",
+        {
+            "xai_sdk.chat": MagicMock(
+                tool=lambda name, description, parameters: (
+                    "tool",
+                    name,
+                    description,
+                    parameters,
+                ),
+                user=lambda text: ("user", text),
+            ),
+            "xai_sdk.tools": MagicMock(
+                web_search=lambda: "sdk_web_search",
+                x_search=lambda: "sdk_x_search",
+                code_execution=lambda: "sdk_code_execution",
+            ),
+        },
+    ):
+        monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
+        client = XAISDKResponsesClient(sdk_client=fake_client)
+        stream = await client.create(
+            model="grok-4.3-latest",
+            input=[{"role": "user", "content": "Answer without tools."}],
+            tools=[
+                {
+                    "type": "function",
+                    "name": "read_data",
+                    "description": "Read data.",
+                    "parameters": {"type": "object", "properties": {}},
+                }
+            ],
+            tool_choice="none",
+            parallel_tool_calls=False,
+            stream=True,
+        )
+
+    assert stream is not None
+    fake_client.chat.create.assert_called_once_with(
+        model="grok-4.3-latest",
+        tools=[
+            (
+                "tool",
+                "read_data",
+                "Read data.",
+                {"type": "object", "properties": {}},
+            )
+        ],
+        tool_choice="none",
+        parallel_tool_calls=False,
+        store_messages=False,
+        use_encrypted_content=True,
+    )
+    fake_chat.append.assert_called_once_with(("user", "Answer without tools."))
+
+
+@pytest.mark.asyncio
 async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -601,8 +701,10 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
         ResponseAssistantMessageStart,
         ResponseCompleted,
         ResponseReasoningUpdate,
-        ResponseSource,
         ResponseToolCall,
+        ResponseWebSearchAction,
+        ResponseWebSearchActivity,
+        ResponseWebSearchSource,
     )
     from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
 
@@ -714,6 +816,11 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
 
     assert events == [
         ResponseReasoningUpdate(reasoning_tokens=0),
+        ResponseWebSearchActivity(
+            item_id="xai_sdk_web_search_sdk_resp_1",
+            status="started",
+            action=ResponseWebSearchAction(kind="search"),
+        ),
         ResponseAssistantMessageStart(
             item_id="xai_sdk_message_sdk_resp_1_0",
             phase=None,
@@ -744,6 +851,20 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
             text="SDK text done authoritatively.",
             output_index=0,
         ),
+        ResponseWebSearchActivity(
+            item_id="xai_sdk_web_search_sdk_resp_1",
+            status="completed",
+            action=ResponseWebSearchAction(kind="search"),
+            sources=(
+                ResponseWebSearchSource(
+                    url="https://example.com/chunk-source",
+                ),
+                ResponseWebSearchSource(
+                    url="https://example.com/source",
+                    title="Source Title",
+                ),
+            ),
+        ),
         ResponseCompleted(
             response_id="sdk_resp_1",
             usage={
@@ -752,18 +873,6 @@ async def test_xai_sdk_responses_client_stream_normalizes_sdk_chunks(
                 "output_tokens": 17,
                 "reasoning_tokens": 5,
             },
-            sources=[
-                ResponseSource(
-                    url="https://example.com/chunk-source",
-                    title=None,
-                    source_type="web",
-                ),
-                ResponseSource(
-                    url="https://example.com/source",
-                    title="Source Title",
-                    source_type="web",
-                )
-            ],
             usage_reported=True,
         ),
     ]
@@ -846,6 +955,7 @@ async def test_xai_sdk_proto_roundtrip_keeps_only_encrypted_reasoning() -> None:
         ],
         previous_response_id="response-before-restart",
         continuation_state=checkpoint,
+        tool_choice="none",
         stream=True,
     )
 
@@ -854,6 +964,7 @@ async def test_xai_sdk_proto_roundtrip_keeps_only_encrypted_reasoning() -> None:
         messages=restored_messages,
         store_messages=False,
         use_encrypted_content=True,
+        tool_choice="none",
     )
     restored_tool_result = resumed_chat.append.call_args.args[0]
     assert isinstance(restored_tool_result, chat_pb2.Message)
@@ -889,7 +1000,7 @@ async def test_xai_sdk_fails_closed_when_privacy_options_are_unsupported() -> No
 
 
 @pytest.mark.asyncio
-async def test_xai_responses_client_restores_stateless_continuation_without_remote_store(
+async def test_xai_restores_stateless_continuation_without_remote_store(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module
@@ -952,11 +1063,15 @@ async def test_xai_responses_client_restores_stateless_continuation_without_remo
 
 
 @pytest.mark.asyncio
-async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sdk_options(
+async def test_xai_sdk_skips_server_tools_and_maps_options(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.infrastructure.clients.responses_types import ResponseCompleted
-    from vestry.infrastructure.clients.responses_types import ResponseToolCall
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseCompleted,
+        ResponseToolCall,
+        ResponseWebSearchAction,
+        ResponseWebSearchActivity,
+    )
     from vestry.infrastructure.clients.xai_sdk_responses import XAISDKResponsesClient
 
     final_response = SimpleNamespace(
@@ -1045,12 +1160,22 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
         ]
 
     assert events == [
+        ResponseWebSearchActivity(
+            item_id="xai_sdk_web_search_sdk_resp_2",
+            status="started",
+            action=ResponseWebSearchAction(kind="search", queries=("rates",)),
+        ),
         ResponseToolCall(
             call_id="client_call",
             tool_name="quant_deep_scan",
             arguments='{"window":"12m"}',
             item_id="xai_sdk_tool_sdk_resp_2_0",
             output_index=0,
+        ),
+        ResponseWebSearchActivity(
+            item_id="xai_sdk_web_search_sdk_resp_2",
+            status="completed",
+            action=ResponseWebSearchAction(kind="search", queries=("rates",)),
         ),
         ResponseCompleted(
             response_id="sdk_resp_2",
@@ -1060,7 +1185,6 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
                 "output_tokens": 2,
                 "reasoning_tokens": 3,
             },
-            sources=[],
             usage_reported=True,
             cost_usd_ticks=1_585_000,
         ),
@@ -1085,10 +1209,14 @@ async def test_xai_sdk_responses_client_skips_server_side_tool_calls_and_maps_sd
 
 
 @pytest.mark.asyncio
-async def test_chat_stream_with_tools_yields_text_and_completed_tool_calls_from_responses_api(
+async def test_chat_stream_with_tools_maps_responses_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.infrastructure.clients.responses_types import ResponseCompleted, ResponseTextDelta, ResponseToolCall
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseCompleted,
+        ResponseToolCall,
+    )
 
     create_calls: list[dict[str, object]] = []
 
@@ -1100,17 +1228,30 @@ async def test_chat_stream_with_tools_yields_text_and_completed_tool_calls_from_
             create_calls.append(kwargs)
 
             async def _generator() -> AsyncGenerator[object, None]:
-                yield ResponseTextDelta(text="Runway is ")
+                yield ResponseAssistantMessageDelta(
+                    item_id="message-1",
+                    phase=None,
+                    text="Runway is ",
+                    output_index=0,
+                )
                 yield ResponseToolCall(
                     call_id="call_1",
                     tool_name="cite_fact",
                     arguments='{"fact_id":"fact_0001"}',
                 )
-                yield ResponseTextDelta(text="stable.")
+                yield ResponseAssistantMessageDelta(
+                    item_id="message-1",
+                    phase=None,
+                    text="stable.",
+                    output_index=0,
+                )
                 yield ResponseCompleted(
                     response_id="resp_2",
-                    usage={"input_tokens": 3, "output_tokens": 4, "reasoning_tokens": 1},
-                    sources=[],
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 1,
+                    },
                 )
 
             return _generator()
@@ -1151,13 +1292,15 @@ async def test_chat_stream_with_tools_yields_text_and_completed_tool_calls_from_
         "ToolCallDelta",
         "TextDelta",
     ]
-    assert [getattr(item, "text", None) for item in stream_items if hasattr(item, "text")] == [
+    assert [
+        item.text for item in stream_items if hasattr(item, "text")
+    ] == [
         "Runway is ",
         "stable.",
     ]
-    assert getattr(stream_items[1], "id") == "call_1"
-    assert getattr(stream_items[1], "name") == "cite_fact"
-    assert getattr(stream_items[1], "arguments") == '{"fact_id":"fact_0001"}'
+    assert stream_items[1].id == "call_1"
+    assert stream_items[1].name == "cite_fact"
+    assert stream_items[1].arguments == '{"fact_id":"fact_0001"}'
 
     assert create_calls[0]["model"] == "xai-test-model"
     assert create_calls[0]["input"] == [
@@ -1165,6 +1308,144 @@ async def test_chat_stream_with_tools_yields_text_and_completed_tool_calls_from_
     ]
     assert create_calls[0]["stream"] is True
     assert create_calls[0]["tools"][0]["name"] == "cite_fact"
+
+
+@pytest.mark.asyncio
+async def test_deepseek_chat_stream_yields_canonical_assistant_deltas(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseCompleted,
+    )
+
+    create_calls: list[dict[str, object]] = []
+
+    class _FakeDeepSeekResponsesClient:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            return None
+
+        async def create(self, **kwargs: object) -> AsyncGenerator[object, None]:
+            create_calls.append(kwargs)
+
+            async def _generator() -> AsyncGenerator[object, None]:
+                yield ResponseAssistantMessageDelta(
+                    item_id="deepseek-message-1",
+                    phase=None,
+                    text="现金跑道",
+                    output_index=0,
+                )
+                yield ResponseAssistantMessageDelta(
+                    item_id="deepseek-message-1",
+                    phase=None,
+                    text="正在缩短。",
+                    output_index=0,
+                )
+                yield ResponseCompleted(
+                    response_id="deepseek-response-1",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 1,
+                    },
+                )
+
+            return _generator()
+
+    monkeypatch.setattr(settings, "deepseek_api_key", "deepseek-test-key")
+    monkeypatch.setattr(settings, "deepseek_model", "deepseek-v4-flash")
+    monkeypatch.setattr(
+        llm_module,
+        "DeepSeekResponsesClient",
+        _FakeDeepSeekResponsesClient,
+    )
+
+    client = llm_module.AsyncLLMClient(provider="deepseek")
+    chunks = [
+        chunk
+        async for chunk in client.chat_stream(
+            messages=[{"role": "user", "content": "分析现金跑道"}],
+        )
+    ]
+
+    assert chunks == ["现金跑道", "正在缩短。"]
+    assert create_calls[0]["stream"] is True
+    assert create_calls[0]["model"] == "deepseek-v4-flash"
+
+
+@pytest.mark.asyncio
+async def test_deepseek_chat_stream_with_tools_keeps_canonical_text_and_tool_calls(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.infrastructure.clients.responses_types import (
+        ResponseAssistantMessageDelta,
+        ResponseCompleted,
+        ResponseToolCall,
+    )
+
+    class _FakeDeepSeekResponsesClient:
+        def __init__(self, *_args: object, **_kwargs: object) -> None:
+            return None
+
+        async def create(self, **_kwargs: object) -> AsyncGenerator[object, None]:
+            async def _generator() -> AsyncGenerator[object, None]:
+                yield ResponseAssistantMessageDelta(
+                    item_id="deepseek-message-2",
+                    phase=None,
+                    text="我先核对数据。",
+                    output_index=0,
+                )
+                yield ResponseToolCall(
+                    call_id="deepseek-call-1",
+                    tool_name="quant_get_balance",
+                    arguments="{}",
+                    item_id="deepseek-tool-1",
+                    output_index=1,
+                )
+                yield ResponseCompleted(
+                    response_id="deepseek-response-2",
+                    usage={
+                        "input_tokens": 3,
+                        "output_tokens": 4,
+                        "reasoning_tokens": 1,
+                    },
+                )
+
+            return _generator()
+
+    monkeypatch.setattr(settings, "deepseek_api_key", "deepseek-test-key")
+    monkeypatch.setattr(
+        llm_module,
+        "DeepSeekResponsesClient",
+        _FakeDeepSeekResponsesClient,
+    )
+
+    client = llm_module.AsyncLLMClient(provider="deepseek")
+    events = [
+        event
+        async for event in client.chat_stream_with_tools(
+            messages=[{"role": "user", "content": "分析现金跑道"}],
+            tools=[
+                {
+                    "type": "function",
+                    "function": {
+                        "name": "quant_get_balance",
+                        "description": "Read the current balance.",
+                        "parameters": {"type": "object", "properties": {}},
+                    },
+                }
+            ],
+        )
+    ]
+
+    assert events == [
+        llm_module.TextDelta(text="我先核对数据。"),
+        llm_module.ToolCallDelta(
+            id="deepseek-call-1",
+            name="quant_get_balance",
+            arguments="{}",
+        ),
+    ]
 
 
 @pytest.mark.asyncio
@@ -1216,7 +1497,11 @@ async def test_xai_responses_client_omits_unsupported_metadata_argument(
 
     monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
     monkeypatch.setattr(settings, "grok_api_key", "grok-test-key")
-    fake_http = _FakeHttpClient(post_response=_FakeHttpResponse(json_body={"id": "resp_meta", "output": [], "usage": {}}))
+    fake_http = _FakeHttpClient(
+        post_response=_FakeHttpResponse(
+            json_body={"id": "resp_meta", "output": [], "usage": {}}
+        )
+    )
 
     client = responses_module.XAIResponsesClient()
     monkeypatch.setattr(client, "_get_http", lambda: fake_http)
@@ -1266,8 +1551,11 @@ async def test_model_tool_loop_omits_instructions_on_followup_turns() -> None:
                     )
                     yield ResponseCompleted(
                         response_id="resp_1",
-                        usage={"input_tokens": 10, "output_tokens": 5, "reasoning_tokens": 0},
-                        sources=[],
+                        usage={
+                            "input_tokens": 10,
+                            "output_tokens": 5,
+                            "reasoning_tokens": 0,
+                        },
                     )
 
                 return _first_stream()
@@ -1276,18 +1564,51 @@ async def test_model_tool_loop_omits_instructions_on_followup_turns() -> None:
                 yield ResponseTextDelta(text="Done.")
                 yield ResponseCompleted(
                     response_id="resp_2",
-                    usage={"input_tokens": 15, "output_tokens": 8, "reasoning_tokens": 0},
-                    sources=[],
+                    usage={
+                        "input_tokens": 15,
+                        "output_tokens": 8,
+                        "reasoning_tokens": 0,
+                    },
                 )
 
             return _second_stream()
 
-    async def _test_tool_handler(_args: dict) -> object:
+    from vestry.orchestrator.tool_contract import (
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+    )
+    from vestry.orchestrator.tool_pool import (
+        ToolRegistry,
+        compile_tool_execution_snapshot,
+    )
+
+    async def _test_tool_handler(
+        _args: dict[str, object],
+        *,
+        call_id: str,
+    ) -> object:
+        assert call_id == "call_1"
         return {"summary": "ok"}
+
+    tool_registry = compile_tool_execution_snapshot(
+        ToolRegistry(
+            (
+                ToolDef(
+                    name="test_tool",
+                    input_schema={"type": "object", "properties": {}},
+                    handler=_test_tool_handler,
+                    description_builder="Run test_tool.",
+                    catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
+                    display=ToolDisplaySpec(capability_kind="read"),
+                ),
+            )
+        )
+    )
 
     loop = ModelToolLoop(
         client=_FakeClient(),
-        custom_tool_handlers={"test_tool": _test_tool_handler},
+        tool_registry=tool_registry,
     )
 
     events = []
@@ -1312,7 +1633,7 @@ async def test_model_tool_loop_omits_instructions_on_followup_turns() -> None:
 
 
 @pytest.mark.asyncio
-async def test_xai_responses_client_keeps_reasoning_usage_on_completed_without_live_reasoning_events(
+async def test_xai_keeps_reasoning_usage_without_live_reasoning_events(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.infrastructure.clients.xai_responses as responses_module

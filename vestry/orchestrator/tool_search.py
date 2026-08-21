@@ -3,12 +3,13 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import replace
 from typing import Any
 
 from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
 from vestry.orchestrator.tool_pool import ToolRegistry
+from vestry.runtime.json_types import thaw_json_value
 
 SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
     {
@@ -32,7 +33,6 @@ SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
         "dream_profile_snapshot_read",
         "dream_profile_commit",
         "quant_deep_scan",
-        "quant_get_accounts",
         "quant_get_budget_diagnostics",
         "quant_simulate_spending",
         "quant_analyze_drawdown",
@@ -168,18 +168,31 @@ class CapabilitySearchIndex:
         return score
 
 
-def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
-    index = CapabilitySearchIndex(registry)
-    discovery_catalog_revision = registry.discovery_catalog_revision
+class CapabilitySearchHandler:
+    """One bind-once search adapter over the final canonical ToolRegistry."""
 
-    async def _tool_search(arguments: dict[str, Any]) -> dict[str, Any]:
+    def __init__(self, registry: ToolRegistry | None = None) -> None:
+        self._index: CapabilitySearchIndex | None = None
+        self._discovery_catalog_revision: str | None = None
+        if registry is not None:
+            self.bind_registry(registry)
+
+    def bind_registry(self, registry: ToolRegistry) -> None:
+        if self._index is not None:
+            raise RuntimeError("capability search handler is already bound")
+        self._index = CapabilitySearchIndex(registry)
+        self._discovery_catalog_revision = registry.discovery_catalog_revision
+
+    async def __call__(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        if self._index is None or self._discovery_catalog_revision is None:
+            raise RuntimeError("capability search handler is not bound")
         normalized = normalize_tool_search_arguments(arguments)
         query = normalized["query"]
         namespace = normalized["namespace"]
         exact = normalized["exact"]
         limit = normalized["limit"]
         offset = normalized["offset"]
-        matches, confidence = index.search(
+        matches, confidence = self._index.search(
             query=query,
             namespace=namespace,
             exact=exact,
@@ -194,7 +207,7 @@ def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
             {
                 "tool_ref": tool_def.tool_ref,
                 "schema_digest": tool_def.schema_digest,
-                "catalog_revision": discovery_catalog_revision,
+                "catalog_revision": self._discovery_catalog_revision,
                 "source": "bm25"
                 if confidence not in {"exact", "browse"}
                 else confidence,
@@ -212,13 +225,16 @@ def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
             "namespace": namespace,
             "results": results,
             "discovery_grants": grants,
-            "catalog_revision": discovery_catalog_revision,
+            "catalog_revision": self._discovery_catalog_revision,
             "confidence": confidence,
             "status": status,
             "next_offset": offset + len(results) if len(results) == limit else None,
         }
 
-    return _tool_search
+
+
+def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
+    return CapabilitySearchHandler(registry)
 
 
 def normalize_tool_search_arguments(arguments: dict[str, Any]) -> dict[str, Any]:
@@ -249,7 +265,9 @@ def tool_search_result_payload(
         "name": tool_def.name,
         "namespace": tool_def.catalog.namespace,
         "description": tool_def.render_description(),
-        "input_schema": tool_def.input_schema or {"type": "object", "properties": {}},
+        "input_schema": thaw_json_value(
+            tool_def.input_schema or {"type": "object", "properties": {}}
+        ),
         "schema_digest": tool_def.schema_digest,
         "readiness": tool_def.catalog.readiness,
         "permission_class": tool_def.catalog.permission_class,
@@ -277,9 +295,9 @@ def _weighted_terms(tool_def: ToolDef) -> Counter[str]:
     return weighted
 
 
-def _schema_property_names(schema: dict[str, Any] | None) -> list[str]:
-    properties = schema.get("properties") if isinstance(schema, dict) else None
-    return list(properties) if isinstance(properties, dict) else []
+def _schema_property_names(schema: Mapping[str, Any] | None) -> list[str]:
+    properties = schema.get("properties") if isinstance(schema, Mapping) else None
+    return list(properties) if isinstance(properties, Mapping) else []
 
 
 def _tokens(value: str) -> list[str]:

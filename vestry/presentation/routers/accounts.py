@@ -11,6 +11,9 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 
+from vestry.application.services.credit_card_payment import (
+    CreditCardPaymentSnapshotConflictError,
+)
 from vestry.application.services.ledger_reads import LedgerReadService
 from vestry.application.services.reconciliation import (
     ReconciliationError,
@@ -31,6 +34,7 @@ from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountCreateResponse,
     AccountDeleteResponse,
+    AccountListResponse,
     AccountPreviewResponse,
     AccountResponse,
     AccountUpdateRequest,
@@ -76,6 +80,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         include_net_worth=account_data.get("include_net_worth", True),
         is_system=bool(account_data.get("is_system", False)),
         system_purpose=account_data.get("system_purpose"),
+        managed_by_goal_id=account_data.get("managed_by_goal_id"),
         notes=account_data.get("notes"),
         card_network=account_data.get("card_network") or "generic",
         card_last4=account_data.get("card_last4"),
@@ -288,6 +293,8 @@ async def pay_credit_card_statement(
             idempotency_key=request.idempotency_key,
         )
         return CreditCardStatementPaymentResponse.model_validate(result)
+    except (CreditCardPaymentSnapshotConflictError, ReconciliationError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except Exception as exc:
@@ -343,7 +350,7 @@ async def update_credit_card_statement_manual_close(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/{account_id}")
+@router.get("/{account_id}", response_model=AccountResponse)
 async def get_account(
     repo: AccountRepositoryDep,
     account_id: str = Path(..., description="Ledger account ID"),
@@ -441,12 +448,12 @@ async def update_account(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.get("/")
+@router.get("/", response_model=AccountListResponse)
 async def list_accounts(
     repo: AccountRepositoryDep,
     account_type: str | None = None,
     archived: bool = False,
-) -> dict[str, Any]:
+) -> AccountListResponse:
     """
     List all accounts, optionally filtered by type.
 
@@ -465,10 +472,10 @@ async def list_accounts(
             for acct_type in ["asset", "liability"]:
                 accounts.extend(await repo.list_accounts(acct_type, archived=archived))
 
-        return {
-            "data": accounts,
-            "count": len(accounts),
-        }
+        return AccountListResponse(
+            data=[_account_response_from_dict(account) for account in accounts],
+            count=len(accounts),
+        )
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

@@ -103,7 +103,7 @@ def _freeze_fixture_business_date(monkeypatch: pytest.MonkeyPatch) -> None:
         return FIXTURE_BUSINESS_DATE
 
     monkeypatch.setattr(
-        "vestry.orchestrator.tools.handlers.quant.ledger_business_date",
+        "vestry.orchestrator.tools.handlers.financial.ledger_business_date",
         resolver,
     )
 
@@ -112,7 +112,8 @@ class _BalanceRepository:
     def __init__(self) -> None:
         self.balance_reads = 0
 
-    async def get_net_worth(self) -> dict[str, Any]:
+    async def get_net_worth(self, *, as_of: date | None = None) -> dict[str, Any]:
+        assert as_of == FIXTURE_BUSINESS_DATE
         self.balance_reads += 1
         return {
             "total_assets": Decimal("20000.00"),
@@ -153,12 +154,13 @@ class _ScriptedResponsesClient:
                 ResponseToolCall(
                     call_id=CALL_ID,
                     tool_name="quant_get_balance",
-                    arguments='{"include_breakdown":false}',
+                    arguments=(
+                        '{"as_of":"2026-07-28","include_breakdown":false}'
+                    ),
                 ),
                 ResponseCompleted(
                     response_id="stage5-tool-response",
                     usage={"input_tokens": 10, "output_tokens": 4},
-                    sources=[],
                 ),
             ],
             [
@@ -166,7 +168,6 @@ class _ScriptedResponsesClient:
                 ResponseCompleted(
                     response_id="stage5-final-response",
                     usage={"input_tokens": 5, "output_tokens": 32},
-                    sources=[],
                 ),
             ],
         ]
@@ -446,7 +447,10 @@ async def test_registered_tool_reaches_canonical_visible_answer(
     assert snapshot.call_id == CALL_ID
     assert snapshot.tool_name == "quant_get_balance"
     assert snapshot.ledger_id == LEDGER_ID
-    assert snapshot.canonical_arguments == {"include_breakdown": False}
+    assert snapshot.canonical_arguments == {
+        "as_of": FIXTURE_AS_OF,
+        "include_breakdown": False,
+    }
 
 
 def _database_dsn(dsn: str, database: str) -> str:

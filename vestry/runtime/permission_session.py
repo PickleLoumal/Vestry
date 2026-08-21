@@ -157,6 +157,8 @@ class PermissionSession:
             "wire_tool_name": pending.wire_tool_name,
             "effective_tool_name": pending.effective_tool_name,
             "tool_ref": pending.tool_ref,
+            "tool_snapshot_id": pending.tool_snapshot_id,
+            "tool_pool_request": thaw_json_object(pending.tool_pool_request),
             "arguments": thaw_json_object(pending.arguments),
             "previous_response_id": pending.previous_response_id,
             "provider": pending.provider,
@@ -238,6 +240,8 @@ class PermissionSession:
         wire_tool_name = payload.get("wire_tool_name")
         effective_tool_name = payload.get("effective_tool_name")
         tool_ref = payload.get("tool_ref")
+        tool_snapshot_id = payload.get("tool_snapshot_id")
+        tool_pool_request = payload.get("tool_pool_request")
         arguments = payload.get("arguments")
         previous_response_id = payload.get("previous_response_id")
         provider = payload.get("provider")
@@ -261,6 +265,9 @@ class PermissionSession:
             and effective_tool_name.strip()
             and isinstance(tool_ref, str)
             and tool_ref.strip()
+            and isinstance(tool_snapshot_id, str)
+            and tool_snapshot_id.startswith("sha256:")
+            and isinstance(tool_pool_request, Mapping)
             and isinstance(arguments, Mapping)
             and isinstance(previous_response_id, str)
             and previous_response_id.strip()
@@ -289,6 +296,8 @@ class PermissionSession:
             wire_tool_name=wire_tool_name,
             effective_tool_name=effective_tool_name,
             tool_ref=tool_ref,
+            tool_snapshot_id=tool_snapshot_id,
+            tool_pool_request=thaw_json_object(tool_pool_request),
             arguments=thaw_json_object(arguments),
             previous_response_id=previous_response_id,
             provider=provider,

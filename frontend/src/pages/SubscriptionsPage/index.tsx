@@ -17,7 +17,7 @@ import {
 } from '@/components/subscriptions'
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
-import { MetricCard } from '@/components/ui/MetricCard'
+import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
 import { Separator } from '@/components/ui/separator'
@@ -357,16 +357,15 @@ export function SubscriptionsPage() {
             <>
               {/* KPI band */}
               {pageLoading ? (
-                <section className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <section className={OVERVIEW_KPI_GRID_CLASS_NAME}>
                   {[0, 1, 2, 3].map((index) => (
-                    <MetricCard
+                    <OverviewKpiCard
                       key={index}
-                      layout="kpi"
                       label={<Skeleton className="h-3 w-20 rounded-full bg-zinc-200/70" />}
                     >
                       <Skeleton className="h-7 w-28 rounded-md bg-zinc-100" />
                       <Skeleton className="h-2.5 w-32 rounded-full bg-zinc-100" />
-                    </MetricCard>
+                    </OverviewKpiCard>
                   ))}
                 </section>
               ) : (

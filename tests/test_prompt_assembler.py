@@ -102,6 +102,19 @@ class TestPromptRegistry:
         assert "label it as an assumption" in prompt
         assert "If the question asks for an action plan" not in prompt
 
+    def test_strategist_prompt_requires_natural_human_writing(self) -> None:
+        prompt = get_prompt("strategist/unified-system-v1")
+
+        assert "### Natural writing and voice" in prompt
+        assert "Match the user's language, register, and level of formality" in prompt
+        assert "preserve the original meaning, facts, coverage" in prompt
+        assert "Write the content instead of announcing it" in prompt
+        assert "Prefer concrete facts, named actors, and specific sources" in prompt
+        assert "Do not force ideas into groups of three" in prompt
+        assert "Financial, technical, legal, and reference answers" in prompt
+        assert "Do not use em dashes or en dashes" in prompt
+        assert "silently edit for directness, specificity, natural rhythm" in prompt
+
     def test_strategist_prompt_groups_tool_rules_by_domain(self) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
 
@@ -112,7 +125,7 @@ class TestPromptRegistry:
         assert "### Bookkeeping: intake and clarification (rules 14\u201315)" in prompt
         assert "### Installments (rule 17)" in prompt
         assert "### Subscriptions (rule 18)" in prompt
-        assert "### Savings Goals (rules 19\u201320)" in prompt
+        assert "### Goals: factors and funding (rules 19\u201320)" in prompt
         assert "installment-plans" in prompt
         assert "subscription-editor" in prompt
         assert "goal-builder" in prompt

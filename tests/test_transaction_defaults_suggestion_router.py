@@ -41,33 +41,36 @@ def _transactions_app() -> FastAPI:
 
 
 def _suggestion_payload() -> dict[str, object]:
+    top_account = {
+        "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
+        "name": "HSBC One",
+        "count": 3,
+        "score": 0.92,
+    }
+    top_category = {
+        "id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
+        "name": "Dining",
+        "path": "Food / Dining",
+        "count": 2,
+        "score": 0.84,
+    }
     return {
         "summary": "Ledger habit: 3/3 similar rows used account HSBC One.",
         "confidence": "high",
         "top_account_confidence": "high",
         "top_category_confidence": "medium",
         "match_count": 3,
-        "match_basis": "text_similarity",
-        "top_account": {
-            "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-            "name": "HSBC One",
-            "count": 3,
-            "score": 0.92,
-        },
-        "top_category": {
-            "id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
-            "name": "Dining",
-            "path": "Food / Dining",
-            "count": 2,
-            "score": 0.84,
-        },
-        "top_accounts": [],
-        "top_categories": [],
+        "match_basis": "llm_rerank",
+        "top_account": top_account,
+        "top_category": top_category,
+        "top_accounts": [top_account],
+        "top_categories": [top_category],
         "suggested_tags": ["Daily Expenses"],
         "suggested_title": "Lunch",
         "title_confidence": "medium",
         "recent_matches": [
             {
+                "transaction_id": "transaction-1",
                 "description": "Lunch",
                 "amount": "128.00",
                 "currency": "HKD",
@@ -80,14 +83,23 @@ def _suggestion_payload() -> dict[str, object]:
                 "matched_terms": ["lunch"],
             }
         ],
+        "matched_transaction_ids": [
+            "transaction-1",
+            "transaction-2",
+            "transaction-3",
+        ],
         "description_signal": "Lunch",
-        "match_strategy": "text_similarity",
+        "match_strategy": "llm_rerank",
         "overall_score": 0.92,
         "top_account_score": 0.92,
         "top_category_score": 0.84,
         "matched_terms": ["lunch"],
-        "candidate_source": "recent_rows",
+        "candidate_source": "model_canonical",
         "tag_confidence": "high",
+        "ledger_id": "ledger-1",
+        "as_of": "2026-08-13",
+        "scope_fingerprint": "a" * 64,
+        "source_revision": "b" * 64,
     }
 
 
@@ -125,6 +137,15 @@ def test_suggest_defaults_returns_validated_bookkeeping_defaults(
     assert body["top_account"]["id"] == "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     assert body["top_category"]["path"] == "Food / Dining"
     assert body["recent_matches"][0]["amount"] == "128.00"
+    assert body["recent_matches"][0]["transaction_id"] == "transaction-1"
+    assert body["matched_transaction_ids"] == [
+        "transaction-1",
+        "transaction-2",
+        "transaction-3",
+    ]
+    assert body["match_strategy"] == "llm_rerank"
+    assert body["candidate_source"] == "model_canonical"
+    assert body["ledger_id"] == "ledger-1"
 
 
 def test_suggest_defaults_allows_omitting_amount(monkeypatch) -> None:
@@ -148,6 +169,7 @@ def test_suggest_defaults_allows_omitting_amount(monkeypatch) -> None:
                 "suggested_title": None,
                 "title_confidence": "none",
                 "recent_matches": [],
+                "matched_transaction_ids": [],
                 "description_signal": "Transfer",
                 "match_strategy": "none",
                 "overall_score": None,
@@ -156,6 +178,10 @@ def test_suggest_defaults_allows_omitting_amount(monkeypatch) -> None:
                 "matched_terms": [],
                 "candidate_source": "none",
                 "tag_confidence": "none",
+                "ledger_id": "ledger-1",
+                "as_of": "2026-08-13",
+                "scope_fingerprint": "a" * 64,
+                "source_revision": "b" * 64,
             }
 
     monkeypatch.setattr(

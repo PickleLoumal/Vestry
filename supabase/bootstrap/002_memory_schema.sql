@@ -17,6 +17,284 @@ as $$
     select nullif(current_setting('app.current_user_id', true), '')
 $$;
 
+-- Owner-only immutable audit storage for one-time canonical chat hard cuts.
+-- Runtime readers never consult this archive; migrations seal each batch
+-- before replacing unauthoritative active rows with strict failed lifecycles.
+create table if not exists chat_hardcut_archive (
+    archive_id bigserial primary key,
+    migration_name text not null,
+    relation_name text not null,
+    user_id text,
+    session_id text,
+    affected_run_ids text[] not null check (cardinality(affected_run_ids) > 0),
+    row_identity jsonb not null check (jsonb_typeof(row_identity) = 'object'),
+    row_data jsonb not null check (jsonb_typeof(row_data) = 'object'),
+    reason_code text not null,
+    row_checksum text not null
+        check (row_checksum ~ '^sha256:[0-9a-f]{64}$'),
+    archived_at timestamptz not null default now(),
+    unique (migration_name, relation_name, row_identity)
+);
+
+create table if not exists chat_hardcut_archive_migrations (
+    migration_name text primary key,
+    reason_code text not null,
+    run_count bigint not null check (run_count >= 0),
+    row_count bigint not null check (row_count >= 0),
+    relation_manifest jsonb not null
+        check (jsonb_typeof(relation_manifest) = 'object'),
+    manifest_checksum text not null
+        check (manifest_checksum ~ '^sha256:[0-9a-f]{64}$'),
+    prior_destructive_cutover boolean not null default false,
+    ghost_run_count bigint not null default 0 check (ghost_run_count >= 0),
+    applied_at timestamptz not null default now()
+);
+
+create or replace function enforce_chat_hardcut_archive_append_only()
+returns trigger
+language plpgsql
+as $archive_append_only$
+begin
+    raise exception 'chat hard-cut archive is append-only';
+end;
+$archive_append_only$;
+
+create or replace function chat_hardcut_checksum(
+    relation_name text,
+    row_identity jsonb,
+    row_data jsonb
+)
+returns text
+language sql
+immutable
+strict
+as $checksum$
+    select 'sha256:' || encode(
+        public.digest(
+            convert_to(
+                jsonb_build_array(relation_name, row_identity, row_data)::text,
+                'UTF8'
+            ),
+            'sha256'
+        ),
+        'hex'
+    )
+$checksum$;
+
+create or replace function chat_hardcut_row_identity(
+    relation_name text,
+    row_data jsonb
+)
+returns jsonb
+language plpgsql
+immutable
+strict
+as $row_identity$
+declare
+    identity jsonb;
+begin
+    identity := case relation_name
+        when 'chat_run_events' then
+            jsonb_build_object('global_seq', row_data->'global_seq')
+        when 'chat_protocol_records' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'thread_id', row_data->'thread_id',
+                'sequence', row_data->'sequence'
+            )
+        when 'chat_turns' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'session_id', row_data->'session_id',
+                'turn_id', row_data->'turn_id'
+            )
+        when 'chat_turn_inputs' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'session_id', row_data->'session_id',
+                'turn_id', row_data->'turn_id',
+                'ordinal', row_data->'ordinal'
+            )
+        when 'chat_session_turn_state' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'session_id', row_data->'session_id'
+            )
+        when 'chat_protocol_thread_state' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'thread_id', row_data->'thread_id'
+            )
+        when 'chat_session_read_state' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'session_id', row_data->'session_id'
+            )
+        when 'rag_conversations' then
+            jsonb_build_object('id', row_data->'id')
+        when 'rag_interaction_feedback' then
+            jsonb_build_object(
+                'interaction_id', row_data->'interaction_id'
+            )
+        when 'rag_memory_short' then
+            jsonb_build_object('id', row_data->'id')
+        when 'rag_memory_long' then
+            jsonb_build_object('id', row_data->'id')
+        when 'rag_memory_entity' then
+            jsonb_build_object('id', row_data->'id')
+        when 'rag_attribution_evaluations' then
+            jsonb_build_object('result_id', row_data->'result_id')
+        when 'rag_tool_result_snapshots' then
+            jsonb_build_object('snapshot_id', row_data->'snapshot_id')
+        when 'rag_posthoc_verifications' then
+            jsonb_build_object(
+                'verification_id', row_data->'verification_id'
+            )
+        when 'rag_tool_continuations' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'session_id', row_data->'session_id',
+                'call_id', row_data->'call_id'
+            )
+        when 'rag_intent_checkpoints' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'session_id', row_data->'session_id',
+                'run_id', row_data->'run_id'
+            )
+        when 'rag_intent_tool_executions' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'session_id', row_data->'session_id',
+                'run_id', row_data->'run_id',
+                'call_id', row_data->'call_id'
+            )
+        when 'rag_intent_tool_execution_attempts' then
+            jsonb_build_object('event_id', row_data->'event_id')
+        when 'automation_run_attempts' then
+            jsonb_build_object('id', row_data->'id')
+        when 'automation_runs' then
+            jsonb_build_object('id', row_data->'id')
+        when 'rag_run_accounting_barriers' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'run_id', row_data->'run_id'
+            )
+        when 'rag_run_accounting_jobs' then
+            jsonb_build_object(
+                'user_id', row_data->'user_id',
+                'run_id', row_data->'run_id',
+                'job_id', row_data->'job_id'
+            )
+        when 'rag_run_accounting_events' then
+            jsonb_build_object('event_seq', row_data->'event_seq')
+        else null
+    end;
+
+    if identity is null or exists (
+        select 1
+        from jsonb_each(identity) as field
+        where field.value = 'null'::jsonb
+    ) then
+        raise exception
+            'chat hard-cut archive relation % has no complete physical identity',
+            relation_name;
+    end if;
+    return identity;
+end;
+$row_identity$;
+
+create or replace function prepare_chat_hardcut_archive_row()
+returns trigger
+language plpgsql
+as $archive_prepare$
+begin
+    if exists (
+        select 1
+        from chat_hardcut_archive_migrations as sealed
+        where sealed.migration_name = new.migration_name
+    ) then
+        raise exception 'chat hard-cut archive batch % is sealed',
+            new.migration_name;
+    end if;
+    new.row_identity := chat_hardcut_row_identity(
+        new.relation_name,
+        new.row_data
+    );
+    new.row_checksum := chat_hardcut_checksum(
+        new.relation_name,
+        new.row_identity,
+        new.row_data
+    );
+    return new;
+end;
+$archive_prepare$;
+
+create or replace function prepare_chat_hardcut_archive_manifest()
+returns trigger
+language plpgsql
+as $manifest_prepare$
+begin
+    new.manifest_checksum := chat_hardcut_checksum(
+        'chat_hardcut_archive_migrations',
+        jsonb_build_object('migration_name', new.migration_name),
+        jsonb_build_object(
+            'reason_code', new.reason_code,
+            'run_count', new.run_count,
+            'row_count', new.row_count,
+            'relation_manifest', new.relation_manifest,
+            'prior_destructive_cutover', new.prior_destructive_cutover,
+            'ghost_run_count', new.ghost_run_count
+        )
+    );
+    return new;
+end;
+$manifest_prepare$;
+
+drop trigger if exists trg_chat_hardcut_archive_prepare
+on chat_hardcut_archive;
+create trigger trg_chat_hardcut_archive_prepare
+before insert on chat_hardcut_archive
+for each row execute function prepare_chat_hardcut_archive_row();
+
+drop trigger if exists trg_chat_hardcut_archive_manifest_prepare
+on chat_hardcut_archive_migrations;
+create trigger trg_chat_hardcut_archive_manifest_prepare
+before insert on chat_hardcut_archive_migrations
+for each row execute function prepare_chat_hardcut_archive_manifest();
+
+drop trigger if exists trg_chat_hardcut_archive_append_only
+on chat_hardcut_archive;
+create trigger trg_chat_hardcut_archive_append_only
+before update or delete on chat_hardcut_archive
+for each row execute function enforce_chat_hardcut_archive_append_only();
+
+drop trigger if exists trg_chat_hardcut_archive_migrations_append_only
+on chat_hardcut_archive_migrations;
+create trigger trg_chat_hardcut_archive_migrations_append_only
+before update or delete on chat_hardcut_archive_migrations
+for each row execute function enforce_chat_hardcut_archive_append_only();
+
+alter table chat_hardcut_archive enable row level security;
+alter table chat_hardcut_archive_migrations enable row level security;
+revoke all on chat_hardcut_archive from public;
+revoke all on chat_hardcut_archive_migrations from public;
+revoke all on function chat_hardcut_checksum(text, jsonb, jsonb) from public;
+revoke all on function chat_hardcut_row_identity(text, jsonb) from public;
+revoke all on function prepare_chat_hardcut_archive_row() from public;
+revoke all on function prepare_chat_hardcut_archive_manifest() from public;
+
+do $archive_runtime_revoke$
+begin
+    if exists (select 1 from pg_roles where rolname = 'vestry_memory') then
+        revoke all on chat_hardcut_archive from vestry_memory;
+        revoke all on chat_hardcut_archive_migrations from vestry_memory;
+        revoke all on sequence chat_hardcut_archive_archive_id_seq
+        from vestry_memory;
+    end if;
+end;
+$archive_runtime_revoke$;
+
 create table if not exists rag_documents (
     id text primary key,
     collection text not null,
@@ -109,7 +387,18 @@ create table if not exists rag_tool_continuations (
     lease_expires_at timestamptz,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
-    primary key (user_id, session_id, call_id)
+    primary key (user_id, session_id, call_id),
+    constraint rag_tool_continuations_loop_state_v10_live check (
+        status not in ('pending', 'resolved', 'claimed')
+        or (
+            jsonb_typeof(snapshot->'loop_state') = 'object'
+            and snapshot #> '{loop_state,schema_version}' = '10'::jsonb
+            and jsonb_typeof(
+                snapshot #> '{loop_state,force_final_synthesis}'
+            ) = 'boolean'
+            and not (snapshot->'loop_state' ? 'emitted_source_urls')
+        ) is true
+    )
 );
 
 create index if not exists idx_tool_continuations_pending
@@ -137,7 +426,29 @@ create table if not exists rag_intent_checkpoints (
     cancel_requested_at timestamptz,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
-    primary key (user_id, session_id, run_id)
+    primary key (user_id, session_id, run_id),
+    constraint rag_intent_checkpoints_loop_state_v10_live check (
+        status not in ('active', 'claimed')
+        or (
+            (
+                frontier_index = 0
+                and checkpoint->'phase' = '"admitted"'::jsonb
+                and checkpoint->'frontier_index' = '0'::jsonb
+                and (
+                    not (checkpoint ? 'loop_state')
+                    or jsonb_typeof(checkpoint->'loop_state') = 'null'
+                )
+            ) is true
+            or (
+                jsonb_typeof(checkpoint->'loop_state') = 'object'
+                and checkpoint #> '{loop_state,schema_version}' = '10'::jsonb
+                and jsonb_typeof(
+                    checkpoint #> '{loop_state,force_final_synthesis}'
+                ) = 'boolean'
+                and not (checkpoint->'loop_state' ? 'emitted_source_urls')
+            ) is true
+        )
+    )
 );
 
 create index if not exists idx_intent_checkpoints_recoverable
@@ -255,6 +566,12 @@ create index if not exists idx_session_meta_owner_pinned
     where is_pinned = true and archived_at is null;
 
 create table if not exists rag_user_skill_preferences (
+    actor text primary key,
+    payload jsonb not null default '{}'::jsonb,
+    updated_at timestamptz default now()
+);
+
+create table if not exists rag_user_model_preferences (
     actor text primary key,
     payload jsonb not null default '{}'::jsonb,
     updated_at timestamptz default now()
@@ -393,6 +710,43 @@ on rag_dream_profile_revisions (user_id, id);
 create unique index if not exists idx_dream_profile_revisions_owner_no
 on rag_dream_profile_revisions (user_id, revision_no);
 
+create table if not exists rag_dream_consolidation_snapshots (
+    user_id text not null,
+    snapshot_id text not null,
+    base_revision_id uuid,
+    payload jsonb not null,
+    created_at timestamptz not null default now(),
+    expires_at timestamptz not null default (now() + interval '30 days'),
+    primary key (user_id, snapshot_id),
+    check (snapshot_id ~ '^[a-f0-9]{64}$'),
+    check (jsonb_typeof(payload) = 'object'),
+    constraint dream_consolidation_snapshots_base_revision_fkey
+        foreign key (user_id, base_revision_id)
+        references rag_dream_profile_revisions (user_id, id)
+);
+
+alter table rag_dream_consolidation_snapshots
+add column if not exists expires_at timestamptz
+    not null default (now() + interval '30 days');
+
+create index if not exists idx_dream_snapshots_owner_expires
+on rag_dream_consolidation_snapshots (user_id, expires_at);
+
+create or replace function prevent_dream_snapshot_update()
+returns trigger
+language plpgsql
+as $$
+begin
+    raise exception 'Dream consolidation snapshots are immutable';
+end
+$$;
+
+drop trigger if exists trg_dream_snapshot_immutable
+on rag_dream_consolidation_snapshots;
+create trigger trg_dream_snapshot_immutable
+before update on rag_dream_consolidation_snapshots
+for each row execute function prevent_dream_snapshot_update();
+
 create table if not exists rag_dream_profile_evaluations (
     id uuid primary key default gen_random_uuid(),
     user_id text not null,
@@ -445,6 +799,18 @@ where change_set_hash is not null;
 
 do $$
 begin
+    if not exists (
+        select 1 from pg_constraint
+        where conname = 'dream_profile_evaluations_snapshot_fkey'
+          and conrelid = 'rag_dream_profile_evaluations'::regclass
+    ) then
+        alter table rag_dream_profile_evaluations
+            add constraint dream_profile_evaluations_snapshot_fkey
+            foreign key (user_id, snapshot_id)
+            references rag_dream_consolidation_snapshots (user_id, snapshot_id)
+            not valid;
+    end if;
+
     if not exists (
         select 1 from pg_constraint
         where conname = 'dream_profile_blocks_current_revision_fkey'
@@ -520,7 +886,97 @@ create table if not exists chat_run_events (
     item_kind text not null default 'emitted_event',
     event jsonb not null default '{}'::jsonb,
     created_at timestamptz not null default now(),
-    user_id text
+    user_id text,
+    constraint chat_run_events_assistant_phase_required check (
+        case
+            when item_kind = 'emitted_event'
+             and event->>'event' in (
+                 'assistant_message_started',
+                 'assistant_message_delta',
+                 'assistant_message'
+             )
+                then coalesce(
+                    jsonb_typeof(event->'phase') = 'string'
+                    and event->>'phase' in ('commentary', 'final_answer'),
+                    false
+                )
+            else true
+        end
+    ),
+    constraint chat_run_events_final_response_identity_required check (
+        case
+            when item_kind = 'emitted_event'
+             and event->>'event' in ('answer_document', 'run_completed')
+                then coalesce(
+                    jsonb_typeof(event->'final_response_identity') = 'object'
+                    and event->'final_response_identity' ? 'response_id'
+                    and case
+                        when jsonb_typeof(
+                            event->'final_response_identity'->'response_id'
+                        ) = 'null' then true
+                        when jsonb_typeof(
+                            event->'final_response_identity'->'response_id'
+                        ) = 'string' then nullif(
+                            event->'final_response_identity'->>'response_id',
+                            ''
+                        ) is not null
+                        else false
+                    end
+                    and jsonb_typeof(
+                        event->'final_response_identity'->'item_id'
+                    ) = 'string'
+                    and nullif(
+                        event->'final_response_identity'->>'item_id',
+                        ''
+                    ) is not null
+                    and case
+                        when jsonb_typeof(
+                            event->'final_response_identity'->'output_index'
+                        ) = 'number' then
+                            (
+                                event->'final_response_identity'
+                                    ->>'output_index'
+                            )::numeric >= 0
+                            and trunc(
+                                (
+                                    event->'final_response_identity'
+                                        ->>'output_index'
+                                )::numeric
+                            ) = (
+                                event->'final_response_identity'
+                                    ->>'output_index'
+                            )::numeric
+                        else false
+                    end
+                    and case
+                        when jsonb_typeof(
+                            event->'final_response_identity'->'provider_turn'
+                        ) = 'number' then
+                            (
+                                event->'final_response_identity'
+                                    ->>'provider_turn'
+                            )::numeric >= 0
+                            and trunc(
+                                (
+                                    event->'final_response_identity'
+                                        ->>'provider_turn'
+                                )::numeric
+                            ) = (
+                                event->'final_response_identity'
+                                    ->>'provider_turn'
+                            )::numeric
+                        else false
+                    end
+                    and jsonb_typeof(
+                        event->'final_response_identity'->'phase'
+                    ) = 'string'
+                    and event->'final_response_identity'->>'phase'
+                        = 'final_answer',
+                    false
+                )
+            else true
+        end
+    )
 );
 
 create table if not exists chat_turns (
@@ -612,7 +1068,79 @@ create table if not exists chat_protocol_records (
     foreign key (user_id, thread_id, turn_id)
         references chat_turns (user_id, session_id, turn_id)
         on delete cascade,
-    check ((record_kind = 'context_marker') = context_only)
+    check ((record_kind = 'context_marker') = context_only),
+    constraint chat_protocol_records_assistant_phase_required check (
+        case
+            when record_kind in ('item_started', 'item_completed')
+             and payload->'item'->>'type' = 'agentMessage'
+                then coalesce(
+                    jsonb_typeof(payload->'item'->'phase') = 'string'
+                    and payload->'item'->>'phase' in (
+                        'commentary',
+                        'final_answer'
+                    ),
+                    false
+                )
+            else true
+        end
+    ),
+    constraint chat_protocol_records_answer_document_identity_required check (
+        case
+            when record_kind = 'sidecar'
+             and payload->>'method' = 'vestry/answer/document'
+                then coalesce(
+                    jsonb_typeof(
+                        payload->'params'->'final_response_identity'
+                    ) = 'object'
+                    and payload->'params'->'final_response_identity'
+                        ? 'response_id'
+                    and case
+                        when jsonb_typeof(
+                            payload->'params'->'final_response_identity'
+                                ->'response_id'
+                        ) = 'null' then true
+                        when jsonb_typeof(
+                            payload->'params'->'final_response_identity'
+                                ->'response_id'
+                        ) = 'string' then nullif(
+                            payload->'params'->'final_response_identity'
+                                ->>'response_id',
+                            ''
+                        ) is not null
+                        else false
+                    end
+                    and jsonb_typeof(
+                        payload->'params'->'final_response_identity'
+                            ->'item_id'
+                    ) = 'string'
+                    and nullif(
+                        payload->'params'->'final_response_identity'
+                            ->>'item_id',
+                        ''
+                    ) is not null
+                    and jsonb_typeof(
+                        payload->'params'->'final_response_identity'
+                            ->'output_index'
+                    ) = 'number'
+                    and payload->'params'->'final_response_identity'
+                            ->>'output_index' ~ '^[0-9]+$'
+                    and jsonb_typeof(
+                        payload->'params'->'final_response_identity'
+                            ->'provider_turn'
+                    ) = 'number'
+                    and payload->'params'->'final_response_identity'
+                            ->>'provider_turn' ~ '^[0-9]+$'
+                    and jsonb_typeof(
+                        payload->'params'->'final_response_identity'
+                            ->'phase'
+                    ) = 'string'
+                    and payload->'params'->'final_response_identity'
+                            ->>'phase' = 'final_answer',
+                    false
+                )
+            else true
+        end
+    )
 );
 
 create table if not exists chat_protocol_thread_state (
@@ -1112,6 +1640,7 @@ begin
         'automation_event_deliveries',
         'rag_dream_profile_blocks',
         'rag_dream_profile_revisions',
+        'rag_dream_consolidation_snapshots',
         'rag_dream_profile_evaluations',
         'rag_dream_profile_read_cursors',
         'rag_interaction_feedback',
@@ -1259,6 +1788,27 @@ create policy rag_dream_profile_revisions_owner_all on rag_dream_profile_revisio
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
 
+drop policy if exists rag_dream_consolidation_snapshots_owner_select
+on rag_dream_consolidation_snapshots;
+create policy rag_dream_consolidation_snapshots_owner_select
+on rag_dream_consolidation_snapshots for select
+using (user_id = current_memory_user_id());
+
+drop policy if exists rag_dream_consolidation_snapshots_owner_insert
+on rag_dream_consolidation_snapshots;
+create policy rag_dream_consolidation_snapshots_owner_insert
+on rag_dream_consolidation_snapshots for insert
+with check (user_id = current_memory_user_id());
+
+drop policy if exists rag_dream_consolidation_snapshots_owner_delete
+on rag_dream_consolidation_snapshots;
+create policy rag_dream_consolidation_snapshots_owner_delete
+on rag_dream_consolidation_snapshots for delete
+using (user_id = current_memory_user_id());
+
+revoke update on rag_dream_consolidation_snapshots from vestry_memory;
+grant select, insert, delete on rag_dream_consolidation_snapshots to vestry_memory;
+
 create policy rag_dream_profile_evaluations_owner_all on rag_dream_profile_evaluations
 for all using (user_id = current_memory_user_id())
 with check (user_id = current_memory_user_id());
@@ -1347,6 +1897,13 @@ drop policy if exists rag_user_skill_preferences_owner_all on rag_user_skill_pre
 create policy rag_user_skill_preferences_owner_all on rag_user_skill_preferences
 for all using (actor = current_memory_user_id())
 with check (actor = current_memory_user_id());
+
+alter table rag_user_model_preferences enable row level security;
+drop policy if exists rag_user_model_preferences_owner_all on rag_user_model_preferences;
+create policy rag_user_model_preferences_owner_all on rag_user_model_preferences
+for all using (actor = current_memory_user_id())
+with check (actor = current_memory_user_id());
+grant select, insert, update, delete on rag_user_model_preferences to vestry_memory;
 
 alter table rag_memory_short enable row level security;
 drop policy if exists rag_memory_short_owner_all on rag_memory_short;

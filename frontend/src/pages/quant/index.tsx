@@ -8,7 +8,7 @@ import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { type CSSProperties, useMemo, useState } from 'react'
 import { OverviewAutomationPreview, OverviewExpertTeam } from './OverviewAutomationPreview'
 import { OverviewKpiRow } from './OverviewKpiRow'
-import { OverviewQuickActions } from './OverviewQuickActions'
+import { OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel } from './OverviewWealthSpendPanel'
 
@@ -78,11 +78,14 @@ export function QuantPage() {
               <div className="flex min-w-0 flex-col gap-4">
                 <OverviewExpertTeam />
 
-                <OverviewSidebar className="min-w-0" baseCurrency={reportingCurrency} />
+                <OverviewRecentActivity
+                  startDate={startDate}
+                  endDate={endDate}
+                  timezone={timezone}
+                />
               </div>
 
               <aside className="flex min-w-0 flex-col gap-4">
-                <OverviewQuickActions />
                 <OverviewSpendingPanel
                   period={overviewPeriod}
                   startDate={startDate}
@@ -90,6 +93,7 @@ export function QuantPage() {
                   isLoading={overviewPeriodPending}
                   baseCurrency={reportingCurrency}
                 />
+                <OverviewSidebar stacked className="min-w-0" baseCurrency={reportingCurrency} />
               </aside>
             </div>
           </section>

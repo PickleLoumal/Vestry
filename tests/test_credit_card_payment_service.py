@@ -122,6 +122,23 @@ def test_future_manual_close_does_not_finalize_statement_early() -> None:
     assert not CreditCardPaymentService._statement_is_open(statement, date(2026, 7, 25))
 
 
+def test_statement_cash_ownership_respects_manual_close_boundary() -> None:
+    statement = CreditCardStatementModel(
+        cycle_start_date=date(2026, 7, 1),
+        due_date=date(2026, 8, 8),
+        manual_close_date=date(2026, 7, 18),
+    )
+
+    assert CreditCardPaymentService._statement_owns_cash_payment(
+        statement,
+        date(2026, 7, 17),
+    )
+    assert not CreditCardPaymentService._statement_owns_cash_payment(
+        statement,
+        date(2026, 7, 18),
+    )
+
+
 def test_payment_snapshot_fingerprint_changes_with_fifo_settlement() -> None:
     common = {
         "account_id": "card-1",
@@ -278,57 +295,6 @@ def test_cross_currency_payment_requires_funding_amount() -> None:
             funding_amount=None,
             funding_currency="USD",
         )
-
-
-def test_reconcile_target_preserves_unrelated_open_cycle_balance() -> None:
-    assert CreditCardPaymentService._reconcile_target_balance(
-        current_balance=Decimal("500.00"),
-        original_statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("3000.00"),
-        currency="HKD",
-    ) == Decimal("-500.00")
-    assert CreditCardPaymentService._reconcile_target_balance(
-        current_balance=Decimal("-1000.00"),
-        original_statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("1500.00"),
-        currency="HKD",
-    ) == Decimal("-500.00")
-    assert CreditCardPaymentService._reconcile_target_balance(
-        current_balance=Decimal("1000.00"),
-        original_statement_balance=Decimal("2000.00"),
-        paid_amount=Decimal("3000.00"),
-        currency="HKD",
-    ) == Decimal("0.00")
-
-
-def test_effective_paid_baseline_takes_max_of_inflows_and_explicit() -> None:
-    # Open cycle with organic inflows already applied (date-allocated) but no
-    # explicit statement-payment record yet -> must count the inflows so we never
-    # overpay.
-    assert CreditCardPaymentService._effective_paid_baseline(
-        draft_paid=Decimal("300.00"),
-        explicit_paid=Decimal("0.00"),
-        currency="HKD",
-    ) == Decimal("300.00")
-    # Closed statement paid late (transfer dated outside the cycle window, so it
-    # is not date-allocated to the cycle) -> the explicit record must count so we
-    # never double-pay.
-    assert CreditCardPaymentService._effective_paid_baseline(
-        draft_paid=Decimal("0.00"),
-        explicit_paid=Decimal("500.00"),
-        currency="HKD",
-    ) == Decimal("500.00")
-    # An in-window payment is in both; max collapses the overlap (no double count).
-    assert CreditCardPaymentService._effective_paid_baseline(
-        draft_paid=Decimal("500.00"),
-        explicit_paid=Decimal("500.00"),
-        currency="HKD",
-    ) == Decimal("500.00")
-    assert CreditCardPaymentService._effective_paid_baseline(
-        draft_paid=None,
-        explicit_paid=None,
-        currency="HKD",
-    ) == Decimal("0.00")
 
 
 def test_protect_reconciled_statement_from_derived_overwrite() -> None:

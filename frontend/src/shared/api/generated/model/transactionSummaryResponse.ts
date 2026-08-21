@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TransactionSummaryFlowBucket } from './transactionSummaryFlowBucket'
 
 /**
  * Tag/date/category-filtered transaction summary for the journal header.
@@ -15,4 +16,5 @@ export interface TransactionSummaryResponse {
   balance: number
   entries: number
   currency: string
+  flow_buckets: TransactionSummaryFlowBucket[]
 }

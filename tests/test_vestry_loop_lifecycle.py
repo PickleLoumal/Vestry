@@ -239,7 +239,13 @@ class _Agent:
             rollout_response_items=(
                 {"type": "message", "role": "assistant", "content": self.markdown},
             ),
-            final_response_identity={"response_id": "response-runway"},
+            final_response_identity={
+                "response_id": "response-runway",
+                "item_id": "message-runway",
+                "output_index": 0,
+                "provider_turn": 0,
+                "phase": "final_answer",
+            },
         )
 
 

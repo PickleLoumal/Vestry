@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import re
 from copy import deepcopy
+from dataclasses import replace
 from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
@@ -29,6 +30,7 @@ from vestry.domain.entities.transaction import Transaction, TransactionType
 from vestry.ledger.transaction_query import (
     LedgerTransactionQueryPage,
     select_transaction_query_page,
+    transaction_source_revision,
     validate_selected_transaction_snapshot,
 )
 from vestry.orchestrator.tools import _attach_evidence, create_all_tools
@@ -62,6 +64,26 @@ def _transaction(
         category_id=category_id,
         category_name=category_name,
         tags=tags or ["Daily Expenses"],
+    )
+
+
+def test_transaction_source_revision_binds_current_journal_identity() -> None:
+    first = _transaction(
+        "tx-1",
+        transaction_date=date(2026, 8, 1),
+        description="Kyoto installment",
+        amount="1184.57",
+        category_id="travel",
+        category_name="旅行",
+    )
+    superseded = replace(
+        first,
+        journal_entry_id="journal-tx-1-revision-2",
+        entry_kind="installment_charge",
+    )
+
+    assert transaction_source_revision([first]) != transaction_source_revision(
+        [superseded]
     )
 
 
@@ -243,6 +265,27 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
         "transport",
         "dining",
     ]
+    assert output["items"][2]["journal_entry_id"] == "journal-transport"
+    assert output["items"][2]["entry_kind"] == "expense"
+    assert output["match_frontier"]["algorithm"] == (
+        "ledger-transaction-frontier-v2"
+    )
+    historical_v1 = deepcopy(output)
+    historical_v1["match_frontier"]["algorithm"] = (
+        "ledger-transaction-frontier-v1"
+    )
+    for item in historical_v1["items"]:
+        item.pop("journal_entry_id")
+        item.pop("entry_kind")
+    normalized_v1 = validate_ledger_transaction_query_result(historical_v1)
+    assert normalized_v1["match_frontier"]["algorithm"] == (
+        "ledger-transaction-frontier-v1"
+    )
+    assert normalized_v1["items"][0]["journal_entry_id"] is None
+    invalid_v2 = deepcopy(output)
+    invalid_v2["items"][0].pop("journal_entry_id")
+    with pytest.raises(ValueError, match="require current journal identity"):
+        validate_ledger_transaction_query_result(invalid_v2)
     assert {item["category"] for item in output["items"]} == {
         "社交",
         "交通",
@@ -281,8 +324,13 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
     assert count["quantity"]["decimal_value"] == "4"
     assert count["metadata"]["scope_fingerprint"] == output["scope_fingerprint"]
     assert transport["metadata"]["source_record_key"] == "transport"
+    assert transport["metadata"]["journal_entry_id"] == "journal-transport"
+    assert transport["metadata"]["entry_kind"] == "expense"
     assert transport["metadata"]["raw_fields"] == output["items"][2]
     assert transport["metadata"]["raw_fields_binding"] == "source_record"
+    assert transport["metadata"]["authoring_record"]["schema_id"] == (
+        "ledger.transaction.v2"
+    )
     assert transport["quantity"]["temporal_scope"] == "2026-07-09"
     assert (
         transport_description["literal"]["lexical_value"]
@@ -637,7 +685,7 @@ async def test_query_rejects_cursor_after_matching_frontier_changes() -> None:
 
 
 @pytest.mark.asyncio
-async def test_query_matches_business_tag_across_legacy_aliases() -> None:
+async def test_query_rejects_retired_business_tags_in_read_projection() -> None:
     service = LedgerReadService(
         transaction_repo=_TransactionRepository(
             [
@@ -665,13 +713,11 @@ async def test_query_matches_business_tag_across_legacy_aliases() -> None:
         today_provider=lambda: date(2026, 7, 25),
     )
 
-    output = await service.query_transactions(
-        as_of=date(2026, 7, 25),
-        tags_any=["Daily Expenses"],
-    )
-
-    assert [item["transaction_id"] for item in output["items"]] == ["legacy-daily"]
-    assert output["query_scope"]["tags_any"] == ["Daily Expenses"]
+    with pytest.raises(ValueError, match="Retired transaction tag"):
+        await service.query_transactions(
+            as_of=date(2026, 7, 25),
+            tags_any=["Daily Expenses"],
+        )
 
 
 @pytest.mark.asyncio
@@ -1038,10 +1084,10 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         "evidence": [
             {
                 **MaterializedToolEvidence(
+                    model_ref=refs[handle.evidence_id],
                     handle=handle,
                     item=evidence_by_id[handle.evidence_id],
                 ).model_dump(mode="json"),
-                "model_ref": refs[handle.evidence_id],
             }
             for handle in handles
         ],
@@ -1118,6 +1164,8 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
             "items": [
                 {
                     "transaction_id": "tx-lydia",
+                    "journal_entry_id": "journal-tx-lydia",
+                    "entry_kind": "expense",
                     "description": "Lydia Brunch",
                     "transaction_date": "2026-07-07",
                     "amount": 118.0,
@@ -1234,6 +1282,8 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
         "value": "2026-07-07",
         "citation_marker": "[cite:v5]",
     }
+    assert projected["items"][0]["journal_entry_id"] == "journal-tx-lydia"
+    assert projected["items"][0]["entry_kind"] == "expense"
     assert "not proven meetings" in projected["activity_dates"]["semantics"]
     assert "returned_count" not in projected
 
@@ -1294,10 +1344,10 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total(
         "evidence": [
             {
                 **MaterializedToolEvidence(
+                    model_ref=f"v{position}",
                     handle=handle,
                     item=evidence_by_id[handle.evidence_id],
                 ).model_dump(mode="json"),
-                "model_ref": f"v{position}",
             }
             for position, handle in enumerate(handles, start=1)
         ],

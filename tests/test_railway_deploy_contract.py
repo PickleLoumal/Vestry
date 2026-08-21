@@ -26,14 +26,14 @@ def test_brain_dockerfile_matches_repo_python_runtime() -> None:
     assert "FROM python:3.13-slim" in dockerfile
 
 
-def test_railway_config_runs_public_site_without_data_plane_predeploy() -> None:
+def test_railway_config_runs_public_site_with_schema_predeploy() -> None:
     config = tomllib.loads((ROOT / "railway.toml").read_text())
 
     assert config["build"]["builder"] == "DOCKERFILE"
     assert config["build"]["dockerfilePath"] == "Dockerfile.brain"
     assert config["deploy"]["healthcheckPath"] == "/health"
     assert config["deploy"]["healthcheckTimeout"] >= 120
-    assert "preDeployCommand" not in config["deploy"]
+    assert "alembic upgrade head" in config["deploy"]["preDeployCommand"]
     assert "VESTRY_RUNTIME_MODE=public_site" in config["deploy"]["startCommand"]
     assert "LEDGER_DB_MODE=cloud" not in config["deploy"]["startCommand"]
     assert "alembic upgrade head" not in config["deploy"]["startCommand"]
@@ -56,6 +56,7 @@ def test_public_site_runtime_does_not_expose_product_data_routes(monkeypatch) ->
 
     assert "/health" in paths
     assert "/landing/access-requests" in paths
+    assert "/feedback" in paths
     assert "/transactions" not in paths
     assert "/quant/deepscan" not in paths
     assert "/agents/ws" not in paths

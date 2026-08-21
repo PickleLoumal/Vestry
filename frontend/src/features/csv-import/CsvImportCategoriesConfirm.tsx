@@ -1,5 +1,10 @@
 import { CategoryTreeBranch, CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
-import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
+import {
+  ArrowDown01Icon,
+  ArrowLeft01Icon,
+  ArrowRight01Icon,
+} from '@/components/common/sharpArrowIcons'
+import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CategoryBulkBar } from '@/features/categories/CategoryBulkBar'
 import { CategoryTreeTable } from '@/features/categories/CategoryTreeTable'
@@ -13,8 +18,8 @@ import { cn } from '@/lib/utils'
 import { CheckmarkCircle01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
-import { listCsvImportCategoryStrategies } from './api'
 import { CsvImportConfirmPill, csvImportCountLabel } from './CsvImportConfirmPill'
+import { listCsvImportCategoryStrategies } from './api'
 import type {
   CsvImportCategoryStrategy,
   CsvImportCategoryStrategyNode,
@@ -105,6 +110,21 @@ function strategyNodeToEditable(node: CsvImportCategoryStrategyNode): EditableCa
   return makeNode(node.name, node.category_type, {
     children: node.children.map(strategyNodeToEditable),
   })
+}
+
+function editableNodeToStrategy(node: EditableCategoryNode): CsvImportCategoryStrategyNode {
+  return {
+    name: node.name,
+    category_type: node.categoryType,
+    children: node.children.map(editableNodeToStrategy),
+  }
+}
+
+function strategyCategoryCount(nodes: CsvImportCategoryStrategyNode[]): number {
+  return nodes.reduce(
+    (count, node) => count + 1 + strategyCategoryCount(node.children),
+    0
+  )
 }
 
 export function toCategoryRequestTree(
@@ -290,9 +310,14 @@ function StrategyPreviewTree({ nodes }: { nodes: CsvImportCategoryStrategyNode[]
 }
 
 export interface CsvImportCategoriesConfirmProps {
-  session: CsvImportSession
+  session: Pick<CsvImportSession, 'id' | 'category_matches'>
   pending: boolean
   error: string | null
+  strategiesOverride?: CsvImportCategoryStrategy[]
+  strategyContext?: 'csv' | 'blank'
+  strategyActionLabel?: string
+  appearance?: 'workspace' | 'onboarding'
+  onBack?: () => void
   onConfirm: (payload: {
     source: 'csv' | 'strategy'
     strategyId: string | null
@@ -304,6 +329,11 @@ export function CsvImportCategoriesConfirm({
   session,
   pending,
   error,
+  strategiesOverride,
+  strategyContext = 'csv',
+  strategyActionLabel = 'Confirm categories',
+  appearance = 'workspace',
+  onBack,
   onConfirm,
 }: CsvImportCategoriesConfirmProps) {
   const csvMatches = session.category_matches ?? []
@@ -313,13 +343,19 @@ export function CsvImportCategoriesConfirm({
     csvMode ? buildCsvCategoryTree(csvMatches) : []
   )
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  const [strategies, setStrategies] = useState<CsvImportCategoryStrategy[] | null>(null)
+  const [strategies, setStrategies] = useState<CsvImportCategoryStrategy[] | null>(
+    strategiesOverride ?? null
+  )
   const [strategiesError, setStrategiesError] = useState<string | null>(null)
   const [expandedStrategyId, setExpandedStrategyId] = useState<string | null>(null)
   const [selectedStrategyId, setSelectedStrategyId] = useState<string | null>(null)
 
   useEffect(() => {
     if (csvMode) return
+    if (strategiesOverride) {
+      setStrategies(strategiesOverride)
+      return
+    }
     const controller = new AbortController()
     setStrategiesError(null)
     listCsvImportCategoryStrategies(session.id, controller.signal)
@@ -333,7 +369,7 @@ export function CsvImportCategoriesConfirm({
         )
       })
     return () => controller.abort()
-  }, [csvMode, session.id])
+  }, [csvMode, session.id, strategiesOverride])
 
   const expenseRecords = useMemo(
     () => toDraftRecords(tree.filter((node) => node.categoryType === 'expense')),
@@ -470,6 +506,96 @@ export function CsvImportCategoriesConfirm({
     </>
   )
 
+  if (appearance === 'onboarding') {
+    return (
+      <div className="w-full" data-testid="csv-categories-confirm">
+        <div className="mb-6">
+          <h2 className="text-xl font-medium tracking-[-0.02em] text-zinc-950">
+            {csvMode ? 'Review your categories' : 'Choose a category template'}
+          </h2>
+          <p className="mt-2 text-[13px] leading-5 text-zinc-500">
+            {csvMode
+              ? 'We matched these categories from your file. You can refine them later.'
+              : 'Choose a ready-made setup. You can change it later.'}
+          </p>
+        </div>
+
+        {csvMode ? (
+          <div className="max-h-64 overflow-y-auto rounded-[14px] border border-zinc-200 bg-white px-4 py-3 scrollbar-hide">
+            <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} />
+          </div>
+        ) : strategies === null ? (
+          <div className="grid grid-cols-1 gap-2" data-testid="csv-strategies-skeleton">
+            {[0, 1].map((item) => (
+              <Skeleton key={item} className="h-14 rounded-[12px]" />
+            ))}
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-2" aria-label="Suggested category strategies">
+            {strategies.map((strategy) => {
+              const selected = selectedStrategyId === strategy.id
+              return (
+                <button
+                  key={strategy.id}
+                  type="button"
+                  disabled={pending}
+                  aria-pressed={selected}
+                  onClick={() => handleSelectStrategy(strategy)}
+                  className={cn(
+                    'flex min-h-14 w-full items-center gap-3 rounded-[12px] border border-zinc-300 bg-white px-3 py-2.5 text-left outline-none transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.99] focus-visible:bg-zinc-50',
+                    selected && 'bg-zinc-50'
+                  )}
+                >
+                  <span
+                    className="flex size-4 items-center justify-center rounded-full border border-zinc-400"
+                    aria-hidden
+                  >
+                    {selected ? <span className="size-2.5 rounded-full bg-zinc-950" /> : null}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-zinc-950">
+                    {strategy.name}
+                  </span>
+                  <span className="shrink-0 text-[11px] leading-4 text-zinc-500">
+                    {strategyCategoryCount(strategy.tree)} categories
+                  </span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {!csvMode && selectedStrategyId && tree.length > 0 ? (
+          <div className="mt-4">
+            <p className="mb-2 text-[12px] font-medium text-zinc-700">Template preview</p>
+            <div className="max-h-44 overflow-y-auto rounded-[14px] border border-zinc-200 bg-white px-4 py-3 scrollbar-hide">
+              <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} />
+            </div>
+          </div>
+        ) : null}
+
+        {error || strategiesError ? (
+          <p role="alert" className="mt-3 text-[13px] text-red-600">
+            {error ?? strategiesError}
+          </p>
+        ) : null}
+
+        <div className="mt-6 flex items-center justify-between">
+          {onBack ? (
+            <Button type="button" variant="ghost" className="-ml-2" onClick={onBack}>
+              <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.7} aria-hidden />
+              Back
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button type="button" disabled={pending || !canConfirm} onClick={handleConfirm}>
+            {pending ? 'Confirming…' : strategyActionLabel}
+          </Button>
+        </div>
+      </div>
+    )
+  }
+
   return (
     <div
       className="relative flex min-h-0 flex-1 flex-col"
@@ -492,11 +618,14 @@ export function CsvImportCategoriesConfirm({
           ) : (
             <>
               <h2 className="mt-1 text-xl font-medium tracking-[-0.03em] text-zinc-950">
-                Pick a category setup
+                {strategyContext === 'blank'
+                  ? 'Choose a category template'
+                  : 'Pick a category setup'}
               </h2>
               <p className="mt-2 text-xs leading-5 text-zinc-500">
-                This file has no category column, so transactions arrive uncategorized. Start
-                from one of these suggested trees — you can rename anything before confirming.
+                {strategyContext === 'blank'
+                  ? 'Start with a ready-made category tree. You can rename anything before using it.'
+                  : 'This file has no category column, so transactions arrive uncategorized. Start from one of these suggested trees — you can rename anything before confirming.'}
               </p>
 
               {strategiesError ? (
@@ -594,9 +723,18 @@ export function CsvImportCategoriesConfirm({
           'category',
           'categories'
         )}
-        actionLabel={pending ? 'Confirming…' : 'Confirm categories'}
+        actionLabel={pending ? 'Confirming…' : strategyActionLabel}
         disabled={pending || !canConfirm}
         onAction={handleConfirm}
+        secondaryAction={
+          onBack
+            ? {
+                label: 'Back',
+                disabled: pending,
+                onClick: onBack,
+              }
+            : undefined
+        }
       />
     </div>
   )

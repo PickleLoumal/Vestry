@@ -207,6 +207,7 @@ class _GoalFundingBindingProposalArguments(_GoalProposalArguments):
 class _GoalExistingFundingProposalArguments(_GoalFundingBindingProposalArguments):
     funding_mode: Literal["existing"]
     existing_account_id: StrictStr = Field(min_length=1, max_length=128)
+    include_account_balance: bool | None = None
 
 
 class _GoalVirtualFundingProposalArguments(_GoalFundingBindingProposalArguments):
@@ -230,6 +231,7 @@ class GoalFundingRebindExistingProposalArguments(
 ):
     action: Literal["rebind"]
     reason: StrictStr | None = Field(default=None, max_length=1000)
+    funds_disposition: Literal["transfer", "return"]
 
 
 class GoalFundingRebindVirtualProposalArguments(
@@ -237,6 +239,7 @@ class GoalFundingRebindVirtualProposalArguments(
 ):
     action: Literal["rebind"]
     reason: StrictStr | None = Field(default=None, max_length=1000)
+    funds_disposition: Literal["transfer", "return"]
 
 
 class GoalFundingUnbindProposalArguments(
@@ -588,8 +591,8 @@ class GoalDefinitionToolResult(_GoalToolResult):
             raise ValueError("Goal definition found state does not match payload")
         if self.found and self.availability == "unavailable":
             raise ValueError("A found Goal cannot be unavailable")
-        if not self.found and self.availability != "unavailable":
-            raise ValueError("A missing Goal must be unavailable")
+        if not self.found and self.availability != "available":
+            raise ValueError("A completed Goal lookup with no match must be available")
         if self.goal is not None and self.goal.id != self.query_scope.goal_id:
             raise ValueError("Goal definition identity differs from query scope")
         return self

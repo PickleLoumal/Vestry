@@ -159,7 +159,7 @@ macOS Desktop 在本机启动 Electron、Python sidecar、内嵌 PostgreSQL / pg
 |---|---|
 | 后端 | Python 3.10+，FastAPI，Uvicorn，Pydantic v2 |
 | 数据 | PostgreSQL（async SQLAlchemy 2.0 / asyncpg），Alembic 迁移，pgvector 向量检索 |
-| 金融工程 | numpy，scipy，numpy-financial，riskfolio-lib，cashflower，mortgage，rapidfuzz，yfinance |
+| 金融工程 | numpy，scipy，numpy-financial，riskfolio-lib，mortgage，rapidfuzz，yfinance |
 | AI / 推理 | 多模型供应商（xAI / Gemini / GLM / DeepSeek / Qwen）抽象层，Voyage embeddings，自研 Vestry Loop（无 LangGraph 运行依赖），langchain-core 工具定义 |
 | 前端 | React + TypeScript，Vite，Tailwind，类型安全的 API 客户端（orval 生成），Vitest |
 | 客户端 | macOS Desktop（Electron + 本地 sidecar）+ Web 应用 + 命令行 CLI（暂无原生移动端） |

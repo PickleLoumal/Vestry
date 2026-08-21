@@ -1,4 +1,3 @@
-import type { ArtifactPayload, UsageSummary } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { describe, expect, it } from 'vitest'
 import { chatPageActions, chatPageReducer } from '../chatPageReducer'
@@ -82,16 +81,6 @@ const buildProposalGroup = (overrides: Partial<ProposalGroupView> = {}): Proposa
     },
   ],
   ...overrides,
-})
-
-const artifact = (id = 'artifact-1'): ArtifactPayload => ({
-  artifact_id: id,
-  kind: 'table',
-  title: 'Runway inputs',
-  mime_type: 'application/json',
-  data: { rows: [] },
-  source_ids: [],
-  metadata: {},
 })
 
 describe('chatPageReducer', () => {
@@ -181,62 +170,92 @@ describe('chatPageReducer', () => {
     const answer = attributedAnswerFixture('Runway is 11 months.')
     const state = chatPageReducer(
       [buildStrategistMessage()],
-      chatPageActions.setAttributedAnswer(2, answer.document, answer.attribution)
+      chatPageActions.setAttributedAnswer(
+        2,
+        'answer-1',
+        'live',
+        answer.document,
+        answer.attribution
+      )
     )
 
     expect(state[0]).toMatchObject({
+      answerItemId: 'answer-1',
       content: 'Runway is 11 months.',
       document: answer.document,
       attribution: answer.attribution,
     })
   })
 
-  it('commits the terminal attributed answer and merges terminal artifacts by identity', () => {
-    const answer = attributedAnswerFixture('Runway is 11 months.')
-    const usage: UsageSummary = {
-      input_tokens: 10,
-      cached_input_tokens: 2,
-      output_tokens: 20,
-      reasoning_tokens: 30,
-    }
+  it('upgrades the same answer item from preview text to the canonical document', () => {
+    const answer = attributedAnswerFixture('Runway is HKD 90,666.71 / HKD 33,752.08.')
+    const streamedMarkdown = 'Runway is [value:v61] / [value:v165].'
     const state = chatPageReducer(
-      [
-        buildStrategistMessage({
-          artifacts: [artifact('artifact-existing')],
-          reasoningText: 'Checked the ledger.',
-        }),
-      ],
-      chatPageActions.commitAssistantDone({
-        messageId: 2,
-        interactionId: 'run-1',
-        document: answer.document,
-        attribution: answer.attribution,
-        artifacts: [artifact('artifact-existing'), artifact('artifact-new')],
-        proposalGroups: [],
-        usage,
-        durationMs: 420,
-        providerModel: 'grok-4.3-latest',
-        timestamp: '10:00:02',
-        ref: 'RUN-RUN1',
-      })
+      [buildStrategistMessage({ answerItemId: 'answer-1', content: streamedMarkdown })],
+      chatPageActions.setAttributedAnswer(
+        2,
+        'answer-1',
+        'live',
+        answer.document,
+        answer.attribution
+      )
     )
 
     expect(state[0]).toMatchObject({
-      role: 'strategist',
-      isLoading: false,
-      content: 'Runway is 11 months.',
+      answerItemId: 'answer-1',
+      answerRevealOrigin: 'live',
+      content: answer.document.plain_text,
       document: answer.document,
       attribution: answer.attribution,
-      artifacts: [
-        expect.objectContaining({ artifact_id: 'artifact-existing' }),
-        expect.objectContaining({ artifact_id: 'artifact-new' }),
+    })
+  })
+
+  it('does not resurrect live reveal on a settled answer', () => {
+    const answer = attributedAnswerFixture('Runway is 11 months.')
+    let state = [
+      buildStrategistMessage({
+        streamComplete: true,
+        isLoading: false,
+        answerItemId: 'answer-1',
+        answerRevealOrigin: 'immediate',
+      }),
+    ]
+    state = chatPageReducer(
+      state,
+      chatPageActions.setAttributedAnswer(
+        2,
+        'answer-1',
+        'live',
+        answer.document,
+        answer.attribution
+      )
+    )
+    expect(state[0]).toMatchObject({
+      streamComplete: true,
+      answerRevealOrigin: 'immediate',
+      answerItemId: 'answer-1',
+    })
+  })
+
+  it('starts a replacement answer item without retaining the previous item attribution', () => {
+    const answer = attributedAnswerFixture('First canonical answer.')
+    const state = chatPageReducer(
+      [
+        buildStrategistMessage({
+          answerItemId: 'answer-1',
+          content: answer.document.plain_text,
+          document: answer.document,
+          attribution: answer.attribution,
+        }),
       ],
-      usage,
-      durationMs: 420,
-      providerModel: 'grok-4.3-latest',
-      reasoningText: 'Checked the ledger.',
-      interactionId: 'run-1',
-      ref: 'RUN-RUN1',
+      chatPageActions.setCanonicalAssistantItem(2, 'answer-2', '', 'live')
+    )
+
+    expect(state[0]).toMatchObject({
+      answerItemId: 'answer-2',
+      content: '',
+      document: null,
+      attribution: null,
     })
   })
 
@@ -245,7 +264,7 @@ describe('chatPageReducer', () => {
     expect(() =>
       chatPageReducer(
         [buildStrategistMessage()],
-        chatPageActions.setAttributedAnswer(2, answer.document, {
+        chatPageActions.setAttributedAnswer(2, 'answer-1', 'live', answer.document, {
           ...answer.attribution,
           document_id: 'different-document',
         })
@@ -253,7 +272,7 @@ describe('chatPageReducer', () => {
     ).toThrow()
   })
 
-  it('settles errors and running tools without retaining a typed terminal answer', () => {
+  it('settles errors and running tools without hiding an existing answer', () => {
     const running: RunTimelineItem = {
       kind: 'tool',
       callId: 'call-1',
@@ -268,6 +287,8 @@ describe('chatPageReducer', () => {
     const answer = attributedAnswerFixture()
     let state = [
       buildStrategistMessage({
+        answerItemId: 'answer-1',
+        content: answer.document.plain_text,
         runTimeline: [running],
         document: answer.document,
         attribution: answer.attribution,
@@ -277,23 +298,25 @@ describe('chatPageReducer', () => {
     state = chatPageReducer(state, chatPageActions.commitAssistantError(2, 'Provider failed'))
     expect(state[0]).toMatchObject({
       isLoading: false,
-      content: 'Error: Provider failed',
-      document: null,
-      attribution: null,
-      artifacts: [],
-      proposalGroups: [],
-      usage: null,
-      durationMs: null,
-      runTimeline: [
+      answerItemId: 'answer-1',
+      content: answer.document.plain_text,
+      document: answer.document,
+      attribution: answer.attribution,
+      runTimeline: expect.arrayContaining([
         expect.objectContaining({
           kind: 'tool',
           step: expect.objectContaining({ metadata: expect.objectContaining({ status: 'error' }) }),
         }),
-      ],
+        expect.objectContaining({ kind: 'error', message: 'Provider failed' }),
+      ]),
     })
 
     state = chatPageReducer(state, chatPageActions.markStreamComplete(2))
-    expect(state[0]).toMatchObject({ isLoading: false, streamComplete: true })
+    expect(state[0]).toMatchObject({
+      isLoading: false,
+      streamComplete: true,
+      answerRevealOrigin: 'immediate',
+    })
   })
 
   it('appends thinking and reasoning through their public actions', () => {

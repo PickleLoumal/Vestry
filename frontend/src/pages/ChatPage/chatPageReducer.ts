@@ -1,10 +1,11 @@
 import {
   type AnswerDocument,
   type AttributionGraphSnapshot,
+  type MaterializedToolEvidence,
   parseAttributedAnswer,
 } from '@/shared/api/attribution'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
-import type { ArtifactPayload, UsageSummary } from '@/shared/api/streaming'
+import type { ArtifactPayload } from '@/shared/api/streaming'
 import {
   appendThinkingSteps,
   mergeRunTimelineItems,
@@ -14,6 +15,7 @@ import {
 } from './chatStreamUtils'
 import type { ProposalGroupView } from './proposals/types'
 import type {
+  AnswerRevealOrigin,
   ChatMessage,
   RunTimelineItem,
   ThinkingTimelineEvent,
@@ -21,20 +23,6 @@ import type {
 } from './types'
 
 export type ChatHistoryState = ChatMessage[]
-
-export interface CommitAssistantDonePayload {
-  messageId: number
-  interactionId: string
-  document: AnswerDocument
-  attribution: AttributionGraphSnapshot
-  artifacts: ArtifactPayload[]
-  proposalGroups: ProposalGroupView[]
-  usage: UsageSummary | null
-  durationMs: number | null
-  providerModel?: string | null
-  timestamp: string
-  ref: string
-}
 
 export type ChatPageAction =
   | { type: 'replace_history'; history: ChatMessage[] }
@@ -60,10 +48,22 @@ export type ChatPageAction =
   | { type: 'upsert_run_timeline_items'; messageId: number; items: RunTimelineItem[] }
   | { type: 'append_reasoning_text'; messageId: number; text: string }
   | { type: 'set_reasoning_text'; messageId: number; text: string }
-  | { type: 'set_canonical_assistant_text'; messageId: number; text: string }
+  | {
+      type: 'set_canonical_assistant_item'
+      messageId: number
+      itemId: string
+      text: string
+      revealOrigin: AnswerRevealOrigin
+    }
+  | { type: 'retract_canonical_assistant_item'; messageId: number; itemId: string }
   | { type: 'upsert_artifact'; messageId: number; artifact: ArtifactPayload }
   | { type: 'upsert_proposal_group'; messageId: number; group: ProposalGroupView }
   | { type: 'upsert_tool_permission'; messageId: number; permission: ToolPermissionState }
+  | {
+      type: 'upsert_live_evidence'
+      messageId: number
+      evidence: MaterializedToolEvidence[]
+    }
   | {
       type: 'set_message_feedback'
       messageId: number
@@ -73,10 +73,11 @@ export type ChatPageAction =
   | {
       type: 'set_attributed_answer'
       messageId: number
+      itemId: string
+      revealOrigin: AnswerRevealOrigin
       document: AnswerDocument
       attribution: AttributionGraphSnapshot
     }
-  | { type: 'commit_assistant_done'; payload: CommitAssistantDonePayload }
   | { type: 'commit_assistant_error'; messageId: number; errorMessage: string }
   | { type: 'settle_run_timeline_tools'; messageId: number; summary: string }
   | { type: 'mark_stream_complete'; messageId: number }
@@ -118,46 +119,26 @@ const updateMessageById = (
 const removeLoadingMessage = (state: ChatHistoryState, messageId: number): ChatHistoryState =>
   state.filter((message) => message.id !== messageId || !message.isLoading)
 
-const mergeArtifacts = (
-  existing: ArtifactPayload[] | undefined,
-  next: ArtifactPayload[] | undefined
-): ArtifactPayload[] => {
-  const current = existing ?? []
-  const knownIds = new Set(current.map((artifact) => artifact.artifact_id))
-  return [...current, ...(next ?? []).filter((artifact) => !knownIds.has(artifact.artifact_id))]
+const writeRevealOrigin = (
+  message: ChatMessage,
+  incoming: AnswerRevealOrigin,
+  continuesIdentity: boolean
+): AnswerRevealOrigin => {
+  if (message.streamComplete === true) return 'immediate'
+  if (continuesIdentity && message.answerRevealOrigin) return message.answerRevealOrigin
+  return incoming
 }
 
-const commitAssistantDone = (
-  message: ChatMessage,
-  payload: CommitAssistantDonePayload
-): ChatMessage => {
-  const answer = parseAttributedAnswer({
-    document: payload.document,
-    attribution: payload.attribution,
-  })
-  const persistedReasoningText = message.reasoningText?.trim().length
-    ? message.reasoningText
-    : undefined
-
-  return {
-    ...message,
-    isLoading: false,
-    content: answer.document.plain_text,
-    document: answer.document,
-    attribution: answer.attribution,
-    artifacts: mergeArtifacts(message.artifacts, payload.artifacts),
-    proposalGroups: (payload.proposalGroups ?? []).reduce(
-      (groups, group) => upsertProposalGroups(groups, group),
-      message.proposalGroups ?? []
-    ),
-    usage: payload.usage ?? null,
-    durationMs: payload.durationMs ?? null,
-    providerModel: payload.providerModel ?? null,
-    reasoningText: persistedReasoningText,
-    timestamp: payload.timestamp,
-    interactionId: payload.interactionId,
-    ref: payload.ref,
-  }
+const upsertLiveEvidence = (
+  existing: MaterializedToolEvidence[] | undefined,
+  incoming: MaterializedToolEvidence[]
+): MaterializedToolEvidence[] => {
+  if (incoming.length === 0) return existing ?? []
+  const byReference = new Map((existing ?? []).map((entry) => [entry.model_ref, entry]))
+  incoming.forEach((entry) => byReference.set(entry.model_ref, entry))
+  return Array.from(byReference.values()).sort(
+    (left, right) => Number(left.model_ref.slice(1)) - Number(right.model_ref.slice(1))
+  )
 }
 
 export const chatPageActions = {
@@ -233,10 +214,22 @@ export const chatPageActions = {
     messageId,
     text,
   }),
-  setCanonicalAssistantText: (messageId: number, text: string): ChatPageAction => ({
-    type: 'set_canonical_assistant_text',
+  setCanonicalAssistantItem: (
+    messageId: number,
+    itemId: string,
+    text: string,
+    revealOrigin: AnswerRevealOrigin
+  ): ChatPageAction => ({
+    type: 'set_canonical_assistant_item',
     messageId,
+    itemId,
     text,
+    revealOrigin,
+  }),
+  retractCanonicalAssistantItem: (messageId: number, itemId: string): ChatPageAction => ({
+    type: 'retract_canonical_assistant_item',
+    messageId,
+    itemId,
   }),
   upsertArtifact: (messageId: number, artifact: ArtifactPayload): ChatPageAction => ({
     type: 'upsert_artifact',
@@ -253,6 +246,14 @@ export const chatPageActions = {
     messageId,
     permission,
   }),
+  upsertLiveEvidence: (
+    messageId: number,
+    evidence: MaterializedToolEvidence[]
+  ): ChatPageAction => ({
+    type: 'upsert_live_evidence',
+    messageId,
+    evidence,
+  }),
   setMessageFeedback: (
     messageId: number,
     feedback: ChatMessage['feedback'],
@@ -265,17 +266,17 @@ export const chatPageActions = {
   }),
   setAttributedAnswer: (
     messageId: number,
+    itemId: string,
+    revealOrigin: AnswerRevealOrigin,
     document: AnswerDocument,
     attribution: AttributionGraphSnapshot
   ): ChatPageAction => ({
     type: 'set_attributed_answer',
     messageId,
+    itemId,
+    revealOrigin,
     document,
     attribution,
-  }),
-  commitAssistantDone: (payload: CommitAssistantDonePayload): ChatPageAction => ({
-    type: 'commit_assistant_done',
-    payload,
   }),
   commitAssistantError: (messageId: number, errorMessage: string): ChatPageAction => ({
     type: 'commit_assistant_error',
@@ -335,6 +336,7 @@ export const chatPageReducer = (
         ...message,
         isLoading: action.isLoading,
         streamComplete: action.streamComplete,
+        ...(action.streamComplete ? { answerRevealOrigin: 'immediate' as const } : {}),
       }))
 
     case 'set_message_turn_timing':
@@ -371,12 +373,38 @@ export const chatPageReducer = (
         reasoningText: action.text || undefined,
       }))
 
-    case 'set_canonical_assistant_text':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        role: 'strategist',
-        content: action.text,
-      }))
+    case 'set_canonical_assistant_item':
+      return updateMessageById(state, action.messageId, (message) => {
+        const continuesCurrentAnswer = message.answerItemId === action.itemId
+        const keepsCanonicalAnswer =
+          continuesCurrentAnswer && Boolean(message.document && message.attribution)
+        return {
+          ...message,
+          role: 'strategist',
+          answerItemId: action.itemId,
+          answerRevealOrigin: writeRevealOrigin(
+            message,
+            action.revealOrigin,
+            continuesCurrentAnswer
+          ),
+          content: keepsCanonicalAnswer ? (message.document?.plain_text ?? '') : action.text,
+          document: continuesCurrentAnswer ? message.document : null,
+          attribution: continuesCurrentAnswer ? message.attribution : null,
+        }
+      })
+
+    case 'retract_canonical_assistant_item':
+      return updateMessageById(state, action.messageId, (message) => {
+        if (message.answerItemId !== action.itemId) return message
+        return {
+          ...message,
+          answerItemId: undefined,
+          answerRevealOrigin: undefined,
+          content: '',
+          document: null,
+          attribution: null,
+        }
+      })
 
     case 'upsert_artifact':
       return updateMessageById(state, action.messageId, (message) => {
@@ -403,6 +431,12 @@ export const chatPageReducer = (
         toolPermissions: upsertToolPermissions(message.toolPermissions, action.permission),
       }))
 
+    case 'upsert_live_evidence':
+      return updateMessageById(state, action.messageId, (message) => ({
+        ...message,
+        liveEvidence: upsertLiveEvidence(message.liveEvidence, action.evidence),
+      }))
+
     case 'set_message_feedback':
       return updateMessageById(state, action.messageId, (message) => ({
         ...message,
@@ -418,31 +452,51 @@ export const chatPageReducer = (
         })
         return {
           ...message,
+          answerItemId: action.itemId,
+          answerRevealOrigin: writeRevealOrigin(
+            message,
+            action.revealOrigin,
+            message.answerItemId === action.itemId
+          ),
           content: answer.document.plain_text,
           document: answer.document,
           attribution: answer.attribution,
         }
       })
 
-    case 'commit_assistant_done':
-      return updateMessageById(state, action.payload.messageId, (message) =>
-        commitAssistantDone(message, action.payload)
-      )
-
     case 'commit_assistant_error':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        isLoading: false,
-        role: 'strategist',
-        content: `Error: ${action.errorMessage}`,
-        document: null,
-        attribution: null,
-        artifacts: [],
-        proposalGroups: [],
-        usage: null,
-        durationMs: null,
-        runTimeline: settleRunningRunTimelineTools(message.runTimeline, action.errorMessage),
-      }))
+      return updateMessageById(state, action.messageId, (message) => {
+        const hasVisibleAnswer =
+          message.content.trim().length > 0 || Boolean(message.document && message.attribution)
+        const settledTimeline = settleRunningRunTimelineTools(
+          message.runTimeline,
+          action.errorMessage
+        )
+        return {
+          ...message,
+          isLoading: false,
+          role: 'strategist',
+          ...(hasVisibleAnswer
+            ? {}
+            : {
+                content: `Error: ${action.errorMessage}`,
+                document: null,
+                attribution: null,
+                artifacts: [],
+                proposalGroups: [],
+                usage: null,
+                durationMs: null,
+              }),
+          runTimeline: mergeRunTimelineItems(settledTimeline, [
+            {
+              kind: 'error',
+              itemId: `error:${message.id}`,
+              message: action.errorMessage,
+              retryable: false,
+            },
+          ]),
+        }
+      })
 
     case 'settle_run_timeline_tools':
       return updateMessageById(state, action.messageId, (message) => ({
@@ -455,6 +509,7 @@ export const chatPageReducer = (
         ...message,
         streamComplete: true,
         isLoading: false,
+        answerRevealOrigin: 'immediate',
       }))
 
     case 'merge_session_state': {

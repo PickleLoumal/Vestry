@@ -25,6 +25,8 @@ class DeepSeekProviderAdapter(BaseProviderAdapter):
                 supports_reasoning_encryption=False,
                 supports_non_streaming=True,
                 supports_tool_resumption=True,
+                supports_web_search_call_replay=True,
+                requires_tool_free_finalization_for_unphased_text=True,
             ),
         )
 

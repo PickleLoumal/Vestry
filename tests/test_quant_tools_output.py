@@ -5,9 +5,15 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-import vestry
 
-from vestry.agents.quant.models import BurnRate, QuantMetrics, QuantReport, ShockCase, SurvivalRunway
+import vestry
+from vestry.agents.quant.models import (
+    BurnRate,
+    QuantMetrics,
+    QuantReport,
+    ShockCase,
+    SurvivalRunway,
+)
 from vestry.domain.health import DataHealthReport
 from vestry.runtime.contracts import ToolResultEvent
 
@@ -139,6 +145,19 @@ async def test_quant_deep_scan_impl_emits_meta_for_fact_context() -> None:
 
 
 @pytest.mark.asyncio
+async def test_quant_deep_scan_impl_passes_as_of_into_execution_directives() -> None:
+    agent = _StubAgent()
+
+    await quant_deep_scan_impl(
+        agent=agent,
+        cash_flow_months=6,
+        as_of="2026-07-31",
+    )
+
+    assert agent.directives.as_of.isoformat() == "2026-07-31"
+
+
+@pytest.mark.asyncio
 async def test_quant_deep_scan_impl_returns_json_safe_report_for_tool_events() -> None:
     agent = _TupleReportAgent()
 
@@ -157,3 +176,37 @@ async def test_quant_deep_scan_impl_returns_json_safe_report_for_tool_events() -
     )
 
     assert event.model_dump(mode="json")["output"] == result
+
+
+@pytest.mark.asyncio
+async def test_deep_scan_producer_summary_satisfies_strict_tool_contract() -> None:
+    from vestry.orchestrator.tools.handlers.financial import (
+        contractualize_financial_tool_result,
+        resolve_financial_tool_context,
+    )
+
+    class _Repo:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-quant-summary"
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
+    result = await quant_deep_scan_impl(
+        agent=_TupleReportAgent(),
+        cash_flow_months=3,
+    )
+    contract_agent = SimpleNamespace(sql_repo=_Repo())
+    context = await resolve_financial_tool_context(
+        contract_agent,
+        as_of="2026-08-14",
+    )
+    contracted = contractualize_financial_tool_result(
+        tool_name="quant_deep_scan",
+        arguments={"cash_flow_months": 3},
+        result=result,
+        context=context,
+    )
+
+    assert contracted["summary"]["avg_burn"] == 12_000.0
+    assert contracted["summary"]["volatility"] == "Low"

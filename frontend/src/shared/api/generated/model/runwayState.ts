@@ -8,6 +8,10 @@
 
 /**
  * Why a runway month value is present or absent.
+
+The JSON boundary uses these string values. Strict in-process models still
+accept the dumped value so a tool result can be serialized and revalidated
+without a second state vocabulary.
  */
 export type RunwayState = (typeof RunwayState)[keyof typeof RunwayState]
 

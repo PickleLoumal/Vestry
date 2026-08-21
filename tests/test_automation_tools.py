@@ -8,7 +8,7 @@ import pytest
 from jsonschema import Draft202012Validator
 
 from vestry.automation.models import Automation, AutomationStatus
-from vestry.automation.triggers import schedule_trigger
+from vestry.automation.triggers import MAX_TRIGGER_WINDOW_SECONDS, schedule_trigger
 from vestry.ledger.business_date import actor_timezone_scope
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_contract import (
@@ -17,7 +17,16 @@ from vestry.orchestrator.tool_contract import (
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import ToolPermissionContext
-from vestry.orchestrator.tool_pool import ToolPoolRequest
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+)
+from vestry.orchestrator.tool_runtime_context import (
+    reset_active_tool_runtime_state,
+    set_active_tool_runtime_state,
+)
+from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 
 
@@ -39,6 +48,14 @@ def _permission_context(tool, *, mode: str, automation_id: str | None = None):
             automation_id=automation_id,
         ),
     )
+
+
+def test_automation_tool_contract_compiles_for_sidecar_startup() -> None:
+    tool_defs = _defs(AsyncMock())
+
+    snapshot = compile_tool_execution_snapshot(ToolRegistry(tool_defs))
+
+    assert snapshot.get_tool_def("automation_manage") is not None
 
 
 def test_chat_can_query_and_confirm_management_but_attempt_cannot() -> None:
@@ -94,6 +111,23 @@ def test_manage_schema_declares_the_canonical_trigger_ast() -> None:
         "onceSchedule",
         "triggerNode",
     }
+    condition_variants = trigger_schema["$defs"]["conditionNode"]["anyOf"]
+    aggregate_windows = [
+        variant["properties"]["window_seconds"]
+        for variant in condition_variants
+        if "window_seconds" in variant["properties"]
+    ]
+    trigger_variants = trigger_schema["$defs"]["triggerNode"]["anyOf"]
+    group_windows = [
+        variant["properties"]["window_seconds"]
+        for variant in trigger_variants
+        if "window_seconds" in variant["properties"]
+    ]
+    assert aggregate_windows + group_windows
+    assert all(
+        window["maximum"] == MAX_TRIGGER_WINDOW_SECONDS
+        for window in aggregate_windows + group_windows
+    )
 
     valid = {
         "action": "create",
@@ -169,8 +203,9 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
         set_runtime_identity(
             user_id="user-1",
             session_id="chat-1",
-            provider="xai",
-            provider_model="grok-4.3-latest",
+            provider="deepseek",
+            provider_model="deepseek-v4-flash",
+            model_profile_id="deepseek-v4-flash-effort-low",
         ),
         actor_timezone_scope("Asia/Hong_Kong"),
     ):
@@ -193,9 +228,66 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
     kwargs = service.create_automation.await_args.kwargs
     assert kwargs["user_id"] == "user-1"
     assert kwargs["triggers"]["root"]["schedule"]["timezone"] == "Asia/Hong_Kong"
-    assert kwargs["execution_config"]["provider"] == "xai"
-    assert kwargs["execution_config"]["model"] == "grok-4.3-latest"
+    assert kwargs["execution_config"]["provider"] == "deepseek"
+    assert kwargs["execution_config"]["model"] == "deepseek-v4-flash"
+    assert kwargs["execution_config"]["options"] == {
+        "mode": "deepseek-v4-flash-effort-low"
+    }
     assert all("session" not in key for key in result["automation"])
+
+
+@pytest.mark.asyncio
+async def test_chat_update_drops_stale_mode_when_model_changes() -> None:
+    automation_id = UUID("00000000-0000-0000-0000-000000000659")
+    now = datetime(2026, 7, 10, tzinfo=timezone.utc)
+    current = Automation(
+        id=automation_id,
+        user_id="user-1",
+        name="Morning brief",
+        instruction="Review upcoming obligations.",
+        status=AutomationStatus.ACTIVE,
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * 1-5",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+        execution_config={
+            "provider": "deepseek",
+            "model": "deepseek-v4-flash",
+            "options": {
+                "mode": "deepseek-v4-flash-effort-low",
+                "temperature": 0.2,
+            },
+        },
+        created_at=now,
+        updated_at=now,
+    )
+    service = AsyncMock()
+    service.get_automation.return_value = current
+    service.update_automation.return_value = current
+    _query, manage, _memory = _defs(service)
+    handler = manage.custom_handler
+    assert handler is not None
+
+    with set_runtime_identity(user_id="user-1", session_id="chat-1"):
+        await handler(
+            {
+                "action": "update",
+                "automation_id": str(automation_id),
+                "model": "deepseek-v4-pro",
+            }
+        )
+
+    config = service.update_automation.await_args.kwargs["changes"][
+        "execution_config"
+    ]
+    assert config == {
+        "provider": "deepseek",
+        "model": "deepseek-v4-pro",
+        "options": {"temperature": 0.2},
+    }
 
 
 @pytest.mark.asyncio
@@ -269,30 +361,110 @@ async def test_chat_create_preserves_canonical_capability_name() -> None:
 
 
 @pytest.mark.asyncio
-async def test_memory_append_uses_current_attempt_identity_only() -> None:
+async def test_finalize_stages_memory_and_independent_publication_metadata() -> None:
     service = AsyncMock()
     service.stage_memory_update.return_value.id = UUID(
         "00000000-0000-0000-0000-000000000777"
     )
     service.stage_memory_update.return_value.memory_status.value = "staged"
-    _query, _manage, memory = _defs(service)
-    handler = memory.custom_handler
+    _query, _manage, finalize = _defs(service)
+    handler = finalize.custom_handler
     assert handler is not None
+    state = ToolRuntimeState()
+    state_token = set_active_tool_runtime_state(state)
 
-    with set_runtime_identity(
-        user_id="user-1",
-        session_id="attempt-chat-1",
-        run_id="chat-run-1",
-        automation_id="automation-1",
-        automation_attempt_id="attempt-1",
-    ):
-        await handler({"bullets": ["Reconciled the cash-flow forecast."]})
+    try:
+        with set_runtime_identity(
+            user_id="user-1",
+            session_id="attempt-chat-1",
+            run_id="chat-run-1",
+            automation_id="automation-1",
+            automation_attempt_id="attempt-1",
+        ):
+            result = await handler(
+                {
+                    "title": "Cash runway improved",
+                    "summary": "Lower discretionary spending extended the runway.",
+                    "body_markdown": "The complete standalone report.",
+                    "memory_bullets": ["Reconciled the cash-flow forecast."],
+                }
+            )
+            with pytest.raises(
+                ValueError,
+                match="Automation finalization was already submitted",
+            ):
+                await handler(
+                    {
+                        "title": "Cash runway improved",
+                        "summary": (
+                            "Lower discretionary spending extended the runway."
+                        ),
+                        "body_markdown": "The complete standalone report.",
+                        "memory_bullets": ["Duplicate finalization."],
+                    }
+                )
+            with pytest.raises(
+                ValueError,
+                match="Automation finalization was already submitted",
+            ):
+                await handler(
+                    {
+                        "title": "A conflicting headline",
+                        "summary": "This conflicting summary must not stage memory.",
+                        "body_markdown": "This conflicting report must not publish.",
+                        "memory_bullets": ["This update must not be staged."],
+                    }
+                )
+    finally:
+        reset_active_tool_runtime_state(state_token)
 
     service.stage_memory_update.assert_awaited_once_with(
         chat_run_id="chat-run-1",
         bullets=["Reconciled the cash-flow forecast."],
     )
-    assert set(memory.input_schema["properties"]) == {"bullets"}
+    assert state.automation_finalization is not None
+    assert state.automation_finalization.title == "Cash runway improved"
+    assert state.automation_finalization.summary == (
+        "Lower discretionary spending extended the runway."
+    )
+    assert state.automation_finalization.body_markdown == (
+        "The complete standalone report."
+    )
+    assert result["finalization"] == {
+        "title": "Cash runway improved",
+        "summary": "Lower discretionary spending extended the runway.",
+        "body_markdown": "The complete standalone report.",
+    }
+    assert finalize.results.validate_output is not None
+    assert finalize.results.model_projector is not None
+    assert finalize.results.model_projector(result) == {
+        "summary": "Finalized this Automation report and memory update.",
+        "publication": {
+            "title": "Cash runway improved",
+            "summary": "Lower discretionary spending extended the runway.",
+        },
+        "memory_status": "staged",
+    }
+    restored_state = ToolRuntimeState.from_dict(state.to_dict())
+    assert restored_state.automation_finalization == state.automation_finalization
+    assert finalize.name == "automation_finalize"
+    assert set(finalize.input_schema["properties"]) == {
+        "title",
+        "summary",
+        "body_markdown",
+        "memory_bullets",
+    }
+    assert finalize.input_schema["properties"]["summary"]["maxLength"] == 400
+    assert (
+        "Report the finding, not the Automation's activity"
+        in (finalize.input_schema["properties"]["title"]["description"])
+    )
+    assert (
+        "add information instead of repeating it"
+        in (finalize.input_schema["properties"]["summary"]["description"])
+    )
+    assert "only and final tool call" in finalize.render_description()
+    assert finalize.catalog.contract_version == "3"
 
 
 @pytest.mark.asyncio

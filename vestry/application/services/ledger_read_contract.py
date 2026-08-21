@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -220,6 +221,9 @@ class LedgerAccountReadItem(BaseModel):
     opening_balance_as_of: str | None = None
     account_role: str | None = None
     include_net_worth: bool
+    is_system: bool = False
+    system_purpose: Literal["goal_funding"] | None = None
+    managed_by_goal_id: str | None = None
     card_network: CardNetwork = "generic"
     card_last4: str | None = None
     last_activity_date: str | None = None
@@ -229,6 +233,20 @@ class LedgerAccountReadItem(BaseModel):
     @classmethod
     def validate_card_last4(cls, value: str | None) -> str | None:
         return normalize_card_last4(value)
+
+    @model_validator(mode="after")
+    def validate_system_identity(self) -> LedgerAccountReadItem:
+        if self.is_system != (self.system_purpose is not None):
+            raise ValueError("ledger account system identity is inconsistent")
+        if (
+            self.managed_by_goal_id is not None
+            and self.is_system
+            and self.system_purpose != "goal_funding"
+        ):
+            raise ValueError(
+                "only virtual Goal funding accounts can be system-managed by a Goal"
+            )
+        return self
 
 
 class LedgerAccountsReadResponse(BaseModel):
@@ -352,10 +370,10 @@ class LedgerCreditCardPaymentStatement(BaseModel):
     statement_id: str
     closing_date: str
     due_date: str
-    statement_balance: float
-    remaining_due: float
-    minimum_payment_due: float
-    effective_paid_amount: float
+    statement_balance: Decimal
+    remaining_due: Decimal
+    minimum_payment_due: Decimal
+    effective_paid_amount: Decimal
     cycle_state: Literal["naturally_closed", "manually_closed"]
     obligation_state: Literal["unpaid", "partially_paid"]
     payment_attribution_basis: Literal["effective_fifo_allocated"]
@@ -380,7 +398,7 @@ class LedgerCreditCardFundingAccount(BaseModel):
     account_id: str
     account_name: str
     currency: str
-    current_balance: float
+    current_balance: Decimal
 
 
 class LedgerCreditCardPaymentQueryScope(BaseModel):
@@ -388,7 +406,7 @@ class LedgerCreditCardPaymentQueryScope(BaseModel):
 
     ledger_id: str
     entity_scope: str
-    account_id: str | None = None
+    account_id: str
     as_of: str
     timezone: str
     source_types: list[Literal["credit_card_statement", "asset_account"]]

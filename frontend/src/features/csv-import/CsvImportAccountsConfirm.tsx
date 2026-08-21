@@ -1,6 +1,8 @@
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
+import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
+import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import {
@@ -1070,6 +1072,8 @@ export interface CsvImportAccountsConfirmProps {
   session: CsvImportSession
   pending: boolean
   error: string | null
+  appearance?: 'workspace' | 'onboarding'
+  onBack?: () => void
   onConfirm: (accounts: CsvImportAccountConfirmation[]) => void
 }
 
@@ -1077,6 +1081,8 @@ export function CsvImportAccountsConfirm({
   session,
   pending,
   error,
+  appearance = 'workspace',
+  onBack,
   onConfirm,
 }: CsvImportAccountsConfirmProps) {
   const [drafts, setDrafts] = useState<AccountDraft[]>(() => buildDrafts(session))
@@ -1276,27 +1282,41 @@ export function CsvImportAccountsConfirm({
     setSelectedSourceValues(new Set())
   }
 
+  const confirmAccounts = () =>
+    onConfirm(
+      drafts.map((draft) => confirmationFromDraft(draft, canonicalDraftFor(draft, drafts)))
+    )
+
+  const onboarding = appearance === 'onboarding'
+
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col" data-testid="csv-accounts-confirm">
-      <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 pb-24 lg:px-8">
+    <div
+      className={cn(
+        'relative flex min-h-0 flex-1 flex-col',
+        onboarding && 'w-full overflow-visible'
+      )}
+      data-testid="csv-accounts-confirm"
+    >
+      <div
+        className={cn(
+          'min-h-0 flex-1',
+          onboarding ? 'overflow-visible' : 'overflow-y-auto px-6 py-8 pb-24 lg:px-8'
+        )}
+      >
         {/*
           Four fixed-width cards (23.5rem) + three gaps (1rem) = 97rem.
           Cards keep the original max-w-3xl / 2-col width; only the page widens.
         */}
-        <div className="mx-auto w-full max-w-[97rem]">
-          <p className="text-[11px] font-normal text-zinc-500">Step 1 of 2 · Accounts</p>
+        <div className={cn('mx-auto w-full', onboarding ? 'max-w-3xl' : 'max-w-[97rem]')}>
+          {!onboarding ? (
+            <p className="text-[11px] font-normal text-zinc-500">Step 1 of 2 · Accounts</p>
+          ) : null}
           <h2 className="mt-1 text-balance text-xl font-medium tracking-[-0.03em] text-zinc-950">
             Confirm the accounts in this file
           </h2>
           <p className="mt-2 max-w-2xl text-pretty text-xs leading-5 text-zinc-500">
-            Vestry found{' '}
-            {drafts.length === 1 ? 'one account label' : `${drafts.length} account labels`} in this
-            CSV. Review the details and merge duplicate labels before confirming. They currently
-            resolve to{' '}
-            {survivorDrafts.length === 1
-              ? 'one ledger account'
-              : `${survivorDrafts.length} ledger accounts`}
-            .
+            We found {drafts.length === 1 ? 'one account' : `${drafts.length} accounts`}. Merge any
+            duplicates before continuing.
           </p>
 
           {drafts.length === 0 ? (
@@ -1373,8 +1393,19 @@ export function CsvImportAccountsConfirm({
         </div>
       </div>
       {!mergeHold ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-6 z-40 px-6 lg:px-8">
-          <div className="pointer-events-auto mx-auto flex w-full max-w-[97rem] justify-center">
+        <div
+          className={cn(
+            onboarding
+              ? 'pointer-events-none fixed inset-x-0 bottom-6 z-40 px-6'
+              : 'pointer-events-none absolute inset-x-0 bottom-6 z-40 px-6 lg:px-8'
+          )}
+        >
+          <div
+            className={cn(
+              'pointer-events-auto mx-auto flex w-full justify-center',
+              onboarding ? 'max-w-3xl' : 'max-w-[97rem]'
+            )}
+          >
             <CsvImportAccountsMergeBulkBar
               disabled={pending}
               selectedAccounts={selectedDrafts.map((draft) => ({
@@ -1389,17 +1420,29 @@ export function CsvImportAccountsConfirm({
           </div>
         </div>
       ) : null}
-      <CsvImportConfirmPill
-        countIcon={CheckmarkCircle01Icon}
-        countLabel={csvImportCountLabel(survivorDrafts.length, 'account', 'accounts')}
-        actionLabel={pending ? 'Confirming…' : 'Confirm accounts'}
-        disabled={pending || !canConfirm}
-        onAction={() =>
-          onConfirm(
-            drafts.map((draft) => confirmationFromDraft(draft, canonicalDraftFor(draft, drafts)))
-          )
-        }
-      />
+      {onboarding ? (
+        <div className="mt-6 flex items-center justify-between">
+          {onBack ? (
+            <Button type="button" variant="ghost" className="-ml-2" onClick={onBack}>
+              <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.7} aria-hidden />
+              Back
+            </Button>
+          ) : (
+            <span />
+          )}
+          <Button type="button" disabled={pending || !canConfirm} onClick={confirmAccounts}>
+            {pending ? 'Confirming…' : 'Continue'}
+          </Button>
+        </div>
+      ) : (
+        <CsvImportConfirmPill
+          countIcon={CheckmarkCircle01Icon}
+          countLabel={csvImportCountLabel(survivorDrafts.length, 'account', 'accounts')}
+          actionLabel={pending ? 'Confirming…' : 'Confirm accounts'}
+          disabled={pending || !canConfirm}
+          onAction={confirmAccounts}
+        />
+      )}
     </div>
   )
 }

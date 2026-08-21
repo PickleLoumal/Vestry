@@ -9,7 +9,7 @@ import type { TransactionDefaultsSuggestionRequestAmount } from './transactionDe
 import type { TransactionDefaultsSuggestionRequestTransactionType } from './transactionDefaultsSuggestionRequestTransactionType'
 
 /**
- * Sensitive manual-entry text sent to the GLM-backed suggestion service.
+ * Sensitive manual-entry text sent to the bookkeeping suggestion service.
  */
 export interface TransactionDefaultsSuggestionRequest {
   /**

@@ -34,6 +34,7 @@ from vestry.automation.triggers import (
     validate_trigger_expression,
 )
 from vestry.logging import get_logger
+from vestry.orchestrator.chat_model_modes import normalize_automation_model_config
 
 if TYPE_CHECKING:
     from vestry.application.services.session_read_state import SessionReadStateService
@@ -98,10 +99,7 @@ def _reconcile_automation_grants(
         enabled,
         scope={"user_id": user_id},
     )
-    reconciled = {
-        str(grant["tool_name"]): dict(grant)
-        for grant in defaults
-    }
+    reconciled = {str(grant["tool_name"]): dict(grant) for grant in defaults}
     for raw_grant in existing_grants:
         canonical = catalog.canonical_name(raw_grant.get("tool_name"))
         if canonical not in reconciled:
@@ -112,10 +110,7 @@ def _reconcile_automation_grants(
         )
         if normalized:
             reconciled[canonical] = normalized[0]
-    return tuple(
-        reconciled[str(grant["tool_name"])]
-        for grant in defaults
-    )
+    return tuple(reconciled[str(grant["tool_name"])] for grant in defaults)
 
 
 class AutomationNotFoundError(LookupError):
@@ -139,10 +134,19 @@ class AutomationStore(Protocol):
         self,
         automation: Automation,
         *,
+        expected_version: int,
         cancel_queued: bool = False,
     ) -> Automation: ...
 
     async def delete_automation(self, *, user_id: str, automation_id: UUID) -> bool: ...
+
+    async def touch_projection(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+        updated_at: datetime,
+    ) -> bool: ...
 
     async def enqueue_run(self, run: AutomationRun) -> AutomationRun: ...
 
@@ -219,6 +223,8 @@ class AutomationStore(Protocol):
         chat_run_id: str,
         now: datetime,
         result: AutomationRunResult | None = None,
+        memory_status: AutomationMemoryStatus = AutomationMemoryStatus.APPENDED,
+        memory_error: str | None = None,
     ) -> AutomationRun | None: ...
 
     async def fail_attempt(
@@ -291,6 +297,25 @@ class AutomationService:
         self._memory_store = memory_store
         self._capability_catalog_provider = capability_catalog_provider
 
+    async def _update_definition(
+        self,
+        automation: Automation,
+        *,
+        expected_version: int,
+        cancel_queued: bool,
+    ) -> Automation:
+        try:
+            updated = await self._store.update_automation(
+                automation,
+                expected_version=expected_version,
+                cancel_queued=cancel_queued,
+            )
+        except LookupError as exc:
+            raise AutomationConflictError(
+                "Automation changed; reload and retry"
+            ) from exc
+        return updated
+
     async def _project_session_read_state(
         self,
         runs: Sequence[AutomationRun],
@@ -349,7 +374,7 @@ class AutomationService:
         *,
         catalog: AutomationCapabilityCatalog,
     ) -> dict[str, Any]:
-        config = dict(execution_config)
+        config = normalize_automation_model_config(execution_config)
         config["enabled_tool_names"] = catalog.normalize_enabled(
             config.get("enabled_tool_names", [])
         )
@@ -541,7 +566,7 @@ class AutomationService:
             if automation.status == AutomationStatus.ACTIVE:
                 next_run_at = compute_next_schedule_match(triggers, after=now)
             updated.append(
-                await self._store.update_automation(
+                await self._update_definition(
                     replace(
                         automation,
                         triggers=triggers,
@@ -550,6 +575,7 @@ class AutomationService:
                         version=automation.version + 1,
                         updated_at=now,
                     ),
+                    expected_version=automation.version,
                     cancel_queued=True,
                 )
             )
@@ -567,7 +593,7 @@ class AutomationService:
             automation_id=automation_id,
         )
         now = self._clock().astimezone(timezone.utc)
-        return await self._store.update_automation(
+        return await self._update_definition(
             replace(
                 automation,
                 status=AutomationStatus.PAUSED,
@@ -577,6 +603,7 @@ class AutomationService:
                 version=automation.version + 1,
                 updated_at=now,
             ),
+            expected_version=automation.version,
             cancel_queued=True,
         )
 
@@ -639,7 +666,7 @@ class AutomationService:
             if "meta" in changes
             else automation.meta
         )
-        updated = await self._store.update_automation(
+        updated = await self._update_definition(
             replace(
                 automation,
                 name=name,
@@ -653,6 +680,7 @@ class AutomationService:
                 version=automation.version + 1,
                 updated_at=now,
             ),
+            expected_version=automation.version,
             cancel_queued=True,
         )
         if self._memory_store is not None and name != automation.name:
@@ -724,12 +752,21 @@ class AutomationService:
         )
         if self._memory_store is None:
             raise AutomationConflictError("Automation memory is unavailable")
-        return await asyncio.to_thread(
+        occurred_at = self._clock().astimezone(timezone.utc)
+        content = await asyncio.to_thread(
             self._memory_store.reset,
             automation_id=automation.id,
             name=automation.name,
-            occurred_at=self._clock().astimezone(timezone.utc),
+            occurred_at=occurred_at,
         )
+        touched = await self._store.touch_projection(
+            user_id=automation.user_id,
+            automation_id=automation.id,
+            updated_at=occurred_at,
+        )
+        if not touched:
+            raise AutomationNotFoundError(str(automation.id))
+        return content
 
     async def resume_automation(
         self,
@@ -741,11 +778,21 @@ class AutomationService:
             user_id=user_id,
             automation_id=automation_id,
         )
+        try:
+            normalized_config = self._normalize_execution_config(
+                automation.execution_config,
+                catalog=self._capability_catalog_provider(),
+            )
+        except ValueError as exc:
+            raise AutomationConflictError(
+                "Automation model configuration is invalid; update it before resuming"
+            ) from exc
         now = self._clock().astimezone(timezone.utc)
         next_run_at = compute_next_schedule_match(automation.triggers, after=now)
-        return await self._store.update_automation(
+        return await self._update_definition(
             replace(
                 automation,
+                execution_config=normalized_config,
                 status=AutomationStatus.ACTIVE,
                 next_run_at=next_run_at,
                 consecutive_failures=0,
@@ -754,6 +801,7 @@ class AutomationService:
                 version=automation.version + 1,
                 updated_at=now,
             ),
+            expected_version=automation.version,
             cancel_queued=True,
         )
 
@@ -771,6 +819,15 @@ class AutomationService:
             raise AutomationConflictError(
                 "completed one-time automations cannot run again"
             )
+        try:
+            normalized_config = self._normalize_execution_config(
+                automation.execution_config,
+                catalog=self._capability_catalog_provider(),
+            )
+        except ValueError as exc:
+            raise AutomationConflictError(
+                "Automation model configuration is invalid; update it before running"
+            ) from exc
         now = self._clock().astimezone(timezone.utc)
         run_id = self._id_factory()
         queued = await self._store.enqueue_run(
@@ -784,7 +841,7 @@ class AutomationService:
                 scheduled_for=None,
                 available_at=now,
                 instruction_snapshot=automation.instruction,
-                config_snapshot=dict(automation.execution_config),
+                config_snapshot=normalized_config,
                 grants_snapshot=tuple(dict(grant) for grant in automation.grants),
                 definition_version=automation.version,
                 created_at=now,
@@ -820,12 +877,13 @@ class AutomationService:
         now: datetime | None = None,
     ) -> ClaimedAutomationRun | None:
         effective_now = (now or self._clock()).astimezone(timezone.utc)
-        return await self._store.claim_next_run(
+        claimed = await self._store.claim_next_run(
             now=effective_now,
             lease_expires_at=lease_expires_at.astimezone(timezone.utc),
             worker_id=worker_id,
             user_id=user_id,
         )
+        return claimed
 
     async def list_runnable_user_ids(
         self,
@@ -992,33 +1050,16 @@ class AutomationService:
         bullets = context.attempt.pending_memory_bullets
         if not bullets:
             error = "Automation completed without the required memory update"
-            if self._memory_store is not None:
-                try:
-                    await asyncio.to_thread(
-                        self._memory_store.append_entry,
-                        automation_id=context.automation.id,
-                        name=context.automation.name,
-                        attempt_id=context.attempt.id,
-                        bullets=[error],
-                        occurred_at=effective_now,
-                    )
-                except Exception:
-                    logger.exception(
-                        "automation_missing_memory_failure_log_failed",
-                        automation_id=str(context.automation.id),
-                        attempt_id=str(context.attempt.id),
-                    )
-            failed = await self._store.fail_attempt(
+            completed = await self._store.complete_attempt(
                 chat_run_id=chat_run_id,
-                error=error,
                 now=effective_now,
-                retryable=False,
+                result=result,
                 memory_status=AutomationMemoryStatus.FAILED,
                 memory_error=error,
             )
-            if failed is None:
+            if completed is None:
                 raise AutomationNotFoundError(chat_run_id)
-            return failed
+            return completed
         try:
             if self._memory_store is None:
                 raise RuntimeError("Automation memory is unavailable")
@@ -1032,17 +1073,16 @@ class AutomationService:
             )
         except Exception as exc:
             error = f"Automation memory finalization failed: {exc}"
-            failed = await self._store.fail_attempt(
+            completed = await self._store.complete_attempt(
                 chat_run_id=chat_run_id,
-                error=error,
                 now=effective_now,
-                retryable=False,
+                result=result,
                 memory_status=AutomationMemoryStatus.FAILED,
                 memory_error=error,
             )
-            if failed is None:
+            if completed is None:
                 raise AutomationNotFoundError(chat_run_id) from exc
-            return failed
+            return completed
         completed = await self._store.complete_attempt(
             chat_run_id=chat_run_id,
             now=effective_now,

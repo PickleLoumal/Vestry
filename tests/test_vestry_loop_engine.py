@@ -111,6 +111,13 @@ class _Agent:
             draft_markdown="你好, 我在。",
             draft_visibility="user",
             attribution_snapshot=self.snapshot,
+            final_response_identity={
+                "response_id": None,
+                "item_id": f"{context.request.run_id}:assistant",
+                "output_index": 0,
+                "provider_turn": 0,
+                "phase": "final_answer",
+            },
         )
 
 

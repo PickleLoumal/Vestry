@@ -142,6 +142,13 @@ def _answer_document_event(
         sequence=sequence,
         document=document,
         attribution=attribution,
+        final_response_identity={
+            "response_id": None,
+            "item_id": f"{run_id}:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
 
 
@@ -326,7 +333,24 @@ def _make_completed_event(run_id: str, sequence: int) -> RunCompletedEvent:
         run_id=run_id,
         sequence=sequence,
         output=_run_output("The answer.", run_id=run_id),
+        final_response_identity={
+            "response_id": None,
+            "item_id": f"{run_id}:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
+            "phase": "final_answer",
+        },
     )
+
+
+def _final_identity(run_id: str) -> dict[str, object]:
+    return {
+        "response_id": None,
+        "item_id": f"{run_id}:assistant",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
 
 
 def _turn_request(
@@ -356,6 +380,7 @@ def _completed_outcome(
         status=TurnStatus.COMPLETED,
         events=events,  # type: ignore[arg-type]
         output=output,
+        final_response_identity=_final_identity(request.run_id),
     )
 
 
@@ -368,7 +393,15 @@ async def test_stream_yields_reasoning_events_for_the_thinking_surface() -> None
         def has_shadow_evaluation(_outcome) -> bool:
             return False
 
-        async def execute(self, request, *, emitter, emit_started):
+        async def execute(
+            self,
+            request,
+            *,
+            emitter,
+            emit_started,
+            pending_input_source=None,
+        ):
+            del pending_input_source
             assert emit_started is False
             run_id_holder["run_id"] = request.run_id
             emitter.emit(
@@ -406,15 +439,22 @@ async def test_stream_yields_reasoning_events_for_the_thinking_surface() -> None
                 node="finalize",
                 document=document,
                 attribution=attribution,
+                final_response_identity=_final_identity(request.run_id),
             )
             output = RunOutput(document=document, attribution=attribution)
-            emitter.emit(RunCompletedEvent, node="turn", output=output)
+            emitter.emit(
+                RunCompletedEvent,
+                node="turn",
+                output=output,
+                final_response_identity=_final_identity(request.run_id),
+            )
             return TurnOutcome(
                 request=request,
                 provider=None,
                 status=TurnStatus.COMPLETED,
                 events=emitter.events,
                 output=output,
+                final_response_identity=_final_identity(request.run_id),
             )
 
     svc = TurnCoordinator(

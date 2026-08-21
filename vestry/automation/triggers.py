@@ -14,6 +14,7 @@ TRIGGER_VERSION = 1
 DEFAULT_COALESCE_SECONDS = 300
 MAX_TRIGGER_DEPTH = 6
 MAX_TRIGGER_CHILDREN = 16
+MAX_TRIGGER_WINDOW_SECONDS = 12 * 7 * 24 * 60 * 60
 
 EVENT_TYPES = frozenset(
     {
@@ -76,6 +77,19 @@ class TriggerHistoryRequirements:
         return self.lookback_seconds > 0
 
 
+def _validate_window_seconds(value: object, *, label: str) -> int:
+    if (
+        isinstance(value, bool)
+        or not isinstance(value, int)
+        or not 1 <= value <= MAX_TRIGGER_WINDOW_SECONDS
+    ):
+        raise InvalidTriggerError(
+            f"{label} window_seconds must be between 1 and "
+            f"{MAX_TRIGGER_WINDOW_SECONDS}"
+        )
+    return value
+
+
 def schedule_trigger(schedule: dict[str, Any]) -> dict[str, Any]:
     """Wrap one schedule leaf as the canonical trigger expression."""
     return {
@@ -108,11 +122,10 @@ def _validate_trigger_node(node: dict[str, Any], *, depth: int) -> None:
         if len(children) > MAX_TRIGGER_CHILDREN:
             raise InvalidTriggerError("trigger group has too many children")
         if op == "and":
-            window = node.get("window_seconds")
-            if not isinstance(window, int) or window <= 0:
-                raise InvalidTriggerError(
-                    "trigger and group requires a positive window_seconds"
-                )
+            node["window_seconds"] = _validate_window_seconds(
+                node.get("window_seconds"),
+                label="trigger and group",
+            )
         for child in children:
             if not isinstance(child, dict):
                 raise InvalidTriggerError("trigger children must be objects")
@@ -135,7 +148,11 @@ def _validate_trigger_node(node: dict[str, Any], *, depth: int) -> None:
         if not isinstance(condition, dict):
             raise InvalidTriggerError("event trigger requires condition")
         coalesce = node.get("coalesce_seconds", DEFAULT_COALESCE_SECONDS)
-        if not isinstance(coalesce, int) or not 0 <= coalesce <= 86400:
+        if (
+            isinstance(coalesce, bool)
+            or not isinstance(coalesce, int)
+            or not 0 <= coalesce <= 86400
+        ):
             raise InvalidTriggerError("coalesce_seconds must be between 0 and 86400")
         node["coalesce_seconds"] = coalesce
         _validate_condition(condition, depth=1)
@@ -171,9 +188,10 @@ def _validate_condition(node: dict[str, Any], *, depth: int) -> None:
         function = node.get("function")
         if function not in {"count", "sum"}:
             raise InvalidTriggerError("aggregate function must be count or sum")
-        window = node.get("window_seconds")
-        if not isinstance(window, int) or window <= 0:
-            raise InvalidTriggerError("aggregate requires a positive window_seconds")
+        node["window_seconds"] = _validate_window_seconds(
+            node.get("window_seconds"),
+            label="aggregate",
+        )
         if function == "sum" and node.get("field") not in {
             "amount",
             "reporting_amount",
@@ -507,6 +525,7 @@ __all__ = [
     "DEFAULT_COALESCE_SECONDS",
     "EVENT_FIELDS",
     "EVENT_TYPES",
+    "MAX_TRIGGER_WINDOW_SECONDS",
     "InvalidTriggerError",
     "TriggerHistoryRequirements",
     "compile_trigger_description",

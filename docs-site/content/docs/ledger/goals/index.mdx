@@ -1,115 +1,131 @@
 ---
 title: Goals
-description: Turn financial intentions into account-backed savings goals or measurable financial targets.
+description: Define a financial outcome with measurable factors, an optional funding plan, or both.
 ---
 
-Goals connect an intended financial outcome to the ledger information that can measure it. A Goal can track money held for a purpose or evaluate a financial metric against a threshold.
+A Goal is one revisioned financial objective. It can measure conditions in your ledger, track money held for the objective, or combine both in one workspace.
 
-Open **Goals** from Core ledger. The workspace shows total Goals, active Goals, Savings Goals, evaluated Goals, the Goal portfolio, and the financial indicators currently available from Quant.
+Open **Goals** from the primary navigation. The Goal library lists current and archived Goals, supports title search, and separates the library from the detailed work for each objective.
 
-## Two Goal models
+## One Goal model
 
-Vestry supports two models with different sources of progress.
+Every Goal has:
 
-### Savings Goals
+- a title and optional purpose;
+- a priority;
+- an effective date;
+- an Active, Paused, or Archived lifecycle state;
+- one or more measurable factors, a funding plan, or both.
 
-A Savings Goal is backed by one asset account. Its progress is the current balance of that account, not a separate allocation or manually entered progress value.
+New Goals are Active immediately. Vestry does not create an intermediate Draft record and then activate it with a second command.
 
-The account can be:
+### Factors
 
-- an existing real asset account whose full live balance represents the Goal; or
-- a system-managed Goal account that starts at zero and receives real transfers.
+Factors describe the financial conditions that define progress or health. Examples include net worth, liquid assets, monthly income or expense, net cash flow, savings rate, liquidity coverage, and survival runway.
 
-Savings Goals can have a target amount or remain open-ended. Reaching the target marks the Goal as **Funded** but does not automatically change its lifecycle status.
+Each factor keeps its own:
 
-Read [Savings Goals](/docs/ledger/goals/savings-goals) for account modes, targets, progress, and creation.
+- metric identity and unit;
+- measurement window;
+- direction, such as at least or at most;
+- healthy and critical boundaries;
+- Primary or Supporting presentation role;
+- Required or Informational health effect.
 
-### Quantified Goals
+A factor-backed Goal has exactly one enabled Primary factor. Required factors determine overall Goal health; Informational factors remain visible without deciding the aggregate result.
 
-A Quantified Goal evaluates one primary Quant metric against a threshold. It can also contain secondary guardrails that must remain within their own thresholds.
+Read [Factor-driven Goals](/docs/ledger/goals/quantified-goals) for definitions, windows, boundaries, health, and history.
 
-Examples include:
+### Funding plan
 
-- keep emergency runway at or above a number of months;
-- increase savings rate to a target percentage;
-- keep average monthly expenses at or below a limit;
-- reach a liquid-assets or net-worth target;
-- reduce liabilities or debt exposure;
-- maintain a cash-flow or financial-structure condition.
+A funding plan records the Goal currency and an optional target amount. It can be connected to:
 
-Quantified Goals are prepared with Vestry Intelligence. The Goals page can then evaluate them against current Quant/deepscan results and save an evaluation snapshot.
+- a real asset account already dedicated to the objective; or
+- a Vestry-managed virtual funding account.
 
-Read [Quantified Goals](/docs/ledger/goals/quantified-goals) for metrics, guardrails, health, and evaluation states.
+The funding account balance is real ledger value. Funding does not create a second conceptual balance outside the ledger, and moving money into or out of the Goal remains a transfer rather than income or spending.
 
-## Read the Goal portfolio
+Read [Funding-backed Goals](/docs/ledger/goals/savings-goals) for plans, bindings, balances, and account modes.
 
-The left side of the workspace lists every Goal and shows:
+### Combine factors and funding
 
-- title;
-- lifecycle status;
-- Goal model or primary metric;
-- current value;
-- target;
-- progress when it can be calculated.
+A Goal can use factors and funding together. For example, an emergency reserve Goal can track money in a dedicated account while also monitoring liquidity coverage or monthly expense.
 
-Selecting a Goal opens its detail.
+The two parts answer different questions:
 
-For a Savings Goal, the detail shows saved amount, target, progress, funding account, and outstanding funding sources when applicable.
+| Part | Question it answers |
+| --- | --- |
+| Factors | Is the financial condition healthy, at risk, critical, or unavailable? |
+| Funding | How much real money is currently held for this Goal, and has it reached its target? |
 
-For a Quantified Goal, the detail shows the current primary value, target, health, latest evaluation state, and tracking thresholds.
+Funding status does not replace factor health, and factor health does not change the funding-account balance.
 
-The financial indicators below the portfolio are current Quant values. They provide context for the Goals above; they are not additional Goals and do not change a Goal definition.
+## Use the Goal library
 
-## Three kinds of status
+The library supports:
+
+- **All**, **Active**, **Paused**, and **Archived** filters;
+- title search;
+- the latest update time;
+- the Primary factor trend when a measurable factor exists;
+- the current lifecycle state.
+
+Select a Goal to open its dedicated workspace.
+
+## Use a Goal workspace
+
+The Goal workspace keeps identity, lifecycle, funding, definition, and analytics together.
+
+From the workspace you can:
+
+- edit the title and purpose;
+- pause or resume the Goal;
+- inspect or change priority;
+- revise factor definitions;
+- bind, change, or remove a funding account when allowed;
+- add or release funds;
+- change the analytics period;
+- inspect the current value, health, baseline, and metric history;
+- archive the Goal through the applicable workflow.
+
+Changing the analytics period changes the values and history being read. It does not rewrite the Goal definition or ledger.
+
+## Understand lifecycle, health, and funding status
 
 Do not treat every Goal label as the same kind of status.
 
-| Label family | Applies to | Meaning |
-| --- | --- | --- |
-| Draft, Active, Paused, Completed, Archived | All Goals | The user-managed lifecycle |
-| Funded | Savings Goals | The account balance has reached the target amount |
-| On track, At risk, Blocked, Unknown | Quantified Goals | The latest metric evaluation result |
-
-A funded Savings Goal can remain active. A Quantified Goal can be on track without being completed. Vestry does not automatically turn either result into a lifecycle decision.
-
-## Lifecycle
-
-Use lifecycle states deliberately:
-
-| Status | Use it when |
+| Label family | Meaning |
 | --- | --- |
-| Draft | The definition exists but is not yet a current commitment |
-| Active | The Goal is being pursued |
-| Paused | Work on the Goal is temporarily suspended |
-| Completed | You have decided the Goal is complete |
-| Archived | The Goal is retired while its history is retained |
+| Active, Paused, Archived | User-managed Goal lifecycle |
+| Healthy, At risk, Critical, Unknown | Assessment of the Required factors |
+| Open-ended, Below target, Funded | Funding progress against the optional target amount |
 
-Savings Goal archive has financial consequences and therefore uses a dedicated archive workflow. Do not archive it by changing the status selector. See [Funding, releases, and archive](/docs/ledger/goals/funding-and-archive).
+A Goal can be Active and Healthy while remaining Below target. It can also be Funded while one Required factor is At risk. Vestry does not automatically pause or archive a Goal because a metric or funding threshold changed.
 
-## Direct actions and intelligence actions
+## Priority
 
-From the Goals page you can:
+Priority is one of:
 
-- create a Savings Goal;
-- add or release Savings Goal funds;
-- change lifecycle status;
-- archive a Savings Goal through its dedicated workflow;
-- evaluate Quantified Goals.
+- No priority;
+- Urgent;
+- High;
+- Medium;
+- Low.
 
-Use Vestry Intelligence to:
+Priority helps organize and communicate intent. It does not reserve money, change factor boundaries, post scheduled contributions, or alter lifecycle automatically.
 
-- choose between a Savings Goal and a Quantified Goal;
-- define or update a Quantified Goal;
-- recommend a target using ledger and Quant context;
-- prepare a Savings Goal or funding transfer for approval;
-- resolve account, liquidity, currency, and cash-flow implications before proposing a change.
+## Direct actions and Vestry Intelligence
 
-The Goals page does not provide a manual Quantified Goal builder. See [Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence).
+The Goals workspace provides direct, controlled actions for creating and maintaining a Goal. Vestry Intelligence can read the same Goal definitions and factor catalog, explain trade-offs, and prepare proposal-backed changes for review.
+
+Use the workspace when you already know the definition or action you want. Use Vestry Intelligence when you need help selecting factors, setting boundaries, choosing a funding structure, or checking the ledger implications first.
+
+See [Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence) for the proposal workflow.
 
 ## Continue
 
-- [Create and understand Savings Goals](/docs/ledger/goals/savings-goals)
-- [Define and evaluate Quantified Goals](/docs/ledger/goals/quantified-goals)
+- [Understand funding plans and account bindings](/docs/ledger/goals/savings-goals)
+- [Define factors and read Goal health](/docs/ledger/goals/quantified-goals)
 - [Add, release, and return Goal funds](/docs/ledger/goals/funding-and-archive)
 - [Build Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence)
 - [Troubleshoot Goals](/docs/ledger/goals/troubleshooting)

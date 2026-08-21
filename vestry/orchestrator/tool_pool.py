@@ -5,17 +5,53 @@ import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Any
+from typing import Any, cast
 
-from vestry.orchestrator.tool_contract import ToolDef, ToolHandler
+from jsonschema import Draft202012Validator
+from jsonschema.exceptions import SchemaError
+
+from vestry.orchestrator.tool_contract import (
+    ToolDef,
+    ToolHandler,
+    is_runtime_tool_handler_wrapper,
+)
+from vestry.orchestrator.tool_outcome import TOOL_INVOCATION_PIPELINE_REVISION
+from vestry.runtime.json_types import freeze_json_value, thaw_json_value
+from vestry.runtime.provider_tool_projection import (
+    ProviderToolWireFormat,
+    project_provider_tools,
+)
 
 _SEARCH_PROTOCOL_TOOL_NAMES = frozenset({"tool_search", "use_tool"})
+
+
+def _catalog_revision(tool_defs: tuple[ToolDef, ...]) -> str:
+    manifest = [
+        {
+            "tool_ref": tool_def.tool_ref,
+            "schema_digest": tool_def.schema_digest,
+            "contract_digest": tool_def.contract_digest,
+            "exposure": tool_def.catalog.exposure,
+            "namespace": tool_def.catalog.namespace,
+            "provider_compatibility": tool_def.catalog.provider_compatibility,
+            "permission_class": tool_def.catalog.permission_class,
+            "readiness": tool_def.catalog.readiness,
+        }
+        for tool_def in sorted(tool_defs, key=lambda item: item.tool_ref)
+    ]
+    encoded = json.dumps(
+        manifest,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return f"sha256:{hashlib.sha256(encoded).hexdigest()}"
 
 
 @dataclass(frozen=True, slots=True)
 class ToolPoolRequest:
     provider: str | None = None
     model: str | None = None
+    provider_tool_variant: str | None = None
     route: str | None = None
     mode: str | None = None
     enabled_tool_names: frozenset[str] = field(default_factory=frozenset)
@@ -23,7 +59,39 @@ class ToolPoolRequest:
     allow_native_tools: bool = True
     automation_id: str | None = None
     automation_user_id: str | None = None
-    automation_grants: tuple[dict[str, Any], ...] = ()
+    automation_grants: tuple[Mapping[str, Any], ...] = ()
+
+    def __post_init__(self) -> None:
+        frozen_grants: list[Mapping[str, Any]] = []
+        for grant in self.automation_grants:
+            frozen = freeze_json_value(grant)
+            if not isinstance(frozen, Mapping):
+                raise TypeError("automation grants must be JSON objects")
+            frozen_grants.append(frozen)
+        object.__setattr__(self, "automation_grants", tuple(frozen_grants))
+
+    def __hash__(self) -> int:
+        grants = json.dumps(
+            [thaw_json_value(grant) for grant in self.automation_grants],
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hash(
+            (
+                self.provider,
+                self.model,
+                self.provider_tool_variant,
+                self.route,
+                self.mode,
+                self.enabled_tool_names,
+                self.disabled_tool_names,
+                self.allow_native_tools,
+                self.automation_id,
+                self.automation_user_id,
+                grants,
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +114,10 @@ class ToolRegistry:
     )
 
     def __post_init__(self) -> None:
+        frozen_tool_defs = tuple(
+            tool_def.freeze_contract() for tool_def in self.tool_defs
+        )
+        object.__setattr__(self, "tool_defs", frozen_tool_defs)
         names = [tool_def.name for tool_def in self.tool_defs]
         refs = [tool_def.tool_ref for tool_def in self.tool_defs]
         if len(names) != len(set(names)):
@@ -69,30 +141,9 @@ class ToolRegistry:
                     raise ValueError(f"capability alias {alias!r} is ambiguous")
                 aliases[alias] = tool_def.name
                 by_name[alias] = tool_def
-        manifest = [
-            {
-                "tool_ref": tool_def.tool_ref,
-                "schema_digest": tool_def.schema_digest,
-                "exposure": tool_def.catalog.exposure,
-                "namespace": tool_def.catalog.namespace,
-                "provider_compatibility": tool_def.catalog.provider_compatibility,
-                "permission_class": tool_def.catalog.permission_class,
-                "readiness": tool_def.catalog.readiness,
-            }
-            for tool_def in sorted(self.tool_defs, key=lambda item: item.tool_ref)
-        ]
-        encoded = json.dumps(
-            manifest,
-            sort_keys=True,
-            separators=(",", ":"),
-        ).encode("utf-8")
         object.__setattr__(self, "_by_name", MappingProxyType(by_name))
         object.__setattr__(self, "_by_ref", MappingProxyType(by_ref))
-        object.__setattr__(
-            self,
-            "_catalog_revision",
-            f"sha256:{hashlib.sha256(encoded).hexdigest()}",
-        )
+        object.__setattr__(self, "_catalog_revision", _catalog_revision(self.tool_defs))
 
     def get(self, name: str) -> ToolDef | None:
         return self._by_name.get(name)
@@ -115,15 +166,95 @@ class ToolRegistry:
         )
         if len(discovery_tool_defs) == len(self.tool_defs):
             return self._catalog_revision
-        return ToolRegistry(discovery_tool_defs).catalog_revision
+        return _catalog_revision(discovery_tool_defs)
+
+
+class ToolContractCompilationError(ValueError):
+    """The canonical catalog cannot produce a coherent execution snapshot."""
 
 
 @dataclass(frozen=True, slots=True)
-class RequestScopedToolPool:
+class ToolExecutionSnapshot:
+    """One immutable provider declaration and execution view.
+
+    The snapshot retains the complete catalog because deferred capabilities
+    must remain resolvable even when only direct tools are rendered to the
+    provider. Handler bindings may be replaced only as a complete set, which
+    keeps run-owned attribution wrappers inside the same compiled view.
+    """
+
+    registry: ToolRegistry
     request: ToolPoolRequest
-    tool_defs: tuple[ToolDef, ...]
-    rendered_tools: tuple[dict[str, Any], ...]
-    custom_tool_handlers: dict[str, ToolHandler]
+    exposed_tool_defs: tuple[ToolDef, ...]
+    rendered_tools: tuple[Mapping[str, Any], ...]
+    wire_tools: tuple[Mapping[str, Any], ...]
+    wire_format: ProviderToolWireFormat
+    handlers: Mapping[str, ToolHandler]
+    snapshot_id: str
+
+    @property
+    def tool_defs(self) -> tuple[ToolDef, ...]:
+        return self.registry.tool_defs
+
+    @property
+    def catalog_revision(self) -> str:
+        return self.registry.catalog_revision
+
+    def get_tool_def(self, name: str) -> ToolDef | None:
+        return self.registry.get(name)
+
+    def get_tool_def_by_ref(self, tool_ref: str) -> ToolDef | None:
+        return self.registry.resolve_ref(tool_ref)
+
+    def get_handler(self, name: str) -> ToolHandler | None:
+        tool_def = self.registry.get(name)
+        if tool_def is None:
+            return None
+        return self.handlers.get(tool_def.name)
+
+    def provider_tools(self) -> list[dict[str, Any]]:
+        return [
+            cast(dict[str, Any], thaw_json_value(tool))
+            for tool in self.rendered_tools
+        ]
+
+    def with_runtime_handlers(
+        self,
+        handlers: Mapping[str, ToolHandler],
+    ) -> ToolExecutionSnapshot:
+        expected = frozenset(self.handlers)
+        received = frozenset(handlers)
+        if received != expected:
+            missing = sorted(expected - received)
+            unknown = sorted(received - expected)
+            details: list[str] = []
+            if missing:
+                details.append(f"missing={missing}")
+            if unknown:
+                details.append(f"unknown={unknown}")
+            raise ToolContractCompilationError(
+                "runtime handler bindings must exactly match the compiled "
+                f"catalog ({', '.join(details)})"
+            )
+        invalid = sorted(
+            name
+            for name, candidate in handlers.items()
+            if candidate is not self.handlers[name]
+            and not is_runtime_tool_handler_wrapper(
+                candidate,
+                origin=self.handlers[name],
+            )
+        )
+        if invalid:
+            raise ToolContractCompilationError(
+                "runtime handler replacements must be marked one-for-one wrappers: "
+                + ", ".join(invalid)
+            )
+        return replace(self, handlers=MappingProxyType(dict(handlers)))
+
+    def recompile(self, request: ToolPoolRequest) -> ToolExecutionSnapshot:
+        compiled = compile_tool_execution_snapshot(self.registry, request)
+        return compiled.with_runtime_handlers(self.handlers)
 
 
 def build_tool_pool_request(
@@ -216,10 +347,280 @@ def _is_tool_enabled(tool_def: ToolDef, request: ToolPoolRequest) -> bool:
     return tool_def.catalog.exposure != "searchable"
 
 
-def assemble_tool_pool(
+def _contract_error(tool_def: ToolDef, message: str) -> ToolContractCompilationError:
+    return ToolContractCompilationError(f"{tool_def.tool_ref}: {message}")
+
+
+def _validate_bounded_input_schema(
+    tool_def: ToolDef,
+    schema: object,
+    *,
+    path: str = "$",
+) -> None:
+    if isinstance(schema, Mapping):
+        if schema.get("type") == "object":
+            additional = schema.get("additionalProperties", None)
+            is_bounded = additional is False or isinstance(additional, Mapping)
+            if not is_bounded and path not in tool_def.catalog.open_input_schema_paths:
+                raise _contract_error(
+                    tool_def,
+                    f"unbounded input object at {path} must be explicitly declared",
+                )
+        for key, value in schema.items():
+            _validate_bounded_input_schema(
+                tool_def,
+                value,
+                path=f"{path}.{key}",
+            )
+    elif isinstance(schema, (list, tuple)):
+        for index, value in enumerate(schema):
+            _validate_bounded_input_schema(
+                tool_def,
+                value,
+                path=f"{path}[{index}]",
+            )
+
+
+def _validate_execution_contract(tool_def: ToolDef) -> None:
+    if tool_def.display.capability_kind is None:
+        raise _contract_error(tool_def, "capability_kind is required")
+
+    if tool_def.is_native:
+        if tool_def.catalog.permission_class == "dynamic":
+            raise _contract_error(
+                tool_def,
+                "provider-native tools require a concrete permission_class",
+            )
+    elif tool_def.display.transparent_wrapper:
+        if tool_def.handler is not None:
+            raise _contract_error(
+                tool_def,
+                "transparent protocol wrappers cannot own a handler",
+            )
+        if tool_def.catalog.permission_class != "dynamic":
+            raise _contract_error(
+                tool_def,
+                "transparent protocol wrappers must resolve permission dynamically",
+            )
+    else:
+        if tool_def.catalog.permission_class == "dynamic":
+            raise _contract_error(
+                tool_def,
+                "dynamic permission is reserved for transparent protocol wrappers",
+            )
+        if tool_def.custom_handler is None:
+            raise _contract_error(tool_def, "a local handler is required")
+
+    if not tool_def.is_native:
+        schema = tool_def.input_schema
+        if not isinstance(schema, Mapping):
+            raise _contract_error(tool_def, "input_schema must be a JSON object")
+        mutable_schema = thaw_json_value(schema)
+        if not isinstance(mutable_schema, dict):
+            raise _contract_error(tool_def, "input_schema must be a JSON object")
+        try:
+            Draft202012Validator.check_schema(mutable_schema)
+        except SchemaError as exc:
+            raise _contract_error(
+                tool_def,
+                f"input_schema is not valid JSON Schema: {exc.message}",
+            ) from exc
+        if not any(key in schema for key in ("type", "anyOf", "oneOf")):
+            raise _contract_error(
+                tool_def,
+                "input_schema must declare object, anyOf, or oneOf",
+            )
+        _validate_bounded_input_schema(tool_def, mutable_schema)
+
+    has_output_schema = tool_def.results.output_schema is not None
+    has_output_validator = tool_def.results.validate_output is not None
+    if has_output_schema != has_output_validator:
+        raise _contract_error(
+            tool_def,
+            "output_schema and validate_output must be declared together",
+        )
+    if tool_def.results.output_schema is not None:
+        output_schema = thaw_json_value(tool_def.results.output_schema)
+        if not isinstance(output_schema, dict):
+            raise _contract_error(tool_def, "output_schema must be a JSON object")
+        try:
+            Draft202012Validator.check_schema(output_schema)
+        except SchemaError as exc:
+            raise _contract_error(
+                tool_def,
+                f"output_schema is not valid JSON Schema: {exc.message}",
+            ) from exc
+    has_materialized_schema = (
+        tool_def.results.materialized_output_schema is not None
+    )
+    has_materialized_validator = (
+        tool_def.results.validate_materialized_output is not None
+    )
+    if has_materialized_schema != has_materialized_validator:
+        raise _contract_error(
+            tool_def,
+            "materialized_output_schema and validate_materialized_output "
+            "must be declared together",
+        )
+    if tool_def.results.materialized_output_schema is not None:
+        materialized_schema = thaw_json_value(
+            tool_def.results.materialized_output_schema
+        )
+        if not isinstance(materialized_schema, dict):
+            raise _contract_error(
+                tool_def,
+                "materialized_output_schema must be a JSON object",
+            )
+        try:
+            Draft202012Validator.check_schema(materialized_schema)
+        except SchemaError as exc:
+            raise _contract_error(
+                tool_def,
+                "materialized_output_schema is not valid JSON Schema: "
+                f"{exc.message}",
+            ) from exc
+    if tool_def.results.model_projector is not None and not has_output_validator:
+        raise _contract_error(
+            tool_def,
+            "model_projector requires a validated output contract",
+        )
+    if tool_def.evidence.requires_evidence and not tool_def.evidence.extractors:
+        raise _contract_error(
+            tool_def,
+            "requires_evidence needs at least one evidence extractor",
+        )
+
+    claims = tool_def.catalog.resource_claims
+    if not callable(claims):
+        if tool_def.is_read_only and any(claim.access == "write" for claim in claims):
+            raise _contract_error(
+                tool_def,
+                "read capabilities cannot declare write resource claims",
+            )
+        if (
+            tool_def.catalog.permission_class == "write"
+            and not tool_def.is_native
+            and not claims
+        ):
+            raise _contract_error(
+                tool_def,
+                "local write capabilities require a resource claim",
+            )
+
+    interaction = tool_def.display.interaction_kind
+    if interaction == "proposal":
+        if tool_def.catalog.permission_class != "write":
+            raise _contract_error(tool_def, "proposal capabilities must be writes")
+        if tool_def.results.model_view != "interaction_ref":
+            raise _contract_error(
+                tool_def,
+                "proposal capabilities require interaction_ref model projection",
+            )
+        if tool_def.display.result_surface != "answer_body":
+            raise _contract_error(
+                tool_def,
+                "proposal capabilities must render on the answer body surface",
+            )
+    elif tool_def.results.model_view == "interaction_ref":
+        raise _contract_error(
+            tool_def,
+            "interaction_ref is reserved for proposal capabilities",
+        )
+
+    if interaction == "question":
+        if not tool_def.semantics.requires_user_interaction:
+            raise _contract_error(
+                tool_def,
+                "question capabilities must require user interaction",
+            )
+        if tool_def.display.result_surface != "interaction":
+            raise _contract_error(
+                tool_def,
+                "question capabilities must render on the interaction surface",
+            )
+
+
+def _request_manifest(request: ToolPoolRequest) -> dict[str, Any]:
+    return {
+        "provider": request.provider,
+        "model": request.model,
+        "provider_tool_variant": request.provider_tool_variant,
+        "route": request.route,
+        "mode": request.mode,
+        "enabled_tool_names": sorted(request.enabled_tool_names),
+        "disabled_tool_names": sorted(request.disabled_tool_names),
+        "allow_native_tools": request.allow_native_tools,
+        "automation_id": request.automation_id,
+        "automation_user_id": request.automation_user_id,
+        "automation_grants": [
+            thaw_json_value(grant) for grant in request.automation_grants
+        ],
+    }
+
+
+def tool_pool_request_payload(request: ToolPoolRequest) -> dict[str, Any]:
+    return _request_manifest(request)
+
+
+def tool_pool_request_from_payload(payload: Mapping[str, Any]) -> ToolPoolRequest:
+    required_keys = frozenset(
+        {
+            "provider",
+            "model",
+            "provider_tool_variant",
+            "route",
+            "mode",
+            "enabled_tool_names",
+            "disabled_tool_names",
+            "allow_native_tools",
+            "automation_id",
+            "automation_user_id",
+            "automation_grants",
+        }
+    )
+    if frozenset(payload) != required_keys:
+        raise ValueError("tool-pool request payload has an invalid field set")
+
+    def _optional_string(key: str) -> str | None:
+        value = payload[key]
+        if value is None or isinstance(value, str):
+            return value
+        raise ValueError(f"tool-pool request {key} must be a string or null")
+
+    def _names(key: str) -> frozenset[str]:
+        raw = payload[key]
+        if not isinstance(raw, (list, tuple)) or not all(
+            isinstance(item, str) and item.strip() for item in raw
+        ):
+            raise ValueError(f"tool-pool request {key} must contain names")
+        return frozenset(item.strip() for item in raw)
+
+    raw_grants = payload["automation_grants"]
+    if not isinstance(raw_grants, (list, tuple)) or not all(
+        isinstance(item, Mapping) for item in raw_grants
+    ):
+        raise ValueError("tool-pool request automation_grants must be objects")
+    if not isinstance(payload["allow_native_tools"], bool):
+        raise ValueError("tool-pool request allow_native_tools must be boolean")
+    return ToolPoolRequest(
+        provider=_optional_string("provider"),
+        model=_optional_string("model"),
+        provider_tool_variant=_optional_string("provider_tool_variant"),
+        route=_optional_string("route"),
+        mode=_optional_string("mode"),
+        enabled_tool_names=_names("enabled_tool_names"),
+        disabled_tool_names=_names("disabled_tool_names"),
+        allow_native_tools=payload["allow_native_tools"],
+        automation_id=_optional_string("automation_id"),
+        automation_user_id=_optional_string("automation_user_id"),
+        automation_grants=tuple(raw_grants),
+    )
+
+
+def compile_tool_execution_snapshot(
     registry: ToolRegistry,
     request: ToolPoolRequest | None = None,
-) -> RequestScopedToolPool:
+) -> ToolExecutionSnapshot:
     resolved_request = request or ToolPoolRequest()
     if resolved_request.enabled_tool_names and any(
         tool_def.catalog.exposure == "searchable"
@@ -237,7 +638,14 @@ def assemble_tool_pool(
         )
     selected_defs: list[ToolDef] = []
     rendered_tools: list[dict[str, Any]] = []
-    custom_tool_handlers: dict[str, ToolHandler] = {}
+    catalog_handlers = {
+        tool_def.name: handler
+        for tool_def in registry.tool_defs
+        if (handler := tool_def.custom_handler) is not None
+    }
+
+    for tool_def in registry.tool_defs:
+        _validate_execution_contract(tool_def)
 
     for tool_def in registry.tool_defs:
         if not _is_tool_enabled(tool_def, resolved_request):
@@ -246,13 +654,60 @@ def assemble_tool_pool(
         selected_defs.append(tool_def)
         rendered_tools.append(tool_def.render_tool(resolved_request))
 
-        handler = tool_def.custom_handler
-        if handler is not None:
-            custom_tool_handlers[tool_def.name] = handler
+    frozen_tools: list[Mapping[str, Any]] = []
+    for tool in rendered_tools:
+        frozen = freeze_json_value(tool)
+        if not isinstance(frozen, Mapping):
+            raise ToolContractCompilationError(
+                "rendered provider tool must be a JSON object"
+            )
+        frozen_tools.append(frozen)
 
-    return RequestScopedToolPool(
+    # The catalog stays complete for handler/discovery resolution. The
+    # provider request view contains only declarations that survive the
+    # canonical wire projection, so request schemas and capability admission
+    # cannot disagree.
+    request_tools = [
+        tool
+        for tool in frozen_tools
+        if project_provider_tools(
+            resolved_request.provider,
+            (tool,),
+            gemini_vertex=resolved_request.provider_tool_variant == "vertex",
+        ).declarations
+    ]
+    projection = project_provider_tools(
+        resolved_request.provider,
+        request_tools,
+        gemini_vertex=resolved_request.provider_tool_variant == "vertex",
+    )
+
+    snapshot_manifest = {
+        "catalog_revision": registry.catalog_revision,
+        "invocation_pipeline_revision": TOOL_INVOCATION_PIPELINE_REVISION,
+        "request": _request_manifest(resolved_request),
+        "rendered_tools": [thaw_json_value(tool) for tool in request_tools],
+        "wire_format": projection.wire_format,
+        "wire_tools": [
+            thaw_json_value(declaration)
+            for declaration in projection.declarations
+        ],
+    }
+    encoded_snapshot = json.dumps(
+        snapshot_manifest,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    snapshot_id = f"sha256:{hashlib.sha256(encoded_snapshot).hexdigest()}"
+
+    return ToolExecutionSnapshot(
+        registry=registry,
         request=resolved_request,
-        tool_defs=tuple(selected_defs),
-        rendered_tools=tuple(rendered_tools),
-        custom_tool_handlers=custom_tool_handlers,
+        exposed_tool_defs=tuple(selected_defs),
+        rendered_tools=tuple(request_tools),
+        wire_tools=projection.declarations,
+        wire_format=projection.wire_format,
+        handlers=MappingProxyType(catalog_handlers),
+        snapshot_id=snapshot_id,
     )

@@ -1,32 +1,50 @@
 export function InstallmentProgressRing({
   current,
   total,
+  size = 14,
+  radius = 5,
+  strokeWidth = 1.75,
+  trackClassName = 'stroke-zinc-200',
+  indicatorClassName = 'stroke-zinc-500',
 }: {
   current: number
   total: number
+  size?: number
+  radius?: number
+  strokeWidth?: number
+  trackClassName?: string
+  indicatorClassName?: string
 }) {
-  const radius = 5
-  const circumference = 2 * Math.PI * radius
+  const center = size / 2
+  const safeRadius = Math.max(0, radius)
+  const circumference = 2 * Math.PI * safeRadius
   const progress = total > 0 ? Math.min(1, Math.max(0, current / total)) : 0
 
   return (
     <svg
-      width={14}
-      height={14}
-      viewBox="0 0 14 14"
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
       className="shrink-0 -rotate-90"
       aria-hidden
       role="presentation"
     >
-      <circle cx={7} cy={7} r={radius} fill="none" strokeWidth={1.75} className="stroke-zinc-200" />
       <circle
-        cx={7}
-        cy={7}
-        r={radius}
+        cx={center}
+        cy={center}
+        r={safeRadius}
         fill="none"
-        strokeWidth={1.75}
+        strokeWidth={strokeWidth}
+        className={trackClassName}
+      />
+      <circle
+        cx={center}
+        cy={center}
+        r={safeRadius}
+        fill="none"
+        strokeWidth={strokeWidth}
         strokeLinecap="round"
-        className="stroke-zinc-500"
+        className={indicatorClassName}
         strokeDasharray={circumference}
         strokeDashoffset={circumference * (1 - progress)}
       />

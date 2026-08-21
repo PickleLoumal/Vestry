@@ -35,6 +35,23 @@ from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
+def _quant_runtime_tool_defs(
+    handlers: dict[str, object],
+    *names: str,
+):
+    from vestry.orchestrator.tools.spec import _QUANT_TOOLS, _custom_tool_def
+
+    schemas = {str(tool["name"]): tool for tool in _QUANT_TOOLS}
+    return tuple(
+        _custom_tool_def(
+            schemas[name],
+            handler=handlers[name],  # type: ignore[arg-type]
+            group="quant",
+        )
+        for name in names
+    )
+
+
 def test_source_record_identifier_prefers_exact_payment_occurrence() -> None:
     assert (
         source_record_identifier(
@@ -57,22 +74,25 @@ def test_source_record_identifier_recognizes_producer_record_keys() -> None:
         )
         == "goal-observation:factor-1:2026-08-10"
     )
-    assert source_record_identifier(
-        {"scope_payload": {"ledger_id": "ledger-1"}}
-    ) is None
+    assert (
+        source_record_identifier({"scope_payload": {"ledger_id": "ledger-1"}}) is None
+    )
     goal_scope = {
         "scope_kind": "goal_factor_observation",
         "goal_id": "goal-1",
         "factor_rule_id": "factor-1",
     }
     assert source_record_identifier(goal_scope) is None
-    assert source_record_identifier(
-        {
-            "ledger_id": "ledger-1",
-            "goal_id": "goal-1",
-            "scope_fingerprint": "a" * 64,
-        }
-    ) is None
+    assert (
+        source_record_identifier(
+            {
+                "ledger_id": "ledger-1",
+                "goal_id": "goal-1",
+                "scope_fingerprint": "a" * 64,
+            }
+        )
+        is None
+    )
 
     for container_name in ("query_scope", "derived_scope"):
         scope_field = resolve_source_locator_context(
@@ -207,6 +227,63 @@ def test_posthoc_rejects_scope_owned_by_an_unrelated_record() -> None:
     assert "QUERY_SCOPE_MISMATCH" in result.evidence[0].reason_codes
 
 
+def test_posthoc_requires_exact_canonical_quantity_replay() -> None:
+    payload = {"value": "1.24"}
+    run = AttributionRun.open(
+        run_id="run-exact-quantity",
+        session_id="session-exact-quantity",
+    )
+    (handle,) = run.ingest_tool_result(
+        call_id="call-exact-quantity",
+        tool_name="sample",
+        drafts=(
+            EvidenceDraft(
+                source="ledger",
+                kind="observation",
+                label="Exact source value",
+                display_value="1.2",
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("1.2"),
+                    dimension="scalar",
+                    canonical_unit="scalar",
+                ),
+                source_revision="revision-1",
+                locator="value",
+                metadata={
+                    "source_content_hash": tool_result_payload_hash(
+                        tool_name="sample",
+                        payload=payload,
+                    ),
+                    "source_canonicalization_version": "tool-result-json-v1",
+                },
+            ),
+        ),
+    )
+    answer = AnswerAttributor.compile(
+        raw_markdown=f"Value [value:{handle.alias}].",
+        evidence=run.freeze(),
+    )
+    snapshot = ToolResultSnapshot.capture(
+        interaction_id="run-exact-quantity",
+        user_id="user-exact-quantity",
+        session_id="session-exact-quantity",
+        run_id="run-exact-quantity",
+        call_id="call-exact-quantity",
+        tool_name="sample",
+        arguments={},
+        payload=payload,
+    )
+
+    result = verify_answer_snapshot(
+        answer,
+        interaction_id="run-exact-quantity",
+        source_snapshots=(snapshot,),
+    )
+
+    assert result.status == "failed"
+    assert "SOURCE_QUANTITY_MISMATCH" in result.evidence[0].reason_codes
+
+
 def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
     query_scope = scope_payload_with_fingerprint(
         {
@@ -227,9 +304,7 @@ def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
         "total": 0,
     }
     attached = _attach_evidence("goal_portfolio_read", payload)
-    draft = EvidenceDraft.model_validate_json(
-        json.dumps(attached["evidence"][0])
-    )
+    draft = EvidenceDraft.model_validate_json(json.dumps(attached["evidence"][0]))
     run = AttributionRun.open(
         run_id="run-empty-goals",
         session_id="session-empty-goals",
@@ -578,9 +653,7 @@ def test_posthoc_distinguishes_same_call_id_across_origin_runs() -> None:
         evidence_ids=(second_answer.attribution.evidence[1].evidence_id,),
     )[0]
     current_answer = AnswerAttributor.compile(
-        raw_markdown=(
-            f"First [value:{first.alias}], then [value:{second.alias}]."
-        ),
+        raw_markdown=(f"First [value:{first.alias}], then [value:{second.alias}]."),
         evidence=current_run.freeze(),
     )
 
@@ -643,10 +716,7 @@ def test_posthoc_verifies_compiler_formula_from_its_input_proofs() -> None:
         ],
     )
     origin_answer = AnswerAttributor.compile(
-        raw_markdown=(
-            "Remainder is HKD 80.00. "
-            f"[cite:{gross.alias},{travel.alias}]"
-        ),
+        raw_markdown=(f"Remainder is HKD 80.00. [cite:{gross.alias},{travel.alias}]"),
         evidence=run.freeze(),
     )
     formula_output_id = origin_answer.attribution.formulas[0].output_evidence_id
@@ -1081,6 +1151,7 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
     payload = await build_quant_handlers(SimpleNamespace(sql_repo=Repo()))[
         "quant_get_expenses"
     ](dict(arguments))
+    payload = _attach_evidence("quant_get_expenses", payload)
 
     query_scope = payload["query_scope"]
     assert query_scope["category_range"] == {
@@ -1240,31 +1311,41 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
             name: quant_handlers[name]
             for name in ("quant_get_expenses", "quant_get_income", "quant_eval_formula")
         },
+        tool_defs=_quant_runtime_tool_defs(
+            quant_handlers,
+            "quant_get_expenses",
+            "quant_get_income",
+            "quant_eval_formula",
+        ),
         attribution_run=run,
         source_snapshot_sink=retain,
         snapshot_user_id="user-formula-runtime",
         snapshot_ledger_id="ledger-formula-runtime",
     )
-    expense_output = await runtime["quant_get_expenses"](
-        {
-            "period": "this_month",
-            "categories": ["Shopping"],
-            "category_match": "root",
-            "category_view": "root",
-            "top_n": 0,
-        },
-        call_id="call-expense-runtime",
-    )
-    income_output = await runtime["quant_get_income"](
-        {
-            "period": "this_month",
-            "categories": ["Salary"],
-            "category_match": "root",
-            "category_view": "root",
-            "top_n": 0,
-        },
-        call_id="call-income-runtime",
-    )
+    expense_output = (
+        await runtime["quant_get_expenses"](
+            {
+                "period": "this_month",
+                "categories": ["Shopping"],
+                "category_match": "root",
+                "category_view": "root",
+                "top_n": 0,
+            },
+            call_id="call-expense-runtime",
+        )
+    ).public_payload()
+    income_output = (
+        await runtime["quant_get_income"](
+            {
+                "period": "this_month",
+                "categories": ["Salary"],
+                "category_match": "root",
+                "category_view": "root",
+                "top_n": 0,
+            },
+            call_id="call-income-runtime",
+        )
+    ).public_payload()
 
     def ref_for(output: dict[str, object], label: str) -> str:
         for raw in output["evidence"]:  # type: ignore[index]
@@ -1274,39 +1355,41 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
 
     expense_ref = ref_for(expense_output, "Expense: Shopping")
     income_ref = ref_for(income_output, "Income: Salary")
-    formula_output = await runtime["quant_eval_formula"](
-        {
-            "formulas": [
-                {
-                    "label": "Shopping daily pace",
-                    "formula": "shopping / elapsed_days",
-                    "unit": "currency",
-                    "currency": "HKD",
-                    "per_unit": "day",
-                },
-                {
-                    "label": "Income daily pace",
-                    "formula": "income / elapsed_days",
-                    "unit": "currency",
-                    "currency": "HKD",
-                    "per_unit": "day",
-                },
-            ],
-            "extra_context": {
-                "shopping": {"value": 1015.12, "evidence_ref": expense_ref},
-                "income": {"value": 30000, "evidence_ref": income_ref},
-                "elapsed_days": {
-                    "value": 22,
-                    "dimension": "day",
-                    "provenance": "analysis_horizon",
-                    "start_date": "2026-07-01",
-                    "end_date": "2026-07-22",
-                    "day_count": "inclusive",
+    formula_output = (
+        await runtime["quant_eval_formula"](
+            {
+                "formulas": [
+                    {
+                        "label": "Shopping daily pace",
+                        "formula": "shopping / elapsed_days",
+                        "unit": "currency",
+                        "currency": "HKD",
+                        "per_unit": "day",
+                    },
+                    {
+                        "label": "Income daily pace",
+                        "formula": "income / elapsed_days",
+                        "unit": "currency",
+                        "currency": "HKD",
+                        "per_unit": "day",
+                    },
+                ],
+                "extra_context": {
+                    "shopping": {"evidence_ref": expense_ref},
+                    "income": {"evidence_ref": income_ref},
+                    "elapsed_days": {
+                        "value": 22,
+                        "dimension": "day",
+                        "provenance": "analysis_horizon",
+                        "start_date": "2026-07-01",
+                        "end_date": "2026-07-22",
+                        "day_count": "inclusive",
+                    },
                 },
             },
-        },
-        call_id="call-formula-runtime",
-    )
+            call_id="call-formula-runtime",
+        )
+    ).public_payload()
     formula_aliases = {
         raw["item"]["label"]: str(raw["handle"]["alias"])
         for raw in formula_output["evidence"]

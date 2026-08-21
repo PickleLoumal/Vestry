@@ -65,6 +65,49 @@ def _buffered_call(
     )
 
 
+@pytest.mark.asyncio
+async def test_tool_scheduler_passes_ordinary_json_containers_to_handlers() -> None:
+    from vestry.orchestrator.tool_scheduler import ToolSchedulerV2
+
+    received_arguments: list[dict[str, object]] = []
+
+    async def _handler(
+        arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        assert call_id == "call_json_arguments_1"
+        received_arguments.append(arguments)
+        return {"summary": "accepted"}
+
+    scheduler = ToolSchedulerV2(tool_runtime_state=ToolRuntimeState())
+    await scheduler.execute_turn(
+        (
+            _buffered_call(
+                index=0,
+                call_id="call_json_arguments_1",
+                tool_name="json_arguments_tool",
+                handler=_handler,
+                arguments={
+                    "bullets": ["one", "two"],
+                    "filters": {"currencies": ["HKD", "USD"]},
+                },
+                permission=PermissionDecision.allow(),
+            ),
+        ),
+        session_id=None,
+    )
+
+    assert received_arguments == [
+        {
+            "bullets": ["one", "two"],
+            "filters": {"currencies": ["HKD", "USD"]},
+        }
+    ]
+    assert isinstance(received_arguments[0]["bullets"], list)
+    filters = received_arguments[0]["filters"]
+    assert isinstance(filters, dict)
+    assert isinstance(filters["currencies"], list)
+
+
 def test_proposal_scheduling_uses_interaction_contract_not_tool_name() -> None:
     from vestry.orchestrator.tool_scheduler import BufferedToolCall, _is_proposal_call
 
@@ -921,8 +964,10 @@ async def test_tool_scheduler_emits_passthrough_resolution_before_running_tool()
 
 @pytest.mark.asyncio
 async def test_tool_scheduler_uses_shared_permission_output_for_denials() -> None:
+    from vestry.orchestrator.tool_outcome import ToolOutcomeKind, ToolSideEffectState
     from vestry.orchestrator.tool_scheduler import (
         SchedulerPermissionResolved,
+        SchedulerToolResult,
         ToolSchedulerV2,
     )
 
@@ -954,15 +999,19 @@ async def test_tool_scheduler_uses_shared_permission_output_for_denials() -> Non
     )
 
     assert handler_called is False
-    assert result.events == (
-        SchedulerPermissionResolved(
-            call_id="call_deny_1",
-            tool_name="approval_tool",
-            decision="deny",
-            reason="User denied.",
-            matched_rule="user-decision",
-        ),
+    permission_event, result_event = result.events
+    assert permission_event == SchedulerPermissionResolved(
+        call_id="call_deny_1",
+        tool_name="approval_tool",
+        decision="deny",
+        reason="User denied.",
+        matched_rule="user-decision",
     )
+    assert isinstance(result_event, SchedulerToolResult)
+    assert result_event.outcome.kind is ToolOutcomeKind.BLOCKED
+    assert result_event.outcome.handler_executed is False
+    assert result_event.outcome.side_effect_state is ToolSideEffectState.NONE
+    assert result_event.output["decision"] == "deny"
     assert result.pending_tool_outputs == (
         {
             "type": "function_call_output",

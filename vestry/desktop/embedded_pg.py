@@ -1,7 +1,7 @@
 """Embedded PostgreSQL lifecycle for the desktop app.
 
-Runs a private PostgreSQL instance (with pgvector when available) out of
-the user's application-support directory. Binaries are resolved from, in
+Runs a private PostgreSQL instance (with pgvector, pg_trgm, and pgcrypto)
+out of the user's application-support directory. Binaries are resolved from, in
 order: the ``VESTRY_PG_BIN`` env var (packaged app ships them in
 Resources/pgbin), the ``pgembed`` wheel (dev venv; Python 3.13+), legacy
 ``pgserver`` on older interpreters, or a system/Homebrew install as fallback.

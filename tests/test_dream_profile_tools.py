@@ -33,7 +33,7 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
         }
     )
     snapshot_payload = {
-        "schema_version": 2,
+        "schema_version": 3,
         "snapshot_id": "a" * 64,
         "availability": "available",
         "profile": {
@@ -92,9 +92,7 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
         snapshot=AsyncMock(
             return_value=SimpleNamespace(to_dict=lambda: snapshot_payload)
         ),
-        commit=AsyncMock(
-            return_value=SimpleNamespace(to_dict=lambda: result_payload)
-        ),
+        commit=AsyncMock(return_value=SimpleNamespace(to_dict=lambda: result_payload)),
     )
 
     tools = make_dream_profile_tool_defs(
@@ -110,9 +108,9 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
         "dream_profile_snapshot_read",
         "dream_profile_commit",
     }
-    assert {
-        production_tools[name].catalog.exposure for name in production_tools
-    } == {"searchable"}
+    assert {production_tools[name].catalog.exposure for name in production_tools} == {
+        "searchable"
+    }
     snapshot = await by_name["dream_profile_snapshot_read"].custom_handler({})
     result = await by_name["dream_profile_commit"].custom_handler(
         {
@@ -160,10 +158,12 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
         source_snapshot_sink=capture_source_snapshot,
         snapshot_user_id="user-1",
     )
-    materialized_snapshot = await runtime_handlers[snapshot_tool.name](
-        {},
-        call_id="dream-call",
-    )
+    materialized_snapshot = (
+        await runtime_handlers[snapshot_tool.name](
+            {},
+            call_id="dream-call",
+        )
+    ).public_payload()
     assert materialized_snapshot["evidence"][0]["handle"]["alias"].startswith("e_")
     assert any(
         item["item"]["locator"]
@@ -176,6 +176,18 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
     projected = snapshot_tool.results.model_projector(materialized_snapshot)
     assert projected["projection"]["state"] == "complete"
     assert "value" not in projected["context"]["sections"]["financial_position"]
+    assert "context_fingerprint" not in projected
+    assert by_name["dream_profile_snapshot_read"].catalog.contract_version == "3"
+    assert by_name["dream_profile_commit"].catalog.contract_version == "3"
+    commit_issue_schema = by_name["dream_profile_commit"].results.output_schema[
+        "$defs"
+    ]["_DreamCommitIssueResult"]
+    assert commit_issue_schema["properties"]["code"]["enum"] == [
+        "snapshot_not_found",
+        "snapshot_profile_mismatch",
+        "stale_profile_revision",
+        "concurrent_revision",
+    ]
     assert any(
         item.get("dream_ref") == "financial_position.liquid_assets"
         for item in projected["evidence"]

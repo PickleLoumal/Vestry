@@ -1,8 +1,9 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,6 +11,7 @@ from vestry.ledger.models import InstallmentModel
 from vestry.ledger.services.installment_exposure import (
     compute_contractual_remaining_amount,
     compute_credit_card_current_balance,
+    load_active_installment_exposures,
 )
 
 
@@ -112,3 +114,77 @@ def test_compute_contractual_remaining_amount_never_goes_negative() -> None:
     )
 
     assert compute_contractual_remaining_amount(row) == Decimal("0.00")
+
+
+@pytest.mark.asyncio
+async def test_historical_exposure_reconstructs_paid_count_from_payment_events() -> None:
+    installment = InstallmentModel(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="Historical plan",
+        total_amount=Decimal("1000.00"),
+        original_amount=Decimal("1000.00"),
+        currency="HKD",
+        frequency="monthly",
+        installments_total=4,
+        installments_paid=3,
+        installment_amount=Decimal("250.00"),
+        fee_total=Decimal("0"),
+        fee_per_period=Decimal("0"),
+        start_date=date(2026, 1, 1),
+        next_due_date=None,
+        account_id=uuid.uuid4(),
+        category_id=None,
+        source_transaction_id=None,
+        status="completed",
+        auto_post=False,
+        exclude_from_budget=False,
+        exclude_from_ei=False,
+        notes=None,
+        created_at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    payment_events = [
+        SimpleNamespace(
+            installment_id=installment.id,
+            payment_number=2,
+            payment_date=date(2026, 2, 1),
+        ),
+        SimpleNamespace(
+            installment_id=installment.id,
+            payment_number=3,
+            payment_date=date(2026, 3, 1),
+        ),
+    ]
+
+    class _Scalars:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def all(self):
+            return self._rows
+
+    class _Result:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def scalars(self):
+            return _Scalars(self._rows)
+
+    class _Session:
+        def __init__(self):
+            self._results = iter(
+                [_Result([installment]), _Result(payment_events)]
+            )
+
+        async def execute(self, _statement):
+            return next(self._results)
+
+    exposures = await load_active_installment_exposures(
+        session=_Session(),
+        ledger_id=installment.ledger_id,
+        account_ids={installment.account_id},
+        as_of=date(2026, 2, 15),
+    )
+
+    assert len(exposures) == 1
+    assert exposures[0].contractual_remaining_amount == Decimal("500.00")

@@ -10,8 +10,13 @@ from vestry.attribution.contracts import (
     AttributionIssue,
     AttributionRunSnapshot,
 )
+from vestry.automation.publication import (
+    AutomationFinalizationDraft,
+    AutomationPublication,
+)
 from vestry.runtime.contracts import (
     ArtifactPayload,
+    FinalResponseIdentity,
     JsonValue,
     RetrievalItem,
     RetrievalSourceKind,
@@ -89,6 +94,8 @@ class TurnRequest:
             "run_id",
             _required_identifier(self.run_id, field_name="run_id"),
         )
+        if self.query.strip() == "":
+            raise ValueError("TurnRequest.query must not be blank")
         provider = self.provider
         if not isinstance(provider, ProviderName):
             try:
@@ -123,6 +130,7 @@ class TurnOutcome:
     output: RunOutput | None = None
     error: RunError | None = None
     tool_runtime_state: Mapping[str, JsonValue] | None = None
+    final_response_identity: FinalResponseIdentity | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "events", _as_tuple(self.events))
@@ -134,6 +142,13 @@ class TurnOutcome:
             )
         if self.status is TurnStatus.COMPLETED and self.output is None:
             raise ValueError("A completed turn requires RunOutput")
+        if (
+            self.status is TurnStatus.COMPLETED
+            and self.final_response_identity is None
+        ):
+            raise ValueError(
+                "A completed turn requires FinalResponseIdentity"
+            )
         if self.status is TurnStatus.FAILED and self.error is None:
             raise ValueError("A failed turn requires RunError")
 
@@ -233,7 +248,7 @@ class TurnExecutionContext:
     retrieval: RetrievalState | None = None
     tool_runtime_state: Mapping[str, JsonValue] | None = None
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
-    final_response_identity: Mapping[str, JsonValue] | None = None
+    final_response_identity: FinalResponseIdentity | None = None
     pending_input_source: PendingTurnInputSource | None = None
 
     def __post_init__(self) -> None:
@@ -257,7 +272,10 @@ class TurnExecutionContext:
             object.__setattr__(
                 self,
                 "final_response_identity",
-                freeze_json_object(self.final_response_identity),
+                FinalResponseIdentity.model_validate(
+                    self.final_response_identity,
+                    strict=True,
+                ),
             )
 
 
@@ -277,13 +295,14 @@ class AgentOutcome:
     draft_markdown: str
     draft_visibility: Literal["user", "transient"]
     attribution_snapshot: AttributionRunSnapshot
+    final_response_identity: FinalResponseIdentity
     usage: TokenUsage | None = None
     tool_calls: tuple[ToolCallRecord, ...] = ()
     tool_results: tuple[ToolResultRecord, ...] = ()
     artifacts: tuple[ArtifactPayload, ...] = ()
     tool_runtime_state: Mapping[str, JsonValue] | None = None
     rollout_response_items: tuple[Mapping[str, JsonValue], ...] = ()
-    final_response_identity: Mapping[str, JsonValue] | None = None
+    automation_finalization: AutomationFinalizationDraft | None = None
 
     def __post_init__(self) -> None:
         if not self.draft_markdown.strip():
@@ -302,18 +321,21 @@ class AgentOutcome:
             "rollout_response_items",
             tuple(freeze_json_object(item) for item in self.rollout_response_items),
         )
-        if self.final_response_identity is not None:
-            object.__setattr__(
-                self,
-                "final_response_identity",
-                freeze_json_object(self.final_response_identity),
-            )
+        object.__setattr__(
+            self,
+            "final_response_identity",
+            FinalResponseIdentity.model_validate(
+                self.final_response_identity,
+                strict=True,
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class VerificationOutcome:
     answer: AttributedAnswer
     record: VerificationRecord
+    publication: AutomationPublication | None = None
 
 
 class RetrievalService(Protocol):

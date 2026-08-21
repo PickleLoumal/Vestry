@@ -26,10 +26,18 @@ describe('CodexCommandMenu', () => {
       </CodexCommandMenu>
     )
 
-    expect(screen.getByRole('listbox', { name: 'Commands' })).toHaveClass('rounded-2xl', 'p-1')
+    expect(screen.getByRole('listbox', { name: 'Commands' })).toHaveClass(
+      'rounded-[20px]',
+      'border-transparent',
+      'p-1'
+    )
     expect(screen.getByRole('option', { name: /Cloud for Vestry/ })).toHaveAttribute(
       'aria-selected',
       'true'
+    )
+    expect(screen.getByRole('option', { name: /Cloud for Vestry/ })).toHaveClass(
+      'rounded-2xl',
+      'bg-zinc-100/90'
     )
     expect(screen.getByText('Run this chat in the cloud')).toHaveClass(
       'tracking-normal',

@@ -183,16 +183,22 @@ describe('OverviewExpertTeamView', () => {
           experts={[
             {
               automation,
-              run: null,
+              run: {
+                id: 'run-1',
+                automation_id: automation.id,
+                status: 'succeeded',
+                attempts: [{ memory_status: 'failed' }],
+              } as AutomationRun,
               preview: {
-                schema_version: 1,
+                schema_version: 2,
                 title: 'Dining spend rose while subscriptions stayed flat',
                 summary: 'The full result summary.',
                 full_text: 'The full verified result.',
                 document_id: 'document-1',
                 document_digest: 'a'.repeat(64),
-                source: 'answer_document_extract',
-                verified: true,
+                publication_availability: 'available',
+                publication_verification_status: 'passed',
+                source: 'verified_answer_output',
               },
             },
           ]}
@@ -207,6 +213,48 @@ describe('OverviewExpertTeamView', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('The full result summary.')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: /Open Dining spend rose/ })).toBeInTheDocument()
+    expect(screen.getByText('Report ready · memory was not updated')).toBeInTheDocument()
     expect(screen.queryByText('Review spending every week.')).not.toBeInTheDocument()
+  })
+
+  it('renders available publication metadata when verification is claim-flagged', () => {
+    const automation = {
+      id: 'automation-1',
+      name: 'Weekly spending review',
+      instruction: 'Review spending every week.',
+    } as Automation
+
+    render(
+      <MemoryRouter>
+        <OverviewExpertTeamView
+          experts={[
+            {
+              automation,
+              run: {
+                id: 'run-1',
+                automation_id: automation.id,
+                status: 'succeeded',
+                attempts: [],
+              } as AutomationRun,
+              preview: {
+                schema_version: 2,
+                title: 'Cash flow needs review',
+                summary: 'Some claim details in this report require review.',
+                full_text: 'The complete verified report remains available.',
+                document_id: 'document-1',
+                document_digest: 'a'.repeat(64),
+                publication_availability: 'available',
+                publication_verification_status: 'flagged',
+                source: 'verified_answer_output',
+              },
+            },
+          ]}
+        />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByRole('heading', { name: 'Cash flow needs review' })).toBeInTheDocument()
+    expect(screen.getByText('Some claim details in this report require review.')).toBeInTheDocument()
+    expect(screen.queryByText(/Quick preview unavailable/)).not.toBeInTheDocument()
   })
 })

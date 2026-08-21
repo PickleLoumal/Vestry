@@ -32,7 +32,12 @@ import { cn } from '@/lib/utils'
 import { useListCategoriesCategoriesGet } from '@/shared/api'
 import { type BusinessTagsPayload, ledgerBusinessTagCoveredByOptions } from '@/shared/businessTags'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
-import { BalanceScaleIcon, CreditCardChangeIcon, TransactionIcon } from '@hugeicons/core-free-icons'
+import {
+  BalanceScaleIcon,
+  CreditCardChangeIcon,
+  Target02Icon,
+  TransactionIcon,
+} from '@hugeicons/core-free-icons'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import type { ProposalItemView } from '../proposals/types'
 import { AccountReconciliationProposal } from './accountReconciliation'
@@ -142,7 +147,8 @@ export function useProposalGroupController({
     isTransactionGroup ||
     isInstallmentGroup ||
     isCreditCardPaymentGroup ||
-    isAccountReconciliationGroup
+    isAccountReconciliationGroup ||
+    isGoalGroup
   const hasPendingItems = items.some((item) => item.status === 'pending')
   const canEdit = canAct && isPendingGroup && !!onEditProposalGroupItem
   const groupApproveLabel = items.length > 1 ? 'Approve all' : 'Approve'
@@ -807,27 +813,33 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
             icon={
               isAccountReconciliationGroup
                 ? BalanceScaleIcon
-                : isInstallmentGroup || isCreditCardPaymentGroup
-                  ? CreditCardChangeIcon
-                  : TransactionIcon
+                : isGoalGroup
+                  ? Target02Icon
+                  : isInstallmentGroup || isCreditCardPaymentGroup
+                    ? CreditCardChangeIcon
+                    : TransactionIcon
             }
             iconLabel={
               isAccountReconciliationGroup
                 ? 'Account reconciliation'
-                : isCreditCardPaymentGroup
-                  ? 'Credit-card payment'
-                  : isInstallmentGroup
-                    ? 'Installments'
-                    : 'Transactions'
+                : isGoalGroup
+                  ? 'Goal'
+                  : isCreditCardPaymentGroup
+                    ? 'Credit-card payment'
+                    : isInstallmentGroup
+                      ? 'Installments'
+                      : 'Transactions'
             }
             message={
               isAccountReconciliationGroup
                 ? 'Vestry would like to reconcile this account balance.'
-                : isCreditCardPaymentGroup
-                  ? 'Vestry would like to pay this credit-card statement.'
-                  : isInstallmentGroup
-                    ? `Vestry would like to create ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
-                    : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
+                : isGoalGroup
+                  ? 'Vestry would like to create this Goal.'
+                  : isCreditCardPaymentGroup
+                    ? 'Vestry would like to pay this credit-card statement.'
+                    : isInstallmentGroup
+                      ? `Vestry would like to create ${items.length} installment ${items.length === 1 ? 'plan' : 'plans'}.`
+                      : `Vestry would like to write ${items.length} ${items.length === 1 ? 'transaction' : 'transactions'}.`
             }
             pendingAction={pendingAction}
             rejectLabel={groupRejectLabel}
@@ -946,16 +958,14 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
     )
   }
 
-  // Goals render as standalone self-owned cards — no generic Proposal shell/header.
-  // The card owns group-level approve/reject (single goal item per group).
+  // Goals render as standalone cards. Their decision control is docked above the
+  // chat composer through the decisionOnly surface, not attached to the card.
   if (isGoalGroup) {
-    const goalEditing = editingItemId !== null
     return (
       <div className="w-full">
         <div className="flex flex-col gap-4">
-          {items.map((item, index) => (
+          {items.map((item) => (
             <Fragment key={item.item_id}>
-              {index > 0 ? <Separator className="my-1 bg-zinc-100" decorative /> : null}
               <div className="rounded-2xl border border-zinc-200/70 bg-white px-5 py-5 shadow-[0_1px_2px_rgba(0,0,0,0.03),0_12px_28px_-12px_rgba(0,0,0,0.12)]">
                 {renderGoalCard(
                   item,
@@ -969,24 +979,10 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
                   savingEdit,
                   canEdit
                 )}
-                {index === items.length - 1 && !goalEditing && !isPendingGroup ? (
-                  <div className="mt-5 flex flex-col gap-3 border-t border-zinc-100 pt-4">
-                    <div className="flex items-center justify-end">
-                      <Badge
-                        variant={proposalStatusBadgeVariant(proposalGroup.status)}
-                        size="sm"
-                        className="shrink-0"
-                      >
-                        {proposalStatusLabel(proposalGroup.status)}
-                      </Badge>
-                    </div>
-                  </div>
-                ) : null}
               </div>
             </Fragment>
           ))}
         </div>
-        {proposalOutcomePills}
       </div>
     )
   }
@@ -999,7 +995,6 @@ export const ProposalGroupCard = (props: ProposalCardProps) => {
             <AccountReconciliationProposal key={item.item_id} item={item} />
           ))}
         </div>
-        {compactDecisionControl}
       </div>
     )
   }

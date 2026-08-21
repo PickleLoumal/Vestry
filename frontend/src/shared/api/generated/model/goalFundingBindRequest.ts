@@ -7,11 +7,13 @@
  */
 import type { GoalFundingMode } from './goalFundingMode'
 import type { GoalFundingBindRequestExistingAccountId } from './goalFundingBindRequestExistingAccountId'
+import type { GoalFundingBindRequestIncludeAccountBalance } from './goalFundingBindRequestIncludeAccountBalance'
 import type { GoalExpectedOperationalState } from './goalExpectedOperationalState'
 
 export interface GoalFundingBindRequest {
   funding_mode: GoalFundingMode
   existing_account_id?: GoalFundingBindRequestExistingAccountId
+  include_account_balance?: GoalFundingBindRequestIncludeAccountBalance
   expected_state: GoalExpectedOperationalState
   /**
    * @minLength 8

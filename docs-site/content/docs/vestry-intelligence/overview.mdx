@@ -84,11 +84,23 @@ During a run, Vestry can:
 - show progress as it plans, retrieves context, and uses tools;
 - request permission before a controlled capability runs;
 - ask a follow-up question when a required fact is missing;
+- queue a new message for the next turn or steer it into the active turn;
 - return structured results, tables, sources, and Evidence;
 - prepare proposal groups for supported financial changes;
 - stop without publishing a final answer if the run is cancelled.
 
 The final answer replaces the live preview only after Vestry has compiled and validated its claim and Evidence structure.
+
+### Queue or steer a follow-up
+
+When Vestry is already working, choose how a new message should be delivered:
+
+- **Queue** waits for the current turn to finish, then starts the message as the next turn;
+- **Steer** submits the message into the active turn without stopping it first.
+
+Queued rows can be reordered, edited, deleted, steered, retried after failure, or opened in a separate side chat. Stopping the active turn pauses the queue until you select **Resume**.
+
+The waiting queue is local to the signed-in browser or desktop profile and can synchronize between its open windows. A message becomes durable server-side session history only after its canonical user item is committed. See [Chat history and sessions](/docs/vestry-intelligence/chat-history-and-sessions#send-a-follow-up-while-vestry-is-working) for the complete boundary.
 
 ## Chat history
 
@@ -97,12 +109,13 @@ Vestry keeps completed sessions so you can return to an earlier analysis instead
 Open chat history to:
 
 - reopen a financial decision with its existing messages;
+- restore the canonical status of a completed, interrupted, failed, or still-running turn;
 - inspect earlier tool activity, sources, and answers;
 - return to proposal history associated with that conversation;
 - rename a session so its topic and period are recognizable;
 - archive work that no longer belongs in active history.
 
-Use one session for one coherent decision. A June spending review and a mortgage affordability analysis should normally be separate conversations even if they use some of the same accounts.
+Use one session for one coherent decision. A June spending review and a mortgage affordability analysis should normally be separate conversations even if they use some of the same accounts. A reconnect restores live and historical presentation from the same canonical turn/item records rather than merging a second legacy transcript source.
 
 Archived conversations can be restored from **Archived chats**. Deleting a conversation removes the conversational record according to the confirmation shown; it does not reverse ledger records that were already applied.
 

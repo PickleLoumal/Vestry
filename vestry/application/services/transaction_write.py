@@ -37,6 +37,7 @@ from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
+from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 from vestry.logging import get_logger
 
@@ -377,6 +378,28 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             **(await self._payload_from_existing_row(session, current)),
             **dict(payload),
         }
+        next_type = self._normalize_transaction_type(
+            merged_payload.get("transaction_type") or merged_payload.get("type")
+        )
+        next_account_id, next_counter_account_id = self._resolve_accounts_for_write(
+            transaction_type=next_type,
+            source_id=merged_payload.get("source_account_id"),
+            destination_id=merged_payload.get("destination_account_id"),
+        )
+        await lock_ledger_accounts_for_write(
+            session,
+            ledger_id=ledger_id,
+            account_ids=[
+                account_id
+                for account_id in (
+                    current.account_id,
+                    current.counter_account_id,
+                    next_account_id,
+                    next_counter_account_id,
+                )
+                if account_id is not None
+            ],
+        )
         normalized = await self._normalize_payload(
             session=session,
             ledger_id=ledger_id,
@@ -453,6 +476,15 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         current = await self._load_current_transaction(session, aggregate.id)
         if current is None:
             return False
+        await lock_ledger_accounts_for_write(
+            session,
+            ledger_id=ledger_id,
+            account_ids=[
+                account_id
+                for account_id in (current.account_id, current.counter_account_id)
+                if account_id is not None
+            ],
+        )
         await self._assert_not_installment_contract_source(
             session=session,
             ledger_id=ledger_id,
@@ -1276,20 +1308,12 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         transaction_type: str,
         account_ids: list[uuid.UUID],
     ) -> dict[uuid.UUID, AccountModel]:
-        rows = (
-            (
-                await session.execute(
-                    select(AccountModel).where(
-                        AccountModel.ledger_id == ledger_id,
-                        AccountModel.id.in_(account_ids),
-                    )
-                )
-            )
-            .scalars()
-            .all()
+        mapped = await lock_ledger_accounts_for_write(
+            session,
+            ledger_id=ledger_id,
+            account_ids=account_ids,
         )
-        mapped = {row.id: row for row in rows}
-        for row in rows:
+        for row in mapped.values():
             if (
                 row.is_system
                 and getattr(row, "system_purpose", None) == "goal_funding"

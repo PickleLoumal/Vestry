@@ -23,6 +23,7 @@ from vestry.runtime.contracts import (
     PreservedText,
     RuntimeModel,
 )
+from vestry.runtime.json_types import freeze_json_value
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.transcript_items import ContextCheckpointItem
 
@@ -37,7 +38,7 @@ class IntentContractSnapshot(RuntimeModel):
     system_prompt_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     active_user_request: PreservedText = Field(min_length=1)
     active_user_request_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
-    tool_schema_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    tool_snapshot_id: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
     provider: str = Field(min_length=1)
     provider_model: str = Field(min_length=1)
     attribution_contract_version: str = "1"
@@ -48,7 +49,7 @@ class IntentContractSnapshot(RuntimeModel):
         *,
         system_prompt: str,
         active_user_request: str,
-        tool_schema_sha256: str,
+        tool_snapshot_id: str,
         provider: str,
         provider_model: str,
     ) -> IntentContractSnapshot:
@@ -59,7 +60,7 @@ class IntentContractSnapshot(RuntimeModel):
             system_prompt_sha256=stable_payload_sha256(system_prompt),
             active_user_request=active_user_request,
             active_user_request_sha256=stable_payload_sha256(active_user_request),
-            tool_schema_sha256=tool_schema_sha256,
+            tool_snapshot_id=tool_snapshot_id,
             provider=provider,
             provider_model=provider_model,
         )
@@ -79,7 +80,7 @@ class IntentContractSnapshot(RuntimeModel):
 class IntentFrontierCheckpoint(RuntimeModel):
     """Admission or exact restart point immediately before a provider request."""
 
-    schema_version: Literal[4] = 4
+    schema_version: Literal[6] = 6
     phase: Literal["admitted", "frontier"] = "frontier"
     run_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
@@ -90,6 +91,7 @@ class IntentFrontierCheckpoint(RuntimeModel):
     provider_model: str = Field(min_length=1)
     provider_options: FrozenJsonObject | None = None
     runtime_metadata: FrozenJsonObject
+    tool_pool_request: FrozenJsonObject | None = None
     frontier_index: int = Field(ge=0)
     previous_response_id: str | None = Field(default=None, min_length=1)
     continuation_state: FrozenJsonObject | None = None
@@ -109,6 +111,10 @@ class IntentFrontierCheckpoint(RuntimeModel):
 
     @model_validator(mode="after")
     def _validate_frontier_shape(self) -> IntentFrontierCheckpoint:
+        if self.tool_pool_request is not None:
+            from vestry.orchestrator.tool_pool import tool_pool_request_from_payload
+
+            tool_pool_request_from_payload(self.tool_pool_request)
         if (
             self.contract_snapshot is not None
             and self.contract_snapshot.active_user_request != self.query
@@ -120,6 +126,10 @@ class IntentFrontierCheckpoint(RuntimeModel):
                     "admitted intent checkpoint must be frontier zero "
                     "without loop state"
                 )
+            if self.contract_snapshot is not None and self.tool_pool_request is None:
+                raise ValueError(
+                    "sealed intent admission requires its tool-pool request"
+                )
             return self
         if self.frontier_index < 1 or self.loop_state is None:
             raise ValueError(
@@ -127,12 +137,19 @@ class IntentFrontierCheckpoint(RuntimeModel):
             )
         if self.contract_snapshot is None:
             raise ValueError("intent frontier checkpoint requires a turn contract")
+        if self.tool_pool_request is None:
+            raise ValueError(
+                "intent frontier checkpoint requires its tool-pool request"
+            )
         return self
 
     def resume_payload(self, *, lease_id: str) -> dict[str, Any]:
         """Return the model-loop payload restored by ``SynthesisNodeService``."""
 
         if self.phase == "admitted" or self.frontier_index == 0:
+            serialized_tool_pool_request = self.model_dump(mode="json")[
+                "tool_pool_request"
+            ]
             return {
                 "schema_version": self.schema_version,
                 "lease_id": lease_id,
@@ -141,6 +158,11 @@ class IntentFrontierCheckpoint(RuntimeModel):
                 "contract_snapshot": (
                     self.contract_snapshot.model_dump(mode="json")
                     if self.contract_snapshot is not None
+                    else None
+                ),
+                "tool_pool_request": (
+                    serialized_tool_pool_request
+                    if self.tool_pool_request is not None
                     else None
                 ),
             }
@@ -156,6 +178,7 @@ class IntentFrontierCheckpoint(RuntimeModel):
             "attribution_snapshot": serialized["attribution_snapshot"],
             "tool_runtime_state": serialized["tool_runtime_state"],
             "contract_snapshot": serialized["contract_snapshot"],
+            "tool_pool_request": serialized["tool_pool_request"],
             "compacted": self.compacted,
         }
 
@@ -320,9 +343,31 @@ class IntentFrontierState:
     continuation_state: dict[str, Any] | None
     next_input: list[dict[str, Any]]
     loop_state: ResponsesLoopState
+    tool_snapshot_id: str
+    tool_pool_request: Mapping[str, Any]
     active_context_tokens: int | None = None
     compacted: bool = False
     compaction_checkpoint: ContextCheckpointItem | None = None
+
+    def __post_init__(self) -> None:
+        if not (
+            self.tool_snapshot_id.startswith("sha256:")
+            and len(self.tool_snapshot_id) == 71
+        ):
+            raise ValueError("intent frontier requires a tool snapshot id")
+        from vestry.orchestrator.tool_pool import (
+            tool_pool_request_from_payload,
+            tool_pool_request_payload,
+        )
+
+        canonical_request = freeze_json_value(
+            tool_pool_request_payload(
+                tool_pool_request_from_payload(self.tool_pool_request)
+            )
+        )
+        if not isinstance(canonical_request, Mapping):
+            raise TypeError("intent frontier tool-pool request must be an object")
+        object.__setattr__(self, "tool_pool_request", canonical_request)
 
 
 @dataclass(frozen=True, slots=True)

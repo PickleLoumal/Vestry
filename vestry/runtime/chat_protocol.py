@@ -12,6 +12,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
+from pydantic import ValidationError
+
 from vestry.runtime.chat_protocol_error import project_codex_turn_error
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_ATTRIBUTION_FRONTIER,
@@ -30,10 +32,12 @@ from vestry.runtime.chat_turn_control import (
     ChatTurnStatus,
     ProtocolRecordKind,
 )
+from vestry.runtime.contracts import FinalResponseIdentity
 
 _SIDECAR_METHODS = {
     "work_update": "vestry/work/update",
     "work_activity": "vestry/work/activity",
+    "context_window_usage": "vestry/contextWindow/usageUpdated",
     "retrieval": "vestry/retrieval",
     "tool_permission_request": "vestry/toolPermission/requested",
     "tool_permission_resolved": "vestry/toolPermission/resolved",
@@ -42,6 +46,41 @@ _SIDECAR_METHODS = {
     "answer_document": "vestry/answer/document",
     "artifact": "vestry/artifact/created",
 }
+
+_ASSISTANT_MESSAGE_PHASES = {"commentary", "final_answer"}
+
+
+def _required_assistant_phase(
+    payload: dict[str, Any],
+    *,
+    event_name: str,
+    item_id: str,
+) -> str:
+    phase = payload.get("phase")
+    if phase not in _ASSISTANT_MESSAGE_PHASES:
+        raise ChatTurnControlError(
+            "INVALID_ASSISTANT_MESSAGE_PHASE",
+            f"{event_name} requires phase commentary or final_answer",
+            data={"itemId": item_id, "event": event_name},
+        )
+    return str(phase)
+
+
+def _required_final_response_identity(
+    payload: dict[str, Any],
+) -> dict[str, Any]:
+    try:
+        identity = FinalResponseIdentity.model_validate(
+            payload.get("final_response_identity"),
+            strict=True,
+        )
+    except ValidationError as exc:
+        raise ChatTurnControlError(
+            "INVALID_FINAL_RESPONSE_IDENTITY",
+            "answer_document requires a complete final response identity",
+            data={"event": "answer_document"},
+        ) from exc
+    return identity.model_dump(mode="json")
 
 def _at_ms(record: ChatRunEventRecord) -> int:
     created_at = record.created_at or datetime.now(UTC)
@@ -72,11 +111,10 @@ def _sidecar_write(
     offset: int,
     method: str,
 ) -> ChatProtocolRecordWrite:
-    params = {
-        key: value
-        for key, value in record.event.items()
-        if key not in {"event", "final_response_identity"}
-    }
+    # A sidecar is the wire projection of the durable runtime event.  Strip
+    # only the event discriminator; event-owned fields such as the final
+    # assistant identity must survive projection unchanged.
+    params = {key: value for key, value in record.event.items() if key != "event"}
     return _record_write(
         record,
         offset=offset,
@@ -93,6 +131,7 @@ def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
     return {
         "type": "dynamicToolCall",
         "id": payload.get("item_id") or call_id,
+        "callId": call_id,
         "namespace": None,
         "tool": tool_name,
         "arguments": payload.get("arguments") or {},
@@ -344,6 +383,11 @@ class ChatProtocolProjector:
             item_id = payload.get("item_id")
             if not isinstance(item_id, str):
                 return ()
+            phase = _required_assistant_phase(
+                payload,
+                event_name="assistant_message_started",
+                item_id=item_id,
+            )
             return (
                 _record_write(
                     record,
@@ -354,7 +398,7 @@ class ChatProtocolProjector:
                             "type": "agentMessage",
                             "id": item_id,
                             "text": "",
-                            "phase": payload.get("phase"),
+                            "phase": phase,
                             "memoryCitation": None,
                         },
                         "atMs": at_ms,
@@ -367,6 +411,11 @@ class ChatProtocolProjector:
             delta = payload.get("delta")
             if not isinstance(item_id, str) or not isinstance(delta, str):
                 return ()
+            _required_assistant_phase(
+                payload,
+                event_name="assistant_message_delta",
+                item_id=item_id,
+            )
             return (
                 _record_write(
                     record,
@@ -385,11 +434,17 @@ class ChatProtocolProjector:
             text = payload.get("text")
             if not isinstance(item_id, str) or not isinstance(text, str):
                 return ()
+            phase = _required_assistant_phase(
+                payload,
+                event_name="assistant_message",
+                item_id=item_id,
+            )
             # The provider's final draft remains visible through its started
             # item and deltas, but verification owns the single authoritative
             # completion. If verification fails, the partial item deliberately
             # remains incomplete when the turn fails.
-            if payload.get("phase") != "commentary":
+            status = payload.get("status", "completed")
+            if status != "retracted" and phase != "commentary":
                 return ()
             return (
                 _record_write(
@@ -401,7 +456,8 @@ class ChatProtocolProjector:
                             "type": "agentMessage",
                             "id": item_id,
                             "text": text,
-                            "phase": payload.get("phase"),
+                            "phase": phase,
+                            "status": status,
                             "memoryCitation": None,
                         },
                         "atMs": at_ms,
@@ -438,6 +494,7 @@ class ChatProtocolProjector:
             summary = payload.get("summary")
             item.update(
                 {
+                    "callId": call_id,
                     "status": "completed" if success else "failed",
                     "contentItems": (
                         [{"type": "inputText", "text": summary}]
@@ -456,28 +513,17 @@ class ChatProtocolProjector:
                     payload={"item": item, "atMs": at_ms},
                 )
             ]
-            display = payload.get("display")
-            output = payload.get("output")
-            proposal_group = (
-                output.get("proposal_group") if isinstance(output, dict) else None
-            )
-            if (
-                success
-                and isinstance(display, dict)
-                and display.get("interaction_kind") == "proposal"
-                and isinstance(proposal_group, dict)
-                and isinstance(proposal_group.get("group_id"), str)
-            ):
-                writes.append(
-                    _sidecar_write(
-                        record,
-                        offset=1,
-                        method=_SIDECAR_METHODS["tool_result"],
-                    )
+            writes.append(
+                _sidecar_write(
+                    record,
+                    offset=1,
+                    method=_SIDECAR_METHODS["tool_result"],
                 )
+            )
             return tuple(writes)
 
         if event_name == "answer_document":
+            identity = _required_final_response_identity(payload)
             document = payload.get("document")
             text = document.get("plain_text") if isinstance(document, dict) else None
             if not isinstance(text, str):
@@ -490,33 +536,18 @@ class ChatProtocolProjector:
                         method=_SIDECAR_METHODS["answer_document"],
                     ),
                 )
-            identity = payload.get("final_response_identity")
-            identity = identity if isinstance(identity, dict) else {}
-            raw_item_id = identity.get("item_id")
-            item_id = (
-                raw_item_id
-                if isinstance(raw_item_id, str)
-                else f"{record.run_id}:assistant"
-            )
+            item_id = identity["item_id"]
             started_item = await self._started_item(
                 user_id=user_id,
                 thread_id=thread_id,
                 turn_id=record.run_id,
                 item_id=item_id,
             )
-            raw_phase = identity.get("phase")
-            phase = (
-                started_item.get("phase")
-                if started_item is not None
-                else raw_phase
-            )
-            if phase not in {None, "final_answer"}:
-                phase = "final_answer"
             item = {
                 "type": "agentMessage",
                 "id": item_id,
                 "text": text,
-                "phase": phase,
+                "phase": "final_answer",
                 "memoryCitation": None,
             }
             writes: list[ChatProtocolRecordWrite] = []

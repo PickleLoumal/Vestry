@@ -1,0 +1,415 @@
+import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
+import { VestryCard } from '@/components/ui/VestryCard'
+import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
+import { cn } from '@/lib/utils'
+import {
+  BubbleChatIcon,
+  CircleIcon,
+  DashboardSpeed01Icon,
+  Target02Icon,
+  Tick02Icon,
+  TransactionIcon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useEffect, useId, useRef, useState } from 'react'
+import { Link } from 'react-router'
+
+type ChecklistItem = {
+  title: string
+  description: string
+  href: string
+  action: string
+  previewIcon: IconSvgElement
+}
+
+function chatPromptHref(prompt: string) {
+  const query = new URLSearchParams({ new: '1', prefill: prompt })
+  return `/chat?${query.toString()}`
+}
+
+const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
+  {
+    title: 'Set your first budget',
+    description: 'Set monthly spending targets and see what remains before the month closes.',
+    href: chatPromptHref(
+      'Help me set my first monthly budget based on my income, recurring expenses, and recent spending. Ask me for any details you still need.'
+    ),
+    action: 'Plan my budget',
+    previewIcon: DashboardSpeed01Icon,
+  },
+  {
+    title: 'Create your first Goal',
+    description: 'Create a savings goal and connect the accounts that will fund it.',
+    href: chatPromptHref(
+      'Help me create my first financial goal. Work with me to define the target amount, timeline, and a realistic contribution plan.'
+    ),
+    action: 'Create my goal',
+    previewIcon: Target02Icon,
+  },
+  {
+    title: 'Record your first transaction',
+    description: 'Add your first transaction to begin building your ledger history.',
+    href: chatPromptHref(
+      'Help me record my first transaction in Vestry. Ask me for the account, amount, date, merchant, and category you need.'
+    ),
+    action: 'Record a transaction',
+    previewIcon: TransactionIcon,
+  },
+  {
+    title: 'Get your first analysis',
+    description: 'Ask Vestry a question using your real financial context.',
+    href: chatPromptHref(
+      'Review my current financial picture and tell me the most important thing I should focus on first. Explain why and suggest a practical next step.'
+    ),
+    action: 'Analyze my finances',
+    previewIcon: BubbleChatIcon,
+  },
+]
+
+const CHECKLIST_SKIPPED_STORAGE_KEY = 'vestry_getting_started_skipped_v1'
+
+function checklistWasSkipped() {
+  if (typeof window === 'undefined') return false
+  try {
+    return window.localStorage.getItem(CHECKLIST_SKIPPED_STORAGE_KEY) === 'true'
+  } catch {
+    return false
+  }
+}
+
+function ChecklistRow({
+  item,
+  complete,
+  prefersReducedMotion,
+  onToggle,
+  onPreview,
+}: {
+  item: ChecklistItem
+  complete: boolean
+  prefersReducedMotion: boolean | null
+  onToggle: () => void
+  onPreview: () => void
+}) {
+  return (
+    <li>
+      <button
+        type="button"
+        className="group -mx-3 flex h-9 w-[calc(100%+1.5rem)] items-center gap-3 rounded-[14px] px-3 text-left text-[14px] font-normal tracking-[-0.01em] outline-none transition-colors hover:bg-zinc-100/90 focus-visible:bg-zinc-100/90 focus-visible:ring-2 focus-visible:ring-zinc-300"
+        onClick={onToggle}
+        onMouseEnter={complete ? undefined : onPreview}
+        onFocus={complete ? undefined : onPreview}
+        aria-pressed={complete}
+      >
+        <span className="relative size-4 shrink-0" aria-hidden>
+          <AnimatePresence initial={false} mode="popLayout">
+            <motion.span
+              key={complete ? 'complete' : 'incomplete'}
+              className="absolute inset-0"
+              initial={prefersReducedMotion ? false : { opacity: 0, scale: 0.6 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={prefersReducedMotion ? undefined : { opacity: 0, scale: 0.75 }}
+              transition={{ duration: prefersReducedMotion ? 0 : 0.18 }}
+            >
+              {complete ? (
+                <span className="flex size-4 items-center justify-center rounded-full bg-zinc-900">
+                  <HugeiconsIcon
+                    icon={Tick02Icon}
+                    size={10}
+                    strokeWidth={2.3}
+                    className="text-white"
+                  />
+                </span>
+              ) : (
+                <HugeiconsIcon
+                  icon={CircleIcon}
+                  size={16}
+                  strokeWidth={1.5}
+                  className="text-zinc-200 transition-colors group-hover:text-zinc-300"
+                />
+              )}
+            </motion.span>
+          </AnimatePresence>
+        </span>
+        <span className="min-w-0 leading-5">
+          <span className="relative inline-block max-w-full">
+            <span className={`transition-colors ${complete ? 'text-zinc-400' : 'text-zinc-900'}`}>
+              {item.title}
+            </span>
+            <motion.span
+              className="pointer-events-none absolute left-0 top-1/2 h-px bg-zinc-300"
+              initial={false}
+              animate={{ width: complete ? '100%' : '0%' }}
+              transition={{
+                duration: prefersReducedMotion ? 0 : 0.22,
+                ease: [0.22, 1, 0.36, 1],
+              }}
+              aria-hidden
+            />
+          </span>
+        </span>
+      </button>
+    </li>
+  )
+}
+
+function ChecklistPreview({
+  item,
+  prefersReducedMotion,
+}: {
+  item: ChecklistItem
+  prefersReducedMotion: boolean | null
+}) {
+  return (
+    <motion.div
+      className="w-[280px]"
+      initial={prefersReducedMotion ? false : { opacity: 0, x: 8, scale: 0.98 }}
+      animate={{ opacity: 1, x: 0, scale: 1 }}
+      exit={prefersReducedMotion ? undefined : { opacity: 0, x: 5, scale: 0.99 }}
+      transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
+    >
+      <aside
+        className="rounded-[22px] bg-white p-4 text-zinc-950 shadow-[0_0_0_1px_rgba(0,0,0,0.045),0_22px_60px_-28px_rgba(0,0,0,0.28)]"
+        aria-label={`${item.title} preview`}
+      >
+        <div className="flex h-32 items-center justify-center rounded-[14px] bg-[radial-gradient(circle_at_78%_18%,rgba(125,177,207,0.24),transparent_44%),radial-gradient(circle_at_16%_88%,rgba(148,175,194,0.2),transparent_46%),linear-gradient(135deg,#f4f8fa,#e8f0f5)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.48)]">
+          <span className="flex size-10 items-center justify-center rounded-[12px] border border-white/60 bg-white/[0.45] shadow-[0_8px_24px_-14px_rgba(39,39,42,0.28),inset_0_1px_0_rgba(255,255,255,0.72)] backdrop-blur-md">
+            <HugeiconsIcon
+              icon={item.previewIcon}
+              size={22}
+              strokeWidth={1.35}
+              className="text-zinc-400"
+              aria-hidden
+            />
+          </span>
+        </div>
+        <h2 className="mt-4 text-[14px] font-semibold leading-5 tracking-[-0.01em] text-zinc-950">
+          {item.title}
+        </h2>
+        <p className="mt-2 text-[13px] leading-5 text-zinc-500">{item.description}</p>
+        <Link
+          to={item.href}
+          className="relative mt-4 inline-flex h-7 items-center rounded-[7px] bg-zinc-950 px-2 text-[13px] font-medium text-white shadow-[0_1px_2px_rgba(0,0,0,0.16)] outline-none transition-[background-color,scale] after:absolute after:-inset-1.5 after:content-[''] hover:bg-zinc-800 active:scale-[0.96] focus-visible:ring-2 focus-visible:ring-zinc-400/60"
+        >
+          {item.action}
+        </Link>
+      </aside>
+    </motion.div>
+  )
+}
+
+type GettingStartedChecklistProps = {
+  className?: string
+}
+
+export function GettingStartedChecklist({ className }: GettingStartedChecklistProps) {
+  const titleId = useId()
+  const itemsId = useId()
+  const [completedItems, setCompletedItems] = useState<ReadonlySet<string>>(() => new Set())
+  const [isExpanded, setIsExpanded] = useState(true)
+  const [previewItem, setPreviewItem] = useState<ChecklistItem | null>(null)
+  const [isSkipped, setIsSkipped] = useState(checklistWasSkipped)
+  const previewCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const prefersReducedMotion = useReducedMotion()
+
+  function cancelPreviewClose() {
+    if (previewCloseTimerRef.current === null) return
+    clearTimeout(previewCloseTimerRef.current)
+    previewCloseTimerRef.current = null
+  }
+
+  function schedulePreviewClose() {
+    cancelPreviewClose()
+    previewCloseTimerRef.current = setTimeout(() => {
+      setPreviewItem(null)
+      previewCloseTimerRef.current = null
+    }, 60)
+  }
+
+  useEffect(
+    () => () => {
+      if (previewCloseTimerRef.current !== null) {
+        clearTimeout(previewCloseTimerRef.current)
+      }
+    },
+    []
+  )
+
+  function toggleItem(title: string) {
+    setCompletedItems((current) => {
+      const next = new Set(current)
+      if (next.has(title)) next.delete(title)
+      else next.add(title)
+      return next
+    })
+  }
+
+  function skipChecklist() {
+    try {
+      window.localStorage.setItem(CHECKLIST_SKIPPED_STORAGE_KEY, 'true')
+    } catch {
+      // The current session can still dismiss the checklist when storage is unavailable.
+    }
+    setPreviewItem(null)
+    setIsSkipped(true)
+  }
+
+  if (isSkipped) return null
+
+  return (
+    <Popover open={previewItem !== null}>
+      <PopoverAnchor asChild>
+        <div
+          className={cn('relative w-full font-sans text-zinc-950', className)}
+          onMouseEnter={cancelPreviewClose}
+          onMouseLeave={schedulePreviewClose}
+        >
+          <section aria-labelledby={titleId}>
+            <VestryCard className={cn(isExpanded ? 'px-4 pt-4 pb-1' : 'px-3 py-2')}>
+              {isExpanded ? (
+                <>
+                  <div className="flex items-start justify-between gap-4">
+                    <InstallmentProgressRing
+                      current={completedItems.size}
+                      total={CHECKLIST_ITEMS.length}
+                      size={20}
+                      radius={8}
+                      strokeWidth={2.5}
+                      trackClassName="stroke-sky-100"
+                      indicatorClassName="stroke-sky-500"
+                    />
+                    <button
+                      type="button"
+                      className="-mr-1 -mt-1 flex size-7 items-center justify-center rounded-[8px] text-zinc-500 outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                      onClick={() => {
+                        setIsExpanded(false)
+                        setPreviewItem(null)
+                      }}
+                      aria-expanded
+                      aria-controls={itemsId}
+                      aria-label="Collapse getting started checklist"
+                    >
+                      <HugeiconsIcon
+                        icon={ArrowDown01Icon}
+                        size={18}
+                        strokeWidth={1.7}
+                        aria-hidden
+                      />
+                    </button>
+                  </div>
+
+                  <div className="mt-3">
+                    <h2
+                      id={titleId}
+                      className="text-[14px] font-semibold leading-5 tracking-[-0.01em] text-zinc-950"
+                    >
+                      Getting Started
+                    </h2>
+                    <p className="text-[14px] font-normal leading-5 tracking-[-0.01em] text-zinc-500">
+                      {completedItems.size}/{CHECKLIST_ITEMS.length} steps completed
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  className="flex h-7 w-full items-center gap-2 rounded-[8px] text-left outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                  onClick={() => {
+                    setIsExpanded(true)
+                    setPreviewItem(null)
+                  }}
+                  aria-expanded={false}
+                  aria-controls={itemsId}
+                  aria-label="Expand getting started checklist"
+                >
+                  <InstallmentProgressRing
+                    current={completedItems.size}
+                    total={CHECKLIST_ITEMS.length}
+                    size={16}
+                    radius={6}
+                    strokeWidth={2}
+                    trackClassName="stroke-sky-100"
+                    indicatorClassName="stroke-sky-500"
+                  />
+                  <span
+                    id={titleId}
+                    className="mr-auto truncate text-[14px] font-semibold leading-5 tracking-[-0.01em] text-zinc-950"
+                  >
+                    Getting Started
+                  </span>
+                  <span className="flex size-5 shrink-0 items-center justify-center text-zinc-500">
+                    <HugeiconsIcon
+                      icon={ArrowDown01Icon}
+                      size={18}
+                      strokeWidth={1.7}
+                      className="-rotate-90"
+                      aria-hidden
+                    />
+                  </span>
+                </button>
+              )}
+
+              <AnimatePresence initial={false}>
+                {isExpanded ? (
+                  <motion.div
+                    id={itemsId}
+                    key="checklist-items"
+                    initial={prefersReducedMotion ? false : { height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={prefersReducedMotion ? undefined : { height: 0, opacity: 0 }}
+                    transition={{
+                      duration: prefersReducedMotion ? 0 : 0.24,
+                      ease: [0.22, 1, 0.36, 1],
+                    }}
+                    className="-mx-3 overflow-hidden px-3"
+                  >
+                    <ol className="mt-3" aria-label="Vestry setup checklist">
+                      {CHECKLIST_ITEMS.map((item) => (
+                        <ChecklistRow
+                          key={item.title}
+                          item={item}
+                          complete={completedItems.has(item.title)}
+                          prefersReducedMotion={prefersReducedMotion}
+                          onToggle={() => {
+                            toggleItem(item.title)
+                            setPreviewItem(null)
+                          }}
+                          onPreview={() => setPreviewItem(item)}
+                        />
+                      ))}
+                    </ol>
+                    <button
+                      type="button"
+                      className="-mx-3 flex h-8 w-[calc(100%+1.5rem)] items-center justify-center rounded-[12px] text-[12px] font-normal text-zinc-400 outline-none transition-colors hover:bg-zinc-100/70 hover:text-zinc-600 focus-visible:ring-2 focus-visible:ring-zinc-300"
+                      onClick={skipChecklist}
+                      onMouseEnter={() => setPreviewItem(null)}
+                      onFocus={() => setPreviewItem(null)}
+                    >
+                      Skip
+                    </button>
+                  </motion.div>
+                ) : null}
+              </AnimatePresence>
+            </VestryCard>
+          </section>
+        </div>
+      </PopoverAnchor>
+
+      {previewItem ? (
+        <PopoverContent
+          side="right"
+          align="start"
+          sideOffset={16}
+          collisionPadding={16}
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          onMouseEnter={cancelPreviewClose}
+          onMouseLeave={schedulePreviewClose}
+          className="relative z-[300] w-auto border-0 bg-transparent p-0 shadow-none before:absolute before:right-full before:top-0 before:h-full before:w-5 before:content-[''] data-[state=closed]:animate-none data-[state=open]:animate-none"
+        >
+          <ChecklistPreview item={previewItem} prefersReducedMotion={prefersReducedMotion} />
+        </PopoverContent>
+      ) : null}
+    </Popover>
+  )
+}

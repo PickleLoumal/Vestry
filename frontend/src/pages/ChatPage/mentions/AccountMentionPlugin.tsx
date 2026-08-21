@@ -1,4 +1,3 @@
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import {
   accountPreviewQueryKey,
   fetchAccountPreview,
@@ -9,7 +8,11 @@ import {
   CodexCommandMenuList,
 } from '@/components/codex/CodexCommandMenu'
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { VestrySelectionMenuLabel } from '@/components/ui/vestry-selection-menu'
+import { VESTRY_PLUGINS, type VestryPlugin } from '@/pages/PluginsPage/catalog'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
+import { CreditCardIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -24,7 +27,7 @@ import {
 } from 'lexical'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import { $createAccountMentionNode } from './AccountMentionNode'
-import { type ChatMention, mentionFromAccount } from './types'
+import { type ChatMention, mentionFromAccount, mentionFromPlugin } from './types'
 
 type TriggerState = {
   nodeKey: NodeKey
@@ -33,9 +36,13 @@ type TriggerState = {
   query: string
 }
 
+type MentionCandidate =
+  | { kind: 'plugin'; plugin: VestryPlugin }
+  | { kind: 'account'; account: AccountResponse }
+
 /** Gap between caret line and the mention menu (matches former mt-2 / mb-2). */
 const MENTION_MENU_GAP_PX = 8
-export const ACCOUNT_MENTION_KEY_COMMAND_PRIORITY = COMMAND_PRIORITY_CRITICAL
+export const CHAT_MENTION_KEY_COMMAND_PRIORITY = COMMAND_PRIORITY_CRITICAL
 
 /** ISO date `YYYY-MM-DD`; missing activity sorts last. */
 function compareLastActivityDesc(a: AccountResponse, b: AccountResponse): number {
@@ -59,12 +66,12 @@ function accountMenuIdentity(account: AccountResponse) {
 
   return (
     <>
-      {name}
+      <span className="vestry-type-normal text-zinc-900">{name}</span>
       {last4 ? (
-        <>
-          {' '}
-          <span className="font-light">····</span> {last4}
-        </>
+        <span className="vestry-type-small ml-1.5 whitespace-nowrap text-zinc-400">
+          <span className="mr-1 tracking-[0.16em]">····</span>
+          <span className="tabular-nums">{last4}</span>
+        </span>
       ) : null}
     </>
   )
@@ -79,11 +86,11 @@ function handleMentionMenuKeyDown({
   select,
 }: {
   event: KeyboardEvent
-  candidates: AccountResponse[]
+  candidates: MentionCandidate[]
   activeIndex: number
   setActiveIndex: (update: (current: number) => number) => void
   dismiss: () => void
-  select: (account: AccountResponse) => void
+  select: (candidate: MentionCandidate) => void
 }): boolean {
   if (event.key === 'Escape') {
     event.preventDefault()
@@ -103,8 +110,8 @@ function handleMentionMenuKeyDown({
 
   event.preventDefault()
   event.stopPropagation()
-  const selectedAccount = candidates[activeIndex >= 0 ? activeIndex : 0]
-  if (selectedAccount) select(selectedAccount)
+  const selectedCandidate = candidates[activeIndex >= 0 ? activeIndex : 0]
+  if (selectedCandidate) select(selectedCandidate)
   return true
 }
 
@@ -121,10 +128,7 @@ function findMentionTrigger(
 
 // Lexical helper naming convention uses a `$` prefix for editor-state mutations.
 // biome-ignore lint/style/useNamingConvention: Match Lexical helper naming.
-export function $insertAccountMentionAtTrigger(
-  trigger: TriggerState,
-  mention: ChatMention
-): boolean {
+export function $insertChatMentionAtTrigger(trigger: TriggerState, mention: ChatMention): boolean {
   const node = $getNodeByKey(trigger.nodeKey)
   if (!$isTextNode(node)) {
     return false
@@ -150,7 +154,7 @@ export function $insertAccountMentionAtTrigger(
   return true
 }
 
-export function AccountMentionPlugin({
+export function ChatMentionPlugin({
   disabled,
   dropUp = false,
 }: {
@@ -160,14 +164,13 @@ export function AccountMentionPlugin({
   const [editor] = useLexicalComposerContext()
   const queryClient = useQueryClient()
   const { data: accountsRes } = useListAccountsAccountsGet()
-  const accounts: AccountResponse[] =
-    accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
+  const accounts = accountsRes?.data ?? []
   const [trigger, setTrigger] = useState<TriggerState | null>(null)
   const [activeIndex, setActiveIndex] = useState(-1)
   /** Menu bounds relative to the Lexical composer's `relative` wrapper. */
   const [menuPosition, setMenuPosition] = useState({ left: 0, top: 0, width: 0 })
 
-  const candidates = useMemo(() => {
+  const accountCandidates = useMemo(() => {
     const needle = trigger?.query.trim().toLowerCase() ?? ''
     return accounts
       .filter((account) => account.name.toLowerCase().includes(needle))
@@ -181,6 +184,21 @@ export function AccountMentionPlugin({
         return rank(a) - rank(b) || a.name.localeCompare(b.name)
       })
   }, [accounts, trigger?.query])
+
+  const pluginCandidates = useMemo(() => {
+    const needle = trigger?.query.trim().toLowerCase() ?? ''
+    return VESTRY_PLUGINS.filter((plugin) =>
+      `${plugin.name} ${plugin.description}`.toLowerCase().includes(needle)
+    )
+  }, [trigger?.query])
+
+  const candidates = useMemo<MentionCandidate[]>(
+    () => [
+      ...pluginCandidates.map((plugin) => ({ kind: 'plugin' as const, plugin })),
+      ...accountCandidates.map((account) => ({ kind: 'account' as const, account })),
+    ],
+    [accountCandidates, pluginCandidates]
+  )
 
   useLayoutEffect(() => {
     if (!trigger || disabled) {
@@ -261,7 +279,7 @@ export function AccountMentionPlugin({
       if (!trigger) return
       const mention = mentionFromAccount(account)
       editor.update(() => {
-        $insertAccountMentionAtTrigger(trigger, mention)
+        $insertChatMentionAtTrigger(trigger, mention)
       })
       void queryClient.prefetchQuery({
         queryKey: accountPreviewQueryKey(account.id),
@@ -270,6 +288,25 @@ export function AccountMentionPlugin({
       setTrigger(null)
     },
     [editor, queryClient, trigger]
+  )
+
+  const insertPlugin = useCallback(
+    (plugin: VestryPlugin) => {
+      if (!trigger) return
+      editor.update(() => {
+        $insertChatMentionAtTrigger(trigger, mentionFromPlugin(plugin))
+      })
+      setTrigger(null)
+    },
+    [editor, trigger]
+  )
+
+  const insertCandidate = useCallback(
+    (candidate: MentionCandidate) => {
+      if (candidate.kind === 'plugin') insertPlugin(candidate.plugin)
+      else insertAccount(candidate.account)
+    },
+    [insertAccount, insertPlugin]
   )
 
   useEffect(() => {
@@ -283,18 +320,18 @@ export function AccountMentionPlugin({
           activeIndex,
           setActiveIndex,
           dismiss: () => setTrigger(null),
-          select: insertAccount,
+          select: insertCandidate,
         })
       },
-      ACCOUNT_MENTION_KEY_COMMAND_PRIORITY
+      CHAT_MENTION_KEY_COMMAND_PRIORITY
     )
-  }, [activeIndex, candidates, editor, insertAccount, trigger])
+  }, [activeIndex, candidates, editor, insertCandidate, trigger])
 
   if (!trigger || candidates.length === 0) return null
 
   return (
     <CodexCommandMenu
-      aria-label="Mention account"
+      aria-label="Mention"
       className="absolute z-50"
       style={{
         left: menuPosition.left,
@@ -304,30 +341,80 @@ export function AccountMentionPlugin({
       }}
     >
       <CodexCommandMenuList>
-        {candidates.map((account, index) => {
-          const isActive = index === activeIndex
-
-          return (
-            <CodexCommandMenuItem
-              key={account.id}
-              icon={<AccountNetworkMark account={account} muted />}
-              title={accountMenuIdentity(account)}
-              description={
-                <MoneyParts
-                  amount={account.current_balance}
-                  currency={account.currency_code}
-                  options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
-                  className="text-current"
+        {pluginCandidates.length > 0 ? (
+          <section aria-label="Plugins">
+            <div className="px-2 pt-1 [&_p]:!text-[13px]">
+              <VestrySelectionMenuLabel>Plugins</VestrySelectionMenuLabel>
+            </div>
+            {pluginCandidates.map((plugin, index) => (
+              <CodexCommandMenuItem
+                key={`plugin:${plugin.id}`}
+                icon={
+                  <img
+                    src={plugin.logo}
+                    alt=""
+                    aria-hidden="true"
+                    className="size-4 rounded-[4px] object-contain"
+                  />
+                }
+                title={plugin.name}
+                description={plugin.description}
+                className="opacity-100"
+                descriptionClassName="text-left tracking-normal"
+                selected={index === activeIndex}
+                data-mention-row={`plugin:${plugin.id}`}
+                onMouseEnter={() => setActiveIndex(index)}
+                onClick={() => insertPlugin(plugin)}
+              />
+            ))}
+          </section>
+        ) : null}
+        {accountCandidates.length > 0 ? (
+          <section aria-label="Accounts">
+            <div className="px-2 pt-1 [&_p]:!text-[13px]">
+              <VestrySelectionMenuLabel>Accounts</VestrySelectionMenuLabel>
+            </div>
+            {accountCandidates.map((account, accountIndex) => {
+              const index = pluginCandidates.length + accountIndex
+              return (
+                <CodexCommandMenuItem
+                  key={`account:${account.id}`}
+                  icon={
+                    <HugeiconsIcon
+                      icon={CreditCardIcon}
+                      size={15}
+                      strokeWidth={1.7}
+                      className="shrink-0 text-zinc-900"
+                      aria-hidden
+                    />
+                  }
+                  title={accountMenuIdentity(account)}
+                  description={
+                    <span className="flex w-full items-center justify-end gap-2">
+                      {account.is_system && account.system_purpose === 'goal_funding' ? (
+                        <span className="rounded-full bg-zinc-100 px-1.5 py-0.5 text-[10px] font-medium text-zinc-500">
+                          Goal-owned
+                        </span>
+                      ) : null}
+                      <MoneyParts
+                        amount={account.current_balance}
+                        currency={account.currency_code}
+                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                        className="vestry-type-normal text-zinc-900"
+                      />
+                    </span>
+                  }
+                  className="text-zinc-900 opacity-100"
+                  descriptionClassName="tracking-normal text-zinc-900"
+                  selected={index === activeIndex}
+                  data-mention-row={`account:${account.id}`}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => insertAccount(account)}
                 />
-              }
-              descriptionClassName="tracking-normal text-inherit"
-              selected={isActive}
-              data-mention-row={account.id}
-              onMouseEnter={() => setActiveIndex(index)}
-              onClick={() => insertAccount(account)}
-            />
-          )
-        })}
+              )
+            })}
+          </section>
+        ) : null}
       </CodexCommandMenuList>
     </CodexCommandMenu>
   )

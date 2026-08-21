@@ -42,7 +42,7 @@
       "extractors": [
         "extract_runway_projection_evidence"
       ],
-      "source_override": "calc",
+      "source_override": null,
       "summary": "Runway projection"
     },
     "cashflow_simulate_life_event": {
@@ -180,8 +180,7 @@
     },
     "quant_deep_scan": {
       "extractors": [
-        "extract_quant_evidence",
-        "extract_deep_scan_balance_evidence"
+        "extract_quant_evidence"
       ],
       "source_override": null,
       "summary": "Analyzing financials"
@@ -192,11 +191,6 @@
       ],
       "source_override": null,
       "summary": "Formula evaluation"
-    },
-    "quant_get_accounts": {
-      "extractors": [],
-      "source_override": null,
-      "summary": "Account schema"
     },
     "quant_get_balance": {
       "extractors": [
@@ -279,7 +273,7 @@
       "extractors": [
         "extract_burn_stats_evidence"
       ],
-      "source_override": "quant",
+      "source_override": null,
       "summary": "Burn rate statistics"
     },
     "tool_result_fetch": {
@@ -411,7 +405,6 @@
     "quant_analyze_drawdown",
     "quant_deep_scan",
     "quant_eval_formula",
-    "quant_get_accounts",
     "quant_get_balance",
     "quant_get_budget_diagnostics",
     "quant_get_cashflow",
@@ -484,7 +477,6 @@
     "quant_analyze_drawdown",
     "quant_deep_scan",
     "quant_eval_formula",
-    "quant_get_accounts",
     "quant_get_balance",
     "quant_get_budget_diagnostics",
     "quant_get_cashflow",
@@ -520,7 +512,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:e8634fd233dbe4e74f3403cee5fd91292edea8f7d01fabda4ff072c2dae90cdb",
+        "schema_digest": "sha256:892cd9886415e33e2e0ece36e2e46b43807bb11c74e4112e8ed1533e23f33b8a",
         "tool_ref": "Skill@1"
       },
       "display": {
@@ -553,13 +545,17 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Load a Vestry runtime Skill protocol by id (same discovery/inline pattern as Claude Code). Call this before applying a skill-specific workflow; full instructions arrive in the tool result, not in the system discovery list.",
+        "description": "Load a Vestry runtime Skill protocol by id, then read its companion Markdown resources on demand through the same tool. Call this before applying a skill-specific workflow; instructions arrive in tool results, not in the system discovery list.",
         "name": "Skill",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "args": {
               "description": "Optional opaque args for the skill (often empty).",
+              "type": "string"
+            },
+            "resource": {
+              "description": "Optional relative companion Markdown path advertised by the initial Skill result. Load the skill entry point first.",
               "type": "string"
             },
             "skill": {
@@ -733,7 +729,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:2240556764e045eefb53ebcf4af29b60f4ac57156b74bb055f04763454e52c1a",
+        "schema_digest": "sha256:476a40ab8e7ba663201e6001b8d5cd097501ccc2ed1612761b68ae597499395b",
         "tool_ref": "bookkeeping_suggest_defaults@1"
       },
       "display": {
@@ -778,7 +774,7 @@
               "type": "number"
             },
             "as_of": {
-              "description": "Explicit ledger business date (YYYY-MM-DD).",
+              "description": "Required ledger business date (YYYY-MM-DD). Use the Date from the current session context so the read is reproducible.",
               "type": "string"
             },
             "query": {
@@ -803,6 +799,7 @@
             }
           },
           "required": [
+            "as_of",
             "query"
           ],
           "type": "object"
@@ -1052,14 +1049,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "cashflow",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:08fb6f77d7b6e49105b98f1947a4592c529289bf707731cf0dbd917693fdf921",
-        "tool_ref": "cashflow_project_runway@1"
+        "schema_digest": "sha256:39e6674f82d3bf80d76b5de2e2d9cf39f296a726eecb7d3b29c2d725ff05545f",
+        "tool_ref": "cashflow_project_runway@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1076,7 +1073,7 @@
         "extractors": [
           "extract_runway_projection_evidence"
         ],
-        "source_override": "calc"
+        "source_override": null
       },
       "is_native": false,
       "name": "cashflow_project_runway",
@@ -1087,41 +1084,46 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Deterministic runway projection (base / optimistic / pessimistic paths) via the Cashflower engine. Omit numeric inputs to pull liquid assets, income, and expenses from the ledger; pass overrides only when the user gives explicit figures.",
+        "description": "Deterministic runway projection with base and sensitivity-band paths. Omit numeric inputs to pull liquid assets, income, and expenses from the ledger; pass overrides only when the user gives explicit figures.",
         "name": "cashflow_project_runway",
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+              "format": "date",
+              "type": "string"
+            },
             "liquid_assets": {
               "description": "Override: current liquid assets in the Settings reporting currency.",
+              "minimum": 0,
               "type": "number"
             },
             "monthly_burn": {
-              "description": "Optional: override burn rate if different from expense.",
+              "description": "Optional monthly net-outflow override in the Settings reporting currency.",
+              "minimum": 0,
               "type": "number"
             },
             "monthly_expense": {
-              "description": "Override: avg monthly expense.",
+              "description": "Override: average monthly expense in the Settings reporting currency.",
+              "minimum": 0,
               "type": "number"
             },
             "monthly_income": {
-              "description": "Override: avg monthly income.",
+              "description": "Override: average monthly income in the Settings reporting currency.",
+              "minimum": 0,
               "type": "number"
-            },
-            "scenarios": {
-              "description": "Additional what-if scenarios.",
-              "items": {
-                "type": "object"
-              },
-              "type": "array"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -1209,8 +1211,8 @@
       "catalog": {
         "contract_version": "1",
         "exposure": "direct",
-        "namespace": "native",
-        "permission_class": "read",
+        "namespace": "provider",
+        "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
@@ -1658,14 +1660,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:86f0c4f08912ae9c757753eb5bd33b4dced45b45afade6250e581517cc68e638",
-        "tool_ref": "ledger_credit_card_payment_options_read@1"
+        "schema_digest": "sha256:1657a29916ad43148f999f00f6601cbb2356d83e48893f41c209349c3ba1d1c2",
+        "tool_ref": "ledger_credit_card_payment_options_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1705,7 +1707,7 @@
           "additionalProperties": false,
           "properties": {
             "account_id": {
-              "description": "Optional credit-card account id.",
+              "description": "Required credit-card account id.",
               "type": "string"
             },
             "as_of": {
@@ -1714,7 +1716,8 @@
             }
           },
           "required": [
-            "as_of"
+            "as_of",
+            "account_id"
           ],
           "type": "object"
         },
@@ -2290,14 +2293,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "market",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
-        "tool_ref": "market_macro_indicators@1"
+        "schema_digest": "sha256:cccfd6e4dda7bb1064c88dca4fb188edd11eab8b098b358d00a02e8aae722ddb",
+        "tool_ref": "market_macro_indicators@2"
       },
       "display": {
         "activity_surface": "work",
@@ -2335,7 +2338,16 @@
         "name": "market_macro_indicators",
         "parameters": {
           "additionalProperties": false,
-          "properties": {},
+          "properties": {
+            "as_of": {
+              "description": "Required current ledger business date (YYYY-MM-DD). This tool does not serve historical macro observations; provider retrieval time is returned separately.",
+              "format": "date",
+              "type": "string"
+            }
+          },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -3872,14 +3884,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "3",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:37851ef8388e7779036c0606a8a48c3f9ad652361bff6e852925548da83ab545",
-        "tool_ref": "propose_credit_card_payment@1"
+        "schema_digest": "sha256:ea8d1bd9de4de3c3155877d8f49f4f270b3101adbb4ea53bcbe924a4a78584b5",
+        "tool_ref": "propose_credit_card_payment@3"
       },
       "display": {
         "activity_surface": "work",
@@ -3911,7 +3923,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact finalized statement_id, card account_id, and asset funding_account_id. Open-cycle forecasts are not payable. The approved amount and statement snapshot are immutable; approval fails if the statement changes. Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. The proposal creates no ledger transaction until approved.",
+        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact finalized statement_id, card account_id, and asset funding_account_id. Open-cycle forecasts are not payable. The approved amount and statement snapshot are immutable; approval fails if the statement changes. Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. Reconcile treats the approved payment as authoritative and posts a balance correction for the statement variance, so neither an unpaid remainder nor excess card credit carries forward. The proposal creates no ledger transaction until approved.",
         "name": "propose_credit_card_payment",
         "parameters": {
           "additionalProperties": false,
@@ -3924,17 +3936,15 @@
               "type": "string"
             },
             "custom_amount": {
-              "description": "Card-currency amount; required for custom mode.",
-              "exclusiveMinimum": 0,
-              "type": "number"
+              "description": "Exact positive decimal in the card currency; required for custom mode.",
+              "type": "string"
             },
             "funding_account_id": {
               "type": "string"
             },
             "funding_amount": {
               "description": "Exact amount debited in the funding account currency. Required for cross-currency payment.",
-              "exclusiveMinimum": 0,
-              "type": "number"
+              "type": "string"
             },
             "memo": {
               "description": "Optional short memo shown on the approval card.",
@@ -3949,6 +3959,7 @@
               "type": "string"
             },
             "over_under_decision": {
+              "description": "For underpayment, carry preserves the unpaid remainder; for overpayment, overpay preserves excess card credit. Reconcile instead treats the approved payment as authoritative and posts a balance correction for the variance.",
               "enum": [
                 "carry",
                 "overpay",
@@ -3992,7 +4003,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:d50d1a4422ba3894844c0055ec1b30fd73d4da2f5c7f2d86093d9ceeadbe7f8c",
+        "schema_digest": "sha256:192f42d9a420ea5e4e7bef3c550bcaddf8474d27ce0d9b0fde3a93ede81b3207",
         "tool_ref": "propose_goal_archive@1"
       },
       "display": {
@@ -4032,24 +4043,42 @@
           "properties": {
             "fx_overrides": {
               "additionalProperties": {
-                "additionalProperties": false,
-                "properties": {
-                  "executed_fx_rate": {
-                    "default": null,
-                    "gt": 0,
-                    "nullable": true,
-                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                    "type": "string"
+                "anyOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "executed_fx_rate": {
+                        "default": null,
+                        "gt": 0,
+                        "nullable": true,
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                        "type": "string"
+                      },
+                      "settled_amount": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "settled_amount"
+                    ],
+                    "type": "object"
                   },
-                  "settled_amount": {
-                    "default": null,
-                    "gt": 0,
-                    "nullable": true,
-                    "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                    "type": "string"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "executed_fx_rate": {
+                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "executed_fx_rate"
+                    ],
+                    "type": "object"
                   }
-                },
-                "type": "object"
+                ],
+                "description": "Structurally complete FX settlement override."
               },
               "description": "Source-id or original-account-id keyed FX settlements.",
               "type": "object"
@@ -4092,7 +4121,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:587848d3349f89cc1f604ef3a591d9a9af301ed0189a71fb3aef570a364ec07d",
+        "schema_digest": "sha256:6f9cc2c5045c7220daae3a1c37636e2e2a6fc4eb716aa9804608b10d9ac59909",
         "tool_ref": "propose_goal_definition_change@1"
       },
       "display": {
@@ -4128,190 +4157,373 @@
         "description": "Prepare an approval-gated creation or immutable definition revision for a factor-only, funding-only, or combined factor-and-funding Goal. Read goal_factor_catalog_read before authoring factors. Every factor uses a registered metric, explicit window, one healthy boundary, one critical boundary, and a declared health effect. A funding_plan declares only the revisioned currency and optional target intent; it never binds an account or moves funds. New Goals are created in the active state. This tool never changes the lifecycle of an existing Goal; use propose_goal_lifecycle_transition for that. Factor-backed proposals include a generation-time ledger assessment and fail if it cannot be produced. Funding-only proposals have no factor health or invented unknown assessment.",
         "name": "propose_goal_definition_change",
         "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "action": {
-              "enum": [
-                "create",
-                "revise"
-              ],
-              "type": "string"
-            },
-            "definition": {
+          "anyOf": [
+            {
               "additionalProperties": false,
               "properties": {
-                "effective_from": {
-                  "format": "date",
+                "action": {
+                  "enum": [
+                    "create"
+                  ],
                   "type": "string"
                 },
-                "factors": {
-                  "items": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "critical_boundary": {
-                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                        "type": "string"
-                      },
-                      "direction": {
-                        "enum": [
-                          "at_least",
-                          "at_most"
-                        ],
-                        "type": "string"
-                      },
-                      "enabled": {
-                        "default": true,
-                        "type": "boolean"
-                      },
-                      "health_effect": {
-                        "default": "required",
-                        "enum": [
-                          "required",
-                          "informational"
-                        ],
-                        "type": "string"
-                      },
-                      "healthy_boundary": {
-                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                        "type": "string"
-                      },
-                      "metric_key": {
-                        "maxLength": 64,
-                        "minLength": 1,
-                        "type": "string"
-                      },
-                      "presentation_role": {
-                        "default": "supporting",
-                        "enum": [
-                          "primary",
-                          "supporting"
-                        ],
-                        "type": "string"
-                      },
-                      "scope": {
+                "definition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "effective_from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "factors": {
+                      "items": {
                         "additionalProperties": false,
                         "properties": {
-                          "type": {
-                            "const": "ledger",
-                            "default": "ledger",
+                          "critical_boundary": {
+                            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
                             "type": "string"
-                          }
-                        },
-                        "type": "object"
-                      },
-                      "window": {
-                        "additionalProperties": false,
-                        "properties": {
-                          "kind": {
+                          },
+                          "direction": {
                             "enum": [
-                              "current_position",
-                              "calendar_month",
-                              "trailing_months"
+                              "at_least",
+                              "at_most"
                             ],
                             "type": "string"
                           },
-                          "months": {
-                            "default": null,
-                            "maximum": 24,
-                            "minimum": 1,
-                            "nullable": true,
-                            "type": "integer"
+                          "enabled": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "health_effect": {
+                            "default": "required",
+                            "enum": [
+                              "required",
+                              "informational"
+                            ],
+                            "type": "string"
+                          },
+                          "healthy_boundary": {
+                            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "metric_key": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "presentation_role": {
+                            "default": "supporting",
+                            "enum": [
+                              "primary",
+                              "supporting"
+                            ],
+                            "type": "string"
+                          },
+                          "scope": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "type": {
+                                "default": "ledger",
+                                "enum": [
+                                  "ledger"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "window": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "current_position",
+                                  "calendar_month",
+                                  "trailing_months"
+                                ],
+                                "type": "string"
+                              },
+                              "months": {
+                                "default": null,
+                                "maximum": 24,
+                                "minimum": 1,
+                                "nullable": true,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
                           }
                         },
                         "required": [
-                          "kind"
+                          "metric_key",
+                          "window",
+                          "direction",
+                          "healthy_boundary",
+                          "critical_boundary"
                         ],
                         "type": "object"
-                      }
+                      },
+                      "maxItems": 12,
+                      "type": "array"
                     },
-                    "required": [
-                      "metric_key",
-                      "window",
-                      "direction",
-                      "healthy_boundary",
-                      "critical_boundary"
-                    ],
-                    "type": "object"
-                  },
-                  "maxItems": 12,
-                  "type": "array"
-                },
-                "funding_plan": {
-                  "additionalProperties": false,
-                  "default": null,
-                  "description": "Revisioned funding intent; account binding is an operational command.",
-                  "nullable": true,
-                  "properties": {
-                    "currency": {
-                      "maxLength": 3,
-                      "minLength": 3,
+                    "funding_plan": {
+                      "additionalProperties": false,
+                      "default": null,
+                      "description": "Revisioned funding intent; account binding is an operational command.",
+                      "nullable": true,
+                      "properties": {
+                        "currency": {
+                          "maxLength": 3,
+                          "minLength": 3,
+                          "type": "string"
+                        },
+                        "target_amount": {
+                          "decimal_places": 4,
+                          "default": null,
+                          "gt": 0,
+                          "max_digits": 24,
+                          "nullable": true,
+                          "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "currency"
+                      ],
+                      "type": "object"
+                    },
+                    "priority": {
+                      "default": "none",
+                      "enum": [
+                        "none",
+                        "urgent",
+                        "high",
+                        "medium",
+                        "low"
+                      ],
                       "type": "string"
                     },
-                    "target_amount": {
-                      "decimal_places": 4,
+                    "purpose": {
                       "default": null,
-                      "gt": 0,
-                      "max_digits": 24,
+                      "maxLength": 2000,
                       "nullable": true,
-                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    "title": {
+                      "maxLength": 255,
+                      "minLength": 1,
                       "type": "string"
                     }
                   },
                   "required": [
-                    "currency"
+                    "title",
+                    "effective_from"
                   ],
                   "type": "object"
                 },
-                "priority": {
-                  "default": "none",
-                  "enum": [
-                    "none",
-                    "urgent",
-                    "high",
-                    "medium",
-                    "low"
-                  ],
-                  "type": "string"
-                },
-                "purpose": {
+                "memo": {
                   "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
                   "maxLength": 2000,
                   "nullable": true,
-                  "type": "string"
-                },
-                "title": {
-                  "maxLength": 255,
-                  "minLength": 1,
                   "type": "string"
                 }
               },
               "required": [
-                "title",
-                "effective_from"
+                "definition",
+                "action"
               ],
               "type": "object"
             },
-            "goal_id": {
-              "default": null,
-              "description": "Required for revise and forbidden for create.",
-              "maxLength": 128,
-              "minLength": 1,
-              "nullable": true,
-              "type": "string"
-            },
-            "memo": {
-              "default": null,
-              "description": "Optional short explanation shown on the proposal card.",
-              "maxLength": 2000,
-              "nullable": true,
-              "type": "string"
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "revise"
+                  ],
+                  "type": "string"
+                },
+                "definition": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "effective_from": {
+                      "format": "date",
+                      "type": "string"
+                    },
+                    "factors": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "critical_boundary": {
+                            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "direction": {
+                            "enum": [
+                              "at_least",
+                              "at_most"
+                            ],
+                            "type": "string"
+                          },
+                          "enabled": {
+                            "default": true,
+                            "type": "boolean"
+                          },
+                          "health_effect": {
+                            "default": "required",
+                            "enum": [
+                              "required",
+                              "informational"
+                            ],
+                            "type": "string"
+                          },
+                          "healthy_boundary": {
+                            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          "metric_key": {
+                            "maxLength": 64,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "presentation_role": {
+                            "default": "supporting",
+                            "enum": [
+                              "primary",
+                              "supporting"
+                            ],
+                            "type": "string"
+                          },
+                          "scope": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "type": {
+                                "default": "ledger",
+                                "enum": [
+                                  "ledger"
+                                ],
+                                "type": "string"
+                              }
+                            },
+                            "type": "object"
+                          },
+                          "window": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "kind": {
+                                "enum": [
+                                  "current_position",
+                                  "calendar_month",
+                                  "trailing_months"
+                                ],
+                                "type": "string"
+                              },
+                              "months": {
+                                "default": null,
+                                "maximum": 24,
+                                "minimum": 1,
+                                "nullable": true,
+                                "type": "integer"
+                              }
+                            },
+                            "required": [
+                              "kind"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "metric_key",
+                          "window",
+                          "direction",
+                          "healthy_boundary",
+                          "critical_boundary"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 12,
+                      "type": "array"
+                    },
+                    "funding_plan": {
+                      "additionalProperties": false,
+                      "default": null,
+                      "description": "Revisioned funding intent; account binding is an operational command.",
+                      "nullable": true,
+                      "properties": {
+                        "currency": {
+                          "maxLength": 3,
+                          "minLength": 3,
+                          "type": "string"
+                        },
+                        "target_amount": {
+                          "decimal_places": 4,
+                          "default": null,
+                          "gt": 0,
+                          "max_digits": 24,
+                          "nullable": true,
+                          "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "currency"
+                      ],
+                      "type": "object"
+                    },
+                    "priority": {
+                      "default": "none",
+                      "enum": [
+                        "none",
+                        "urgent",
+                        "high",
+                        "medium",
+                        "low"
+                      ],
+                      "type": "string"
+                    },
+                    "purpose": {
+                      "default": null,
+                      "maxLength": 2000,
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "title": {
+                      "maxLength": 255,
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "title",
+                    "effective_from"
+                  ],
+                  "type": "object"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "definition",
+                "action",
+                "goal_id"
+              ],
+              "type": "object"
             }
-          },
-          "required": [
-            "action",
-            "definition"
           ],
-          "type": "object"
+          "description": "Action-discriminated Goal definition proposal arguments."
         },
         "strict": false,
         "type": "function"
@@ -4326,7 +4538,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:779c16a4d65985649fba178d7aa069bb17e48c0d5686d662e7ec7e24b6580b99",
+        "schema_digest": "sha256:d110479865ff57d5dc7092c94a50bba35774a073af2de9aceb15e2682d288c6e",
         "tool_ref": "propose_goal_funding_binding_change@1"
       },
       "display": {
@@ -4373,16 +4585,53 @@
                   "type": "string"
                 },
                 "existing_account_id": {
-                  "default": null,
-                  "description": "Required for existing funding and forbidden for virtual funding.",
                   "maxLength": 128,
                   "minLength": 1,
-                  "nullable": true,
                   "type": "string"
                 },
                 "funding_mode": {
                   "enum": [
-                    "existing",
+                    "existing"
+                  ],
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "include_account_balance": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "boolean"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "funding_mode",
+                "existing_account_id",
+                "action"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "bind"
+                  ],
+                  "type": "string"
+                },
+                "funding_mode": {
+                  "enum": [
                     "virtual"
                   ],
                   "type": "string"
@@ -4417,17 +4666,75 @@
                   "type": "string"
                 },
                 "existing_account_id": {
-                  "default": null,
-                  "description": "Required for existing funding and forbidden for virtual funding.",
                   "maxLength": 128,
                   "minLength": 1,
-                  "nullable": true,
                   "type": "string"
                 },
                 "funding_mode": {
                   "enum": [
-                    "existing",
+                    "existing"
+                  ],
+                  "type": "string"
+                },
+                "funds_disposition": {
+                  "enum": [
+                    "transfer",
+                    "return"
+                  ],
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "include_account_balance": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "boolean"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "reason": {
+                  "default": null,
+                  "maxLength": 1000,
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "funding_mode",
+                "existing_account_id",
+                "action",
+                "funds_disposition"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "rebind"
+                  ],
+                  "type": "string"
+                },
+                "funding_mode": {
+                  "enum": [
                     "virtual"
+                  ],
+                  "type": "string"
+                },
+                "funds_disposition": {
+                  "enum": [
+                    "transfer",
+                    "return"
                   ],
                   "type": "string"
                 },
@@ -4453,7 +4760,8 @@
               "required": [
                 "goal_id",
                 "funding_mode",
-                "action"
+                "action",
+                "funds_disposition"
               ],
               "type": "object"
             },
@@ -4492,7 +4800,7 @@
               "type": "object"
             }
           ],
-          "description": "Action-discriminated funding-binding proposal arguments."
+          "description": "Action-and-mode-discriminated funding-binding proposal arguments."
         },
         "strict": false,
         "type": "function"
@@ -4507,7 +4815,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:cf6363d6a605e04badc34c1cc35dedf33ffdd2dffc4fe9401e8b5b563a4bd112",
+        "schema_digest": "sha256:ee8fc869621e5faef2ca3e300b6be6b490712c803c5f9273c7ff9828bddbdc62",
         "tool_ref": "propose_goal_funds_transfer@1"
       },
       "display": {
@@ -4543,83 +4851,247 @@
         "description": "Prepare an approval-gated transfer into or out of a funded Goal. A contribution always debits a real source asset account and credits the Goal funding account; it is never a conceptual allocation. A release debits the Goal funding account and credits a real destination asset account, while the Goal workflow preserves source provenance. For cross-currency transfers, amount is in the debited account currency and settled_amount is in the credited account currency. If settlement is omitted, the proposal freezes a business-date reference quote for the user to review; never describe it as the bank's actual settlement. FX fee amount and currency must be supplied together in the debited currency. A pre-confirmed Automation capability grant lets the run prepare the proposal without another tool-permission prompt. The run presents one ProposalCard; approving it posts the transfer.",
         "name": "propose_goal_funds_transfer",
         "parameters": {
-          "additionalProperties": false,
-          "properties": {
-            "action": {
-              "enum": [
-                "contribute",
-                "release"
+          "anyOf": [
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "contribute"
+                  ],
+                  "type": "string"
+                },
+                "amount": {
+                  "description": "Positive canonical decimal string in debited currency.",
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "executed_fx_rate": {
+                  "default": null,
+                  "gt": 0,
+                  "nullable": true,
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "settled_amount": {
+                  "default": null,
+                  "gt": 0,
+                  "nullable": true,
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "source_account_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "amount",
+                "action",
+                "source_account_id"
               ],
-              "type": "string"
+              "type": "object"
             },
-            "amount": {
-              "description": "Positive canonical decimal string in debited currency.",
-              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-              "type": "string"
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "contribute"
+                  ],
+                  "type": "string"
+                },
+                "amount": {
+                  "description": "Positive canonical decimal string in debited currency.",
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "executed_fx_rate": {
+                  "default": null,
+                  "gt": 0,
+                  "nullable": true,
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "fx_fee_amount": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "fx_fee_currency": {
+                  "maxLength": 3,
+                  "minLength": 3,
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "settled_amount": {
+                  "default": null,
+                  "gt": 0,
+                  "nullable": true,
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "source_account_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "amount",
+                "fx_fee_amount",
+                "fx_fee_currency",
+                "action",
+                "source_account_id"
+              ],
+              "type": "object"
             },
-            "destination_account_id": {
-              "default": null,
-              "description": "Required for release and forbidden for contribute.",
-              "maxLength": 128,
-              "minLength": 1,
-              "nullable": true,
-              "type": "string"
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "release"
+                  ],
+                  "type": "string"
+                },
+                "amount": {
+                  "description": "Positive canonical decimal string in debited currency.",
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "destination_account_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "executed_fx_rate": {
+                  "default": null,
+                  "gt": 0,
+                  "nullable": true,
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "settled_amount": {
+                  "default": null,
+                  "gt": 0,
+                  "nullable": true,
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "amount",
+                "action",
+                "destination_account_id"
+              ],
+              "type": "object"
             },
-            "executed_fx_rate": {
-              "default": null,
-              "gt": 0,
-              "nullable": true,
-              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-              "type": "string"
-            },
-            "fx_fee_amount": {
-              "default": null,
-              "ge": 0,
-              "nullable": true,
-              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-              "type": "string"
-            },
-            "fx_fee_currency": {
-              "default": null,
-              "maxLength": 3,
-              "minLength": 3,
-              "nullable": true,
-              "type": "string"
-            },
-            "goal_id": {
-              "maxLength": 128,
-              "minLength": 1,
-              "type": "string"
-            },
-            "memo": {
-              "default": null,
-              "description": "Optional short explanation shown on the proposal card.",
-              "maxLength": 2000,
-              "nullable": true,
-              "type": "string"
-            },
-            "settled_amount": {
-              "default": null,
-              "gt": 0,
-              "nullable": true,
-              "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-              "type": "string"
-            },
-            "source_account_id": {
-              "default": null,
-              "description": "Required for contribute and forbidden for release.",
-              "maxLength": 128,
-              "minLength": 1,
-              "nullable": true,
-              "type": "string"
+            {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "enum": [
+                    "release"
+                  ],
+                  "type": "string"
+                },
+                "amount": {
+                  "description": "Positive canonical decimal string in debited currency.",
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "destination_account_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "executed_fx_rate": {
+                  "default": null,
+                  "gt": 0,
+                  "nullable": true,
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "fx_fee_amount": {
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                },
+                "fx_fee_currency": {
+                  "maxLength": 3,
+                  "minLength": 3,
+                  "type": "string"
+                },
+                "goal_id": {
+                  "maxLength": 128,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "memo": {
+                  "default": null,
+                  "description": "Optional short explanation shown on the proposal card.",
+                  "maxLength": 2000,
+                  "nullable": true,
+                  "type": "string"
+                },
+                "settled_amount": {
+                  "default": null,
+                  "gt": 0,
+                  "nullable": true,
+                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "goal_id",
+                "amount",
+                "fx_fee_amount",
+                "fx_fee_currency",
+                "action",
+                "destination_account_id"
+              ],
+              "type": "object"
             }
-          },
-          "required": [
-            "action",
-            "goal_id",
-            "amount"
           ],
-          "type": "object"
+          "description": "Action-and-fee-shape-discriminated Goal funds transfer arguments."
         },
         "strict": false,
         "type": "function"
@@ -5656,7 +6128,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:4cc678a787b213690f8e446adef5694c4e8516ba79d3de3972c47b2437da4357",
+        "schema_digest": "sha256:6247d7fc8d50a6d2e0e243be22d48fea48bbbd03d152760adf06cb149bad80d9",
         "tool_ref": "quant_analyze_drawdown@1"
       },
       "display": {
@@ -5699,6 +6171,11 @@
             "scenario": {
               "default": "2020_covid",
               "description": "Built-in crisis scenario identifier (e.g. 2020_covid, 2008_gfc).",
+              "enum": [
+                "2020_covid",
+                "2008_gfc",
+                "2022_rate_hike"
+              ],
               "type": "string"
             }
           },
@@ -5717,7 +6194,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:88bdf1da56b5ab9b7ba5581e52fcb6c6ee56494e4702bad1c2d50ecfd705fbf8",
+        "schema_digest": "sha256:b2efdde3bf16d90f6cf96b6e7676285f02450a175991f8affcd6b236b824f17d",
         "tool_ref": "quant_deep_scan@1"
       },
       "display": {
@@ -5733,8 +6210,7 @@
       "evidence": {
         "default_summary": "Analyzing financials",
         "extractors": [
-          "extract_quant_evidence",
-          "extract_deep_scan_balance_evidence"
+          "extract_quant_evidence"
         ],
         "source_override": null
       },
@@ -5758,6 +6234,11 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required user-local YYYY-MM-DD analysis date. It anchors cash flow, balances, MTD comparisons, resilience, and scope.",
+              "format": "date",
+              "type": "string"
+            },
             "cash_flow_months": {
               "default": "3",
               "description": "Look-back window (months) for cash-flow and trend inputs.",
@@ -5797,6 +6278,9 @@
               "type": "string"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -5806,14 +6290,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:7f5fec2d2a5b3a3aa472688615574fd682f8aea67837704bc3fd4dc58377da49",
-        "tool_ref": "quant_eval_formula@1"
+        "schema_digest": "sha256:930baf2146e3470cdd180d9b231e83acf285e0024b96a478cad27ff27bffd614",
+        "tool_ref": "quant_eval_formula@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5847,68 +6331,81 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total, multi-transaction sums). Every financial input must be passed in extra_context as { \"value\": <JSON number>, \"evidence_ref\": \"vN\" } using that value's current-turn ref; do not put unit/currency on input objects — set unit and currency on the formula row. The calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns status success/partial with an evidence ref. On status=failed, read the errors list (schema path, unknown evidence_ref, or quantity mismatch), fix arguments, and retry — never invent the sum in prose. The tool name, evidence refs, formula variables, and evaluator details are private authoring metadata and must never appear in the final answer; explain a useful method only in domain language.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total, multi-transaction sums). Every financial input must be passed in extra_context as { \"evidence_ref\": \"vN\" } using that value's current-turn ref. The runtime resolves the exact canonical value; do not repeat display values or put unit/currency on input objects — set unit and currency on the formula row. The calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Optional per-formula expected values enable sanity / regression comparison against a reference number—not user goals. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns status success/partial with an evidence ref. On status=failed, read error and retryable. Retry once only when retryable=true; when retryable=false, stop calling the tool and explain the incompatible inputs without inventing the sum in prose. The tool name, evidence refs, formula variables, and evaluator details are private authoring metadata and must never appear in the final answer; explain a useful method only in domain language.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,
           "properties": {
             "extra_context": {
               "additionalProperties": {
-                "additionalProperties": false,
-                "properties": {
-                  "conversion": {
-                    "enum": [
-                      "ratio_to_percentage",
-                      "months_per_year"
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "evidence_ref": {
+                        "description": "Current-turn short ref such as v27. Never pass values, opaque aliases, call ids, or stale ordinals.",
+                        "pattern": "^v[1-9][0-9]*$",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "evidence_ref"
                     ],
-                    "type": "string"
+                    "type": "object"
                   },
-                  "day_count": {
-                    "enum": [
-                      "inclusive",
-                      "exclusive_start"
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "conversion": {
+                        "enum": [
+                          "ratio_to_percentage",
+                          "months_per_year"
+                        ],
+                        "type": "string"
+                      },
+                      "day_count": {
+                        "enum": [
+                          "inclusive",
+                          "exclusive_start"
+                        ],
+                        "type": "string"
+                      },
+                      "dimension": {
+                        "enum": [
+                          "day",
+                          "month",
+                          "scalar"
+                        ],
+                        "type": "string"
+                      },
+                      "end_date": {
+                        "description": "ISO end date for analysis_horizon.",
+                        "type": "string"
+                      },
+                      "provenance": {
+                        "enum": [
+                          "analysis_horizon",
+                          "unit_conversion"
+                        ],
+                        "type": "string"
+                      },
+                      "start_date": {
+                        "description": "ISO start date for analysis_horizon.",
+                        "type": "string"
+                      },
+                      "value": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "value",
+                      "provenance"
                     ],
-                    "type": "string"
-                  },
-                  "dimension": {
-                    "enum": [
-                      "day",
-                      "month",
-                      "scalar"
-                    ],
-                    "type": "string"
-                  },
-                  "end_date": {
-                    "description": "ISO end date for analysis_horizon.",
-                    "type": "string"
-                  },
-                  "evidence_ref": {
-                    "description": "Current-turn short ref such as v27. Never pass opaque aliases, call ids, or stale ordinals.",
-                    "pattern": "^v[1-9][0-9]*$",
-                    "type": "string"
-                  },
-                  "provenance": {
-                    "enum": [
-                      "analysis_horizon",
-                      "unit_conversion"
-                    ],
-                    "type": "string"
-                  },
-                  "start_date": {
-                    "description": "ISO start date for analysis_horizon.",
-                    "type": "string"
-                  },
-                  "value": {
-                    "description": "Exact numeric quantity as a JSON number (not a string, and not the display text).",
-                    "type": "number"
+                    "type": "object"
                   }
-                },
-                "required": [
-                  "value"
-                ],
-                "type": "object"
+                ]
               },
-              "description": "Named inputs. Each financial quantity object may contain only value + evidence_ref (plus typed-constant fields when applicable). Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
+              "description": "Named inputs. Each financial quantity object contains only evidence_ref; the runtime resolves its canonical value. Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
               "type": "object"
             },
             "formulas": {
@@ -5986,65 +6483,12 @@
       "aliases": [],
       "catalog": {
         "contract_version": "1",
-        "exposure": "searchable",
-        "namespace": "quant",
-        "permission_class": "read",
-        "provider_compatibility": [],
-        "readiness": "ready",
-        "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
-        "tool_ref": "quant_get_accounts@1"
-      },
-      "display": {
-        "activity_surface": "work",
-        "capability_kind": "analysis",
-        "collapse_kind": "default",
-        "group": "quant",
-        "interaction_kind": "none",
-        "result_kind": "text",
-        "result_surface": "work",
-        "user_facing_name": "Quant Get Accounts"
-      },
-      "evidence": {
-        "default_summary": "Account schema",
-        "extractors": [],
-        "source_override": null
-      },
-      "is_native": false,
-      "name": "quant_get_accounts",
-      "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
-      },
-      "results": {
-        "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
-        "never_persist": true,
-        "persist_above_chars": null,
-        "reference_kind": "json_ref"
-      },
-      "spec": {
-        "description": "Legacy read for canonical expense category names from the ledger. It does not return financial accounts, balances, hierarchy metadata, or transaction totals. Use ledger_accounts_read for the chart of accounts and quant_get_balance for balance-sheet totals.",
-        "name": "quant_get_accounts",
-        "parameters": {
-          "additionalProperties": false,
-          "properties": {},
-          "type": "object"
-        },
-        "strict": false,
-        "type": "function"
-      }
-    },
-    {
-      "aliases": [],
-      "catalog": {
-        "contract_version": "1",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:cda60e4c2a20786051093c32c972226f956dca656fd6d0f695673d951bfe8e18",
+        "schema_digest": "sha256:50fd735fc1a95b45f7ba2a81ce36ff5981c91596469df0762ba2f5b91c262e25",
         "tool_ref": "quant_get_balance@1"
       },
       "display": {
@@ -6084,12 +6528,20 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required user-local YYYY-MM-DD position date. It is passed to the ledger query and persisted in query_scope for replay.",
+              "format": "date",
+              "type": "string"
+            },
             "include_breakdown": {
               "default": false,
-              "description": "Include per-account asset/liability breakdown.",
+              "description": "Include per-account asset/liability breakdown. Aggregate financial structure is returned whenever available.",
               "type": "boolean"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -6184,7 +6636,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:809b47f7b4b662d4b372dcd948aaa00aa0595039d47c207ce992a59ff7579a25",
+        "schema_digest": "sha256:19ea542ca4b53b7286f5f6c43fff3bc49b39b38652f58108cb222a25ffaac1b4",
         "tool_ref": "quant_get_cashflow@1"
       },
       "display": {
@@ -6224,6 +6676,11 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required user-local YYYY-MM-DD analysis cut-off. It anchors both the ledger window and persisted query_scope.",
+              "format": "date",
+              "type": "string"
+            },
             "months": {
               "default": 6,
               "description": "Number of recent calendar months to include (most recent first in series).",
@@ -6232,6 +6689,9 @@
               "type": "integer"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -6247,7 +6707,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:b66b8adaef8a6760c3dee43f469bda57685138e9f1b7121513aa0b75cc108c39",
+        "schema_digest": "sha256:2f74b006c1e2fe26cf0cf39f7c62908b4e90a9502b4de17bf0376fdf04b05216",
         "tool_ref": "quant_get_expenses@1"
       },
       "display": {
@@ -6313,7 +6773,7 @@
               "type": "string"
             },
             "compare_to": {
-              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, or yoy for the prior-year same window. Omit to disable comparison.",
+              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, or yoy for the prior-year same window. Requires a bounded relative period or both start_date and end_date. Omit to disable comparison.",
               "type": "string"
             },
             "end_date": {
@@ -6369,7 +6829,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:fb6751651cf10c7c071c970d7d4f60965c9daa784ca010af7613f62ff83046c4",
+        "schema_digest": "sha256:611f65ca43801ac7c74bbc28bf1a3825501671e000d8f67ae764404603341070",
         "tool_ref": "quant_get_income@1"
       },
       "display": {
@@ -6435,7 +6895,7 @@
               "type": "string"
             },
             "compare_to": {
-              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, or yoy for the prior-year same window. Omit to disable comparison.",
+              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, or yoy for the prior-year same window. Requires a bounded relative period or both start_date and end_date. Omit to disable comparison.",
               "type": "string"
             },
             "end_date": {
@@ -6491,7 +6951,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:14e1133ca986ff347a7c214708b2d0f821e6cee679d590a4a4cc60efa2e4ac5d",
+        "schema_digest": "sha256:00e119582f1a45d5e823d2e065885cd73481f39953c9a7997abeb66d59aa2e3b",
         "tool_ref": "quant_simulate_spending@1"
       },
       "display": {
@@ -6533,20 +6993,24 @@
           "properties": {
             "expense_amount": {
               "description": "Purchase amount in expense_currency.",
+              "exclusiveMinimum": 0,
               "type": "number"
             },
             "expense_currency": {
               "description": "Optional ISO currency code for expense_amount. When omitted, the Settings reporting currency is used.",
+              "pattern": "^[A-Z]{3}$",
               "type": "string"
             },
             "fx_rate": {
-              "default": 1.0,
-              "description": "Multiply amount by this to reach ledger reporting currency (1.0 if already reporting currency).",
+              "description": "Multiply amount by this to reach ledger reporting currency. Required when expense_currency differs from the ledger reporting currency; omitted same-currency expenses use 1.0.",
+              "exclusiveMinimum": 0,
               "type": "number"
             },
             "safety_margin_pct": {
               "default": 0.05,
               "description": "Extra buffer fraction (e.g. 0.05 = 5%) applied in affordability logic.",
+              "maximum": 1,
+              "minimum": 0,
               "type": "number"
             }
           },
@@ -6562,14 +7026,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "risk",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:2249c050f6c6a68625913838a8ec1714280bb302823307efb10158f14f256022",
-        "tool_ref": "risk_analyze_drawdown@1"
+        "schema_digest": "sha256:b824613170403e9ac9a1c63fcb3a0405a0d2d7f74de68403c054876a1a448fb5",
+        "tool_ref": "risk_analyze_drawdown@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6597,7 +7061,7 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
@@ -6608,29 +7072,48 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+              "format": "date",
+              "type": "string"
+            },
             "current_liquid_assets": {
-              "description": "Optional override; otherwise derived from ledger liquidity breakdown.",
+              "description": "Optional liquid-assets base in the Settings reporting currency; otherwise derived from the ledger liquidity breakdown.",
+              "minimum": 0,
               "type": "number"
             },
             "current_net_worth": {
-              "description": "Optional override; otherwise loaded from ledger net worth.",
+              "description": "Optional current net-worth base in the Settings reporting currency; otherwise loaded from the ledger.",
+              "minimum": 0,
               "type": "number"
             },
             "portfolio_holdings": {
               "additionalProperties": {
+                "minimum": 0,
                 "type": "number"
               },
               "description": "Required allocation fractions per tradable symbol in the scenario set.",
+              "minProperties": 1,
+              "propertyNames": {
+                "pattern": "^[A-Z0-9][A-Z0-9.\\-=^_]{0,19}$",
+                "type": "string"
+              },
               "type": "object"
             },
             "scenario": {
               "default": "2020_covid",
               "description": "Historical stress id (same naming as quant_analyze_drawdown).",
+              "enum": [
+                "2020_covid",
+                "2008_gfc",
+                "2022_rate_hike"
+              ],
               "type": "string"
             }
           },
           "required": [
-            "portfolio_holdings"
+            "portfolio_holdings",
+            "as_of"
           ],
           "type": "object"
         },
@@ -6942,14 +7425,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "scoring",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:43c896a7a4b79b23930e4c34bf79a00c71bb0198c68500940bb51f8e5394fdbd",
-        "tool_ref": "scoring_burn_stats@1"
+        "schema_digest": "sha256:c10fa86d617769e4e139d46f228995a285e58fe303a2e6532ac8554eef7f8edd",
+        "tool_ref": "scoring_burn_stats@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6966,7 +7449,7 @@
         "extractors": [
           "extract_burn_stats_evidence"
         ],
-        "source_override": "quant"
+        "source_override": null
       },
       "is_native": false,
       "name": "scoring_burn_stats",
@@ -6977,30 +7460,33 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Descriptive stats on monthly burn (positive net outflow): mean, dispersion, and volatility proxy. burn_series defaults from ledger cashflow when missing.",
+        "description": "Calculate burn mean, median, standard deviation, median absolute deviation, and volatility from a bounded complete-month ledger window.",
         "name": "scoring_burn_stats",
         "parameters": {
           "additionalProperties": false,
           "properties": {
-            "burn_series": {
-              "description": "Optional explicit burn per month; omit to derive from ledger net cashflow.",
-              "items": {
-                "type": "number"
-              },
-              "type": "array"
+            "as_of": {
+              "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+              "format": "date",
+              "type": "string"
             },
             "months": {
               "default": 12,
-              "description": "Months of ledger history when burn_series is omitted.",
+              "description": "Number of complete ledger months to analyze.",
+              "maximum": 60,
+              "minimum": 1,
               "type": "integer"
             }
           },
+          "required": [
+            "as_of"
+          ],
           "type": "object"
         },
         "strict": false,
@@ -7868,14 +8354,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "valuation",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:7d4faa8069db515bf8426c2f4574da63bc75e1f72951336b772370d762526a49",
-        "tool_ref": "valuation_prepay_vs_invest@1"
+        "schema_digest": "sha256:50887100a5bc6d04dc1674d976242c13d2cc29b83565150f8b1d6f8b053ce80f",
+        "tool_ref": "valuation_prepay_vs_invest@2"
       },
       "display": {
         "activity_surface": "work",
@@ -7903,7 +8389,7 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
@@ -7914,20 +8400,29 @@
         "parameters": {
           "additionalProperties": false,
           "properties": {
+            "as_of": {
+              "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+              "format": "date",
+              "type": "string"
+            },
             "expected_return": {
               "description": "Expected annual investment return as decimal (0.07 = 7% per year).",
+              "exclusiveMinimum": -1,
               "type": "number"
             },
             "mortgage_rate": {
               "description": "Annual mortgage rate in percent (e.g. 4.0 for 4% APR).",
+              "minimum": 0,
               "type": "number"
             },
             "prepay_amount": {
-              "description": "Lump sum in account currency.",
+              "description": "Lump sum in the Settings reporting currency.",
+              "exclusiveMinimum": 0,
               "type": "number"
             },
             "years": {
               "description": "Horizon in whole years.",
+              "minimum": 1,
               "type": "integer"
             }
           },
@@ -7935,7 +8430,8 @@
             "prepay_amount",
             "mortgage_rate",
             "expected_return",
-            "years"
+            "years",
+            "as_of"
           ],
           "type": "object"
         },

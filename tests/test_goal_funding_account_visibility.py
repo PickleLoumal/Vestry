@@ -1,14 +1,19 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 from decimal import Decimal
 
 import pytest
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
+from vestry.ledger.account_visibility import (
+    user_or_goal_funding_account_visible_as_of,
+)
 from vestry.ledger.models import AccountModel
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.services.account_balance_view import AccountBalanceView
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     AccountResponse,
@@ -35,12 +40,14 @@ def test_account_response_exposes_goal_system_ownership() -> None:
             "include_net_worth": True,
             "is_system": True,
             "system_purpose": "goal_funding",
+            "managed_by_goal_id": "goal-1",
             "card_network": "generic",
         }
     )
 
     assert response.is_system is True
     assert response.system_purpose == "goal_funding"
+    assert response.managed_by_goal_id == "goal-1"
 
 
 def test_account_payload_marks_virtual_goal_account_as_system_managed() -> None:
@@ -57,11 +64,19 @@ def test_account_payload_marks_virtual_goal_account_as_system_managed() -> None:
         system_purpose="goal_funding",
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(account, 5000.0)
+    payload = LedgerAccountRepository()._to_account_dict(
+        account,
+        AccountBalanceView(
+            ledger_balance=Decimal("5000.00"),
+            installment_outstanding_amount=Decimal("0"),
+            current_balance=Decimal("5000.00"),
+        ),
+    )
 
     assert "subtype" not in payload
     assert payload["is_system"] is True
     assert payload["system_purpose"] == "goal_funding"
+    assert payload["managed_by_goal_id"] is None
 
 
 def test_visible_account_query_includes_only_active_goal_system_accounts() -> None:
@@ -99,6 +114,22 @@ def test_real_only_account_query_excludes_every_system_account() -> None:
     assert "accounts.is_system IS false" in sql
     assert "goal_funding_bindings" not in sql
     assert "system_purpose" not in sql.split("WHERE", maxsplit=1)[1]
+
+
+def test_historical_visibility_includes_goal_account_before_its_archive_date() -> None:
+    query = select(AccountModel).where(
+        user_or_goal_funding_account_visible_as_of(date(2026, 8, 1))
+    )
+    sql = str(
+        query.compile(
+            dialect=postgresql.dialect(),
+            compile_kwargs={"literal_binds": True},
+        )
+    )
+
+    assert "goal_funding_bindings.active_binding IS true" in sql
+    assert "accounts.archived_at IS NOT NULL" in sql
+    assert "date(accounts.archived_at) > '2026-08-01'" in sql
 
 
 @pytest.mark.asyncio

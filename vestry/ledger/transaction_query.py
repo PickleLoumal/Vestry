@@ -28,6 +28,7 @@ TransactionSortField = Literal[
     "relevance",
 ]
 SortDirection = Literal["asc", "desc"]
+TRANSACTION_FRONTIER_ALGORITHM = "ledger-transaction-frontier-v2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,6 +134,8 @@ def _sort_value(
 def _transaction_source_record(tx: Transaction) -> dict[str, Any]:
     return {
         "transaction_id": tx.id,
+        "journal_entry_id": tx.journal_entry_id,
+        "entry_kind": tx.entry_kind,
         "transaction_type": tx.transaction_type.value,
         "amount": format(tx.amount, "f"),
         "currency": tx.currency.upper(),
@@ -149,7 +152,7 @@ def transaction_source_revision(rows: Sequence[Transaction]) -> str:
     """Hash one canonical transaction frontier for reads, tools, and replay."""
 
     canonical = {
-        "algorithm": "ledger-transaction-frontier-v1",
+        "algorithm": TRANSACTION_FRONTIER_ALGORITHM,
         "records": [_transaction_source_record(tx) for tx in rows],
     }
     encoded = json.dumps(
@@ -241,6 +244,7 @@ def validate_selected_transaction_snapshot(
 
 
 __all__ = [
+    "TRANSACTION_FRONTIER_ALGORITHM",
     "LedgerTransactionQueryPage",
     "LedgerTransactionQueryRequest",
     "LedgerTransactionQuerySelection",

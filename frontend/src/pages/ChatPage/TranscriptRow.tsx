@@ -18,7 +18,7 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import { copyTextToClipboard } from './clipboard'
-import { AccountMentionPill } from './mentions/AccountMentionPill'
+import { ChatMentionPill } from './mentions/ChatMentionPill'
 import type { ChatMessage } from './types'
 
 interface TranscriptRowProps {
@@ -178,7 +178,7 @@ function UserMessageContent({ msg }: { msg: ChatMessage }) {
     if (foundAt > cursor) {
       parts.push(msg.content.slice(cursor, foundAt))
     }
-    parts.push(<AccountMentionPill key={`${mention.id}-${index}`} mention={mention} />)
+    parts.push(<ChatMentionPill key={`${mention.type}-${mention.id}-${index}`} mention={mention} />)
     cursor = foundAt + token.length
   })
   if (cursor < msg.content.length) {

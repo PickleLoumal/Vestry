@@ -12,6 +12,11 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from vestry.infrastructure.clients.responses_types import (
+    ResponseAssistantMessageDelta,
+    ResponseTextDelta,
+)
+
 
 def _text(value: object) -> str | None:
     return value if isinstance(value, str) and value != "" else None
@@ -76,6 +81,20 @@ def extract_response_text(response: object) -> str:
 
     output_text = _field(response, "output_text")
     return output_text.strip() if isinstance(output_text, str) else ""
+
+
+def extract_response_delta_text(event: object) -> str | None:
+    """Read visible text from either canonical or legacy response deltas.
+
+    Identified assistant-message deltas are the canonical streaming contract.
+    ``ResponseTextDelta`` remains accepted for providers that have not yet
+    migrated their wire adapter. Terminal message snapshots are deliberately
+    excluded because replaying them would duplicate already-streamed text.
+    """
+
+    if isinstance(event, ResponseAssistantMessageDelta | ResponseTextDelta):
+        return event.text
+    return None
 
 
 def responses_input_to_openai_chat(
@@ -221,6 +240,7 @@ def responses_input_to_gemini(
 
 
 __all__ = [
+    "extract_response_delta_text",
     "extract_response_text",
     "responses_input_to_gemini",
     "responses_input_to_openai_chat",

@@ -5,7 +5,13 @@ import type { MarketQuote } from '@/shared/api/generated/model'
 import { useEffect, useState } from 'react'
 
 import { AccountTransactionCreateForm } from './AccountTransactionCreateForm'
-import type { AccountOption, TransactionResponse, TransactionType } from './types'
+import type {
+  AccountOption,
+  TransactionCreateRequest,
+  TransactionCreateResponse,
+  TransactionResponse,
+  TransactionType,
+} from './types'
 
 export interface TransactionEditorDialogProps {
   open: boolean
@@ -23,6 +29,7 @@ export interface TransactionEditorDialogProps {
   lockDestinationAccount?: boolean
   fxRates?: MarketQuote[]
   fxRatesLoading?: boolean
+  createRequest?: (request: TransactionCreateRequest) => Promise<TransactionCreateResponse>
   onOpenChange: (open: boolean) => void
 }
 
@@ -43,6 +50,7 @@ export function TransactionEditorDialog({
   lockDestinationAccount = false,
   fxRates,
   fxRatesLoading = false,
+  createRequest,
   onOpenChange,
 }: TransactionEditorDialogProps) {
   const [submitting, setSubmitting] = useState(false)
@@ -89,6 +97,7 @@ export function TransactionEditorDialog({
             lockDestinationAccount={!transaction && lockDestinationAccount}
             fxRates={fxRates}
             fxRatesLoading={fxRatesLoading}
+            createRequest={transaction ? undefined : createRequest}
             onCancel={() => {
               if (!submitting) onOpenChange(false)
             }}

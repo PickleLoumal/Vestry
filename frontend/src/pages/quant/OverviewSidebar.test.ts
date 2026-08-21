@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   buildDueDateMap,
   resolveSubscriptionAmountDisplay,
+  subscriptionPaymentDateLabel,
   subscriptionsForDate,
 } from './OverviewSidebar'
 
@@ -60,6 +61,13 @@ describe('resolveSubscriptionAmountDisplay', () => {
 })
 
 describe('overview subscription payment dates', () => {
+  it('formats the real payment occurrence date with an ordinal day and full month', () => {
+    expect(subscriptionPaymentDateLabel('2026-08-20')).toBe('20th, August')
+    expect(subscriptionPaymentDateLabel('2026-08-21')).toBe('21st, August')
+    expect(subscriptionPaymentDateLabel('2026-08-22')).toBe('22nd, August')
+    expect(subscriptionPaymentDateLabel('2026-08-23')).toBe('23rd, August')
+  })
+
   it('fails closed when the runtime occurrence payload is not an array', () => {
     const subscription = buildSubscriptionFixture({ id: 'sub_runtime_shape' })
 

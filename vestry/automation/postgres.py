@@ -283,6 +283,7 @@ class PostgresAutomationStore:
         self,
         automation: Automation,
         *,
+        expected_version: int,
         cancel_queued: bool = False,
     ) -> Automation:
         async with self._memory._connection() as conn, conn.transaction():
@@ -302,7 +303,7 @@ class PostgresAutomationStore:
                     pause_reason = $13,
                     event_cursor_at = $14,
                     updated_at = $15
-                WHERE id = $1 AND user_id = $2
+                WHERE id = $1 AND user_id = $2 AND version = $16
                 RETURNING *
                 """,
                 automation.id,
@@ -320,6 +321,7 @@ class PostgresAutomationStore:
                 automation.pause_reason,
                 automation.event_cursor_at,
                 automation.updated_at,
+                expected_version,
             )
             if row is not None and cancel_queued:
                 await conn.execute(
@@ -356,6 +358,29 @@ class PostgresAutomationStore:
                 user_id,
             )
         return result == "DELETE 1"
+
+    async def touch_projection(
+        self,
+        *,
+        user_id: str,
+        automation_id: UUID,
+        updated_at: datetime,
+    ) -> bool:
+        """Checkpoint an external projection change in canonical state."""
+
+        async with self._memory._connection() as conn:
+            automation = await conn.fetchval(
+                """
+                UPDATE memory.automations
+                SET updated_at = $3
+                WHERE id = $1 AND user_id = $2
+                RETURNING id
+                """,
+                automation_id,
+                user_id,
+                updated_at,
+            )
+        return automation is not None
 
     async def enqueue_run(self, run: AutomationRun) -> AutomationRun:
         async with self._memory._connection() as conn, conn.transaction():
@@ -760,18 +785,14 @@ class PostgresAutomationStore:
                     {
                         event_type
                         for automation in owner_automations
-                        for event_type in requirements_by_id[
-                            automation.id
-                        ].event_types
+                        for event_type in requirements_by_id[automation.id].event_types
                     }
                 )
                 floors = [
                     max(
                         automation.next_run_at
                         - timedelta(
-                            seconds=requirements_by_id[
-                                automation.id
-                            ].lookback_seconds
+                            seconds=requirements_by_id[automation.id].lookback_seconds
                         ),
                         automation.event_cursor_at
                         or automation.created_at
@@ -779,9 +800,7 @@ class PostgresAutomationStore:
                     )
                     for automation in owner_automations
                 ]
-                ceilings = [
-                    automation.next_run_at for automation in owner_automations
-                ]
+                ceilings = [automation.next_run_at for automation in owner_automations]
                 if not event_types or not floors or not ceilings:
                     history_by_user[owner] = []
                     continue
@@ -1081,8 +1100,7 @@ class PostgresAutomationStore:
                 """
                 UPDATE memory.automation_run_attempts
                 SET heartbeat_at = $3,
-                    lease_expires_at = $4,
-                    updated_at = $3
+                    lease_expires_at = $4
                 WHERE chat_run_id = $1
                   AND lease_owner = $2
                   AND status = 'running'
@@ -1098,12 +1116,11 @@ class PostgresAutomationStore:
             await conn.execute(
                 """
                 UPDATE memory.automation_runs
-                SET lease_expires_at = $2, updated_at = $3
+                SET lease_expires_at = $2
                 WHERE id = $1 AND status = 'running'
                 """,
                 attempt["run_id"],
                 lease_expires_at,
-                now,
             )
         return True
 
@@ -1125,8 +1142,7 @@ class PostgresAutomationStore:
                 """
                 UPDATE memory.automation_run_attempts
                 SET heartbeat_at = $2,
-                    lease_expires_at = $3,
-                    updated_at = $2
+                    lease_expires_at = $3
                 WHERE chat_run_id = $1
                   AND status = 'running'
                 RETURNING run_id
@@ -1140,12 +1156,11 @@ class PostgresAutomationStore:
             await conn.execute(
                 """
                 UPDATE memory.automation_runs
-                SET lease_expires_at = $2, updated_at = $3
+                SET lease_expires_at = $2
                 WHERE id = $1 AND status = 'running'
                 """,
                 attempt["run_id"],
                 lease_expires_at,
-                now,
             )
         return True
 
@@ -1214,6 +1229,8 @@ class PostgresAutomationStore:
         chat_run_id: str,
         now: datetime,
         result: AutomationRunResult | None = None,
+        memory_status: AutomationMemoryStatus = AutomationMemoryStatus.APPENDED,
+        memory_error: str | None = None,
     ) -> AutomationRun | None:
         serialized_result = (
             json.dumps(result.model_dump(mode="json")) if result is not None else None
@@ -1254,14 +1271,19 @@ class PostgresAutomationStore:
                     completed_at = $2,
                     heartbeat_at = $2,
                     error = NULL,
-                    memory_status = 'appended',
-                    memory_error = NULL,
-                    memory_entry_at = $2,
+                    memory_status = $3::text,
+                    memory_error = $4,
+                    memory_entry_at = CASE
+                        WHEN $3::text = 'appended' THEN $2::timestamptz
+                        ELSE NULL::timestamptz
+                    END,
                     updated_at = $2
                 WHERE id = $1
                 """,
                 context["attempt_id"],
                 now,
+                memory_status.value,
+                memory_error,
             )
             run_row = await conn.fetchrow(
                 """

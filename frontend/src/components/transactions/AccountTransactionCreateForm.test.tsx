@@ -780,6 +780,26 @@ describe('AccountTransactionCreateForm', () => {
     )
   })
 
+  it('keeps suggestion failures non-blocking and offers an explicit retry', async () => {
+    const user = userEvent.setup()
+    const refetch = vi.fn()
+    transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
+      data: undefined,
+      isFetching: false,
+      isError: true,
+      refetch,
+    })
+    renderForm()
+
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '1800')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), '皮肤科医生')
+
+    expect(await screen.findByText('Suggestions unavailable', {}, { timeout: 1_500 })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Add transaction' })).toBeEnabled()
+    await user.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(refetch).toHaveBeenCalledTimes(1)
+  })
+
   it('offers a suggested title pill in the header and applies it on accept', async () => {
     const user = userEvent.setup()
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
@@ -926,7 +946,7 @@ describe('AccountTransactionCreateForm', () => {
         top_category_confidence: 'none',
         tag_confidence: 'none',
         match_count: 1,
-        match_basis: 'glm_rerank',
+        match_basis: 'llm_rerank',
         top_account: { id: 'acc-hkd', name: 'HSBC Checking', count: 0, score: null },
         top_category: null,
         suggested_tags: [],

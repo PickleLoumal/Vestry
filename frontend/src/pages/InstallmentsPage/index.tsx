@@ -22,7 +22,7 @@ import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutCh
 import { summarizeConvertedMoney } from '@/components/subscriptions'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
-import { MetricCard } from '@/components/ui/MetricCard'
+import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
@@ -34,7 +34,6 @@ import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
 import type {
-  AccountResponse,
   CategoryResponse,
   InstallmentResponse,
   InstallmentUpdateRequest,
@@ -172,7 +171,7 @@ export function InstallmentsPage() {
   const updateInstallment = useUpdateInstallment()
   const runAutoPost = useRunInstallmentAutoPost()
 
-  const accounts = useMemo(() => extractArray<AccountResponse>(accountsRes), [accountsRes])
+  const accounts = accountsRes?.data ?? []
   const categories = useMemo(() => extractArray<CategoryResponse>(categoriesRes), [categoriesRes])
   const fxRates = layoutContext?.marketData?.fx_rates
 
@@ -393,16 +392,15 @@ export function InstallmentsPage() {
             <>
               {/* ───────────── KPI rail ───────────── */}
               {pageLoading ? (
-                <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <div className={OVERVIEW_KPI_GRID_CLASS_NAME}>
                   {[0, 1, 2, 3].map((index) => (
-                    <MetricCard
+                    <OverviewKpiCard
                       key={index}
-                      layout="kpi"
                       label={<Skeleton className="h-3 w-24 rounded-md bg-zinc-200/80" />}
                     >
                       <Skeleton className="h-9 w-32 rounded-lg" />
                       <Skeleton className="h-3 w-40 rounded" />
-                    </MetricCard>
+                    </OverviewKpiCard>
                   ))}
                 </div>
               ) : (

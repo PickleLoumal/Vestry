@@ -104,10 +104,6 @@ run_head="$(gh run view "$run_id" --repo "$source_repo" --json headSha --jq .hea
 run_url="$(gh run view "$run_id" --repo "$source_repo" --json url --jq .url)"
 
 printf 'workflow: %s (%s/%s)\n' "$run_url" "$run_status" "$run_conclusion"
-[[ "$run_head" == "$source_sha" ]] || {
-  echo "Publishing run head $run_head does not match $source_sha" >&2
-  exit 1
-}
 
 publishing_job_id="$(
   gh api \
@@ -124,6 +120,36 @@ publishing_log="$(
     --job "$publishing_job_id" \
     --log
 )"
+accepted_recovery="true"
+for recovery_step in \
+  "Validate requested Accepted recovery state" \
+  "Require requested Accepted recovery"; do
+  recovery_conclusion="$(
+    gh api "repos/${source_repo}/actions/jobs/${publishing_job_id}" \
+      --jq ".steps[] | select(.name == \"${recovery_step}\") | .conclusion" |
+      tail -1
+  )"
+  if [[ "$recovery_conclusion" != "success" ]]; then
+    accepted_recovery="false"
+  fi
+done
+if [[ "$accepted_recovery" == "true" ]]; then
+  awk -F '\t' -v source="$source_sha" '
+    $2 == "Validate requested Accepted recovery state" &&
+    index($0, "RELEASE_SOURCE_SHA: " source) { found = 1 }
+    END { exit(found ? 0 : 1) }
+  ' <<<"$publishing_log" || {
+    echo "Accepted recovery log does not bind RELEASE_SOURCE_SHA to $source_sha" >&2
+    exit 1
+  }
+fi
+if [[ "$run_head" != "$source_sha" ]]; then
+  [[ "$accepted_recovery" == "true" ]] || {
+    echo "Publishing run head differs from the source without successful source-bound Accepted recovery gates" >&2
+    exit 1
+  }
+  printf 'source binding: Accepted recovery %s -> %s\n' "$run_head" "$source_sha"
+fi
 grep -F \
   "VESTRY_RELEASE_PROBE_ROOT: ${release_root}/probes/${run_id}-${run_attempt}" \
   <<<"$publishing_log" >/dev/null || {
@@ -131,6 +157,7 @@ grep -F \
     exit 1
   }
 
+finalizer_verified_tag="false"
 if [[ "$run_conclusion" != "success" ]]; then
   [[ -n "$finalizer_run_id" ]] || {
     echo "Publishing run is not green; provide --finalizer-run-id" >&2
@@ -151,15 +178,31 @@ if [[ "$run_conclusion" != "success" ]]; then
     echo "Finalizer run is not successful" >&2
     exit 1
   }
+  finalizer_verify_conclusion="$(
+    gh run view "$finalizer_run_id" --repo "$source_repo" --json jobs \
+      --jq '.jobs[].steps[] | select(.name == "Verify immutable tag and published assets") | .conclusion' |
+      tail -1
+  )"
+  [[ "$finalizer_verify_conclusion" == "success" ]] || {
+    echo "Finalizer did not successfully verify the immutable tag and published assets" >&2
+    exit 1
+  }
   finalizer_log="$(gh run view "$finalizer_run_id" --repo "$source_repo" --log)"
   finalizer_value() {
     local key="$1"
     awk -F '\t' -v key="$key" '
-      $2 == "Clean completed release recovery state" &&
       index($0, key ":") {
-        sub("^.*" key ":[[:space:]]*", "")
-        print
-        exit
+        line = $0
+        sub("^.*" key ":[[:space:]]*", "", line)
+        if (!(line in seen)) {
+          seen[line] = 1
+          value = line
+          count += 1
+        }
+      }
+      END {
+        if (count == 1) print value
+        else exit 1
       }
     ' <<<"$finalizer_log"
   }
@@ -188,6 +231,7 @@ if [[ "$run_conclusion" != "success" ]]; then
     echo "Finalizer targeted channel ${finalizer_release_channel:-missing}, not $channel" >&2
     exit 1
   }
+  finalizer_verified_tag="true"
   unset finalizer_log
 fi
 
@@ -208,6 +252,12 @@ for step_name in "${required_steps[@]}"; do
       --jq ".steps[] | select(.name == \"${step_name}\") | .conclusion" |
       tail -1
   )"
+  if [[ "$step_name" == "Finalize immutable source tag" &&
+        "$conclusion" != "success" &&
+        "$finalizer_verified_tag" == "true" ]]; then
+    echo "Finalizer verified immutable source tag and assets after publishing-step failure"
+    continue
+  fi
   [[ "$conclusion" == "success" ]] || {
     echo "Required step is not successful: $step_name (${conclusion:-missing})" >&2
     exit 1
@@ -232,11 +282,32 @@ notarization_events="$(
      $0 ~ /Resuming Apple notarization submission:/ ||
      $0 ~ /Apple notarization active:/ ||
      $0 ~ /Apple notarization heartbeat:.*status="Accepted"/ ||
-     $0 ~ /Apple notarization complete:/) {
+     $0 ~ /Apple notarization complete:/ ||
+     $0 ~ /Reused accepted and stapled application:/) {
       print
     }
   ' <<<"$publishing_log"
 )"
+if [[ "$accepted_recovery" == "true" ]]; then
+  reused_submission_id="$(
+    awk '
+      /Reused accepted and stapled application:/ {
+        line = $0
+        sub(/^.*id=/, "", line)
+        sub(/[[:space:]].*$/, "", line)
+        print line
+        exit
+      }
+    ' <<<"$notarization_events"
+  )"
+  [[ -n "$reused_submission_id" ]] || {
+    echo "Accepted recovery log does not confirm reuse of an accepted and stapled application" >&2
+    exit 1
+  }
+  echo "notarization submission: $reused_submission_id (reused Accepted receipt)"
+  printf '%s\n' "$notarization_events"
+  unset publishing_log notarization_events
+else
 grep -F 'status="Accepted"' <<<"$notarization_events" >/dev/null || {
   echo "Publishing log does not contain an Accepted notarization heartbeat" >&2
   exit 1
@@ -279,6 +350,7 @@ fi
 echo "notarization submission: $active_submission_id"
 printf '%s\n' "$notarization_events"
 unset publishing_log notarization_events
+fi
 
 asset_count="$(
   gh release view "$tag" --repo "$release_repo" --json assets --jq '.assets | length'

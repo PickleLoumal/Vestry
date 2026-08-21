@@ -12,10 +12,14 @@ export interface LedgerCreditCardPaymentStatement {
   statement_id: string
   closing_date: string
   due_date: string
-  statement_balance: number
-  remaining_due: number
-  minimum_payment_due: number
-  effective_paid_amount: number
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
+  statement_balance: string
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
+  remaining_due: string
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
+  minimum_payment_due: string
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
+  effective_paid_amount: string
   cycle_state: LedgerCreditCardPaymentStatementCycleState
   obligation_state: LedgerCreditCardPaymentStatementObligationState
   payment_attribution_basis: 'effective_fifo_allocated'

@@ -49,8 +49,11 @@ from vestry.orchestrator.prompts.system import (
     UNIFIED_AGENT_SYSTEM_PROMPT,
     build_unified_system_prompt,
 )
-from vestry.orchestrator.tool_pool import assemble_tool_pool
-from vestry.orchestrator.tools import ResponseToolRegistry, create_tool_registry
+from vestry.orchestrator.tool_pool import (
+    ToolExecutionSnapshot,
+    compile_tool_execution_snapshot,
+)
+from vestry.orchestrator.tools import create_tool_registry
 from vestry.presentation.dependencies.providers import get_tool_definition_registry
 from vestry.runtime.skills.catalog_formatter import (
     format_skill_catalog_markdown,
@@ -214,13 +217,13 @@ def _native_loop_source() -> bool:
     return _source_arm() == "native_vestry_loop"
 
 
-def _request_scope_registry(registry: ResponseToolRegistry, *, web: bool) -> Any:
+def _request_scope_registry(registry: ToolExecutionSnapshot, *, web: bool) -> Any:
     if _source_arm() == "native_vestry_loop":
         resolver = _runtime_symbol(
             (
                 (
                     "vestry.runtime.loop.execution",
-                    "scope_tool_registry_for_turn",
+                    "compile_tool_snapshot_for_turn",
                 ),
             )
         )
@@ -433,7 +436,7 @@ def _prompt_measurements() -> dict[str, Any]:
 def _tool_measurements() -> tuple[
     dict[str, Any],
     list[dict[str, Any]],
-    ResponseToolRegistry | None,
+    ToolExecutionSnapshot | None,
 ]:
     registry_source = "production_dependency_provider"
     try:
@@ -457,21 +460,21 @@ def _tool_measurements() -> tuple[
     )
     pools: dict[str, dict[str, Any]] = {}
     default_glm_tools: list[dict[str, Any]] = []
-    default_glm_registry: ResponseToolRegistry | None = None
+    default_glm_registry: ToolExecutionSnapshot | None = None
 
     def _pool_metrics(pool: Any) -> dict[str, Any]:
-        tools = list(pool.rendered_tools)
+        tools = pool.provider_tools()
         per_tool = [
             {
                 "name": tool_def.name,
                 "chars": _json_metrics(rendered)["chars"],
             }
-            for tool_def, rendered in zip(pool.tool_defs, tools, strict=True)
+            for tool_def, rendered in zip(pool.exposed_tool_defs, tools, strict=True)
         ]
         return {
             "tool_count": len(tools),
             "serialized": _json_metrics(tools),
-            "tool_names": [tool_def.name for tool_def in pool.tool_defs],
+            "tool_names": [tool_def.name for tool_def in pool.exposed_tool_defs],
             "largest_tools_by_serialized_chars": sorted(
                 per_tool,
                 key=lambda item: (-item["chars"], item["name"]),
@@ -480,25 +483,17 @@ def _tool_measurements() -> tuple[
 
     for provider, model in provider_profiles:
         request = _tool_pool_request(provider=provider, model=model)
-        base_pool = assemble_tool_pool(registry, request)
-        handlers = {
-            tool_def.name: handler
-            for tool_def in registry.tool_defs
-            if (handler := tool_def.custom_handler) is not None
-        }
-        response_registry = ResponseToolRegistry(
-            tools=list(base_pool.rendered_tools),
-            custom_tool_handlers=handlers,
-            tool_defs=registry.tool_defs,
-            request_ctx=base_pool.request,
-        )
+        base_pool = compile_tool_execution_snapshot(registry, request)
+        response_registry = base_pool
         # Capture both production request scopes. The off variant is the
         # ordinary /chat default and is also used by the direct-route probe.
         web_off_registry = _request_scope_registry(response_registry, web=False)
         web_on_registry = _request_scope_registry(response_registry, web=True)
-        web_off_pool = assemble_tool_pool(registry, web_off_registry.request_ctx)
-        web_on_pool = assemble_tool_pool(registry, web_on_registry.request_ctx)
-        tools = list(web_off_pool.rendered_tools)
+        web_off_pool = compile_tool_execution_snapshot(
+            registry, web_off_registry.request
+        )
+        web_on_pool = compile_tool_execution_snapshot(registry, web_on_registry.request)
+        tools = web_off_pool.provider_tools()
         if provider == "glm":
             default_glm_tools = tools
             default_glm_registry = web_off_registry
@@ -606,7 +601,7 @@ async def _capture_legacy_route_request(
 
 async def _capture_native_route_request(
     tools: list[dict[str, Any]],
-    registry: ResponseToolRegistry,
+    registry: ToolExecutionSnapshot,
     *,
     opening_route: Literal["agentic", "direct"],
     query: str | None = None,
@@ -690,7 +685,7 @@ async def _capture_native_route_request(
 
 async def _direct_route_measurements(
     tools: list[dict[str, Any]],
-    registry: ResponseToolRegistry | None,
+    registry: ToolExecutionSnapshot | None,
 ) -> dict[str, Any]:
     if _native_loop_source():
         if registry is None:

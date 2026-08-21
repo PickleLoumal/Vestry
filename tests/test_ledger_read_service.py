@@ -622,6 +622,28 @@ async def test_accounts_summary_includes_credit_card_repayment_forecast() -> Non
     assert account["last_activity_date"] == "2026-06-09"
 
 
+def test_accounts_read_allows_existing_account_to_fund_a_goal() -> None:
+    from vestry.application.services.ledger_read_contract import LedgerAccountReadItem
+
+    item = LedgerAccountReadItem.model_validate(
+        {
+            "id": "account-existing",
+            "name": "Fixed deposit",
+            "type": "asset",
+            "currency_code": "HKD",
+            "current_balance": 10000.0,
+            "account_role": "asset",
+            "include_net_worth": True,
+            "is_system": False,
+            "system_purpose": None,
+            "managed_by_goal_id": "goal-1",
+        }
+    )
+
+    assert item.managed_by_goal_id == "goal-1"
+    assert item.system_purpose is None
+
+
 @pytest.mark.asyncio
 async def test_subscriptions_summary_uses_conservative_duplicate_groups() -> None:
     out = await _service(

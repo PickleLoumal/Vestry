@@ -82,6 +82,13 @@ def _completed_outcome() -> TurnOutcome:
             supports_tool_resumption=True,
         ),
     )
+    final_identity = {
+        "response_id": None,
+        "item_id": f"{request.run_id}:assistant",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
     return TurnOutcome(
         request=request,
         provider=provider,
@@ -92,6 +99,7 @@ def _completed_outcome() -> TurnOutcome:
             attribution=answer.attribution,
             provider_model="glm-5.2",
         ),
+        final_response_identity=final_identity,
     )
 
 

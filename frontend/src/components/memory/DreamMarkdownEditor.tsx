@@ -1,3 +1,4 @@
+import { answerPresentation } from '@/components/widgets/answerPresentation'
 import {
   $convertFromMarkdownString,
   $convertToMarkdownString,
@@ -28,17 +29,17 @@ const MARKDOWN_NODES = Array.from(
 
 const editorTheme = {
   heading: {
-    h1: 'mb-5 mt-10 text-[24px] font-semibold tracking-tight text-zinc-950 first:mt-0',
-    h2: 'mb-4 mt-8 text-[20px] font-medium tracking-tight text-zinc-900 first:mt-0',
-    h3: 'mb-3 mt-6 text-[16px] font-medium tracking-tight text-zinc-900 first:mt-0',
+    h1: answerPresentation.heading1,
+    h2: answerPresentation.heading2,
+    h3: answerPresentation.heading3,
   },
-  paragraph: 'mb-4 text-[16px] font-normal leading-7 text-zinc-800 last:mb-0',
-  quote: 'my-6 border-l border-zinc-200 pl-4 text-zinc-600',
-  link: 'underline decoration-zinc-300 underline-offset-2 hover:decoration-zinc-600',
+  paragraph: answerPresentation.paragraph,
+  quote: answerPresentation.blockquote,
+  link: answerPresentation.link,
   list: {
-    ul: 'my-4 list-outside list-disc space-y-2.5 pl-5',
-    ol: 'my-4 list-outside list-decimal space-y-2.5 pl-5',
-    listitem: 'pl-1 text-[16px] leading-7 text-zinc-800 marker:text-zinc-400',
+    ul: `${answerPresentation.list} list-outside list-disc`,
+    ol: `${answerPresentation.list} list-outside list-decimal`,
+    listitem: answerPresentation.listItem,
     nested: {
       listitem: 'list-none',
     },
@@ -49,7 +50,7 @@ const editorTheme = {
     strikethrough: 'line-through',
     underline: 'underline',
     underlineStrikethrough: 'underline line-through',
-    code: 'rounded-sm bg-zinc-100 px-1 py-0.5 font-mono text-[13px] text-zinc-900',
+    code: answerPresentation.inlineCode,
   },
 }
 
@@ -91,7 +92,7 @@ function MarkdownValuePlugin({
 
 function Placeholder() {
   return (
-    <div className="pointer-events-none absolute left-0 top-0 text-[16px] leading-7 text-zinc-300">
+    <div className="vestry-type-normal pointer-events-none absolute left-0 top-0 text-zinc-300">
       Start writing the Dream-maintained profile...
     </div>
   )
@@ -124,7 +125,7 @@ export function DreamMarkdownEditor({
         <RichTextPlugin
           contentEditable={
             <ContentEditable
-              className="min-h-[520px] max-w-none text-zinc-800 outline-none focus:outline-none focus-visible:outline-none"
+              className="vestry-type-normal vestry-text-primary min-h-[520px] max-w-none outline-none [font-family:var(--font-family-sans)] focus:outline-none focus-visible:outline-none"
               data-testid="dream-profile-body"
               aria-placeholder="Start writing the Dream-maintained profile"
               placeholder={<Placeholder />}

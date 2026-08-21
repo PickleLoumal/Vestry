@@ -17,5 +17,5 @@ export const TransactionDefaultsSuggestionResponseMatchBasis = {
   amount_only_fallback: 'amount_only_fallback',
   amount_only: 'amount_only',
   category_profile: 'category_profile',
-  glm_rerank: 'glm_rerank',
+  llm_rerank: 'llm_rerank',
 } as const

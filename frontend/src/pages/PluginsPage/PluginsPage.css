@@ -1,0 +1,221 @@
+.plugins-page-root {
+  --thread-content-max-width: 48rem;
+  --spacing: 4px;
+  --plugins-panel-padding: 20px;
+  --plugins-row-padding-x: 8px;
+  --plugins-toolbar-padding-x: 16px;
+  --plugins-button-height: 28px;
+  --plugins-toolbar-height: 46px;
+  --plugins-surface: var(--background, #fff);
+  --plugins-foreground: var(--foreground, #18181b);
+  --plugins-secondary: #71717a;
+  --plugins-tertiary: #a1a1aa;
+  --plugins-border: color-mix(in srgb, var(--plugins-foreground) 14%, transparent);
+  --plugins-border-light: color-mix(in srgb, var(--plugins-foreground) 9%, transparent);
+  --plugins-hover: color-mix(in srgb, var(--plugins-foreground) 6%, transparent);
+  --plugins-input: color-mix(in srgb, var(--plugins-foreground) 5%, var(--plugins-surface));
+  --plugins-focus: color-mix(in srgb, var(--plugins-foreground) 55%, transparent);
+  background: var(--plugins-surface);
+  color: var(--plugins-foreground);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-size: 14px;
+  font-synthesis: none;
+  line-height: 1.5;
+}
+
+.dark .plugins-page-root {
+  --plugins-secondary: #a1a1aa;
+  --plugins-tertiary: #71717a;
+}
+
+.plugins-page-root .heading-xl {
+  font-size: 1.25rem;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.plugins-page-root .heading-lg {
+  font-size: 24px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.plugins-page-root .text-size-chat {
+  font-size: 13px;
+}
+
+.plugins-page-root .text-base {
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.plugins-page-root .text-lg {
+  font-size: 16px;
+  line-height: 1.75;
+}
+
+.plugins-page-root .text-sm {
+  font-size: 13px;
+  line-height: calc(1.25 / 0.875);
+}
+
+.plugins-page-root .font-medium {
+  font-weight: 500;
+}
+
+.plugins-page-root .font-normal {
+  font-weight: 400;
+}
+
+.plugins-page-root .leading-relaxed {
+  line-height: 1.625;
+}
+
+.plugins-page-root .px-panel {
+  padding-inline: var(--plugins-panel-padding);
+}
+.plugins-page-root .pt-panel {
+  padding-top: var(--plugins-panel-padding);
+}
+.plugins-page-root .pb-panel {
+  padding-bottom: var(--plugins-panel-padding);
+}
+.plugins-page-root .px-toolbar {
+  padding-inline: var(--plugins-toolbar-padding-x);
+}
+.plugins-page-root .h-token-button-composer {
+  height: var(--plugins-button-height);
+}
+.plugins-page-root .h-toolbar {
+  height: var(--plugins-toolbar-height);
+}
+.plugins-page-root .py-row-y {
+  padding-block: 6px;
+}
+.plugins-page-root .cursor-interaction,
+.plugins-page-root .\!cursor-interaction {
+  cursor: pointer !important;
+}
+.plugins-page-root .draggable {
+  -webkit-app-region: drag;
+}
+.plugins-page-root .no-drag {
+  -webkit-app-region: no-drag;
+}
+.plugins-page-root .hide-scrollbar {
+  scrollbar-width: none;
+}
+.plugins-page-root .hide-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.plugins-page-root .text-token-foreground {
+  color: var(--plugins-foreground);
+}
+.plugins-page-root .text-token-text-secondary,
+.plugins-page-root .text-token-description-foreground {
+  color: var(--plugins-secondary);
+}
+.plugins-page-root .text-token-text-tertiary {
+  color: var(--plugins-tertiary);
+}
+.plugins-page-root .text-token-input-foreground {
+  color: var(--plugins-foreground);
+}
+.plugins-page-root .text-token-input-placeholder-foreground {
+  color: var(--plugins-tertiary);
+}
+.plugins-page-root .text-token-dropdown-background {
+  color: var(--plugins-surface);
+}
+.plugins-page-root .text-token-error {
+  color: #dc2626;
+}
+
+.plugins-page-root .bg-token-main-surface-primary {
+  background-color: var(--plugins-surface);
+}
+.plugins-page-root .bg-token-input-background\/90 {
+  background-color: color-mix(in srgb, var(--plugins-input) 90%, transparent);
+}
+.plugins-page-root .bg-token-bg-fog {
+  background-color: var(--plugins-input);
+}
+.plugins-page-root .bg-token-bg-primary\/75 {
+  background-color: color-mix(in srgb, var(--plugins-surface) 75%, transparent);
+}
+.plugins-page-root .bg-token-bg-primary\/70 {
+  background-color: color-mix(in srgb, var(--plugins-surface) 70%, transparent);
+}
+.plugins-page-root .bg-token-bg-primary {
+  background-color: var(--plugins-surface);
+}
+.plugins-page-root .bg-token-foreground\/5 {
+  background-color: var(--plugins-hover);
+}
+.plugins-page-root .bg-token-foreground\/10 {
+  background-color: color-mix(in srgb, var(--plugins-foreground) 10%, transparent);
+}
+.plugins-page-root .bg-token-foreground {
+  background-color: var(--plugins-foreground);
+}
+.plugins-page-root .hover\:bg-token-foreground\/5:hover {
+  background-color: var(--plugins-hover);
+}
+.plugins-page-root .hover\:bg-token-foreground\/10:hover {
+  background-color: color-mix(in srgb, var(--plugins-foreground) 10%, transparent);
+}
+.plugins-page-root .hover\:bg-token-list-hover-background:hover,
+.plugins-page-root .enabled\:hover\:bg-token-list-hover-background:enabled:hover,
+.plugins-page-root .data-\[state\=open\]\:bg-token-list-hover-background[data-state="open"] {
+  background-color: var(--plugins-hover);
+}
+.plugins-page-root .enabled\:hover\:bg-token-foreground\/80:enabled:hover,
+.plugins-page-root .data-\[state\=open\]\:bg-token-foreground\/80[data-state="open"] {
+  background-color: color-mix(in srgb, var(--plugins-foreground) 80%, transparent);
+}
+
+.plugins-page-root .border-token-border,
+.plugins-page-root .border-token-border-default {
+  border-color: var(--plugins-border);
+}
+.plugins-page-root .border-token-border-light {
+  border-color: var(--plugins-border-light);
+}
+.plugins-page-root .border-token-input-border {
+  border-color: var(--plugins-border);
+}
+.plugins-page-root .focus-visible\:ring-token-focus-border:focus-visible {
+  --tw-ring-color: var(--plugins-focus);
+}
+.plugins-page-root .placeholder\:text-token-input-placeholder-foreground::placeholder {
+  color: var(--plugins-tertiary);
+}
+
+/* biome-ignore lint/correctness/noUnknownProperty lint/correctness/noUnknownFunction: source UI progressively enhances supported browsers. */
+@supports (corner-shape: superellipse(1.5)) {
+  .plugins-page-root .rounded-lg {
+    border-radius: 12.5px;
+    /* biome-ignore lint/correctness/noUnknownProperty lint/correctness/noUnknownFunction: source UI superellipse contract. */
+    corner-shape: superellipse(1.5);
+  }
+
+  .plugins-page-root .rounded-xl {
+    border-radius: 15px;
+    /* biome-ignore lint/correctness/noUnknownProperty lint/correctness/noUnknownFunction: source UI superellipse contract. */
+    corner-shape: superellipse(1.5);
+  }
+
+  .plugins-page-root .rounded-2xl {
+    border-radius: 20px;
+    /* biome-ignore lint/correctness/noUnknownProperty lint/correctness/noUnknownFunction: source UI superellipse contract. */
+    corner-shape: superellipse(1.5);
+  }
+}
+
+@media (max-width: 640px) {
+  .plugins-page-root {
+    --plugins-panel-padding: 16px;
+    --plugins-toolbar-padding-x: 12px;
+  }
+}

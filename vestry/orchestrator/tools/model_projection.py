@@ -211,6 +211,161 @@ def _base_projection(output: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_NORMALIZED_FINANCIAL_STATE_FIELDS: dict[str, tuple[str, ...]] = {
+    "cashflow_project_runway": (
+        "base_scenario_state",
+        "optimistic_scenario_state",
+        "pessimistic_scenario_state",
+        "status",
+        "recommendation",
+        "input_source",
+        "baseline_source",
+    ),
+    "risk_analyze_drawdown": (
+        "scenario_id",
+        "scenario_start_date",
+        "scenario_end_date",
+        "recovered",
+        "calculation_method",
+        "source_issues",
+        "input_source",
+    ),
+    "valuation_prepay_vs_invest": (
+        "recommendation",
+        "calculation_method",
+        "assumption_source",
+    ),
+    "market_macro_indicators": (
+        "source",
+        "retrieved_at",
+        "source_issues",
+    ),
+    "scoring_burn_stats": (
+        "volatility",
+        "input_source",
+    ),
+}
+
+
+def _project_financial_evidence_entry(
+    entry: dict[str, Any],
+) -> dict[str, Any] | None:
+    cell = _cell(entry)
+    if cell is None:
+        return None
+    item = _item(entry)
+    quantity = _quantity(entry)
+    metadata = _metadata(entry)
+    projected = {
+        **cell,
+        "label": item.get("label"),
+        "kind": item.get("kind"),
+        "field": item.get("locator"),
+        "temporal_scope": quantity.get("temporal_scope"),
+        "entity_scope": quantity.get("entity_scope")
+        or metadata.get("entity_scope"),
+        "measure": quantity.get("measure"),
+        "aggregation": quantity.get("aggregation"),
+        "scenario_id": quantity.get("scenario_id"),
+    }
+    return {key: value for key, value in projected.items() if value is not None}
+
+
+def project_normalized_financial_result_for_model(output: Any) -> Any:
+    """Project one normalized finance envelope without discarding its semantics.
+
+    Quantities stay inside reference-owned evidence cells. The state section only
+    carries qualitative decisions, provenance and scenario identity, so there is
+    one model-facing contract for all normalized finance families instead of five
+    tool-specific wrappers.
+    """
+
+    if not isinstance(output, dict):
+        return output
+    tool_name = str(output.get("tool_name") or "").strip()
+    state_fields = _NORMALIZED_FINANCIAL_STATE_FIELDS.get(tool_name)
+    if state_fields is None:
+        return _base_projection(output)
+
+    query_scope = output.get("query_scope")
+    scope = (
+        {
+            key: query_scope.get(key)
+            for key in (
+                "ledger_id",
+                "entity_scope",
+                "tool_name",
+                "as_of",
+                "timezone",
+                "reporting_currency",
+                "start_date",
+                "end_date",
+                "category_range",
+                "exclude_from_ei",
+                "scope_fingerprint",
+            )
+            if query_scope.get(key) is not None
+        }
+        if isinstance(query_scope, dict)
+        else None
+    )
+    health = output.get("health")
+    health_projection = (
+        {
+            key: health.get(key)
+            for key in (
+                "status",
+                "available_sources",
+                "failed_sources",
+                "missing_data_types",
+                "stale_data_warning",
+                "user_action_required",
+            )
+            if health.get(key) is not None
+        }
+        if isinstance(health, dict)
+        else None
+    )
+    projection = {
+        **_base_projection(output),
+        "claim_constraints": output.get("claim_constraints") or [],
+        "scope": scope,
+        "health": health_projection,
+        "state": {field: output.get(field) for field in state_fields},
+        "evidence": [
+            projected
+            for entry in _materialized_evidence(output)
+            if (projected := _project_financial_evidence_entry(entry)) is not None
+        ],
+    }
+
+    if tool_name == "market_macro_indicators":
+        observations = output.get("observations")
+        projection["observation_identity"] = [
+            {
+                key: observation.get(key)
+                for key in (
+                    "metric_id",
+                    "unit",
+                    "entity_id",
+                    "observation_date",
+                    "provider",
+                    "source_key",
+                )
+            }
+            for observation in observations or []
+            if isinstance(observation, dict)
+        ]
+    elif tool_name == "scoring_burn_stats":
+        observations = output.get("observations")
+        projection["observation_periods"] = [
+            observation.get("period")
+            for observation in observations or []
+            if isinstance(observation, dict) and observation.get("period") is not None
+        ]
+    return projection
+
+
 def project_bookkeeping_defaults_for_model(output: Any) -> Any:
     """Expose actionable defaults while keeping the proof frontier out of context."""
 
@@ -437,7 +592,9 @@ def _goal_projection(
         account = funding.get("funding_account")
         account = account if isinstance(account, dict) else {}
         funding_projection = {
-            "funding_mode": funding.get("funding_mode"),
+            "funding_mode": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_mode"
+            ),
             "status": evidence_by_locator.get(
                 f"{goal_locator}.funding.status"
             ),
@@ -446,9 +603,18 @@ def _goal_projection(
             ),
             "as_of": funding.get("as_of"),
             "evaluator_version": funding.get("evaluator_version"),
-            "account_id": account.get("id"),
-            "account_name": account.get("name"),
-            "currency": account.get("currency_code"),
+            "account_id": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_account.id"
+            ),
+            "account_name": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_account.name"
+            ),
+            "currency": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_account.currency_code"
+            ),
+            "is_virtual": evidence_by_locator.get(
+                f"{goal_locator}.funding.funding_account.is_virtual"
+            ),
             "evidence": {
                 name: cell
                 for name, cell in {
@@ -704,9 +870,14 @@ def project_goal_result_for_model(output: Any) -> Any:
         ]
         return projected
     if tool_name == "goal_portfolio_read":
-        projected["total"] = output.get("total")
-        projected["health_goal_total"] = output.get("health_goal_total")
-        projected["health_counts"] = output.get("health_counts")
+        projected["total"] = evidence_by_locator.get("total")
+        projected["health_goal_total"] = evidence_by_locator.get(
+            "health_goal_total"
+        )
+        projected["health_counts"] = {
+            state: evidence_by_locator.get(f"health_counts.{state}")
+            for state in ("healthy", "at_risk", "critical", "unknown")
+        }
         projected["goals"] = [
             _goal_portfolio_projection(
                 goal=goal,
@@ -760,11 +931,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                     factor_identities.append((identity_key, metric_key))
 
             health_runs: list[dict[str, Any]] = []
-            availability_counts = {
-                "available": 0,
-                "partial": 0,
-                "unavailable": 0,
-            }
             factor_summaries = {
                 identity_key: {
                     "identity_key": identity_key,
@@ -772,8 +938,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                     "start": None,
                     "latest": None,
                     "worst": None,
-                    "missing_count": 0,
-                    "partial_count": 0,
                     "threshold_revision_steps": [],
                     "_threshold_signature": None,
                     "_worst_health_rank": None,
@@ -816,15 +980,12 @@ def project_goal_result_for_model(output: Any) -> Any:
                     point_availability,
                     point_weakest_rule_id,
                 )
-                if point_availability in availability_counts:
-                    availability_counts[point_availability] += 1
                 if (
                     health_runs
                     and health_runs[-1]["_state_signature"]
                     == point_state_signature
                 ):
                     health_runs[-1]["period_end"] = point.get("period_end")
-                    health_runs[-1]["point_count"] += 1
                     health_runs[-1]["health"] = point_health_evidence
                     health_runs[-1]["completeness"] = (
                         point_completeness_evidence
@@ -845,7 +1006,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                             "_state_signature": point_state_signature,
                             "period_start": point.get("period_start"),
                             "period_end": point.get("period_end"),
-                            "point_count": 1,
                         }
                     )
                 assessment_rows = point.get("factors")
@@ -867,7 +1027,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                 for identity_key, summary in factor_summaries.items():
                     rule_match = rules_by_identity.get(identity_key)
                     if rule_match is None:
-                        summary["missing_count"] += 1
                         continue
                     factor_index, factor = rule_match
                     assessment_match = assessed.get(str(factor.get("id") or ""))
@@ -888,22 +1047,6 @@ def project_goal_result_for_model(output: Any) -> Any:
                         assessment_locator=assessment_locator,
                         evidence_by_locator=evidence_by_locator,
                     )
-                    observation = (
-                        assessment.get("observation")
-                        if isinstance(assessment, dict)
-                        and isinstance(assessment.get("observation"), dict)
-                        else {}
-                    )
-                    factor_availability = str(
-                        observation.get("availability") or "unavailable"
-                    )
-                    if assessment is None or factor_availability == "unavailable":
-                        summary["missing_count"] += 1
-                    if (
-                        factor_availability == "partial"
-                        or bool(observation.get("is_partial"))
-                    ):
-                        summary["partial_count"] += 1
                     factor_point = {
                         "period_end": point.get("period_end"),
                         "definition_revision_id": point.get(
@@ -1006,14 +1149,15 @@ def project_goal_result_for_model(output: Any) -> Any:
                     },
                     "history_summary": {
                         "grain": series_item.get("grain") or output.get("grain"),
-                        "point_count": len(raw_points),
+                        "point_count": evidence_by_locator.get(
+                            f"series.{series_index}.point_count"
+                        ),
                         "period_start": (
                             raw_points[0].get("period_start") if raw_points else None
                         ),
                         "period_end": (
                             raw_points[-1].get("period_end") if raw_points else None
                         ),
-                        "availability_counts": availability_counts,
                         "health_runs": health_runs,
                         "requested_factor_keys": requested_keys,
                         "factors": compact_factors,
@@ -1146,8 +1290,37 @@ def project_formula_for_model(output: Any) -> Any:
             ),
             "failed": "Formula evaluation failed; no computed evidence was published.",
         }[status]
+    retryable = output.get("retryable")
+    failed_control = (
+        {
+            "error": True,
+            "retryable": retryable,
+            "error_code": output.get("error_code"),
+        }
+        if status == "failed" and output.get("error") is True
+        else {}
+    )
+    if status == "failed" and retryable is False:
+        recovery_usage = (
+            "This failure is non-retryable for the supplied evidence. Do not retry "
+            "this calculation; use different evidence or state that the calculation "
+            "is unavailable."
+        )
+    elif status == "failed" and retryable is True:
+        recovery_usage = (
+            "On failure, read errors before retrying; repair only the identified schema, "
+            "reference, or unit issue, and then retry once."
+        )
+    elif status == "failed":
+        recovery_usage = (
+            "This failure has no valid retry contract. Do not retry this calculation; "
+            "state that it is unavailable."
+        )
+    else:
+        recovery_usage = "Use only successful returned values."
     return {
         **_base_projection(output),
+        **failed_control,
         "summary_text": summary_text,
         "status": status,
         "evidence": evidence,
@@ -1158,10 +1331,8 @@ def project_formula_for_model(output: Any) -> Any:
             "variables, and evaluator details are private authoring metadata: "
             "never repeat or explain them in the final answer. Describe a useful "
             "method only in domain language. Treat every listed error as a failed "
-            "calculation and never claim it succeeded. On status=failed, read "
-            "errors before retrying: fix schema/path issues, unknown evidence "
-            "refs, or missing unit/currency, then call again — do not invent "
-            "the sum in prose."
+            "calculation and never claim it succeeded. "
+            f"{recovery_usage} Never invent the sum in prose."
         ),
     }
 
@@ -1732,6 +1903,8 @@ def project_transactions_query_for_model(output: Any) -> Any:
         "items": [
             {
                 "transaction_id": item.get("transaction_id"),
+                "journal_entry_id": item.get("journal_entry_id"),
+                "entry_kind": item.get("entry_kind"),
                 "transaction_type": item.get("transaction_type"),
                 "record": records.get(record_key_by_position.get(position, "")),
                 "currency": item.get("currency"),
@@ -1832,24 +2005,6 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
     }
 
 
-def project_quant_accounts_for_model(output: Any) -> Any:
-    """Expose the bounded category-name catalog without its bare count."""
-
-    if not isinstance(output, dict):
-        return output
-    return {
-        "tool_name": output.get("tool_name"),
-        "summary_text": output.get("summary_text")
-        or "Expense category names were retrieved from the ledger.",
-        "availability": output.get("availability"),
-        "categories": [
-            str(category)
-            for category in (output.get("categories") or [])
-            if str(category).strip()
-        ],
-    }
-
-
 def project_account_snapshot_for_model(output: Any) -> Any:
     """Keep account identity beside the existing balance evidence ref."""
 
@@ -1905,6 +2060,9 @@ def project_accounts_read_for_model(output: Any) -> Any:
                 "currency": account.get("currency_code"),
                 "account_role": account.get("account_role"),
                 "include_net_worth": account.get("include_net_worth"),
+                "is_system": account.get("is_system"),
+                "system_purpose": account.get("system_purpose"),
+                "managed_by_goal_id": account.get("managed_by_goal_id"),
                 "card_network": account.get("card_network"),
                 "card_last4": account.get("card_last4"),
                 "last_activity_date": account.get("last_activity_date"),
@@ -2156,7 +2314,7 @@ __all__ = [
     "project_card_statement_for_model",
     "project_formula_for_model",
     "project_goal_result_for_model",
-    "project_quant_accounts_for_model",
+    "project_normalized_financial_result_for_model",
     "project_subscriptions_for_model",
     "project_transactions_query_for_model",
     "project_upcoming_payments_for_model",

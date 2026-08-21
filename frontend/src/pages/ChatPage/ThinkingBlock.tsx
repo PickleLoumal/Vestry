@@ -1,5 +1,7 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
+import { MoneyParts } from '@/components/common/MoneyParts'
 import { ChevronRightIcon } from '@/components/ui/Icons'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api/streaming'
@@ -7,9 +9,16 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
+import { CommentaryDisclosure } from './CommentaryDisclosure'
 import { RunActivityTimeline, hasActiveRunTimelineCandidate } from './RunActivityTimeline'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
-import type { ReasoningDeltaEvent, RunTimelineItem, ThinkingTimelineEvent } from './types'
+import type {
+  ReasoningDeltaEvent,
+  RunTimelineItem,
+  ThinkingTimelineEvent,
+  ToolActivityDetails,
+  WorkActivityItem,
+} from './types'
 
 type MetadataValue = Record<string, unknown>
 
@@ -45,6 +54,56 @@ type ExpenseTableData = {
   rows: ExpenseTableRow[]
 }
 
+type LedgerTransactionDisplayRow = {
+  id: string
+  date: string
+  description: string
+  category: string | null
+  account: string | null
+  amount: number | string | null
+  currency: string | null
+}
+
+type LedgerAccountDisplayRow = {
+  id: string
+  name: string
+  type: string | null
+  role: string | null
+  balance: number | string | null
+  currency: string | null
+  lastActivityDate: string | null
+}
+
+type ToolSearchDisplayRow = {
+  toolRef: string
+  name: string
+  namespace: string | null
+  permission: string | null
+  readiness: string | null
+}
+
+type GoalPortfolioDisplayRow = {
+  id: string
+  title: string
+  lifecycle: string | null
+  health: string | null
+  priority: string | null
+  fundingAmount: number | string | null
+  fundingCurrency: string | null
+}
+
+type StandardToolTableCell = {
+  value: number | string | null
+  currency?: string | null
+  format?: 'money' | 'state' | 'percent'
+}
+
+type StandardToolTableData = {
+  ariaLabel: string
+  columns: Array<{ key: string; label: string; align?: 'left' | 'right' }>
+  rows: Array<{ key: string; cells: Record<string, StandardToolTableCell> }>
+}
+
 type AskedQuestionDisplayItem = {
   question: string
   answer: string | null
@@ -55,8 +114,14 @@ type ToolDisplayMetadata = NormalizedToolDisplay
 const toStringValue = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value : null
 
-const toNumberValue = (value: unknown): number | null =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null
+const toNumberValue = (value: unknown): number | null => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value !== 'string' || !/^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value.trim())) {
+    return null
+  }
+  const parsed = Number(value)
+  return Number.isFinite(parsed) ? parsed : null
+}
 
 const formatMatchScore = (value: number): string => value.toFixed(2)
 
@@ -160,16 +225,6 @@ const toAskedQuestionDisplayItems = (value: unknown): AskedQuestionDisplayItem[]
 const formatNumber = (value: number, options: Intl.NumberFormatOptions = {}) =>
   new Intl.NumberFormat('en-US', options).format(value)
 
-const formatDuration = (durationMs: number): string => {
-  if (!Number.isFinite(durationMs)) {
-    return ''
-  }
-  if (durationMs >= 1000) {
-    return `${formatNumber(durationMs / 1000, { maximumFractionDigits: 1 })}s`
-  }
-  return `${formatNumber(durationMs, { maximumFractionDigits: 0 })}ms`
-}
-
 const formatElapsedDuration = (durationMs: number): string => {
   const roundedSeconds = durationMs > 0 ? Math.max(1, Math.round(durationMs / 1000)) : 0
   const hours = Math.floor(roundedSeconds / 3600)
@@ -182,25 +237,6 @@ const formatElapsedDuration = (durationMs: number): string => {
   ]
     .filter(Boolean)
     .join(' ')
-}
-
-const formatCurrencyValue = (value: number, currency?: string | null): string => {
-  if (!Number.isFinite(value)) {
-    return '—'
-  }
-  const decimals = Math.abs(value) < 1 ? 4 : 2
-  if (currency) {
-    try {
-      return new Intl.NumberFormat('en-US', {
-        style: 'currency',
-        currency,
-        maximumFractionDigits: decimals,
-      }).format(value)
-    } catch {
-      // Fall through to number-only format
-    }
-  }
-  return formatNumber(value, { maximumFractionDigits: decimals })
 }
 
 const formatPercentValue = (value: number): string => {
@@ -302,15 +338,55 @@ const renderExpenseAmount = (
     return '—'
   }
 
-  return (
-    <span className="inline-flex items-baseline justify-end gap-1 tabular-nums">
-      <span>{amount.numberText}</span>
-      {amount.currency ? (
-        <span className="text-[0.78em] font-medium tracking-normal">{amount.currency}</span>
-      ) : null}
-    </span>
-  )
+  return <MoneyParts amount={amount.numberText.replaceAll(',', '')} currency={amount.currency} />
 }
+
+const renderStandardToolTable = (table: StandardToolTableData): ReactNode => (
+  <VestryDataTable aria-label={table.ariaLabel} className="min-w-[640px]">
+    <thead>
+      <tr>
+        {table.columns.map((column) => (
+          <th
+            key={column.key}
+            scope="col"
+            className={column.align === 'right' ? 'text-right' : undefined}
+          >
+            {column.label}
+          </th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {table.rows.map((row) => (
+        <tr key={row.key}>
+          {table.columns.map((column, index) => {
+            const cell = row.cells[column.key] ?? { value: null }
+            const className = `${column.align === 'right' ? 'text-right tabular-nums' : ''}${
+              index > 0 && cell.format !== 'money' ? ' text-zinc-500' : ''
+            }`.trim()
+            const content =
+              cell.format === 'money'
+                ? renderExpenseAmount(cell.value, cell.currency)
+                : cell.format === 'state'
+                  ? formatResultState(toStringValue(cell.value))
+                  : cell.format === 'percent' && typeof cell.value === 'number'
+                    ? formatPercentValue(cell.value)
+                    : (cell.value ?? '—')
+            return index === 0 ? (
+              <th key={column.key} scope="row" className={className || undefined}>
+                {content}
+              </th>
+            ) : (
+              <td key={column.key} className={className || undefined}>
+                {content}
+              </td>
+            )
+          })}
+        </tr>
+      ))}
+    </tbody>
+  </VestryDataTable>
+)
 
 const formatExpenseShare = (value: number | string | null): string => {
   if (value == null) return '—'
@@ -460,140 +536,904 @@ const renderExpenseTable = (data: ExpenseTableData): ReactNode => {
   const showDateRange = Boolean(data.totalDateRange || data.rows.some((row) => row.dateRange))
 
   return (
-    <div className="w-full">
-      <table
-        aria-label="Expense breakdown"
-        className="w-full table-fixed border-separate border-spacing-0 text-[12px]"
-      >
-        <colgroup>
-          <col className={showDateRange ? 'w-[38%]' : 'w-[58%]'} />
-          {showDateRange ? <col className="w-[26%]" /> : null}
-          <col className={showDateRange ? 'w-[22%]' : 'w-[24%]'} />
-          <col className={showDateRange ? 'w-[14%]' : 'w-[18%]'} />
-        </colgroup>
-        <thead>
-          <tr className="text-left text-[11px] text-zinc-500">
-            <th scope="col" className="border-b border-zinc-200 pb-1.5 font-medium">
-              Category
-            </th>
+    <VestryDataTable aria-label="Expense breakdown">
+      <colgroup>
+        <col className={showDateRange ? 'w-[38%]' : 'w-[58%]'} />
+        {showDateRange ? <col className="w-[26%]" /> : null}
+        <col className={showDateRange ? 'w-[22%]' : 'w-[24%]'} />
+        <col className={showDateRange ? 'w-[14%]' : 'w-[18%]'} />
+      </colgroup>
+      <thead>
+        <tr className="text-left text-zinc-500">
+          <th scope="col">Category</th>
+          {showDateRange ? <th scope="col">Date range</th> : null}
+          <th scope="col" className="text-right">
+            Amount
+          </th>
+          <th scope="col" className="text-right">
+            Share
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {data.rows.map((row) => (
+          <tr key={row.category}>
+            <th scope="row">{row.category}</th>
             {showDateRange ? (
-              <th scope="col" className="border-b border-zinc-200 pb-1.5 font-medium">
-                Date range
-              </th>
+              <td className="text-zinc-500">{row.dateRange ?? data.totalDateRange ?? '—'}</td>
             ) : null}
-            <th scope="col" className="border-b border-zinc-200 pb-1.5 text-right font-medium">
-              Amount
-            </th>
-            <th scope="col" className="border-b border-zinc-200 pb-1.5 text-right font-medium">
-              Share
-            </th>
+            <td className="text-right tabular-nums">
+              {renderExpenseAmount(row.amount, row.currency ?? data.totalCurrency)}
+            </td>
+            <td className="text-right tabular-nums text-zinc-500">
+              {formatExpenseShare(row.share)}
+            </td>
           </tr>
-        </thead>
-        <tbody>
-          {data.rows.map((row) => (
-            <tr key={row.category} className="text-zinc-700">
-              <th
-                scope="row"
-                className="border-b border-zinc-100 py-1.5 pr-4 text-left font-normal"
-              >
-                {row.category}
-              </th>
-              {showDateRange ? (
-                <td className="border-b border-zinc-100 py-1.5 pr-4 text-zinc-500">
-                  {row.dateRange ?? data.totalDateRange ?? '—'}
-                </td>
-              ) : null}
-              <td className="border-b border-zinc-100 py-1.5 text-right tabular-nums">
-                {renderExpenseAmount(row.amount, row.currency ?? data.totalCurrency)}
-              </td>
-              <td className="border-b border-zinc-100 py-1.5 pl-4 text-right tabular-nums text-zinc-500">
-                {formatExpenseShare(row.share)}
-              </td>
-            </tr>
-          ))}
-          {data.total != null ? (
-            <tr className="text-zinc-800">
-              <th
-                scope="row"
-                className="border-b border-zinc-100 py-1.5 pr-4 text-left font-medium"
-              >
-                Total expense
-              </th>
-              {showDateRange ? (
-                <td className="border-b border-zinc-100 py-1.5 pr-4 text-zinc-500">
-                  {data.totalDateRange ?? '—'}
-                </td>
-              ) : null}
-              <td className="border-b border-zinc-100 py-1.5 text-right font-medium tabular-nums">
-                {renderExpenseAmount(data.total, data.totalCurrency)}
-              </td>
-              <td className="border-b border-zinc-100 py-1.5 pl-4 text-right tabular-nums text-zinc-500">
-                100%
-              </td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-    </div>
+        ))}
+        {data.total != null ? (
+          <tr>
+            <th scope="row" className="text-zinc-800">
+              Total expense
+            </th>
+            {showDateRange ? <td className="text-zinc-500">{data.totalDateRange ?? '—'}</td> : null}
+            <td className="text-right font-medium tabular-nums text-zinc-800">
+              {renderExpenseAmount(data.total, data.totalCurrency)}
+            </td>
+            <td className="text-right tabular-nums text-zinc-500">100%</td>
+          </tr>
+        ) : null}
+      </tbody>
+    </VestryDataTable>
   )
 }
 
-/** Group by key — stable insertion order via Map; items within each group keep their backend ordering. */
+const renderFormulaResultsTable = (items: IndicatorValueItem[]): ReactNode => (
+  <VestryDataTable aria-label="Formula results">
+    <colgroup>
+      <col className="w-[58%]" />
+      <col className="w-[42%]" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col">Result</th>
+        <th scope="col" className="text-right">
+          Value
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {items.map((item, index) => (
+        <tr key={`${index}-${item.indicator}`}>
+          <th scope="row">{formatIndicatorLabel(item.indicator)}</th>
+          <td className="text-right tabular-nums text-zinc-700">{indicatorValueToText(item)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </VestryDataTable>
+)
+
+const ledgerTransactionRowsFromMetadata = (
+  toolName: string | null,
+  metadata: MetadataValue
+): LedgerTransactionDisplayRow[] => {
+  if (toolName?.split('.').pop() !== 'ledger_transactions_query') return []
+  if (!Array.isArray(metadata.items)) return []
+
+  return metadata.items.flatMap((value, index) => {
+    const item = asRecord(value)
+    if (!item) return []
+    const description = toStringValue(item.description)
+    const date = toStringValue(item.transaction_date)
+    if (!description || !date) return []
+    return [
+      {
+        id: toStringValue(item.transaction_id) ?? `${date}-${description}-${index}`,
+        date,
+        description,
+        category: toStringValue(item.category),
+        account:
+          toStringValue(item.account_name) ??
+          toStringValue(item.source_account) ??
+          toStringValue(item.destination_account),
+        amount:
+          typeof item.amount === 'number' || typeof item.amount === 'string' ? item.amount : null,
+        currency: toStringValue(item.currency),
+      },
+    ]
+  })
+}
+
+const renderLedgerTransactionsTable = (rows: LedgerTransactionDisplayRow[]): ReactNode => (
+  <VestryDataTable aria-label="Ledger transactions" className="min-w-[680px]">
+    <colgroup>
+      <col className="w-[16%]" />
+      <col className="w-[29%]" />
+      <col className="w-[20%]" />
+      <col className="w-[19%]" />
+      <col className="w-[16%]" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col">Description</th>
+        <th scope="col">Category</th>
+        <th scope="col">Account</th>
+        <th scope="col" className="text-right">
+          Amount
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => (
+        <tr key={row.id}>
+          <td className="whitespace-nowrap text-zinc-400">{row.date}</td>
+          <th scope="row" className="truncate" title={row.description}>
+            {row.description}
+          </th>
+          <td className="truncate text-zinc-500" title={row.category ?? undefined}>
+            {row.category ?? '—'}
+          </td>
+          <td className="truncate text-zinc-500" title={row.account ?? undefined}>
+            {row.account ?? '—'}
+          </td>
+          <td className="whitespace-nowrap text-right tabular-nums">
+            {renderExpenseAmount(row.amount, row.currency)}
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </VestryDataTable>
+)
+
+const formatResultState = (value: string | null): string =>
+  value
+    ? value
+        .toLowerCase()
+        .replaceAll('_', ' ')
+        .replace(/\b\w/g, (letter) => letter.toUpperCase())
+        .trim()
+    : '—'
+
+const ledgerAccountRowsFromMetadata = (
+  toolName: string | null,
+  metadata: MetadataValue
+): LedgerAccountDisplayRow[] => {
+  if (toolName?.split('.').pop() !== 'ledger_accounts_read' || !Array.isArray(metadata.accounts)) {
+    return []
+  }
+  return metadata.accounts.flatMap((value, index) => {
+    const account = asRecord(value)
+    if (!account) return []
+    const name = toStringValue(account.name)
+    if (!name) return []
+    return [
+      {
+        id: toStringValue(account.id) ?? `account-${index}`,
+        name,
+        type: toStringValue(account.type),
+        role: toStringValue(account.account_role),
+        balance:
+          typeof account.current_balance === 'number' || typeof account.current_balance === 'string'
+            ? account.current_balance
+            : null,
+        currency: toStringValue(account.currency_code),
+        lastActivityDate: toStringValue(account.last_activity_date),
+      },
+    ]
+  })
+}
+
+const renderLedgerAccountsTable = (rows: LedgerAccountDisplayRow[]): ReactNode => (
+  <VestryDataTable aria-label="Ledger accounts" className="min-w-[640px]">
+    <colgroup>
+      <col className="w-[30%]" />
+      <col className="w-[18%]" />
+      <col className="w-[18%]" />
+      <col className="w-[18%]" />
+      <col className="w-[16%]" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col">Account</th>
+        <th scope="col">Type</th>
+        <th scope="col">Role</th>
+        <th scope="col">Last activity</th>
+        <th scope="col" className="text-right">
+          Balance
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => (
+        <tr key={row.id}>
+          <th scope="row">{row.name}</th>
+          <td className="text-zinc-500">{formatResultState(row.type)}</td>
+          <td className="text-zinc-500">{formatResultState(row.role)}</td>
+          <td className="whitespace-nowrap text-zinc-400">{row.lastActivityDate ?? '—'}</td>
+          <td className="whitespace-nowrap text-right tabular-nums">
+            {renderExpenseAmount(row.balance, row.currency)}
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </VestryDataTable>
+)
+
+const standardToolTablesFromMetadata = (
+  toolName: string | null,
+  metadata: MetadataValue
+): StandardToolTableData[] => {
+  const name = (toStringValue(metadata.tool_name) ?? toolName)?.split('.').pop()
+  const money = (value: unknown, currency: unknown): StandardToolTableCell => ({
+    value: typeof value === 'number' || typeof value === 'string' ? value : null,
+    currency: toStringValue(currency),
+    format: 'money',
+  })
+  const textCell = (value: unknown, format?: 'state'): StandardToolTableCell => ({
+    value: typeof value === 'number' || typeof value === 'string' ? value : null,
+    format,
+  })
+
+  if (name === 'ledger_merchant_spending_summary') {
+    const merchants = toRecordArray(metadata.merchants)
+    if (merchants.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Merchant spending',
+        columns: [
+          { key: 'merchant', label: 'Merchant' },
+          { key: 'count', label: 'Transactions', align: 'right' },
+          { key: 'average', label: 'Average', align: 'right' },
+          { key: 'total', label: 'Total', align: 'right' },
+          { key: 'last', label: 'Last transaction' },
+        ],
+        rows: merchants.map((merchant, index) => ({
+          key: toStringValue(merchant.merchant_key) ?? `merchant-${index}`,
+          cells: {
+            merchant: textCell(merchant.merchant),
+            count: textCell(merchant.transaction_count),
+            average: money(merchant.average_amount, merchant.currency),
+            total: money(merchant.total_amount, merchant.currency),
+            last: textCell(merchant.last_transaction_date),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'ledger_subscriptions_read') {
+    const subscriptions = toRecordArray(metadata.subscriptions)
+    if (subscriptions.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Subscriptions',
+        columns: [
+          { key: 'name', label: 'Subscription' },
+          { key: 'account', label: 'Account' },
+          { key: 'frequency', label: 'Frequency' },
+          { key: 'due', label: 'Next due' },
+          { key: 'amount', label: 'Amount', align: 'right' },
+        ],
+        rows: subscriptions.map((subscription, index) => ({
+          key: toStringValue(subscription.id) ?? `subscription-${index}`,
+          cells: {
+            name: textCell(subscription.name),
+            account: textCell(subscription.account_name),
+            frequency: textCell(subscription.frequency, 'state'),
+            due: textCell(subscription.next_due_date),
+            amount: money(subscription.amount, subscription.currency),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'ledger_card_statement_read') {
+    const cards = toRecordArray(metadata.cards)
+    if (cards.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Card statements',
+        columns: [
+          { key: 'account', label: 'Card' },
+          { key: 'cycle', label: 'Cycle' },
+          { key: 'due', label: 'Due date' },
+          { key: 'statement', label: 'Statement', align: 'right' },
+          { key: 'remaining', label: 'Remaining', align: 'right' },
+        ],
+        rows: cards.map((card, index) => {
+          const forecast = asRecord(card.forecast)
+          const pending = asRecord(card.pending_statement)
+          const cycleStart = toStringValue(forecast?.cycle_start)
+          const cycleEnd = toStringValue(forecast?.cycle_end)
+          return {
+            key: toStringValue(card.account_id) ?? `card-${index}`,
+            cells: {
+              account: textCell(card.account_name),
+              cycle: textCell(cycleStart && cycleEnd ? `${cycleStart} to ${cycleEnd}` : cycleEnd),
+              due: textCell(pending?.due_date ?? forecast?.due_date),
+              statement: money(
+                pending?.statement_balance ?? forecast?.statement_amount,
+                card.currency
+              ),
+              remaining: money(pending?.remaining_due, card.currency),
+            },
+          }
+        }),
+      },
+    ]
+  }
+
+  if (name === 'ledger_credit_card_payment_options_read') {
+    const cards = toRecordArray(metadata.cards)
+    const statementRows = cards.flatMap((card, cardIndex) =>
+      toRecordArray(card.payable_statements).map((statement, statementIndex) => ({
+        key: toStringValue(statement.statement_id) ?? `statement-${cardIndex}-${statementIndex}`,
+        cells: {
+          account: textCell(card.account_name),
+          due: textCell(statement.due_date),
+          remaining: money(statement.remaining_due, card.currency),
+          minimum: money(statement.minimum_payment_due, card.currency),
+          state: textCell(statement.obligation_state, 'state'),
+        },
+      }))
+    )
+    const fundingRows = toRecordArray(metadata.funding_accounts).map((account, index) => ({
+      key: toStringValue(account.account_id) ?? `funding-${index}`,
+      cells: {
+        account: textCell(account.account_name),
+        balance: money(account.current_balance, account.currency),
+      },
+    }))
+    return [
+      ...(statementRows.length
+        ? [
+            {
+              ariaLabel: 'Credit card payment options',
+              columns: [
+                { key: 'account', label: 'Card' },
+                { key: 'due', label: 'Due date' },
+                { key: 'remaining', label: 'Remaining', align: 'right' as const },
+                { key: 'minimum', label: 'Minimum', align: 'right' as const },
+                { key: 'state', label: 'Status' },
+              ],
+              rows: statementRows,
+            },
+          ]
+        : []),
+      ...(fundingRows.length
+        ? [
+            {
+              ariaLabel: 'Funding accounts',
+              columns: [
+                { key: 'account', label: 'Funding account' },
+                { key: 'balance', label: 'Available balance', align: 'right' as const },
+              ],
+              rows: fundingRows,
+            },
+          ]
+        : []),
+    ]
+  }
+
+  if (name === 'ledger_upcoming_payments_read') {
+    const obligations = toRecordArray(metadata.obligations)
+    if (obligations.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Upcoming payments',
+        columns: [
+          { key: 'due', label: 'Due date' },
+          { key: 'name', label: 'Payment' },
+          { key: 'type', label: 'Type' },
+          { key: 'account', label: 'Account' },
+          { key: 'amount', label: 'Amount', align: 'right' },
+        ],
+        rows: obligations.map((obligation, index) => ({
+          key: toStringValue(obligation.occurrence_key) ?? `payment-${index}`,
+          cells: {
+            due: textCell(obligation.due_date),
+            name: textCell(obligation.name),
+            type: textCell(obligation.source_type, 'state'),
+            account: textCell(obligation.account_name),
+            amount: money(obligation.amount, obligation.currency),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'budget_get_plan' || name === 'budget_analyze_execution') {
+    const categories = toRecordArray(metadata.categories)
+    const currency = metadata.currency
+    if (categories.length === 0) return []
+    const isExecution = name === 'budget_analyze_execution'
+    return [
+      {
+        ariaLabel: isExecution ? 'Budget execution' : 'Budget plan',
+        columns: [
+          { key: 'category', label: 'Category' },
+          { key: 'allocated', label: 'Allocated', align: 'right' },
+          ...(isExecution
+            ? [
+                { key: 'spent', label: 'Spent', align: 'right' as const },
+                { key: 'remaining', label: 'Remaining', align: 'right' as const },
+                { key: 'utilization', label: 'Utilization', align: 'right' as const },
+              ]
+            : []),
+        ],
+        rows: categories.map((category, index) => ({
+          key: toStringValue(category.category_id) ?? `budget-category-${index}`,
+          cells: {
+            category: textCell(category.category_name ?? category.name),
+            allocated: money(category.allocated_amount, currency),
+            ...(isExecution
+              ? {
+                  spent: money(category.spent, currency),
+                  remaining: money(category.remaining, currency),
+                  utilization: {
+                    value: toNumberValue(category.utilization_pct),
+                    format: 'percent' as const,
+                  },
+                }
+              : {}),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'market_quote_history') {
+    const summaries = asRecord(metadata.history_summary)
+    if (!summaries) return []
+    const rows = Object.entries(summaries).flatMap(([ticker, value]) => {
+      const summary = asRecord(value)
+      if (!summary) return []
+      return [
+        {
+          key: ticker,
+          cells: {
+            ticker: textCell(ticker),
+            period: textCell(summary.period),
+            range: textCell(
+              toStringValue(summary.start_date) && toStringValue(summary.as_of)
+                ? `${summary.start_date} to ${summary.as_of}`
+                : summary.as_of
+            ),
+            return: {
+              value: toNumberValue(summary.period_return_percent),
+              format: 'percent' as const,
+            },
+            high: money(summary.period_high, summary.currency),
+            low: money(summary.period_low, summary.currency),
+            drawdown: {
+              value: toNumberValue(summary.max_drawdown_percent),
+              format: 'percent' as const,
+            },
+          },
+        },
+      ]
+    })
+    if (rows.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Market history',
+        columns: [
+          { key: 'ticker', label: 'Ticker' },
+          { key: 'period', label: 'Period' },
+          { key: 'range', label: 'Date range' },
+          { key: 'return', label: 'Return', align: 'right' },
+          { key: 'high', label: 'High', align: 'right' },
+          { key: 'low', label: 'Low', align: 'right' },
+          { key: 'drawdown', label: 'Max drawdown', align: 'right' },
+        ],
+        rows,
+      },
+    ]
+  }
+
+  if (name === 'scoring_anomaly_detection') {
+    const anomalies = toRecordArray(metadata.anomalies)
+    if (anomalies.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Spending anomalies',
+        columns: [
+          { key: 'period', label: 'Period' },
+          { key: 'value', label: 'Value', align: 'right' },
+          { key: 'score', label: 'Z-score', align: 'right' },
+        ],
+        rows: anomalies.map((anomaly, index) => ({
+          key: toStringValue(anomaly.label) ?? `anomaly-${index}`,
+          cells: {
+            period: textCell(anomaly.label),
+            value: money(anomaly.value, metadata.reporting_currency),
+            score: textCell(anomaly.zscore),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'travel_budget_builder') {
+    const scenarios = toRecordArray(metadata.scenarios)
+    if (scenarios.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Travel budgets',
+        columns: [
+          { key: 'scenario', label: 'Scenario' },
+          { key: 'subtotal', label: 'Subtotal', align: 'right' },
+          { key: 'contingency', label: 'Contingency', align: 'right' },
+          { key: 'total', label: 'Trip total', align: 'right' },
+          { key: 'remaining', label: 'Remaining', align: 'right' },
+        ],
+        rows: scenarios.map((scenario, index) => ({
+          key: toStringValue(scenario.scenario_name) ?? `travel-budget-${index}`,
+          cells: {
+            scenario: textCell(scenario.scenario_name),
+            subtotal: money(scenario.subtotal_before_contingency, scenario.currency),
+            contingency: money(scenario.contingency, scenario.currency),
+            total: money(scenario.trip_total, scenario.currency),
+            remaining: money(scenario.remaining_to_pay, scenario.currency),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'travel_scenario_compare') {
+    const scenarios = toRecordArray(metadata.scenarios)
+    if (scenarios.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Travel scenarios',
+        columns: [
+          { key: 'scenario', label: 'Scenario' },
+          { key: 'total', label: 'Trip total', align: 'right' },
+          { key: 'recovery', label: 'Recovery' },
+          { key: 'assetShare', label: 'Liquid asset share', align: 'right' },
+          { key: 'threshold', label: 'Within threshold' },
+        ],
+        rows: scenarios.map((scenario, index) => ({
+          key: toStringValue(scenario.name) ?? `travel-scenario-${index}`,
+          cells: {
+            scenario: textCell(scenario.name),
+            total: money(scenario.trip_total, metadata.currency),
+            recovery: textCell(
+              toNumberValue(scenario.recovery_months) != null
+                ? `${scenario.recovery_months} months`
+                : null
+            ),
+            assetShare: {
+              value:
+                toNumberValue(scenario.spend_to_liquid_assets_ratio) != null
+                  ? (toNumberValue(scenario.spend_to_liquid_assets_ratio) ?? 0) * 100
+                  : null,
+              format: 'percent',
+            },
+            threshold: textCell(scenario.is_within_threshold === true ? 'Yes' : 'No'),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'goal_factor_catalog_read') {
+    const factors = toRecordArray(metadata.factors)
+    if (factors.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Goal factor catalog',
+        columns: [
+          { key: 'factor', label: 'Factor' },
+          { key: 'measure', label: 'Measure' },
+          { key: 'unit', label: 'Unit' },
+          { key: 'direction', label: 'Direction' },
+        ],
+        rows: factors.map((factor, index) => ({
+          key: toStringValue(factor.key) ?? `factor-${index}`,
+          cells: {
+            factor: textCell(factor.label ?? factor.key),
+            measure: textCell(factor.measure, 'state'),
+            unit: textCell(factor.unit_kind, 'state'),
+            direction: textCell(factor.direction, 'state'),
+          },
+        })),
+      },
+    ]
+  }
+
+  if (name === 'goal_definition_read') {
+    const goal = asRecord(metadata.goal)
+    if (!goal) return []
+    const definition = asRecord(goal.definition)
+    const assessment = asRecord(goal.assessment)
+    const funding = asRecord(goal.funding)
+    const fundingAccount = asRecord(funding?.funding_account)
+    return [
+      {
+        ariaLabel: 'Goal definition',
+        columns: [
+          { key: 'goal', label: 'Goal' },
+          { key: 'status', label: 'Status' },
+          { key: 'priority', label: 'Priority' },
+          { key: 'effective', label: 'Effective from' },
+          { key: 'health', label: 'Health' },
+          { key: 'funding', label: 'Funding', align: 'right' },
+        ],
+        rows: [
+          {
+            key: toStringValue(goal.id) ?? 'goal',
+            cells: {
+              goal: textCell(definition?.title ?? goal.id),
+              status: textCell(goal.lifecycle_state, 'state'),
+              priority: textCell(definition?.priority, 'state'),
+              effective: textCell(definition?.effective_from),
+              health: textCell(assessment?.health, 'state'),
+              funding: money(funding?.current_amount, fundingAccount?.currency_code),
+            },
+          },
+        ],
+      },
+    ]
+  }
+
+  if (name === 'goal_health_series_read') {
+    const series = toRecordArray(metadata.series)
+    if (series.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Goal health history',
+        columns: [
+          { key: 'goal', label: 'Goal' },
+          { key: 'status', label: 'Status' },
+          { key: 'health', label: 'Current health' },
+          { key: 'points', label: 'Periods', align: 'right' },
+          { key: 'weakest', label: 'Weakest factor' },
+        ],
+        rows: series.map((item, index) => ({
+          key: toStringValue(item.goal_id) ?? `goal-series-${index}`,
+          cells: {
+            goal: textCell(item.title),
+            status: textCell(item.lifecycle_state, 'state'),
+            health: textCell(item.current_or_last_health, 'state'),
+            points: textCell(item.point_count),
+            weakest: textCell(item.weakest_factor_rule_id),
+          },
+        })),
+      },
+    ]
+  }
+
+  return []
+}
+
+const toolSearchRowsFromMetadata = (
+  toolName: string | null,
+  metadata: MetadataValue
+): ToolSearchDisplayRow[] => {
+  if (toolName?.split('.').pop() !== 'tool_search' || !Array.isArray(metadata.results)) return []
+  return metadata.results.flatMap((value) => {
+    const result = asRecord(value)
+    const toolRef = toStringValue(result?.tool_ref)
+    const name = toStringValue(result?.name)
+    if (!result || !toolRef || !name) return []
+    return [
+      {
+        toolRef,
+        name,
+        namespace: toStringValue(result.namespace),
+        permission: toStringValue(result.permission_class),
+        readiness: toStringValue(result.readiness),
+      },
+    ]
+  })
+}
+
+const renderToolSearchTable = (rows: ToolSearchDisplayRow[]): ReactNode => (
+  <VestryDataTable aria-label="Callable capabilities">
+    <colgroup>
+      <col className="w-[42%]" />
+      <col className="w-[22%]" />
+      <col className="w-[20%]" />
+      <col className="w-[16%]" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col">Capability</th>
+        <th scope="col">Namespace</th>
+        <th scope="col">Permission</th>
+        <th scope="col">Status</th>
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => (
+        <tr key={row.toolRef}>
+          <th scope="row">{formatIndicatorLabel(row.name)}</th>
+          <td className="text-zinc-500">{formatResultState(row.namespace)}</td>
+          <td className="text-zinc-500">{formatResultState(row.permission)}</td>
+          <td className="text-zinc-500">{formatResultState(row.readiness)}</td>
+        </tr>
+      ))}
+    </tbody>
+  </VestryDataTable>
+)
+
+const goalPortfolioRowsFromMetadata = (
+  toolName: string | null,
+  metadata: MetadataValue
+): GoalPortfolioDisplayRow[] => {
+  const effectiveToolName = toStringValue(metadata.tool_name) ?? toolName
+  if (effectiveToolName?.split('.').pop() !== 'goal_portfolio_read') return []
+  if (!Array.isArray(metadata.goals)) return []
+
+  return metadata.goals.flatMap((value, index) => {
+    const goal = asRecord(value)
+    if (!goal) return []
+    const definition = asRecord(goal.definition)
+    const assessment = asRecord(goal.assessment)
+    const funding = asRecord(goal.funding)
+    const fundingAccount = asRecord(funding?.funding_account)
+    const id = toStringValue(goal.id) ?? `goal-${index}`
+    return [
+      {
+        id,
+        title: toStringValue(definition?.title) ?? id,
+        lifecycle: toStringValue(goal.lifecycle_state),
+        health: toStringValue(assessment?.health),
+        priority: toStringValue(definition?.priority),
+        fundingAmount:
+          typeof funding?.current_amount === 'number' || typeof funding?.current_amount === 'string'
+            ? funding.current_amount
+            : null,
+        fundingCurrency:
+          toStringValue(fundingAccount?.currency_code) ??
+          toStringValue(metadata.reporting_currency),
+      },
+    ]
+  })
+}
+
+const renderGoalPortfolioTable = (rows: GoalPortfolioDisplayRow[]): ReactNode => (
+  <VestryDataTable aria-label="Goal portfolio">
+    <colgroup>
+      <col className="w-[34%]" />
+      <col className="w-[16%]" />
+      <col className="w-[16%]" />
+      <col className="w-[14%]" />
+      <col className="w-[20%]" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col">Goal</th>
+        <th scope="col">Status</th>
+        <th scope="col">Health</th>
+        <th scope="col">Priority</th>
+        <th scope="col" className="text-right">
+          Funding
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => (
+        <tr key={row.id}>
+          <th scope="row">{row.title}</th>
+          <td className="text-zinc-500">{formatResultState(row.lifecycle)}</td>
+          <td className="text-zinc-500">{formatResultState(row.health)}</td>
+          <td className="text-zinc-500">{formatResultState(row.priority)}</td>
+          <td className="text-right tabular-nums">
+            {renderExpenseAmount(row.fundingAmount, row.fundingCurrency)}
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </VestryDataTable>
+)
+
 const groupIndicatorsByKey = (
   items: IndicatorValueItem[]
 ): Array<{ key: string | null; rows: IndicatorValueItem[] }> => {
-  const map = new Map<string | null, IndicatorValueItem[]>()
+  const groups = new Map<string | null, IndicatorValueItem[]>()
   for (const item of items) {
-    const k = item.group?.trim() ? item.group : null
-    const arr = map.get(k)
-    if (arr) {
-      arr.push(item)
-    } else {
-      map.set(k, [item])
-    }
+    const key = item.group?.trim() || null
+    const rows = groups.get(key)
+    if (rows) rows.push(item)
+    else groups.set(key, [item])
   }
-  return Array.from(map.entries(), ([key, rows]) => ({ key, rows }))
+  return Array.from(groups, ([key, rows]) => ({ key, rows }))
 }
 
 const renderIndicatorValuesContent = (items: IndicatorValueItem[]): ReactNode => {
   const hasAnyGroup = items.some((x) => x.group != null && String(x.group).trim() !== '')
-  if (!hasAnyGroup) {
-    return (
-      <div className="flex flex-wrap gap-x-5 gap-y-1">
-        {items.map((item, i) => (
-          <span key={`${i}-${item.indicator}`}>
-            <span className="text-zinc-500">{formatIndicatorLabel(item.indicator)}</span>
-            <span className="ml-2 text-zinc-700 tabular-nums">{indicatorValueToText(item)}</span>
-          </span>
-        ))}
-      </div>
-    )
-  }
-  const sections = groupIndicatorsByKey(items)
+  const groups = groupIndicatorsByKey(items)
   return (
-    <div className="space-y-4">
-      {sections.map((sec, si) => (
-        <div key={`${String(sec.key)}-${si}`}>
-          {sec.key ? (
-            <div className="text-[11px] font-medium text-zinc-500 select-none mb-1.5">
-              {indicatorGroupHeading(sec.key).replace(/^./, (c) => c.toUpperCase())}
-            </div>
-          ) : null}
-          <div className="flex flex-wrap gap-x-5 gap-y-1 text-[13px] leading-relaxed">
-            {sec.rows.map((item, ri) => (
-              <span key={`${si}-${ri}-${item.indicator}`}>
-                <span className="text-zinc-500">{formatIndicatorLabel(item.indicator)}</span>
-                <span className="ml-2 text-zinc-700 tabular-nums">
-                  {indicatorValueToText(item)}
-                </span>
-              </span>
-            ))}
-          </div>
-        </div>
-      ))}
-    </div>
+    <VestryDataTable aria-label="Financial metrics">
+      <colgroup>
+        {hasAnyGroup ? <col className="w-[22%]" /> : null}
+        <col className={hasAnyGroup ? 'w-[42%]' : 'w-[58%]'} />
+        <col className={hasAnyGroup ? 'w-[36%]' : 'w-[42%]'} />
+      </colgroup>
+      <thead>
+        <tr>
+          {hasAnyGroup ? <th scope="col">Group</th> : null}
+          <th scope="col">Metric</th>
+          <th scope="col" className="text-right">
+            Value
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {groups.flatMap((group, groupIndex) =>
+          group.rows.map((item, rowIndex) => (
+            <tr key={`${groupIndex}-${rowIndex}-${item.indicator}`}>
+              {hasAnyGroup && rowIndex === 0 ? (
+                <td className="align-top text-zinc-400" rowSpan={group.rows.length}>
+                  {group.key
+                    ? indicatorGroupHeading(group.key).replace(/^./, (c) => c.toUpperCase())
+                    : '—'}
+                </td>
+              ) : null}
+              <th scope="row">{formatIndicatorLabel(item.indicator)}</th>
+              <td className="text-right tabular-nums text-zinc-700">
+                {item.currency
+                  ? renderExpenseAmount(item.value ?? null, item.currency)
+                  : indicatorValueToText(item)}
+              </td>
+            </tr>
+          ))
+        )}
+      </tbody>
+    </VestryDataTable>
   )
 }
+
+const renderTickerValuesTable = (items: TickerValueItem[]): ReactNode => (
+  <VestryDataTable aria-label="Market quotes">
+    <colgroup>
+      <col className="w-[24%]" />
+      <col className="w-[28%]" />
+      <col className="w-[20%]" />
+      <col className="w-[28%]" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col">Ticker</th>
+        <th scope="col" className="text-right">
+          Price
+        </th>
+        <th scope="col" className="text-right">
+          Change
+        </th>
+        <th scope="col">Source</th>
+      </tr>
+    </thead>
+    <tbody>
+      {items.map((item) => (
+        <tr key={item.ticker}>
+          <th scope="row">{item.ticker}</th>
+          <td className="text-right tabular-nums">
+            {renderExpenseAmount(item.price ?? null, item.currency)}
+          </td>
+          <td
+            className={`text-right tabular-nums ${
+              item.change_percent == null
+                ? 'text-zinc-400'
+                : item.change_percent >= 0
+                  ? 'text-emerald-600'
+                  : 'text-rose-600'
+            }`}
+          >
+            {item.change_percent == null ? '—' : formatPercentValue(item.change_percent)}
+          </td>
+          <td className="truncate text-zinc-500" title={item.source ?? undefined}>
+            {item.source ? toSourceLabel(item.source) : '—'}
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </VestryDataTable>
+)
 
 const toSourceLabel = (value: string): string => {
   if (!value) {
@@ -669,6 +1509,63 @@ const toBookkeepingMatchItems = (value: unknown): BookkeepingMatchItem[] => {
     .filter((item): item is BookkeepingMatchItem => item !== null)
 }
 
+const renderBookkeepingMatchesTable = (items: BookkeepingMatchItem[]): ReactNode => (
+  <VestryDataTable aria-label="Recent transaction matches" className="min-w-[680px]">
+    <colgroup>
+      <col className="w-[16%]" />
+      <col className="w-[27%]" />
+      <col className="w-[21%]" />
+      <col className="w-[20%]" />
+      <col className="w-[16%]" />
+    </colgroup>
+    <thead>
+      <tr>
+        <th scope="col">Date</th>
+        <th scope="col">Description</th>
+        <th scope="col">Account</th>
+        <th scope="col">Category</th>
+        <th scope="col" className="text-right">
+          Amount
+        </th>
+      </tr>
+    </thead>
+    <tbody>
+      {items.map((item, index) => (
+        <tr key={`${item.date}-${item.description}-${index}`}>
+          <td className="whitespace-nowrap text-zinc-400">{item.date || '—'}</td>
+          <th scope="row">{item.description || 'Recent transaction'}</th>
+          <td className="text-zinc-500">{item.sourceAccount || '—'}</td>
+          <td className="text-zinc-500">{item.categoryPath || '—'}</td>
+          <td className="whitespace-nowrap text-right tabular-nums">
+            {renderExpenseAmount(item.amount || null, item.currency || null)}
+          </td>
+        </tr>
+      ))}
+    </tbody>
+  </VestryDataTable>
+)
+
+const formatFormulaResultValue = (
+  computed: string,
+  unit: string | null,
+  currency: string | null,
+  perUnit: string | null
+): string => {
+  const numericValue = Number(computed)
+  const formattedValue = Number.isFinite(numericValue)
+    ? formatNumber(numericValue, { maximumFractionDigits: Math.abs(numericValue) < 1 ? 4 : 2 })
+    : computed
+
+  if (unit === 'currency') {
+    const amount = currency ? `${currency} ${formattedValue}` : formattedValue
+    return perUnit ? `${amount} / ${perUnit}` : amount
+  }
+  if (unit === 'percentage') return `${formattedValue}%`
+  if (unit === 'month') return `${formattedValue} ${numericValue === 1 ? 'month' : 'months'}`
+  if (unit === 'day') return `${formattedValue} ${numericValue === 1 ? 'day' : 'days'}`
+  return formattedValue
+}
+
 const extractToolDisplayData = (
   toolName: string | null,
   meta: MetadataValue,
@@ -684,14 +1581,24 @@ const extractToolDisplayData = (
     label: string,
     fmt: (v: number) => string
   ) => {
-    const v = obj[key]
-    if (typeof v === 'number' && Number.isFinite(v)) {
+    const v = toNumberValue(obj[key])
+    if (v != null) {
       out.indicatorValues.push({ indicator: label, value: fmt(v) })
     }
   }
 
-  const fmtCur = (currency: string) => (v: number) =>
-    `${currency} ${formatNumber(v, { maximumFractionDigits: 0 })}`
+  const pushMoney = (
+    obj: Record<string, unknown>,
+    key: string,
+    label: string,
+    currency: string
+  ) => {
+    const value = toNumberValue(obj[key])
+    if (value != null) {
+      out.indicatorValues.push({ indicator: label, value, currency })
+    }
+  }
+
   const fmtRunwayMo = (v: number) => `${formatNumber(v, { maximumFractionDigits: 1 })} months`
 
   const pushRunway = (
@@ -723,11 +1630,10 @@ const extractToolDisplayData = (
     const b = asRecord(meta.balance)
     if (b) {
       const cur = typeof b.currency === 'string' ? b.currency : reportingCurrency
-      const f = fmtCur(cur)
-      pushNum(b, 'net_worth', 'Net Worth', f)
-      pushNum(b, 'liquid_assets', 'Liquid Assets', f)
-      pushNum(b, 'total_assets', 'Total Assets', f)
-      pushNum(b, 'total_liabilities', 'Liabilities', f)
+      pushMoney(b, 'net_worth', 'Net Worth', cur)
+      pushMoney(b, 'liquid_assets', 'Liquid Assets', cur)
+      pushMoney(b, 'total_assets', 'Total Assets', cur)
+      pushMoney(b, 'total_liabilities', 'Liabilities', cur)
     }
   }
 
@@ -737,13 +1643,13 @@ const extractToolDisplayData = (
     if (b) {
       const cur = typeof b.currency === 'string' ? b.currency : reportingCurrency
       const period = typeof b.period === 'string' ? b.period : ''
-      const f = fmtCur(cur)
-      pushNum(b, 'total_income', `Total Income${period ? ` (${period})` : ''}`, f)
+      pushMoney(b, 'total_income', `Total Income${period ? ` (${period})` : ''}`, cur)
       const sources = Array.isArray(b.sources) ? b.sources : []
       for (const src of sources.slice(0, 5)) {
         const s = asRecord(src)
-        if (s && typeof s.name === 'string' && typeof s.amount === 'number') {
-          out.indicatorValues.push({ indicator: s.name, value: f(s.amount) })
+        const amount = toNumberValue(s?.amount)
+        if (s && typeof s.name === 'string' && amount != null) {
+          out.indicatorValues.push({ indicator: s.name, value: amount, currency: cur })
         }
       }
     }
@@ -760,8 +1666,8 @@ const extractToolDisplayData = (
         ...(typeof b.start_date === 'string' ? { period_start_date: b.start_date } : {}),
         ...(typeof b.end_date === 'string' ? { period_end_date: b.end_date } : {}),
       }
-      const totalValue = b.total_expense
-      if (typeof totalValue === 'number' && Number.isFinite(totalValue)) {
+      const totalValue = toNumberValue(b.total_expense)
+      if (totalValue != null) {
         out.indicatorValues.push({
           indicator: `Total Expense${period ? ` (${period})` : ''}`,
           value: totalValue,
@@ -773,18 +1679,20 @@ const extractToolDisplayData = (
       const cats = Array.isArray(b.categories) ? b.categories : []
       for (const cat of cats.slice(0, 5)) {
         const c = asRecord(cat)
-        if (c && typeof c.name === 'string' && typeof c.amount === 'number') {
+        const amount = toNumberValue(c?.amount)
+        if (c && typeof c.name === 'string' && amount != null) {
           out.indicatorValues.push({
             indicator: c.name,
-            value: c.amount,
+            value: amount,
             currency: cur,
             group: 'expense_category',
             metadata: expenseMetadata,
           })
-          if (typeof c.percentage === 'number' && Number.isFinite(c.percentage)) {
+          const percentage = toNumberValue(c.percentage)
+          if (percentage != null) {
             out.indicatorValues.push({
               indicator: `Expense Share: ${c.name}`,
-              value: c.percentage,
+              value: percentage,
               group: 'expense_share',
               metadata: expenseMetadata,
             })
@@ -797,17 +1705,243 @@ const extractToolDisplayData = (
   // ── quant_get_cashflow ──
   if (prefix === 'quant_get_cashflow') {
     const cf = Array.isArray(meta.cash_flow) ? meta.cash_flow : []
-    for (const item of (cf as unknown[]).slice(-3)) {
+    for (const item of (cf as unknown[]).slice(-6)) {
       const e = asRecord(item)
       if (e) {
         const p = typeof e.period === 'string' ? e.period.slice(0, 7) : ''
-        const net = e.net
-        if (p && typeof net === 'number' && Number.isFinite(net)) {
+        if (!p) continue
+        for (const [key, label] of [
+          ['income', 'Income'],
+          ['expense', 'Expense'],
+          ['net', 'Net'],
+        ] as const) {
+          const value = toNumberValue(e[key])
+          if (value != null) {
+            out.indicatorValues.push({
+              indicator: label,
+              value,
+              currency: reportingCurrency,
+              group: p,
+            })
+          }
+        }
+      }
+    }
+  }
+
+  // ── quant_get_budget_diagnostics ──
+  if (prefix === 'quant_get_budget_diagnostics') {
+    const diagnostics = asRecord(meta.budget_diagnostics)
+    const currency = toStringValue(diagnostics?.currency) ?? reportingCurrency
+    for (const category of toRecordArray(diagnostics?.categories)) {
+      const label = toStringValue(category.category)
+      if (!label) continue
+      const group = toStringValue(category.category_type) ?? 'category'
+      const average = toNumberValue(category.average)
+      if (average != null) {
+        out.indicatorValues.push({ indicator: `${label} average`, value: average, currency, group })
+      }
+      const reserve = toNumberValue(category.reserve_hint)
+      if (reserve != null) {
+        out.indicatorValues.push({
+          indicator: `${label} reserve`,
+          value: reserve,
+          currency,
+          group,
+        })
+      }
+    }
+  }
+
+  // ── quant_account_snapshot ──
+  if (prefix === 'quant_account_snapshot') {
+    const account = asRecord(meta.account)
+    if (account) {
+      const currency = toStringValue(account.currency_code) ?? reportingCurrency
+      pushMoney(
+        account,
+        'current_balance',
+        toStringValue(account.name) ?? 'Current Balance',
+        currency
+      )
+      const type = toStringValue(account.type)
+      if (type)
+        out.indicatorValues.push({ indicator: 'Account Type', value: formatResultState(type) })
+      const activity = toStringValue(account.last_activity_date)
+      if (activity) out.indicatorValues.push({ indicator: 'Last Activity', value: activity })
+    }
+  }
+
+  // ── normalized drawdown tools ──
+  if (prefix === 'quant_analyze_drawdown' || prefix === 'risk_analyze_drawdown') {
+    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
+    pushMoney(meta, 'current_net_worth', 'Current Net Worth', currency)
+    pushMoney(meta, 'peak_to_trough_loss_amount', 'Peak-To-Trough Loss', currency)
+    pushMoney(meta, 'worst_month_loss_amount', 'Worst Month Loss', currency)
+    pushMoney(meta, 'liquid_assets_at_trough', 'Liquid Assets At Trough', currency)
+    const formatRatio = (value: number) => formatPercentValue(value * 100)
+    pushNum(meta, 'peak_to_trough_loss_pct', 'Peak-To-Trough Loss', formatRatio)
+    pushNum(meta, 'worst_month_return_pct', 'Worst Month Return', formatRatio)
+    pushNum(meta, 'months_to_recover', 'Recovery', fmtRunwayMo)
+  }
+
+  if (prefix === 'cashflow_simulate_life_event') {
+    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
+    const eventType = toStringValue(meta.event_type)
+    if (eventType)
+      out.indicatorValues.push({ indicator: 'Event', value: formatResultState(eventType) })
+    pushRunway(meta, 'runway_before', 'runway_before_state', 'Runway Before')
+    pushRunway(meta, 'runway_after', 'runway_after_state', 'Runway After')
+    pushMoney(meta, 'monthly_impact', 'Monthly Impact', currency)
+    pushNum(meta, 'recovery_months', 'Recovery', fmtRunwayMo)
+    const statusChange = toStringValue(meta.status_change)
+    if (statusChange) out.indicatorValues.push({ indicator: 'Status Change', value: statusChange })
+  }
+
+  if (prefix === 'cashflow_bankruptcy_prob') {
+    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
+    pushNum(meta, 'bankruptcy_probability', 'Bankruptcy Probability', (value) =>
+      formatPercentValue(value * 100)
+    )
+    pushMoney(meta, 'median_final_assets', 'Median Final Assets', currency)
+    pushMoney(meta, 'percentile_5', '5th Percentile', currency)
+    pushMoney(meta, 'percentile_95', '95th Percentile', currency)
+    pushNum(meta, 'num_simulations', 'Simulations', (value) => formatNumber(value))
+  }
+
+  if (prefix === 'risk_portfolio_analysis') {
+    const formatRatio = (value: number) => formatPercentValue(value * 100)
+    pushNum(meta, 'cvar_95', 'CVaR 95', formatRatio)
+    pushNum(meta, 'var_95', 'VaR 95', formatRatio)
+    pushNum(meta, 'max_drawdown', 'Maximum Drawdown', formatRatio)
+    pushNum(meta, 'volatility', 'Annualized Volatility', formatRatio)
+    pushNum(meta, 'sharpe_ratio', 'Sharpe Ratio', (value) =>
+      formatNumber(value, { maximumFractionDigits: 2 })
+    )
+  }
+
+  if (prefix === 'risk_optimize_allocation') {
+    for (const [group, values] of [
+      ['current_allocation', asRecord(meta.current_allocation)],
+      ['recommended_allocation', asRecord(meta.recommended_allocation)],
+    ] as const) {
+      if (!values) continue
+      for (const [ticker, rawValue] of Object.entries(values)) {
+        const value = toNumberValue(rawValue)
+        if (value != null) {
           out.indicatorValues.push({
-            indicator: p,
-            value: `Net ${formatNumber(net, { maximumFractionDigits: 0 })}`,
+            indicator: ticker,
+            value: formatPercentValue(value * 100),
+            group,
           })
         }
+      }
+    }
+  }
+
+  if (prefix === 'risk_stress_test') {
+    const formatRatio = (value: number) => formatPercentValue(value * 100)
+    const scenario = toStringValue(meta.scenario)
+    if (scenario)
+      out.indicatorValues.push({ indicator: 'Scenario', value: formatResultState(scenario) })
+    pushNum(meta, 'portfolio_return', 'Portfolio Return', formatRatio)
+    pushNum(meta, 'max_drawdown', 'Maximum Drawdown', formatRatio)
+    pushNum(meta, 'worst_month_return', 'Worst Month Return', formatRatio)
+    pushNum(meta, 'recovery_months', 'Recovery', fmtRunwayMo)
+  }
+
+  if (prefix === 'valuation_debt_score') {
+    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
+    pushMoney(meta, 'monthly_mortgage_payment', 'Monthly Mortgage Payment', currency)
+    pushMoney(meta, 'total_debt_service', 'Total Debt Service', currency)
+    pushNum(meta, 'dscr', 'Debt Service Coverage Ratio', (value) =>
+      formatNumber(value, { maximumFractionDigits: 2 })
+    )
+    pushNum(meta, 'quality_score', 'Debt Quality Score', (value) =>
+      formatNumber(value, { maximumFractionDigits: 1 })
+    )
+  }
+
+  if (prefix === 'travel_recovery_plan') {
+    const recovery = asRecord(meta.recovery)
+    const currency = toStringValue(meta.currency) ?? reportingCurrency
+    if (recovery) {
+      pushMoney(recovery, 'cash_recovery_gap', 'Cash Recovery Gap', currency)
+      pushMoney(recovery, 'monthly_recovery_capacity', 'Monthly Recovery Capacity', currency)
+      pushMoney(
+        recovery,
+        'recommended_monthly_recovery_amount',
+        'Recommended Monthly Recovery',
+        currency
+      )
+      pushNum(recovery, 'cash_recovery_months', 'Cash Recovery', fmtRunwayMo)
+      pushNum(recovery, 'debt_payoff_months', 'Debt Payoff', fmtRunwayMo)
+      pushNum(recovery, 'overall_recovery_months', 'Overall Recovery', fmtRunwayMo)
+    }
+  }
+
+  // ── valuation_prepay_vs_invest ──
+  if (prefix === 'valuation_prepay_vs_invest') {
+    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
+    pushMoney(meta, 'prepay_npv', 'Prepay NPV', currency)
+    pushMoney(meta, 'invest_npv', 'Invest NPV', currency)
+    pushMoney(meta, 'net_benefit_invest_over_prepay', 'Net Benefit', currency)
+    pushMoney(meta, 'investment_final_value', 'Investment Final Value', currency)
+    pushNum(meta, 'prepay_irr_percent', 'Prepay IRR', formatPercentValue)
+    pushNum(meta, 'invest_irr_percent', 'Invest IRR', formatPercentValue)
+    const recommendation = toStringValue(meta.recommendation)
+    if (recommendation) {
+      out.indicatorValues.push({
+        indicator: 'Recommendation',
+        value: formatResultState(recommendation),
+      })
+    }
+  }
+
+  // ── scoring_burn_stats ──
+  if (prefix === 'scoring_burn_stats') {
+    const currency = toStringValue(meta.reporting_currency) ?? reportingCurrency
+    pushMoney(meta, 'mean', 'Mean Burn', currency)
+    pushMoney(meta, 'median', 'Median Burn', currency)
+    pushMoney(meta, 'std', 'Standard Deviation', currency)
+    pushMoney(meta, 'mad', 'Median Absolute Deviation', currency)
+    const volatility = toStringValue(meta.volatility)
+    if (volatility) out.indicatorValues.push({ indicator: 'Volatility', value: volatility })
+    for (const observation of toRecordArray(meta.observations)) {
+      const period = toStringValue(observation.period)
+      const burn = toNumberValue(observation.burn)
+      if (period && burn != null) {
+        out.indicatorValues.push({
+          indicator: period,
+          value: burn,
+          currency,
+          group: 'monthly_burn',
+        })
+      }
+    }
+  }
+
+  // ── quant_eval_formula — publish only named, user-facing results ──
+  if (prefix === 'quant_eval_formula') {
+    const results = Array.isArray(meta.results) ? meta.results : []
+    for (const [index, value] of results.entries()) {
+      const result = asRecord(value)
+      if (!result) continue
+      const label = toStringValue(result.label) ?? `Calculation ${index + 1}`
+      if (result.ok === true) {
+        const computed = toStringValue(result.computed)
+        if (!computed) continue
+        out.indicatorValues.push({
+          indicator: label,
+          value: formatFormulaResultValue(
+            computed,
+            toStringValue(result.unit),
+            toStringValue(result.currency),
+            toStringValue(result.per_unit)
+          ),
+        })
+      } else if (result.ok === false) {
+        out.indicatorValues.push({ indicator: label, value: 'Could not calculate' })
       }
     }
   }
@@ -817,11 +1951,14 @@ const extractToolDisplayData = (
     // `summary` is a lightweight extract that survives _HEAVY_KEYS stripping
     const s = asRecord(meta.summary)
     if (s) {
-      const f = fmtCur(reportingCurrency)
-      pushNum(s, 'net_worth', 'Net Worth', f)
-      pushNum(s, 'total_assets', 'Total Assets', f)
-      pushNum(s, 'total_liabilities', 'Liabilities', f)
-      pushNum(s, 'avg_burn', 'Avg Burn', f)
+      const currency =
+        toStringValue(s.reporting_currency) ??
+        toStringValue(meta.reporting_currency) ??
+        reportingCurrency
+      pushMoney(s, 'net_worth', 'Net Worth', currency)
+      pushMoney(s, 'total_assets', 'Total Assets', currency)
+      pushMoney(s, 'total_liabilities', 'Liabilities', currency)
+      pushMoney(s, 'avg_burn', 'Avg Burn', currency)
       if (typeof s.volatility === 'string') {
         out.indicatorValues.push({ indicator: 'Volatility', value: s.volatility })
       }
@@ -865,31 +2002,13 @@ const extractToolDisplayData = (
           value: `${formatNumber(savingsRate, { maximumFractionDigits: 1 })}%`,
         })
       }
-      pushNum(s, 'shock_net', 'Shock Net', f)
+      pushMoney(s, 'shock_net', 'Shock Net', currency)
       if (typeof s.recovery_months === 'number' && (s.recovery_months as number) > 0) {
         out.indicatorValues.push({
           indicator: 'Recovery',
           value: `${s.recovery_months} months`,
         })
       }
-    }
-    const h = asRecord(meta.health)
-    if (h && typeof h.status === 'string') {
-      out.reasoning = `Health: ${h.status}`
-    }
-  }
-
-  // ── quant_get_accounts — category list ──
-  if (prefix === 'quant_get_accounts') {
-    const categories = Array.isArray(meta.categories) ? (meta.categories as string[]) : []
-    const count = typeof meta.count === 'number' ? meta.count : categories.length
-    if (count > 0) {
-      out.indicatorValues.push({ indicator: 'Categories', value: String(count) })
-    }
-    if (categories.length > 0) {
-      out.reasoning =
-        categories.slice(0, 8).join(' · ') +
-        (categories.length > 8 ? ` +${categories.length - 8}` : '')
     }
   }
 
@@ -920,7 +2039,30 @@ const extractToolDisplayData = (
 
   // ── cashflow_project_runway ──
   if (prefix === 'cashflow_project_runway') {
+    if (typeof meta.status === 'string') {
+      out.indicatorValues.push({ indicator: 'Status', value: formatResultState(meta.status) })
+    }
     pushRunway(meta, 'base_scenario_months', 'base_scenario_state', 'Income-Stable Runway')
+    pushRunway(meta, 'optimistic_scenario_months', 'optimistic_scenario_state', 'Optimistic Runway')
+    pushRunway(
+      meta,
+      'pessimistic_scenario_months',
+      'pessimistic_scenario_state',
+      'Pessimistic Runway'
+    )
+    const inputSnapshot = asRecord(meta.input_snapshot)
+    const runwayCurrency = toStringValue(meta.reporting_currency) ?? reportingCurrency
+    const pushRunwayInput = (key: string, label: string) => {
+      const input = asRecord(inputSnapshot?.[key])
+      if (!input) return
+      const value = toNumberValue(input.value)
+      if (value == null) return
+      out.indicatorValues.push({ indicator: label, value, currency: runwayCurrency })
+    }
+    pushRunwayInput('liquid_assets', 'Liquid Assets')
+    pushRunwayInput('monthly_income', 'Monthly Income')
+    pushRunwayInput('monthly_expense', 'Monthly Expense')
+    pushRunwayInput('monthly_net_burn', 'Monthly Net Burn')
     const bp = meta.bankruptcy_probability
     if (typeof bp === 'number' && Number.isFinite(bp)) {
       out.indicatorValues.push({
@@ -948,10 +2090,16 @@ const extractToolDisplayData = (
 
   // ── market_macro_indicators ──
   if (prefix === 'market_macro_indicators') {
-    const fmtPct = (v: number) => formatPercentValue(v * 100)
-    pushNum(meta, 'gdp_growth', 'GDP Growth', fmtPct)
-    pushNum(meta, 'inflation_rate', 'Inflation', fmtPct)
-    pushNum(meta, 'risk_free_rate', 'Risk-Free Rate', fmtPct)
+    for (const observation of toRecordArray(meta.observations)) {
+      const metric = toStringValue(observation.metric_id)
+      const ratio = toNumberValue(observation.value_ratio)
+      if (metric && ratio != null) {
+        out.indicatorValues.push({
+          indicator: formatIndicatorLabel(metric),
+          value: formatPercentValue(ratio * 100),
+        })
+      }
+    }
     const fxr = asRecord(meta.fx_rates)
     if (fxr) {
       for (const pair of Object.keys(fxr).sort().slice(0, 4)) {
@@ -967,7 +2115,11 @@ const extractToolDisplayData = (
   }
 
   // ── Scout tools + market_snapshot: extracted_price + market_data → ticker_values ──
-  if (prefix === 'market_snapshot' || prefix.startsWith('scout_')) {
+  if (
+    prefix === 'market_snapshot' ||
+    prefix === 'market_quote_history' ||
+    prefix.startsWith('scout_')
+  ) {
     const scoutPriceCurrency =
       typeof meta.price_currency === 'string' ? meta.price_currency.trim().toUpperCase() : ''
     // extracted_price → single indicator
@@ -999,7 +2151,12 @@ const extractToolDisplayData = (
         const price = typeof entry.price === 'number' ? entry.price : null
         const currency = typeof entry.currency === 'string' ? entry.currency : null
         const changePercent = typeof entry.change_percent === 'number' ? entry.change_percent : null
-        const source = typeof entry.source === 'string' ? entry.source : null
+        const source =
+          typeof entry.source_url === 'string'
+            ? entry.source_url
+            : typeof entry.source === 'string'
+              ? entry.source
+              : null
         if (price != null) {
           out.tickerValues.push({ ticker, price, currency, change_percent: changePercent, source })
         }
@@ -1015,19 +2172,15 @@ const META_ROW_GAP_CLASS = 'gap-3'
 const META_LABEL_COL_CLASS = 'w-14 shrink-0'
 /** Tool headers stay inline: verb + name with CSS gap (flex collapses bare whitespace). */
 const TOOL_HEADER_VERB_CLASS = 'shrink-0 font-normal text-zinc-400'
-const TOOL_HEADER_ROW_CLASS = 'inline-flex min-w-0 max-w-full items-baseline gap-1.5'
+const TOOL_HEADER_ROW_CLASS = 'inline-flex min-w-0 max-w-full items-center gap-1.5'
 const THINKING_SUMMARY_CLASS =
   'vestry-type-normal inline-flex items-baseline text-zinc-500 transition-colors'
 
 /** Fade in/out for timeline rows — matches expand/collapse easing in this file */
-const THINKING_TIMELINE_EASE = [0.23, 1, 0.32, 1] as const
+const THINKING_TIMELINE_EASE = [0.19, 1, 0.22, 1] as const
 const THINKING_TIMELINE_FADE_SEC = 0.2
 
 /** Bounded height for motion (avoid `height: 'auto'` — repeated layout thrash when collapsing). */
-const TOOL_METADATA_PANEL_MAX_HEIGHT_PX = 560
-
-const COLLAPSE_TRANSITION_SEC = 0.18
-
 /** Keep one tool row mounted across running → completed label changes for the same invocation. */
 const toolTimelineKey = (step: LogChunk, index: number): string => {
   const meta = (step.metadata ?? {}) as Record<string, unknown>
@@ -1098,28 +2251,10 @@ const renderStatusText = (text: string, isActive: boolean, className: string) =>
   }
 
   return (
-    <Shimmer as="span" className={className} textSwapOnChange={false}>
+    <Shimmer as="span" cadenced className={className} textSwapOnChange={false}>
       {text}
     </Shimmer>
   )
-}
-
-/** Strip leading `{verb} ` from API labels so the verb column is not duplicated in the detail tail. */
-function stripStructuredVerbPrefix(label: string, verb: string): string {
-  const escaped = verb.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return label.replace(new RegExp(`^${escaped}\\s+`, 'i'), '').trim()
-}
-
-/** Backend success labels often use `Completed …` while the header verb column says Executed — strip both. */
-function stripFinishedCompletionPrefixes(label: string): string {
-  let s = label.trim()
-  let prev = ''
-  while (s !== prev) {
-    prev = s
-    s = stripStructuredVerbPrefix(s, TOOL_FINISHED_VERB)
-    s = stripStructuredVerbPrefix(s, 'Completed')
-  }
-  return s.trim()
 }
 
 /** Align `quant_deep_scan` with display name `Quant Deep Scan` for redundancy checks. */
@@ -1142,57 +2277,6 @@ function isUserHiddenRuntimeSkillStep(step: LogChunk): boolean {
   const meta = (step.metadata ?? {}) as Record<string, unknown>
   const display = toToolDisplayMetadata(meta.display)
   return display?.hidden === true
-}
-
-/**
- * Default `ToolFactConfig.summary` strings (vestry/orchestrator/tools.py) — shown as `display.label`
- * on success; hide as a third column when the middle column already names the tool.
- */
-const TOOL_DEFAULT_SUMMARY_LABELS = new Set(
-  [
-    'Analyzing financials',
-    'Checking balance',
-    'Expense breakdown',
-    'Income breakdown',
-    'Cash flow analysis',
-    'Spending simulation',
-    'Drawdown analysis',
-    'Account schema',
-    'Formula evaluation',
-    'Live market snapshot',
-    'FX rates',
-    'Macro indicators',
-    'Historical return data',
-    'Runway projection',
-    'Life event simulation',
-    'Bankruptcy Monte Carlo',
-    'Portfolio risk metrics',
-    'Allocation optimization',
-    'Stress test',
-    'Portfolio drawdown analysis',
-    'Debt quality score',
-    'Prepay vs invest comparison',
-    'Anomaly detection',
-    'Burn rate statistics',
-    'Building travel budget',
-    'Comparing travel scenarios',
-    'Calculating travel recovery plan',
-    'Fetch persisted tool result',
-    'Tool search',
-    'Ask user question',
-    'Learning skill',
-  ].map((x) => x.toLowerCase())
-)
-
-function structuredLabelRemainder(
-  label: string,
-  verb: string,
-  state: ToolDisplayMetadata['state']
-): string {
-  if (state === 'success') {
-    return stripFinishedCompletionPrefixes(stripStructuredVerbPrefix(label, verb))
-  }
-  return stripStructuredVerbPrefix(label, verb)
 }
 
 const renderStepAction = (action: string) => {
@@ -1634,7 +2718,7 @@ const renderAlignedToolHeaderAction = (
       <div className={TOOL_HEADER_ROW_CLASS}>
         <span className="shrink-0 font-normal text-zinc-700">{TOOL_FINISHED_VERB}</span>{' '}
         <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
-          <span className="font-mono text-[12px] text-zinc-500 tracking-tight">{completed[1]}</span>
+          <span className="vcw-tool-name">{completed[1]}</span>
           {chevron}
         </span>
       </div>
@@ -1646,7 +2730,7 @@ const renderAlignedToolHeaderAction = (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Calling', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
         <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{calling[1]}</span>
+          <span className="vcw-tool-name">{calling[1]}</span>
           {chevron}
         </span>
       </div>
@@ -1658,7 +2742,7 @@ const renderAlignedToolHeaderAction = (
       <div className={TOOL_HEADER_ROW_CLASS}>
         {renderStatusText('Executing', isActive, TOOL_HEADER_VERB_CLASS)}{' '}
         <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{executing[1]}</span>
+          <span className="vcw-tool-name">{executing[1]}</span>
           {chevron}
         </span>
       </div>
@@ -1715,7 +2799,7 @@ const renderAlignedToolHeaderAction = (
       <div className={TOOL_HEADER_ROW_CLASS}>
         <span className={TOOL_HEADER_VERB_CLASS}>Failed</span>{' '}
         <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
-          <span className="font-mono text-[12px] text-zinc-700 tracking-tight">{failed[1]}</span>
+          <span className="vcw-tool-name">{failed[1]}</span>
           <span className="vestry-type-small text-zinc-400 truncate max-w-[200px]">
             {failed[2]}
           </span>
@@ -1810,61 +2894,166 @@ const renderStructuredToolHeaderAction = (
 
   const verb = structuredToolVerb(display, isActive)
 
-  let detail: string | null = null
-  if (display.capability_kind === 'skill' && display.state === 'success') {
-    detail = null
-  } else if (label && verb) {
-    const remainder = structuredLabelRemainder(label, verb, display.state)
-    const sameAsName =
-      remainder === name || looseToolIdentityKey(remainder) === looseToolIdentityKey(name)
-    const genericDefaultSummary =
-      display.state === 'success' && TOOL_DEFAULT_SUMMARY_LABELS.has(remainder.toLowerCase())
-    if (remainder && !sameAsName && !genericDefaultSummary) {
-      detail = remainder
-    }
-  }
-
   return (
     <div className={TOOL_HEADER_ROW_CLASS}>
       {renderStatusText(verb, isActive, TOOL_HEADER_VERB_CLASS)}{' '}
       <span className="min-w-0 flex items-baseline gap-1.5 text-zinc-700">
-        <span className="text-zinc-400 underline decoration-1 decoration-dotted decoration-zinc-400 underline-offset-2">
-          {name}
-        </span>
-        {detail ? (
-          <span className="vestry-type-small text-zinc-400 truncate max-w-[240px]">{detail}</span>
-        ) : null}
+        <span className="vcw-tool-name">{name}</span>
         {chevron}
       </span>
     </div>
   )
 }
 
+const hasOwn = (value: Record<string, unknown>, key: string): boolean =>
+  Object.prototype.hasOwnProperty.call(value, key)
+
+const TOOL_ACTIVITY_EVENT_KEYS = [
+  'tool',
+  'display',
+  'call_id',
+  'duration_ms',
+  'arguments',
+  'execution_group',
+] as const
+
+/** Result payload owns domain fields; the event owns invocation lifecycle fields. */
+const mergeToolResultMetadata = (
+  eventMetadata: MetadataValue,
+  output: Record<string, unknown> | null
+): MetadataValue => {
+  if (!output) return eventMetadata
+  const merged: MetadataValue = { ...eventMetadata, ...output }
+  for (const key of TOOL_ACTIVITY_EVENT_KEYS) {
+    if (hasOwn(eventMetadata, key)) merged[key] = eventMetadata[key]
+  }
+  return merged
+}
+
+/** Normalize persisted pre-detail rows at the renderer boundary; new rows carry `details`. */
+const legacyToolActivityDetails = (
+  metadata: MetadataValue,
+  toolName: string | null
+): ToolActivityDetails | null => {
+  if (toolName === 'ask_user_question') return null
+  const outputKey = hasOwn(metadata, 'output')
+    ? 'output'
+    : hasOwn(metadata, 'result')
+      ? 'result'
+      : hasOwn(metadata, 'content_items')
+        ? 'content_items'
+        : hasOwn(metadata, 'changes')
+          ? 'changes'
+          : null
+  const hasInvocationDetails =
+    hasOwn(metadata, 'arguments') ||
+    outputKey !== null ||
+    hasOwn(metadata, 'error') ||
+    hasOwn(metadata, 'summary')
+  const displayState =
+    toToolDisplayMetadata(metadata.display)?.state ??
+    toStringValue(asRecord(metadata.display)?.state)
+  const hasLifecycleDetails =
+    toolName !== null && (hasOwn(metadata, 'status') || displayState !== undefined)
+  if (!hasInvocationDetails && !hasLifecycleDetails) return null
+
+  const rawStatus = (toStringValue(metadata.status) ?? displayState)?.toLowerCase()
+  const status: ToolActivityDetails['status'] =
+    rawStatus === 'success' || rawStatus === 'completed'
+      ? 'success'
+      : rawStatus === 'error' || rawStatus === 'failed' || rawStatus === 'declined'
+        ? 'error'
+        : 'inProgress'
+  return {
+    status,
+    ...(hasOwn(metadata, 'arguments') ? { arguments: metadata.arguments } : {}),
+    ...(hasOwn(metadata, 'summary') ? { summary: toStringValue(metadata.summary) } : {}),
+    ...(outputKey ? { output: metadata[outputKey] } : {}),
+    ...(hasOwn(metadata, 'error') ? { error: metadata.error } : {}),
+    ...(hasOwn(metadata, 'duration_ms') ? { durationMs: toNumberValue(metadata.duration_ms) } : {}),
+  }
+}
+
+const toolResultText = (
+  details: ToolActivityDetails | null,
+  display: ToolDisplayMetadata | null
+): string | null => {
+  if (!details || details.status === 'inProgress') return null
+  const displayLabel = toStringValue(display?.label)
+  if (displayLabel) return displayLabel
+  const summary = toStringValue(details.summary)
+  if (summary) return summary
+  if (typeof details.output === 'string') return toStringValue(details.output)
+
+  const output = asRecord(details.output)
+  const structuredSummary =
+    toStringValue(output?.summary_text) ??
+    toStringValue(output?.summary) ??
+    toStringValue(output?.message)
+  if (structuredSummary) return structuredSummary
+
+  if (Array.isArray(details.output)) {
+    for (const item of details.output) {
+      const content = asRecord(item)
+      const text = toStringValue(content?.text)
+      if (text && (content?.type === 'inputText' || content?.type === 'outputText')) return text
+    }
+  }
+  return null
+}
+
+export const webSearchActivityAction = (item: WorkActivityItem): string => {
+  const details = item.details
+  if (item.status === 'failed') {
+    return details?.error ? `Failed web search: ${details.error}` : 'Failed web search'
+  }
+
+  if (item.status === 'started') {
+    const query = details?.query ?? details?.queries[0] ?? null
+    return query ? `Searching: ${query}` : 'Searching the web'
+  }
+
+  const sourceCount = details?.sources.length ?? 0
+  return sourceCount > 0
+    ? `Searched ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}`
+    : 'Searched the web'
+}
+
 /** Shared tool row used by both the legacy Thinking block and the ordered run timeline. */
 export const ToolActivityRow = ({
   step,
   isActive = false,
-}: { step: LogChunk; isActive?: boolean }) => {
+  details: canonicalDetails,
+  webSearchDetails,
+  leadingVisual,
+}: {
+  step: LogChunk
+  isActive?: boolean
+  details?: ToolActivityDetails
+  webSearchDetails?: WorkActivityItem['details']
+  leadingVisual?: ReactNode
+}) => {
   const [isExpanded, setIsExpanded] = useState(false)
-  const prepareLayoutChange = useChatScrollLayoutChange(isExpanded)
+  const layoutChange = useChatScrollLayoutChange()
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
   const { currency: reportingCurrency } = useReportingCurrency()
 
-  const metadata = (step.metadata ?? {}) as MetadataValue
+  const eventMetadata = (step.metadata ?? {}) as MetadataValue
+  const toolName = toStringValue(eventMetadata.tool)
+  const details = canonicalDetails ?? legacyToolActivityDetails(eventMetadata, toolName)
+  const outputMetadata = asRecord(details?.output)
+  const metadata = mergeToolResultMetadata(eventMetadata, outputMetadata)
+  const effectiveToolName = toStringValue(metadata.tool_name) ?? toolName
   const metadataKeys = Object.keys(metadata).sort()
   const display = toToolDisplayMetadata(metadata.display)
+  const resultText = toolResultText(details, display)
   const shouldShimmer =
     isActive &&
     display?.state !== 'error' &&
     !/^(Failed|Question cancelled|Denied|Rejected|Expired)\b/.test(step.action)
   const displayAction = shouldShimmer ? toInProgressAction(step.action) : step.action
-  const toolDisplay = extractToolDisplayData(
-    toStringValue(metadata.tool),
-    metadata,
-    reportingCurrency ?? ''
-  )
-  const provider = toStringValue(metadata.provider)
+  const toolDisplay = extractToolDisplayData(effectiveToolName, metadata, reportingCurrency ?? '')
   const sources = uniqueStrings(toStringArray(metadata.sources))
   const sourceUris = uniqueStrings(toStringArray(metadata.source_uris))
   const sourceCount = toNumberValue(metadata.source_count) || 0
@@ -1879,8 +3068,16 @@ export const ToolActivityRow = ({
   const indicatorValues =
     directIndicators.length > 0 ? directIndicators : toolDisplay.indicatorValues
   const expenseTableData = expenseTableDataFromIndicators(indicatorValues)
+  const formulaTableData =
+    effectiveToolName?.split('.').pop() === 'quant_eval_formula' && indicatorValues.length > 0
+      ? indicatorValues
+      : null
+  const ledgerTransactionRows = ledgerTransactionRowsFromMetadata(effectiveToolName, metadata)
+  const ledgerAccountRows = ledgerAccountRowsFromMetadata(effectiveToolName, metadata)
+  const toolSearchRows = toolSearchRowsFromMetadata(effectiveToolName, metadata)
+  const goalPortfolioRows = goalPortfolioRowsFromMetadata(effectiveToolName, metadata)
+  const standardToolTables = standardToolTablesFromMetadata(effectiveToolName, metadata)
   const askedQuestionItems = toAskedQuestionDisplayItems(metadata.arguments)
-  const durationMs = toNumberValue(metadata.duration_ms)
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
   const artifactRef = display?.artifact_ref ?? null
   const bookkeepingMatches = toBookkeepingMatchItems(metadata.bookkeeping_recent_matches)
@@ -1895,12 +3092,6 @@ export const ToolActivityRow = ({
   const bookkeepingCandidateSource = toStringValue(metadata.bookkeeping_candidate_source)
   const bookkeepingMatchedTerms = uniqueStrings(toStringArray(metadata.bookkeeping_matched_terms))
   const bookkeepingBasis = formatMatchBasis(bookkeepingMatchStrategy, bookkeepingCandidateSource)
-  const bookkeepingTopAccounts = Array.isArray(metadata.bookkeeping_top_accounts)
-    ? metadata.bookkeeping_top_accounts
-    : []
-  const bookkeepingTopCategories = Array.isArray(metadata.bookkeeping_top_categories)
-    ? metadata.bookkeeping_top_categories
-    : []
   const shockProfile = toStringValue(metadata.shock_profile)
   const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct)
   const shockExpenseIncreasePct = toNumberValue(metadata.shock_expense_increase_pct)
@@ -1909,15 +3100,28 @@ export const ToolActivityRow = ({
   const shockExpenseDisplay =
     shockExpenseIncreasePct != null ? formatPercentValue(shockExpenseIncreasePct * 100) : null
   const hasShockParams = Boolean(shockProfile || shockIncomeDisplay || shockExpenseDisplay)
-
-  const headerMeta = [provider, durationMs ? formatDuration(durationMs) : null]
-    .filter(Boolean)
-    .join(' · ')
+  const webSearchQueries = uniqueStrings(
+    webSearchDetails
+      ? [webSearchDetails.query, ...webSearchDetails.queries].filter(
+          (query): query is string => query !== null
+        )
+      : []
+  )
+  const webSearchTarget = webSearchDetails?.url ?? null
+  const webSearchTargetHref = webSearchTarget ? toSourceHref(webSearchTarget) : undefined
+  const webSearchPattern = webSearchDetails?.pattern ?? null
+  const webSearchAction = webSearchDetails?.action ?? null
+  const webSearchError = webSearchDetails?.error ?? null
 
   const sourceItems =
-    sourceUris.length > 0
-      ? sourceUris.map((uri: string) => ({ label: toSourceLabel(uri), href: toSourceHref(uri) }))
-      : sources.map((s: string) => ({ label: s, href: undefined as string | undefined }))
+    webSearchDetails && webSearchDetails.sources.length > 0
+      ? webSearchDetails.sources.map((source) => ({
+          label: source.title ?? toSourceLabel(source.url),
+          href: toSourceHref(source.url),
+        }))
+      : sourceUris.length > 0
+        ? sourceUris.map((uri: string) => ({ label: toSourceLabel(uri), href: toSourceHref(uri) }))
+        : sources.map((s: string) => ({ label: s, href: undefined as string | undefined }))
   const foundSourcesMatch = step.action.match(/Found\s+\d+\s+results\s+from\s+(\d+)\s+sources/)
   const synthesizingMatch = step.action.match(/Synthesizing\s+(\d+)\s+sources/)
   const actionCount = foundSourcesMatch
@@ -1925,14 +3129,20 @@ export const ToolActivityRow = ({
     : synthesizingMatch
       ? Number.parseInt(synthesizingMatch[1], 10)
       : 0
-  const totalSourceCount = actionCount > 0 ? actionCount : sourceCount
+  const totalSourceCount = webSearchDetails
+    ? webSearchDetails.sources.length
+    : actionCount > 0
+      ? actionCount
+      : sourceCount
   const sourceOverflowCount =
     totalSourceCount > sourceItems.length ? totalSourceCount - sourceItems.length : 0
 
   const showTickers = tickers.length > 0 && tickerValues.length === 0
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0
   const hasMetadata = Boolean(
-    sourceItems.length ||
+    details ||
+      webSearchDetails ||
+      sourceItems.length ||
       matchedSkills.length ||
       showTickers ||
       showIndicators ||
@@ -1941,8 +3151,6 @@ export const ToolActivityRow = ({
       artifactRef ||
       reasoning ||
       bookkeepingMatches.length > 0 ||
-      bookkeepingTopAccounts.length > 0 ||
-      bookkeepingTopCategories.length > 0 ||
       bookkeepingConfidence != null ||
       bookkeepingMatchCount != null ||
       bookkeepingOverallScore != null ||
@@ -1966,7 +3174,6 @@ export const ToolActivityRow = ({
     tickerValues.length,
     artifactRef,
     reasoning,
-    headerMeta,
     sourceItems,
     sources,
     sourceUris,
@@ -1976,8 +3183,12 @@ export const ToolActivityRow = ({
     <motion.span
       aria-hidden="true"
       animate={{ rotate: isExpanded ? 90 : 0 }}
-      transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
-      className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity self-center"
+      transition={
+        shouldReduceMotion ? { duration: 0 } : { duration: 0.3, ease: [...THINKING_TIMELINE_EASE] }
+      }
+      className={`self-center text-zinc-400 transition-opacity ${
+        isExpanded ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+      }`}
     >
       <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
     </motion.span>
@@ -1988,9 +3199,147 @@ export const ToolActivityRow = ({
   const staticHeader = display
     ? renderStructuredToolHeaderAction(display, null, displayAction, shouldShimmer)
     : renderAlignedToolHeaderAction(displayAction, null, shouldShimmer)
+  const headerWithVisual = (
+    <span className="vcw-tool-header-contents">
+      {leadingVisual}
+      {header}
+    </span>
+  )
+  const staticHeaderWithVisual = (
+    <span className="vcw-tool-header-contents">
+      {leadingVisual}
+      {staticHeader}
+    </span>
+  )
+  const headerAriaLabel =
+    display && display.interaction_kind !== 'question'
+      ? display.transparent_wrapper && display.label
+        ? display.label
+        : `${structuredToolVerb(display, shouldShimmer)} ${display.user_facing_name}`
+      : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `)
 
+  const hasStructuredPrimaryResult = Boolean(
+    tickerValues.length ||
+      showTickers ||
+      indicatorValues.length ||
+      showIndicators ||
+      ledgerTransactionRows.length ||
+      ledgerAccountRows.length ||
+      bookkeepingMatches.length ||
+      toolSearchRows.length ||
+      goalPortfolioRows.length ||
+      standardToolTables.length
+  )
+  const hasPrimaryResult = Boolean(resultText || hasStructuredPrimaryResult)
   const metadataPanel = (
-    <div className="mt-3 space-y-3">
+    <div className="vcw-tool-detail-panel vestry-type-detail">
+      {hasPrimaryResult ? (
+        <div
+          className={`vcw-tool-result-surface${expenseTableData || formulaTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || bookkeepingMatches.length || toolSearchRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
+        >
+          {resultText && !hasStructuredPrimaryResult ? (
+            <div className="vcw-tool-result-summary whitespace-pre-wrap break-words">
+              {resultText}
+            </div>
+          ) : null}
+          {tickerValues.length > 0 ? (
+            <div className="vcw-tool-result-content">{renderTickerValuesTable(tickerValues)}</div>
+          ) : null}
+          {showTickers ? <div className="vcw-tool-result-content">{tickers.join(', ')}</div> : null}
+          {indicatorValues.length > 0 ? (
+            <div className="vcw-tool-result-content">
+              {expenseTableData
+                ? renderExpenseTable(expenseTableData)
+                : formulaTableData
+                  ? renderFormulaResultsTable(formulaTableData)
+                  : renderIndicatorValuesContent(indicatorValues)}
+            </div>
+          ) : null}
+          {showIndicators ? (
+            <div className="vcw-tool-result-content">
+              {indicators.map(formatIndicatorLabel).join(', ')}
+            </div>
+          ) : null}
+          {ledgerTransactionRows.length > 0 ? (
+            <div className="vcw-tool-result-content">
+              {renderLedgerTransactionsTable(ledgerTransactionRows)}
+            </div>
+          ) : null}
+          {ledgerAccountRows.length > 0 ? (
+            <div className="vcw-tool-result-content">
+              {renderLedgerAccountsTable(ledgerAccountRows)}
+            </div>
+          ) : null}
+          {bookkeepingMatches.length > 0 ? (
+            <div className="vcw-tool-result-content">
+              {renderBookkeepingMatchesTable(bookkeepingMatches)}
+            </div>
+          ) : null}
+          {toolSearchRows.length > 0 ? (
+            <div className="vcw-tool-result-content">{renderToolSearchTable(toolSearchRows)}</div>
+          ) : null}
+          {goalPortfolioRows.length > 0 ? (
+            <div className="vcw-tool-result-content">
+              {renderGoalPortfolioTable(goalPortfolioRows)}
+            </div>
+          ) : null}
+          {standardToolTables.map((table) => (
+            <div key={table.ariaLabel} className="vcw-tool-result-content">
+              {renderStandardToolTable(table)}
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {details?.artifacts &&
+        details.artifacts.length > 0 &&
+        renderMetaRow(
+          'Artifacts',
+          <div className="space-y-1">
+            {details.artifacts.map((artifact) => (
+              <div key={artifact.artifact_id} className="text-zinc-600">
+                {artifact.title ?? artifact.artifact_id}
+                <span className="ml-2 text-zinc-400">{artifact.kind}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      {webSearchAction &&
+        renderMetaRow(
+          'Action',
+          <span className="text-zinc-500">{webSearchAction.replaceAll('_', ' ')}</span>
+        )}
+      {webSearchQueries.length > 0 &&
+        renderMetaRow(
+          webSearchQueries.length === 1 ? 'Query' : 'Queries',
+          <div className="space-y-1">
+            {webSearchQueries.map((query) => (
+              <div key={query} className="break-words text-zinc-600">
+                {query}
+              </div>
+            ))}
+          </div>
+        )}
+      {webSearchTarget &&
+        renderMetaRow(
+          'Page',
+          webSearchTargetHref ? (
+            <a
+              href={webSearchTargetHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-zinc-600 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-800"
+            >
+              {toSourceLabel(webSearchTarget)}
+            </a>
+          ) : (
+            <span className="break-words text-zinc-500">{webSearchTarget}</span>
+          )
+        )}
+      {webSearchPattern &&
+        renderMetaRow(
+          'Pattern',
+          <span className="break-words text-zinc-500">{webSearchPattern}</span>
+        )}
       {sourceItems.length > 0 &&
         renderMetaRow(
           'Sources',
@@ -2017,6 +3366,8 @@ export const ToolActivityRow = ({
             )}
           </div>
         )}
+      {webSearchError &&
+        renderMetaRow('Error', <span className="break-words text-zinc-500">{webSearchError}</span>)}
       {matchedSkills.length > 0 &&
         renderMetaRow(
           'Skills',
@@ -2031,47 +3382,15 @@ export const ToolActivityRow = ({
             ))}
           </div>
         )}
-      {tickerValues.length > 0 &&
-        renderMetaRow(
-          'Prices',
-          <div className="flex flex-wrap gap-x-5 gap-y-1">
-            {tickerValues.map((item, i) => (
-              <span key={i}>
-                <span className="text-zinc-500">{item.ticker}</span>
-                <span className="ml-2 text-zinc-900">
-                  {formatCurrencyValue(item.price ?? 0, item.currency)}
-                </span>
-                {item.change_percent != null && (
-                  <span
-                    className={`ml-1.5 text-[11px] ${item.change_percent >= 0 ? 'text-emerald-500/60' : 'text-rose-500/60'}`}
-                  >
-                    {formatPercentValue(item.change_percent)}
-                  </span>
-                )}
-              </span>
-            ))}
-          </div>
-        )}
-      {showTickers && renderMetaRow('Tickers', tickers.join(', '))}
-      {indicatorValues.length > 0 &&
-        renderMetaRow(
-          'Data',
-          expenseTableData
-            ? renderExpenseTable(expenseTableData)
-            : renderIndicatorValuesContent(indicatorValues)
-        )}
-      {showIndicators && renderMetaRow('Data', indicators.map(formatIndicatorLabel).join(', '))}
       {askedQuestionItems.length > 0 &&
         renderMetaRow(
           'Answer',
           <div className="space-y-2.5">
             {askedQuestionItems.map((item, i) => (
               <div key={`${i}-${item.question}`}>
-                <div className="text-[12px] leading-relaxed text-zinc-700">{item.question}</div>
+                <div className="leading-relaxed text-zinc-700">{item.question}</div>
                 {item.answer ? (
-                  <div className="mt-0.5 text-[12px] leading-relaxed text-zinc-500">
-                    {item.answer}
-                  </div>
+                  <div className="mt-0.5 leading-relaxed text-zinc-500">{item.answer}</div>
                 ) : null}
               </div>
             ))}
@@ -2160,30 +3479,6 @@ export const ToolActivityRow = ({
             ) : null}
           </div>
         )}
-      {bookkeepingMatches.length > 0 &&
-        renderMetaRow(
-          'Matches',
-          <div className="space-y-2">
-            {bookkeepingMatches.map((item, i) => (
-              <div
-                key={`${item.date}-${item.description}-${i}`}
-                className="text-[12px] text-zinc-600"
-              >
-                <div className="text-zinc-700">
-                  {item.description || 'Recent transaction'}
-                  {item.amount ? (
-                    <span className="ml-2 tabular-nums">
-                      {item.amount} {item.currency}
-                    </span>
-                  ) : null}
-                </div>
-                <div className="text-zinc-500">
-                  {[item.date, item.sourceAccount, item.categoryPath].filter(Boolean).join(' · ')}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       {hasShockParams &&
         renderMetaRow(
           'Shock',
@@ -2191,9 +3486,7 @@ export const ToolActivityRow = ({
             {shockProfile && (
               <span>
                 <span className="text-zinc-500">Profile</span>
-                <span className="ml-2 font-mono text-[12px] text-zinc-700 tracking-tight">
-                  {shockProfile}
-                </span>
+                <span className="ml-2 font-mono text-zinc-700 tracking-tight">{shockProfile}</span>
               </span>
             )}
             {shockIncomeDisplay && (
@@ -2210,65 +3503,45 @@ export const ToolActivityRow = ({
             )}
           </div>
         )}
-      {reasoning &&
-        renderMetaRow('Reason', <span className="text-zinc-500 text-[12px]">{reasoning}</span>)}
+      {reasoning && renderMetaRow('Reason', <span className="text-zinc-500">{reasoning}</span>)}
     </div>
   )
 
   return (
-    <div className="py-0">
+    <div className="flex min-w-0 flex-col py-0">
       {hasMetadata ? (
-        <button
-          type="button"
-          onClick={() => {
-            const nextExpanded = !isExpanded
-            prepareLayoutChange(nextExpanded)
-            setIsExpanded(nextExpanded)
-          }}
-          aria-expanded={isExpanded}
-          aria-controls={panelId}
-          aria-label={askedQuestionItems.length > 0 ? displayAction : undefined}
-          data-work-status-text
-          className="vestry-type-normal group flex w-full items-baseline justify-between gap-4 text-left focus-visible:outline-none cursor-pointer"
-        >
-          <div className="min-w-0 flex-1">{header}</div>
-          {headerMeta && (
-            <span className="vestry-type-small shrink-0 text-zinc-400 select-none whitespace-nowrap">
-              {headerMeta}
-            </span>
-          )}
-        </button>
+        <div className="vcw-tool-disclosure-header group">
+          <button
+            type="button"
+            onClick={() => {
+              layoutChange.beginLayoutChange()
+              setIsExpanded((expanded) => !expanded)
+            }}
+            aria-expanded={isExpanded}
+            aria-controls={panelId}
+            aria-label={headerAriaLabel}
+            className="vcw-tool-row-header"
+          />
+          <div className="pointer-events-none min-w-0 flex-1" data-work-status-text>
+            {headerWithVisual}
+          </div>
+        </div>
       ) : (
         <div
-          className="vestry-type-normal flex items-baseline justify-between gap-4 text-zinc-700"
+          className="vestry-type-normal flex items-center justify-between gap-4 text-zinc-700"
           data-work-status-text
         >
-          <div className="min-w-0 flex-1">{staticHeader}</div>
-          {headerMeta && (
-            <span className="vestry-type-small text-zinc-400 select-none whitespace-nowrap">
-              {headerMeta}
-            </span>
-          )}
+          <div className="min-w-0 flex-1">{staticHeaderWithVisual}</div>
         </div>
       )}
-      <AnimatePresence initial={false}>
-        {isExpanded && (
-          <motion.div
-            id={panelId}
-            initial={shouldReduceMotion ? false : { opacity: 0, maxHeight: 0 }}
-            animate={{ opacity: 1, maxHeight: TOOL_METADATA_PANEL_MAX_HEIGHT_PX }}
-            exit={shouldReduceMotion ? { opacity: 0 } : { opacity: 0, maxHeight: 0 }}
-            transition={
-              shouldReduceMotion
-                ? { duration: 0 }
-                : { duration: COLLAPSE_TRANSITION_SEC, ease: [...THINKING_TIMELINE_EASE] }
-            }
-            className="overflow-hidden"
-          >
-            {metadataPanel}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <CommentaryDisclosure
+        id={panelId}
+        open={isExpanded}
+        onAnimationComplete={layoutChange.finishLayoutChange}
+        persistent
+      >
+        {metadataPanel}
+      </CommentaryDisclosure>
     </div>
   )
 }
@@ -2373,15 +3646,9 @@ const ThinkingBlockComponent = ({
   const [elapsed, setElapsed] = useState(0)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
-  const prepareLayoutChange = useChatScrollLayoutChange(isExpanded)
+  const layoutChange = useChatScrollLayoutChange()
   const isExpandedRef = useRef(isExpanded)
   isExpandedRef.current = isExpanded
-  useLayoutEffect(() => {
-    if (isComplete && collapseOnComplete && isExpandedRef.current) {
-      prepareLayoutChange(false)
-      setIsExpanded(false)
-    }
-  }, [collapseOnComplete, isComplete, prepareLayoutChange])
   useEffect(() => {
     if (!isComplete) {
       return
@@ -2503,13 +3770,22 @@ const ThinkingBlockComponent = ({
     return segments
   }, [steps])
 
-  const hasContent = interleaved.length > 0 || runTimeline.length > 0
+  // Canonical runtime items own modern runs. Legacy log chunks are retained
+  // only for persisted sessions that predate the ordered run timeline.
+  const visibleLegacyInterleaved = runTimeline.length === 0 ? interleaved : []
+  const hasContent = visibleLegacyInterleaved.length > 0 || runTimeline.length > 0
+  useLayoutEffect(() => {
+    if (!isComplete || !collapseOnComplete || !isExpandedRef.current) return
+    layoutChange.beginLayoutChange()
+    setIsExpanded(false)
+    if (!hasContent) layoutChange.finishLayoutChange()
+  }, [collapseOnComplete, hasContent, isComplete, layoutChange])
   const hasActiveRunTimelineItem = hasActiveRunTimelineCandidate(runTimeline)
   const activeInterleavedIndex =
-    !isComplete && !hasActiveRunTimelineItem ? interleaved.length - 1 : -1
+    !isComplete && !hasActiveRunTimelineItem ? visibleLegacyInterleaved.length - 1 : -1
 
   const elapsedDuration = formatElapsedDuration(elapsed)
-  const workingDurationLabel = `Working for ${elapsedDuration}`
+  const workingDurationLabel = elapsed < 1_000 ? 'Working' : `Working for ${elapsedDuration}`
 
   const runCostLabel = useMemo(
     () => formatRunCostSummary(usage, pricingModelId),
@@ -2540,10 +3816,10 @@ const ThinkingBlockComponent = ({
 
   const timeline = (
     <div>
-      {interleaved.length > 0 ? (
+      {visibleLegacyInterleaved.length > 0 ? (
         <div className="space-y-1.5 py-0.5">
           <AnimatePresence mode="popLayout">
-            {interleaved.map((seg, i) => {
+            {visibleLegacyInterleaved.map((seg, i) => {
               const step = seg.step
               return (
                 <motion.div
@@ -2569,61 +3845,67 @@ const ThinkingBlockComponent = ({
           renderRunItem ??
           ((item, context) =>
             'step' in item ? (
-              <ToolActivityRow step={item.step} isActive={context.isActive} />
+              <ToolActivityRow
+                step={item.step}
+                isActive={context.isActive}
+                details={item.kind === 'tool' ? item.details : undefined}
+                leadingVisual={context.leadingVisual}
+              />
             ) : null)
         }
       />
     </div>
   )
 
-  const previewWindow = isExpanded ? (
-    <section id={panelId} aria-label="Work timeline" className="mt-3 pr-1">
-      {timeline}
-    </section>
-  ) : null
-
-  if (!hasContent && !isComplete) {
-    return (
-      <div className="vestry-chat-working my-4" data-thinking-panel>
-        <span data-thinking-summary className={THINKING_SUMMARY_CLASS}>
-          <Shimmer as="span" textSwapOnChange={false}>
-            {workingDurationLabel}
-          </Shimmer>
-        </span>
-      </div>
-    )
-  }
-
   return (
-    <div className="vestry-chat-working my-4" data-thinking-panel>
-      <button
-        type="button"
-        onClick={() => {
-          const nextExpanded = !isExpanded
-          prepareLayoutChange(nextExpanded)
-          setIsExpanded(nextExpanded)
-        }}
-        aria-expanded={isExpanded}
-        aria-controls={panelId}
-        className="group flex items-center gap-2 text-left transition-colors focus-visible:outline-none cursor-pointer"
-      >
-        <span
-          data-thinking-summary
-          className={`${THINKING_SUMMARY_CLASS} group-hover:text-zinc-800`}
-          title={isComplete ? runCostTitle : undefined}
+    <div className="vestry-chat-working vcw-turn-collapse my-4" data-thinking-panel>
+      <div className="vcw-completed-turn-header">
+        <button
+          type="button"
+          onClick={() => {
+            layoutChange.beginLayoutChange()
+            setIsExpanded((expanded) => !expanded)
+          }}
+          aria-expanded={isExpanded}
+          aria-controls={panelId}
+          className="vcw-turn-collapse-toggle"
+          title={runCostTitle}
         >
-          {isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel}
-        </span>
-        <motion.span
-          aria-hidden="true"
-          animate={{ rotate: isExpanded ? 90 : 0 }}
-          transition={shouldReduceMotion ? { duration: 0 } : { duration: 0.15 }}
-          className="text-zinc-400 opacity-0 group-hover:opacity-100 transition-opacity"
+          <span data-thinking-summary className={THINKING_SUMMARY_CLASS}>
+            {isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel}
+          </span>
+          <motion.span
+            aria-hidden="true"
+            animate={{ rotate: isExpanded ? 90 : 0 }}
+            transition={
+              shouldReduceMotion
+                ? { duration: 0 }
+                : { duration: 0.3, ease: [...THINKING_TIMELINE_EASE] }
+            }
+            className="vcw-turn-collapse-chevron"
+          >
+            <ChevronRightIcon />
+          </motion.span>
+        </button>
+        <div className="vcw-turn-collapse-divider">
+          <div />
+        </div>
+      </div>
+      {hasContent ? (
+        <CommentaryDisclosure
+          open={isExpanded}
+          onAnimationComplete={layoutChange.finishLayoutChange}
+          persistent
         >
-          <ChevronRightIcon className="h-3.5 w-3.5" strokeWidth={1.5} />
-        </motion.span>
-      </button>
-      {previewWindow}
+          <section
+            id={panelId}
+            aria-label="Work timeline"
+            className="vcw-turn-expanded-content pr-1"
+          >
+            {timeline}
+          </section>
+        </CommentaryDisclosure>
+      ) : null}
     </div>
   )
 }

@@ -14,8 +14,15 @@ from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     ProposalRefBlock,
 )
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    tool_pool_request_payload,
+)
 from vestry.runtime.chat_run_events import ChatRunEventRecord
-from vestry.runtime.chat_turn_control import InMemoryChatTurnControl
+from vestry.runtime.chat_turn_control import (
+    ChatTurnControlError,
+    InMemoryChatTurnControl,
+)
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     AssistantMessageDeltaEvent,
@@ -146,6 +153,23 @@ def _run_output(
         attribution=attribution,
         duration_ms=duration_ms,
     )
+
+
+def _final_response_identity(
+    run_id: str,
+    *,
+    item_id: str | None = None,
+    response_id: str | None = None,
+    output_index: int = 0,
+    provider_turn: int = 0,
+) -> dict[str, object]:
+    return {
+        "response_id": response_id,
+        "item_id": item_id or f"{run_id}:assistant",
+        "output_index": output_index,
+        "provider_turn": provider_turn,
+        "phase": "final_answer",
+    }
 
 
 async def _run_admitted_turn(actor: SessionActor, op: TurnStartOp) -> None:
@@ -297,20 +321,20 @@ class _FakeStore:
     async def list_events(
         self,
         *,
-        run_id: str,
+        run_id: str | None = None,
         **_kwargs: Any,
     ) -> list[ChatRunEventRecord]:
         records: list[ChatRunEventRecord] = []
         global_seq = 0
         for stored_run_id, session_id, batch in self.batches:
-            if stored_run_id != run_id:
+            if run_id is not None and stored_run_id != run_id:
                 continue
             for event in batch:
                 global_seq += 1
                 records.append(
                     ChatRunEventRecord(
                         global_seq=global_seq,
-                        run_id=run_id,
+                        run_id=stored_run_id,
                         session_id=session_id,
                         user_id="dev-token",
                         seq=int(event.sequence),
@@ -378,11 +402,13 @@ class _FakeCoordinator:
             sequence=sequence + 1,
             document=output.document,
             attribution=output.attribution,
+            final_response_identity=_final_response_identity(run_id),
         )
         yield RunCompletedEvent(
             run_id=run_id,
             sequence=sequence + 2,
             output=output,
+            final_response_identity=_final_response_identity(run_id),
         )
 
 
@@ -414,11 +440,13 @@ class _FinalizingTailCoordinator:
             sequence=sequence + 1,
             document=output.document,
             attribution=output.attribution,
+            final_response_identity=_final_response_identity(run_id),
         )
         yield RunCompletedEvent(
             run_id=run_id,
             sequence=sequence + 2,
             output=output,
+            final_response_identity=_final_response_identity(run_id),
         )
         if call_number == 1:
             self.tail_entered.set()
@@ -507,16 +535,28 @@ class _FakeContinuationCoordinator:
                 run_id=run_id,
                 session_id=str(kwargs["session_id"]),
             )
+            if not kwargs.get("_resolution_already_published", False):
+                yield ToolPermissionResolvedEvent(
+                    run_id=run_id,
+                    sequence=sequence,
+                    call_id=str(kwargs["call_id"]),
+                    tool_name="remember",
+                    decision="allow" if kwargs["approved"] else "deny",
+                    answers=kwargs.get("answers"),
+                )
+                sequence += 1
             yield AnswerDocumentEvent(
                 run_id=run_id,
                 sequence=sequence,
                 document=output.document,
                 attribution=output.attribution,
+                final_response_identity=_final_response_identity(run_id),
             )
             yield RunCompletedEvent(
                 run_id=run_id,
                 sequence=sequence + 1,
                 output=output,
+                final_response_identity=_final_response_identity(run_id),
             )
         finally:
             self.active_continuations -= 1
@@ -1047,6 +1087,7 @@ async def test_sequence_collision_fails_the_run_without_actor_restamping() -> No
                 sequence=sequence,
                 document=output.document,
                 attribution=output.attribution,
+                final_response_identity=_final_response_identity(run_id),
             )
 
     store = _FakeStore()
@@ -1156,6 +1197,9 @@ async def test_session_actor_persists_response_items_after_successful_turn() -> 
             "content": "六月预算先稳现金流。",
             "run_id": "run-1",
             "phase": "final_answer",
+            "item_id": "run-1:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
         },
     ]
     assert store.completed_rollout_commits == 1
@@ -1254,11 +1298,13 @@ async def test_session_actor_persists_structured_only_turn_for_model_replay() ->
                 sequence=sequence + 2,
                 document=document,
                 attribution=attribution,
+                final_response_identity=_final_response_identity(run_id),
             )
             yield RunCompletedEvent(
                 run_id=run_id,
                 sequence=sequence + 3,
                 output=output,
+                final_response_identity=_final_response_identity(run_id),
             )
 
     store = _FakeStore()
@@ -1366,9 +1412,7 @@ async def test_session_actor_reasoning_is_durable_before_notification() -> None:
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("draft_phase", ["final_answer", None])
 async def test_verified_final_agent_item_completes_once_with_authoritative_text(
-    draft_phase: str | None,
 ) -> None:
     class _VerifiedStreamingCoordinator(_FakeCoordinator):
         async def stream(self, **kwargs: Any):
@@ -1385,14 +1429,14 @@ async def test_verified_final_agent_item_completes_once_with_authoritative_text(
                 run_id=run_id,
                 sequence=sequence + 1,
                 item_id=item_id,
-                phase=draft_phase,
+                phase="final_answer",
                 output_index=0,
             )
             yield AssistantMessageDeltaEvent(
                 run_id=run_id,
                 sequence=sequence + 2,
                 item_id=item_id,
-                phase=draft_phase,
+                phase="final_answer",
                 output_index=0,
                 delta="draft answer",
             )
@@ -1400,7 +1444,7 @@ async def test_verified_final_agent_item_completes_once_with_authoritative_text(
                 run_id=run_id,
                 sequence=sequence + 3,
                 item_id=item_id,
-                phase=draft_phase,
+                phase="final_answer",
                 output_index=0,
                 text="draft answer",
             )
@@ -1410,9 +1454,11 @@ async def test_verified_final_agent_item_completes_once_with_authoritative_text(
                 session_id=str(kwargs["session_id"]),
             )
             identity = {
+                "response_id": None,
                 "item_id": item_id,
-                "phase": draft_phase,
+                "phase": "final_answer",
                 "output_index": 0,
+                "provider_turn": 0,
             }
             yield AnswerDocumentEvent(
                 run_id=run_id,
@@ -1582,13 +1628,14 @@ async def test_permission_continuation_uses_the_same_completion_barrier() -> Non
     ]
     assert [event.event for event in persisted_events] == [
         "run_started",
+        "tool_permission_resolved",
         "answer_document",
         "run_failed",
     ]
-    # The coordinator-issued completed event at sequence 2 failed its atomic
+    # The coordinator-issued completed event at sequence 3 failed its atomic
     # rollout commit. The actor's synthetic terminal therefore starts at the
     # next owned sequence instead of rewriting the failed event envelope.
-    assert [event.sequence for event in persisted_events] == [0, 1, 3]
+    assert [event.sequence for event in persisted_events] == [0, 1, 2, 4]
 
 
 @pytest.mark.asyncio
@@ -1638,6 +1685,7 @@ async def test_session_actor_builds_typed_rollout_before_verified_final() -> Non
             "item_id": "msg-final",
             "output_index": 0,
             "provider_turn": 1,
+            "phase": "final_answer",
         },
     )
 
@@ -1834,7 +1882,7 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
         query="Approved tool permission for remember.",
     )
 
-    await actor._resolve_tool_permission(
+    ack = await actor._dispatch(
         ToolPermissionOp(
             kind="tool_permission",
             call_id="call_remember_1",
@@ -1842,6 +1890,13 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
             actor="dev-token",
             user_id="dev-token",
         )
+    )
+    assert ack == {}
+    events_at_ack = [
+        event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    assert any(
+        event.event == "tool_permission_resolved" for event in events_at_ack
     )
     if actor._active_turn is not None:
         await asyncio.wait_for(actor._active_turn, timeout=1)
@@ -1857,6 +1912,7 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
             "answers": None,
             "_intent_lease_id": coordinator.claim_leases["call_remember_1"],
             "_sequence_start": 1,
+            "_resolution_already_published": False,
         }
     ]
     persisted_events = [
@@ -1864,6 +1920,7 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
     ]
     assert [event.event for event in persisted_events] == [
         "run_started",
+        "tool_permission_resolved",
         "answer_document",
         "run_completed",
     ]
@@ -1880,8 +1937,102 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
             "content": "已保存记忆。",
             "run_id": "run-permission-1",
             "phase": "final_answer",
+            "item_id": "run-permission-1:assistant",
+            "output_index": 0,
+            "provider_turn": 0,
         },
     ]
+
+
+@pytest.mark.asyncio
+async def test_tool_permission_dispatch_rejects_failed_durable_resolution() -> None:
+    class FailedPermissionCoordinator(_FakeCoordinator):
+        async def resolve_tool_permission(self, **_kwargs: Any):
+            raise RuntimeError("durable permission commit failed")
+
+    actor = SessionActor(
+        "session-1",
+        owner_user_id="dev-token",
+        coordinator=FailedPermissionCoordinator(),  # type: ignore[arg-type]
+        event_store=_FakeStore(),  # type: ignore[arg-type]
+    )
+
+    with pytest.raises(ChatTurnControlError) as exc_info:
+        await actor._dispatch(
+            ToolPermissionOp(
+                kind="tool_permission",
+                call_id="call-failed-commit",
+                approved=True,
+                actor="dev-token",
+                user_id="dev-token",
+            )
+        )
+
+    assert exc_info.value.code == "TOOL_PERMISSION_RESOLUTION_FAILED"
+
+
+@pytest.mark.asyncio
+async def test_tool_permission_dispatch_waits_for_publication_and_rejects_failure() -> (
+    None
+):
+    class FailingPermissionPublicationStore(_FakeStore):
+        def __init__(self) -> None:
+            super().__init__()
+            self.failed_once = False
+
+        async def append_batch(self, **kwargs: Any) -> list[ChatRunEventRecord]:
+            events = kwargs["events"]
+            if not self.failed_once and any(
+                isinstance(event, ToolPermissionResolvedEvent) for event in events
+            ):
+                self.failed_once = True
+                raise RuntimeError("permission event append failed")
+            return await super().append_batch(**kwargs)
+
+    store = FailingPermissionPublicationStore()
+    await store.append_batch(
+        run_id="run-permission-publication-failure",
+        session_id="session-permission-publication-failure",
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id="run-permission-publication-failure",
+                sequence=0,
+                input="Approve remember.",
+                thread_id="session-permission-publication-failure",
+            )
+        ],
+    )
+    actor = SessionActor(
+        "session-permission-publication-failure",
+        owner_user_id="dev-token",
+        coordinator=_FakeContinuationCoordinator(
+            run_id="run-permission-publication-failure"
+        ),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=_FakeContinuationIntentStore(),  # type: ignore[arg-type]
+    )
+    await _admit_control_turn(
+        actor,
+        run_id="run-permission-publication-failure",
+        query="Approve remember.",
+    )
+
+    with pytest.raises(ChatTurnControlError) as exc_info:
+        await actor._dispatch(
+            ToolPermissionOp(
+                kind="tool_permission",
+                call_id="call-publication-failure",
+                approved=True,
+                actor="dev-token",
+                user_id="dev-token",
+            )
+        )
+
+    assert exc_info.value.code == "TOOL_PERMISSION_RESOLUTION_PUBLICATION_FAILED"
+    assert store.failed_once is True
+    if actor._active_turn is not None:
+        await asyncio.wait_for(actor._active_turn, timeout=1)
 
 
 @pytest.mark.asyncio
@@ -2115,6 +2266,9 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
         provider_model="glm-5.2",
         provider_options={"routing": {"regions": ["HK", "SG"]}},
         runtime_metadata=resume_metadata,
+        tool_pool_request=tool_pool_request_payload(
+            ToolPoolRequest(provider="glm", model="glm-5.2")
+        ),
         frontier_index=1,
         previous_response_id="resp-before-restart",
         continuation_state={"conversation_id": "conv-1"},
@@ -2130,7 +2284,7 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
         contract_snapshot=IntentContractSnapshot.create(
             system_prompt="system",
             active_user_request="继续完成本月异常支出分析",
-            tool_schema_sha256="sha256:" + "1" * 64,
+            tool_snapshot_id="sha256:" + "1" * 64,
             provider="glm",
             provider_model="glm-5.2",
         ),
@@ -2188,11 +2342,13 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
                 sequence=sequence,
                 document=output.document,
                 attribution=output.attribution,
+                final_response_identity=_final_response_identity(run_id),
             )
             yield RunCompletedEvent(
                 run_id=run_id,
                 sequence=sequence + 1,
                 output=output,
+                final_response_identity=_final_response_identity(run_id),
             )
             self.persisted_after_terminal = True
 
@@ -2244,6 +2400,7 @@ async def test_reconcile_resumes_a_committed_intent_frontier(
             "type": "account",
             "id": "account-hsbc-one",
             "label_snapshot": "HSBC One",
+            "is_system": False,
         }
     ]
     assert coordinator.calls[0]["provider_options"] == {
@@ -2326,6 +2483,9 @@ async def test_reconcile_auto_recovers_a_durable_resolved_or_expired_claim(
 
     assert [call["call_id"] for call in coordinator.continuation_calls] == [call_id]
     assert coordinator.continuation_calls[0]["_sequence_start"] == 3
+    assert coordinator.continuation_calls[0][
+        "_resolution_already_published"
+    ] is True
     persisted_events = [
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]
@@ -2380,7 +2540,14 @@ async def test_reconcile_retires_terminal_permission_without_reopening_stream() 
         run_id=run_id,
         session_id="session-terminal-permission",
         user_id="dev-token",
-        events=[RunCompletedEvent(run_id=run_id, sequence=0, output=output)],
+        events=[
+            RunCompletedEvent(
+                run_id=run_id,
+                sequence=0,
+                output=output,
+                final_response_identity=_final_response_identity(run_id),
+            )
+        ],
     )
     coordinator = _FakeContinuationCoordinator(
         run_id=run_id,

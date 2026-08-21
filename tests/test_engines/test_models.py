@@ -147,40 +147,19 @@ class TestRunwayProjection:
     """Tests for RunwayProjection model."""
 
     def test_required_fields(self):
-        """Should require base_scenario_months, bankruptcy_probability, status."""
+        """Should require base scenario months and status."""
         projection = RunwayProjection(
             base_scenario_months=24.0,
-            bankruptcy_probability=0.1,
             status="SAFE",
         )
         
         assert projection.base_scenario_months == 24.0
         assert projection.status == "SAFE"
 
-    def test_months_until_zero_property(self):
-        """months_until_zero should match base_scenario_months."""
-        projection = RunwayProjection(
-            base_scenario_months=36.0,
-            bankruptcy_probability=0.05,
-            status="SAFE",
-        )
-        
-        assert projection.months_until_zero == 36.0
-
-    def test_bankruptcy_probability_bounds(self):
-        """Bankruptcy probability should be 0-1."""
-        with pytest.raises(ValidationError):
-            RunwayProjection(
-                base_scenario_months=24.0,
-                bankruptcy_probability=1.5,  # Invalid: > 1
-                status="SAFE",
-            )
-
     def test_recommendation_field(self):
         """Recommendation should be included."""
         projection = RunwayProjection(
             base_scenario_months=24.0,
-            bankruptcy_probability=0.1,
             status="SAFE",
             recommendation="继续保持当前储蓄习惯",
         )
@@ -232,26 +211,30 @@ class TestLifeEventImpact:
 class TestMacroContext:
     """Tests for MacroContext model."""
 
-    def test_all_fields_optional(self):
-        """All fields should be optional with defaults."""
+    def test_unavailable_context_has_no_observations(self):
         context = MacroContext()
-        
-        assert context.inflation_rate is None
-        assert context.risk_free_rate is None
-        assert context.gdp_growth is None
-        assert context.fx_rates == {}
 
-    def test_with_values(self):
-        """Should accept provided values."""
+        assert context.observations == []
+        assert context.source == "unavailable"
+
+    def test_with_dated_observation(self):
         context = MacroContext(
-            inflation_rate=0.025,
-            risk_free_rate=0.045,
-            gdp_growth=0.02,
-            fx_rates={"USD": 0.128, "EUR": 0.117},
+            observations=[
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.025,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                }
+            ],
+            source="openbb",
         )
-        
-        assert context.inflation_rate == 0.025
-        assert len(context.fx_rates) == 2
+
+        assert context.observations[0].value_ratio == 0.025
+        assert context.observations[0].observation_date == "2026-07-01"
 
 
 class TestAllocationRecommendation:
@@ -319,6 +302,7 @@ class TestHistoricalDrawdownAnalysis:
             liquidity_evaporated_pct=0.35,
             max_drawdown=0.35,
             volatility_annualized=0.60,
+            calculation_method="historical_returns",
         )
         
         assert analysis.scenario_id == "2020_covid"
@@ -346,6 +330,7 @@ class TestHistoricalDrawdownAnalysis:
             volatility_annualized=0.60,
             months_to_recover=5,
             recovered=True,
+            calculation_method="historical_returns",
         )
         
         assert analysis.months_to_recover == 5
@@ -373,6 +358,7 @@ class TestHistoricalDrawdownAnalysis:
             volatility_annualized=0.60,
             cvar_95=-0.08,
             var_95=-0.05,
+            calculation_method="historical_returns",
         )
         
         assert analysis.cvar_95 == -0.08
@@ -449,4 +435,3 @@ class TestModelSerialization:
         
         metrics = PortfolioRiskMetrics.model_validate(data)
         assert metrics.cvar_95 == -0.05
-

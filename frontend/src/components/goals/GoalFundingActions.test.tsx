@@ -5,9 +5,18 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const transactionDialogMock = vi.hoisted(() => vi.fn())
+const goalFundsApiMocks = vi.hoisted(() => ({
+  preview: vi.fn(),
+  move: vi.fn(),
+}))
 
 vi.mock('@/components/goals/GoalFundingArchiveDialog', () => ({
   GoalFundingArchiveDialog: () => <div>Archive funded Goal</div>,
+}))
+
+vi.mock('@/components/goals/api', () => ({
+  usePreviewGoalFunds: () => ({ mutateAsync: goalFundsApiMocks.preview }),
+  useMoveGoalFunds: () => ({ mutateAsync: goalFundsApiMocks.move }),
 }))
 
 vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
@@ -34,6 +43,8 @@ const goal = {
       current_balance: '12500',
     },
     current_amount: '12500',
+    attributed_amount: '12500',
+    include_account_balance: false,
     status: 'below_target' as const,
     source_breakdown: [],
     availability: 'available' as const,
@@ -60,22 +71,46 @@ const goal = {
 describe('GoalFundingActions', () => {
   beforeEach(() => {
     transactionDialogMock.mockClear()
+    goalFundsApiMocks.preview.mockReset()
+    goalFundsApiMocks.move.mockReset()
+    goalFundsApiMocks.preview.mockResolvedValue({
+      write_payload: { goal_id: goal.id, direction: 'contribution' },
+    })
+    goalFundsApiMocks.move.mockResolvedValue({ success: true, message: 'Added' })
   })
 
-  function renderActions() {
+  function renderActions(props: Partial<ComponentProps<typeof GoalFundingActions>> = {}) {
     return render(
       <MemoryRouter>
-        <GoalFundingActions goal={goal} />
+        <GoalFundingActions goal={goal} {...props} />
       </MemoryRouter>
     )
   }
 
-  it('offers explicit contribution, release, and atomic archive operations', () => {
+  it('keeps the primary funding action direct and degrades secondary actions into a menu', () => {
     renderActions()
 
     expect(screen.getByRole('button', { name: 'Add funds' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Release funds' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
     expect(screen.getByRole('button', { name: 'Release funds' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
+  })
+
+  it('groups binding management inside the secondary action menu', () => {
+    const onChangeBinding = vi.fn()
+    const onRemoveBinding = vi.fn()
+    renderActions({ onChangeBinding, onRemoveBinding })
+
+    fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change binding' }))
+    expect(onChangeBinding).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove binding' }))
+    expect(onRemoveBinding).toHaveBeenCalledOnce()
   })
 
   it('opens the shared transfer composer once with the Goal account fixed on the correct side', () => {
@@ -97,6 +132,7 @@ describe('GoalFundingActions', () => {
     )
 
     transactionDialogMock.mock.lastCall?.[0].onOpenChange(false)
+    fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
     fireEvent.click(screen.getByRole('button', { name: 'Release funds' }))
     expect(transactionDialogMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -120,5 +156,32 @@ describe('GoalFundingActions', () => {
     )
 
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('submits the editable transfer amount through the Goal command owner', async () => {
+    renderActions()
+    fireEvent.click(screen.getByRole('button', { name: 'Add funds' }))
+
+    const createRequest = transactionDialogMock.mock.lastCall?.[0].createRequest
+    await createRequest({
+      type: 'transfer',
+      amount: 275.5,
+      currency: 'HKD',
+      description: 'Add funds to Japan trip',
+      date: '2026-08-14',
+      source_account_id: 'source-account',
+      destination_account_id: 'goal-account',
+    })
+
+    expect(goalFundsApiMocks.preview).toHaveBeenCalledWith({
+      account_id: 'source-account',
+      amount: '275.5',
+    })
+    expect(goalFundsApiMocks.move).toHaveBeenCalledWith(
+      expect.objectContaining({
+        write_payload: { goal_id: goal.id, direction: 'contribution' },
+        idempotency_key: expect.stringContaining(`goal:${goal.id}:contribution:`),
+      })
+    )
   })
 })

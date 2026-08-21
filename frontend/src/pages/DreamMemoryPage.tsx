@@ -219,23 +219,23 @@ function ProfileEditor({
             id="dream-profile-title"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            className="w-full border-0 bg-transparent p-0 text-3xl font-semibold tracking-normal text-zinc-950 outline-none placeholder:text-zinc-300"
+            className="vestry-type-display w-full border-0 bg-transparent p-0 text-zinc-900 outline-none placeholder:text-zinc-300"
             placeholder={DEFAULT_PROFILE_TITLE}
             data-testid="dream-profile-title"
           />
           {saveState === 'saving' ? (
-            <div className="mt-3 text-xs text-zinc-500">Saving...</div>
+            <div className="vestry-type-small mt-3 text-zinc-500">Saving...</div>
           ) : saveState === 'saved' ? (
-            <div className="mt-3 text-xs text-zinc-500">Saved</div>
+            <div className="vestry-type-small mt-3 text-zinc-500">Saved</div>
           ) : saveState === 'error' ? (
-            <div className="mt-3 text-xs text-red-600">Autosave failed</div>
+            <div className="vestry-type-small mt-3 text-red-600">Autosave failed</div>
           ) : profile?.updated_at ? (
-            <div className="mt-3 text-xs text-zinc-500">
+            <div className="vestry-type-small mt-3 text-zinc-500">
               Updated {relativeTime(profile.updated_at)}
             </div>
           ) : null}
         </div>
-        <div className="shrink-0 text-right text-xs text-zinc-400">
+        <div className="vestry-type-small shrink-0 text-right text-zinc-400">
           {saveState === 'saving' ? 'Saving...' : saveState === 'error' ? 'Not saved' : null}
         </div>
       </div>

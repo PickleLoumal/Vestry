@@ -11,11 +11,11 @@ import type { TransactionDefaultsSuggestionResponseTopCategoryConfidence } from 
 import type { TransactionDefaultsSuggestionResponseMatchBasis } from './transactionDefaultsSuggestionResponseMatchBasis'
 import type { TransactionDefaultsSuggestionResponseTopAccount } from './transactionDefaultsSuggestionResponseTopAccount'
 import type { TransactionDefaultsSuggestionResponseTopCategory } from './transactionDefaultsSuggestionResponseTopCategory'
-import type { TransactionDefaultsAccountSuggestion } from './transactionDefaultsAccountSuggestion'
-import type { TransactionDefaultsCategorySuggestion } from './transactionDefaultsCategorySuggestion'
+import type { BookkeepingRankedAccount } from './bookkeepingRankedAccount'
+import type { BookkeepingRankedCategory } from './bookkeepingRankedCategory'
 import type { TransactionDefaultsSuggestionResponseSuggestedTitle } from './transactionDefaultsSuggestionResponseSuggestedTitle'
 import type { TransactionDefaultsSuggestionResponseTitleConfidence } from './transactionDefaultsSuggestionResponseTitleConfidence'
-import type { TransactionDefaultsRecentMatch } from './transactionDefaultsRecentMatch'
+import type { BookkeepingMatchedTransaction } from './bookkeepingMatchedTransaction'
 import type { TransactionDefaultsSuggestionResponseMatchStrategy } from './transactionDefaultsSuggestionResponseMatchStrategy'
 import type { TransactionDefaultsSuggestionResponseOverallScore } from './transactionDefaultsSuggestionResponseOverallScore'
 import type { TransactionDefaultsSuggestionResponseTopAccountScore } from './transactionDefaultsSuggestionResponseTopAccountScore'
@@ -24,9 +24,10 @@ import type { TransactionDefaultsSuggestionResponseCandidateSource } from './tra
 import type { TransactionDefaultsSuggestionResponseTagConfidence } from './transactionDefaultsSuggestionResponseTagConfidence'
 
 /**
- * Validated GLM defaults with deterministic ledger-history fallback.
+ * HTTP projection of the canonical bookkeeping-defaults result.
  */
 export interface TransactionDefaultsSuggestionResponse {
+  /** @minLength 1 */
   summary: string
   confidence: TransactionDefaultsSuggestionResponseConfidence
   top_account_confidence: TransactionDefaultsSuggestionResponseTopAccountConfidence
@@ -34,20 +35,28 @@ export interface TransactionDefaultsSuggestionResponse {
   /** @minimum 0 */
   match_count: number
   match_basis: TransactionDefaultsSuggestionResponseMatchBasis
-  top_account?: TransactionDefaultsSuggestionResponseTopAccount
-  top_category?: TransactionDefaultsSuggestionResponseTopCategory
-  top_accounts?: TransactionDefaultsAccountSuggestion[]
-  top_categories?: TransactionDefaultsCategorySuggestion[]
-  suggested_tags?: string[]
-  suggested_title?: TransactionDefaultsSuggestionResponseSuggestedTitle
-  title_confidence?: TransactionDefaultsSuggestionResponseTitleConfidence
-  recent_matches?: TransactionDefaultsRecentMatch[]
+  top_account: TransactionDefaultsSuggestionResponseTopAccount
+  top_category: TransactionDefaultsSuggestionResponseTopCategory
+  top_accounts: BookkeepingRankedAccount[]
+  top_categories: BookkeepingRankedCategory[]
+  suggested_tags: string[]
+  suggested_title: TransactionDefaultsSuggestionResponseSuggestedTitle
+  title_confidence: TransactionDefaultsSuggestionResponseTitleConfidence
+  recent_matches: BookkeepingMatchedTransaction[]
+  matched_transaction_ids: string[]
   description_signal: string
   match_strategy: TransactionDefaultsSuggestionResponseMatchStrategy
-  overall_score?: TransactionDefaultsSuggestionResponseOverallScore
-  top_account_score?: TransactionDefaultsSuggestionResponseTopAccountScore
-  top_category_score?: TransactionDefaultsSuggestionResponseTopCategoryScore
-  matched_terms?: string[]
+  overall_score: TransactionDefaultsSuggestionResponseOverallScore
+  top_account_score: TransactionDefaultsSuggestionResponseTopAccountScore
+  top_category_score: TransactionDefaultsSuggestionResponseTopCategoryScore
+  matched_terms: string[]
   candidate_source: TransactionDefaultsSuggestionResponseCandidateSource
   tag_confidence: TransactionDefaultsSuggestionResponseTagConfidence
+  /** @minLength 1 */
+  ledger_id: string
+  as_of: string
+  /** @pattern ^[a-f0-9]{64}$ */
+  scope_fingerprint: string
+  /** @pattern ^[a-f0-9]{64}$ */
+  source_revision: string
 }

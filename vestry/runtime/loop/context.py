@@ -19,7 +19,7 @@ from vestry.ledger.business_date import (
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tools_automation import AUTOMATION_MEMORY_APPEND_TOOL_NAME
+from vestry.orchestrator.tools_automation import AUTOMATION_FINALIZE_TOOL_NAME
 from vestry.runtime.contracts import JsonValue
 from vestry.runtime.json_types import (
     freeze_json_object,
@@ -66,26 +66,37 @@ def _sanitize_chat_mentions(
     for raw in mentions:
         if not isinstance(raw, Mapping):
             continue
-        if raw.get("type") != "account":
+        mention_type = raw.get("type")
+        if mention_type not in {"account", "plugin"}:
             continue
         mention_id = _normalize_optional_str(raw.get("id"))
         label_snapshot = _normalize_optional_str(raw.get("label_snapshot"))
         if mention_id is None or label_snapshot is None:
             continue
         mention: dict[str, JsonValue] = {
-            "type": "account",
+            "type": mention_type,
             "id": mention_id,
             "label_snapshot": label_snapshot,
         }
+        if mention_type == "plugin":
+            skill_name = _normalize_optional_str(raw.get("skill_name"))
+            if skill_name is None:
+                continue
+            mention["skill_name"] = skill_name
+            out.append(mention)
+            continue
         for key in (
             "account_type",
             "currency_code",
             "card_network",
             "card_last4",
+            "system_purpose",
+            "managed_by_goal_id",
         ):
             value = _normalize_optional_str(raw.get(key))
             if value is not None:
                 mention[key] = value
+        mention["is_system"] = _normalize_bool(raw.get("is_system"))
         out.append(mention)
     return tuple(out)
 
@@ -191,11 +202,25 @@ class TurnContextSnapshot:
         digest = sha256(identity.strip().encode("utf-8")).hexdigest()[:12]
         return f"{scope}-{digest}"
 
-    def work_activity_item_id(self, activity_key: str) -> str:
+    def work_activity_item_id(
+        self,
+        activity_key: str,
+        *,
+        instance_key: str | None = None,
+    ) -> str:
         normalized_key = activity_key.strip().replace("_", "-")
         if not normalized_key:
             raise ValueError("work activity key must not be blank")
-        return f"work:{self.run_id}:{self.work_activity_instance_id()}:{normalized_key}"
+        item_id = (
+            f"work:{self.run_id}:{self.work_activity_instance_id()}:{normalized_key}"
+        )
+        if instance_key is None:
+            return item_id
+        normalized_instance = instance_key.strip()
+        if not normalized_instance:
+            raise ValueError("work activity instance key must not be blank")
+        digest = sha256(normalized_instance.encode("utf-8")).hexdigest()[:12]
+        return f"{item_id}:{digest}"
 
     @classmethod
     def from_chat_stream(
@@ -504,7 +529,7 @@ class TurnContextSnapshot:
         enabled_tool_names = tuple(dict.fromkeys(enabled_tool_names))
         if automation_id is not None:
             system_tool_names: list[str] = list(enabled_tool_names)
-            system_tool_names.append(AUTOMATION_MEMORY_APPEND_TOOL_NAME)
+            system_tool_names.append(AUTOMATION_FINALIZE_TOOL_NAME)
             if self.automation_skill_ids():
                 system_tool_names.append(SKILL_TOOL_NAME)
             if self.native_web_search_enabled:
@@ -589,6 +614,9 @@ class TurnContextSnapshot:
                 ),
                 provider=self.provider,
                 provider_model=self.provider_model,
+                model_profile_id=_normalize_optional_str(
+                    self.extra_metadata.get("model_profile_id")
+                ),
                 current_route=self.current_route,
             ),
             skill_invocation_scope(

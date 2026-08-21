@@ -15,10 +15,27 @@ from vestry.attribution.run import AttributionRun
 from vestry.attribution.scope import scope_fingerprint, scope_payload_with_fingerprint
 from vestry.ledger.payment_obligations import obligation_scope_fingerprint
 from vestry.ledger.tenancy import get_ledger_owner_user_id
+from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+from vestry.orchestrator.tools.evidence import (
+    _attach_evidence,
+    _evidence_spec_for_tool,
+)
 from vestry.orchestrator.tools.handlers import ledger_reads as ledger_read_handlers
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import accounts, ledgers, subscriptions, transactions
+
+
+def _runtime_tool_defs(*names: str) -> tuple[ToolDef, ...]:
+    return tuple(
+        ToolDef(
+            name=name,
+            input_schema={"type": "object", "properties": {}},
+            handler=None,
+            evidence=_evidence_spec_for_tool(name),
+        )
+        for name in names
+    )
 
 
 def _obligation_scope(
@@ -69,12 +86,10 @@ def _transaction_query_scope() -> dict[str, object]:
     )
 
 
-def _card_payment_scope(*, account_id: str | None = None) -> dict[str, object]:
+def _card_payment_scope(*, account_id: str = "card-1") -> dict[str, object]:
     payload: dict[str, object] = {
         "ledger_id": "ledger-test",
-        "entity_scope": (
-            f"account:{account_id}" if account_id else "ledger:ledger-test"
-        ),
+        "entity_scope": f"account:{account_id}",
         "account_id": account_id,
         "as_of": "2026-06-10",
         "timezone": "Asia/Hong_Kong",
@@ -448,11 +463,11 @@ def test_ledger_read_tools_register_as_read_only() -> None:
         "ledger_upcoming_payments_read",
     }
 
-    assert names.issubset(registry.custom_tool_handlers)
+    assert names.issubset(registry.handlers)
     for name in names:
         tool_def = registry.get_tool_def(name)
         assert tool_def is not None
-        assert tool_def.semantics.is_read_only(None) is True
+        assert tool_def.is_read_only is True
         assert tool_def.display.collapse_kind == "read"
     transaction_tool = registry.get_tool_def("ledger_transactions_query")
     assert transaction_tool is not None
@@ -479,7 +494,8 @@ async def test_payment_options_separates_finalized_debt_from_open_forecast() -> 
         async def resolved_ledger_id(self):
             return "ledger-test"
 
-        async def list_accounts(self, account_type: str):
+        async def list_accounts(self, account_type: str, *, balance_as_of=None):
+            assert balance_as_of == date(2026, 6, 10)
             if account_type == "asset":
                 return [
                     {
@@ -542,7 +558,7 @@ async def test_payment_options_separates_finalized_debt_from_open_forecast() -> 
         account_repo=_Accounts(),
         statement_repo=_Statements(),
         today_provider=lambda: date(2026, 6, 10),
-    ).credit_card_payment_options()
+    ).credit_card_payment_options(account_id="card-1")
 
     statements = result["cards"][0]["payable_statements"]
     assert [row["statement_id"] for row in statements] == ["closed-1"]
@@ -579,10 +595,10 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
                                 "statement_id": "statement-1",
                                 "closing_date": "2026-05-31",
                                 "due_date": "2026-06-10",
-                                "statement_balance": 1000.0,
-                                "remaining_due": 900.0,
-                                "minimum_payment_due": 200.0,
-                                "effective_paid_amount": 100.0,
+                                "statement_balance": Decimal("1000"),
+                                "remaining_due": Decimal("900"),
+                                "minimum_payment_due": Decimal("200"),
+                                "effective_paid_amount": Decimal("100"),
                                 "cycle_state": "naturally_closed",
                                 "obligation_state": "partially_paid",
                                 "payment_attribution_basis": "effective_fifo_allocated",
@@ -601,7 +617,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
                         "account_id": "cash-1",
                         "account_name": "HSBC current",
                         "currency": "HKD",
-                        "current_balance": 5000.0,
+                        "current_balance": Decimal("5000"),
                     }
                 ],
                 "funding_account_count": 1,
@@ -617,13 +633,24 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
         session_id="session",
     )
     handlers = build_runtime_tool_handlers(
-        custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
+        custom_tool_handlers={
+            "ledger_credit_card_payment_options_read": (
+                ledger_read_handlers.build_ledger_read_handlers()[
+                    "ledger_credit_card_payment_options_read"
+                ]
+            )
+        },
+        tool_defs=_runtime_tool_defs(
+            "ledger_credit_card_payment_options_read"
+        ),
         attribution_run=attribution_run,
     )
-    output = await handlers["ledger_credit_card_payment_options_read"](
-        {"as_of": "2026-06-10"},
-        call_id="call-card-payment-options",
-    )
+    output = (
+        await handlers["ledger_credit_card_payment_options_read"](
+            {"as_of": "2026-06-10", "account_id": "card-1"},
+            call_id="call-card-payment-options",
+        )
+    ).public_payload()
 
     labels = [entry["item"]["label"] for entry in output["evidence"]]
     assert "HSBC Pulse remaining due" in labels
@@ -698,7 +725,7 @@ async def test_transaction_query_replaces_unsafe_cross_currency_amount_sort(
                 "scope_fingerprint": scope["scope_fingerprint"],
                 "source_revision": "a" * 64,
                 "match_frontier": {
-                    "algorithm": "ledger-transaction-frontier-v1",
+                    "algorithm": "ledger-transaction-frontier-v2",
                     "source_revision": "a" * 64,
                     "record_keys": [],
                     "record_dates": [],
@@ -788,11 +815,20 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
     )
     attribution_run = AttributionRun.open(run_id="run-card", session_id="session")
     handlers = build_runtime_tool_handlers(
-        custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
+        custom_tool_handlers={
+            "ledger_card_statement_read": (
+                ledger_read_handlers.build_ledger_read_handlers()[
+                    "ledger_card_statement_read"
+                ]
+            )
+        },
+        tool_defs=_runtime_tool_defs("ledger_card_statement_read"),
         attribution_run=attribution_run,
     )
 
-    output = await handlers["ledger_card_statement_read"]({}, call_id="call-card")
+    output = (
+        await handlers["ledger_card_statement_read"]({}, call_id="call-card")
+    ).public_payload()
 
     labels = [entry["item"]["label"] for entry in output["evidence"]]
     assert labels == [
@@ -989,7 +1025,14 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
         session_id="session",
     )
     handlers = build_runtime_tool_handlers(
-        custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
+        custom_tool_handlers={
+            "ledger_upcoming_payments_read": (
+                ledger_read_handlers.build_ledger_read_handlers()[
+                    "ledger_upcoming_payments_read"
+                ]
+            )
+        },
+        tool_defs=_runtime_tool_defs("ledger_upcoming_payments_read"),
         attribution_run=attribution_run,
     )
 
@@ -1064,6 +1107,8 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "items": [
                     {
                         "transaction_id": "tx-1",
+                        "journal_entry_id": "journal-tx-1",
+                        "entry_kind": "expense",
                         "transaction_type": "expense",
                         "amount": "42.5",
                         "currency": "HKD",
@@ -1088,7 +1133,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "scope_fingerprint": scope["scope_fingerprint"],
                 "source_revision": "a" * 64,
                 "match_frontier": {
-                    "algorithm": "ledger-transaction-frontier-v1",
+                    "algorithm": "ledger-transaction-frontier-v2",
                     "source_revision": "a" * 64,
                     "record_keys": ["tx-1"],
                     "record_dates": ["2026-06-10"],
@@ -1277,8 +1322,17 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
         run_id="run-ledger",
         session_id="session",
     )
+    selected_names = (
+            "ledger_transactions_query",
+            "ledger_accounts_read",
+            "ledger_subscriptions_read",
+            "ledger_card_statement_read",
+            "ledger_upcoming_payments_read",
+    )
+    raw_handlers = ledger_read_handlers.build_ledger_read_handlers()
     handlers = build_runtime_tool_handlers(
-        custom_tool_handlers=ledger_read_handlers.build_ledger_read_handlers(),
+        custom_tool_handlers={name: raw_handlers[name] for name in selected_names},
+        tool_defs=_runtime_tool_defs(*selected_names),
         attribution_run=attribution_run,
     )
 
@@ -1301,7 +1355,9 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
             }
             else {}
         )
-        output = await handlers[tool_name](arguments, call_id=f"call-{index}")
+        output = (
+            await handlers[tool_name](arguments, call_id=f"call-{index}")
+        ).public_payload()
         assert output.get("evidence"), (tool_name, output)
 
     evidence = attribution_run.freeze().evidence
@@ -1380,9 +1436,7 @@ async def test_merchant_spending_tool_pins_range_and_emits_evidence(
                 "next_cursor": None,
                 "has_more": False,
                 "excluded_unidentified_count": 0,
-                "currency_totals": [
-                    {"currency": "HKD", "amount": "50.00", "count": 2}
-                ],
+                "currency_totals": [{"currency": "HKD", "amount": "50.00", "count": 2}],
                 "merchants": [merchant],
             }
 
@@ -1401,6 +1455,7 @@ async def test_merchant_spending_tool_pins_range_and_emits_evidence(
             "small_charge_max_by_currency": {"HKD": 50},
         }
     )
+    output = _attach_evidence("ledger_merchant_spending_summary", output)
 
     assert captured["as_of"] == date(2026, 6, 10)
     assert captured["start_date"] == date(2026, 4, 1)

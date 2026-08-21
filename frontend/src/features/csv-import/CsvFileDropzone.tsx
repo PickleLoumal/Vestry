@@ -1,4 +1,4 @@
-import { Delete02Icon, File02Icon, RefreshIcon, Upload02Icon } from '@hugeicons/core-free-icons'
+import { Delete02Icon, File02Icon, RepostIcon, Upload02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ChangeEvent, type DragEvent, useId, useRef, useState } from 'react'
 
@@ -149,10 +149,11 @@ export function CsvFileDropzone({ file, disabled = false, onFileChange }: CsvFil
                 size="sm"
                 disabled={disabled}
                 aria-label={`Replace ${file.name}`}
+                title="Replace file"
+                className="size-8 p-0"
                 onClick={openFilePicker}
               >
-                <HugeiconsIcon icon={RefreshIcon} size={14} strokeWidth={1.7} aria-hidden />
-                Replace
+                <HugeiconsIcon icon={RepostIcon} size={14} strokeWidth={1.7} aria-hidden />
               </Button>
               <Button
                 type="button"
@@ -160,11 +161,11 @@ export function CsvFileDropzone({ file, disabled = false, onFileChange }: CsvFil
                 size="sm"
                 disabled={disabled}
                 aria-label={`Remove ${file.name}`}
-                className="text-zinc-500 hover:text-red-600"
+                title="Remove file"
+                className="size-8 p-0 text-zinc-500 hover:text-red-600"
                 onClick={removeFile}
               >
                 <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                Remove
               </Button>
             </div>
           </div>

@@ -254,7 +254,7 @@ describe('Overview period panels', () => {
     expect(screen.getByText('1,000.6%')).toBeInTheDocument()
   })
 
-  it('renders recent transactions as a card independent from current cycle spending', () => {
+  it('keeps recent transactions out of the spending-only panel', () => {
     renderWithRouter(
       <OverviewSpendingPanel
         period={periodFixture()}
@@ -268,17 +268,9 @@ describe('Overview period panels', () => {
     const spendingSection = screen
       .getByRole('heading', { name: 'Current cycle spending' })
       .closest('section')
-    const recentSection = screen
-      .getByRole('heading', { name: 'Recent transactions' })
-      .closest('section')
-
     expect(spendingSection).not.toBeNull()
-    expect(recentSection).not.toBeNull()
-    expect(spendingSection).not.toBe(recentSection)
     expect(within(spendingSection as HTMLElement).queryByText('No recent activity.')).toBeNull()
-    expect(
-      within(recentSection as HTMLElement).getByText('No recent activity.')
-    ).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Recent transactions' })).not.toBeInTheDocument()
   })
 
   it('uses the backend granularity without inferring it from month labels', () => {
@@ -294,6 +286,7 @@ describe('Overview period panels', () => {
 
     renderWithRouter(
       <OverviewWealthSpendPanel
+        timezone="Asia/Hong_Kong"
         period={period}
         startDate={period.start_date}
         endDate={period.end_date}
@@ -305,5 +298,6 @@ describe('Overview period panels', () => {
     expect(chartMock.props).toMatchObject({ granularity: 'day' })
     expect(screen.getByLabelText('93,144.81 USD')).toBeInTheDocument()
     expect(screen.getByLabelText('202,863.14 USD')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Recent transactions' })).toBeInTheDocument()
   })
 })

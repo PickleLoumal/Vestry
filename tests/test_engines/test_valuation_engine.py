@@ -255,7 +255,24 @@ class TestPrepayVsInvest:
         assert "prepay_npv" in result
         assert "invest_npv" in result
         assert "recommendation" in result
-        assert "difference" in result
+        assert "net_benefit_invest_over_prepay" in result
+        assert result["calculation_method"] == "npv_monthly_cash_flow"
+        assert result["assumption_source"] == "explicit"
+
+    def test_zero_rate_prepay_preserves_principal_value(
+        self,
+        valuation_engine: ValuationEngine,
+    ) -> None:
+        result = valuation_engine.compare_prepay_vs_invest(
+            prepay_amount=50_000.0,
+            mortgage_rate=0.0,
+            expected_return=0.0,
+            years=1,
+        )
+
+        assert result["prepay_npv"] == pytest.approx(0.0)
+        assert result["invest_npv"] == pytest.approx(0.0)
+        assert result["net_benefit_invest_over_prepay"] == pytest.approx(0.0)
 
     def test_high_return_favors_investing(self, valuation_engine: ValuationEngine):
         """High expected return should favor investing."""
@@ -305,10 +322,10 @@ class TestPrepayVsInvest:
             years=10,
         )
         
-        assert "prepay_irr" in result
-        assert "invest_irr" in result
+        assert "prepay_irr_percent" in result
+        assert "invest_irr_percent" in result
         # IRR should be close to expected return for investing
-        assert abs(result["invest_irr"] - 7.0) < 1.0
+        assert abs(result["invest_irr_percent"] - 7.0) < 1.0
 
     def test_detailed_calculation_with_principal(self, valuation_engine: ValuationEngine):
         """Should use detailed calculation when principal provided."""
@@ -322,6 +339,24 @@ class TestPrepayVsInvest:
         )
         
         assert result["recommendation"] in ("prepay", "invest")
+
+    def test_irr_engine_failure_is_not_relabelled_as_a_mortgage_rate(
+        self,
+        valuation_engine: ValuationEngine,
+        monkeypatch,
+    ) -> None:
+        monkeypatch.setattr(
+            "vestry.agents.quant.engines.valuation.npf.irr",
+            lambda _cashflows: (_ for _ in ()).throw(RuntimeError("IRR failed")),
+        )
+
+        with pytest.raises(RuntimeError, match="IRR failed"):
+            valuation_engine.compare_prepay_vs_invest(
+                prepay_amount=50_000.0,
+                mortgage_rate=4.0,
+                expected_return=0.07,
+                years=10,
+            )
 
 
 class TestEdgeCases:
@@ -370,4 +405,3 @@ class TestEdgeCases:
         
         assert result.monthly_mortgage_payment > 0
         assert result.dscr > 0
-

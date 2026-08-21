@@ -55,6 +55,24 @@ function accountById(accounts: AccountOption[], accountId: string): AccountOptio
   return accounts.find((account) => account.id === accountId) ?? null
 }
 
+function ordinalDay(day: number): string {
+  const remainder100 = day % 100
+  if (remainder100 >= 11 && remainder100 <= 13) return `${day}th`
+  if (day % 10 === 1) return `${day}st`
+  if (day % 10 === 2) return `${day}nd`
+  if (day % 10 === 3) return `${day}rd`
+  return `${day}th`
+}
+
+export function subscriptionPaymentDateLabel(dateKey: string): string {
+  const [year, month, day] = dateKey.split('-').map(Number)
+  if (!year || !month || !day) return dateKey
+  const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long' }).format(
+    new Date(year, month - 1, day)
+  )
+  return `${ordinalDay(day)}, ${monthLabel}`
+}
+
 interface UpcomingPaymentsCalendarProps {
   items: SubscriptionResponse[]
   occurrences: SubscriptionOccurrenceResponse[]
@@ -118,6 +136,7 @@ function UpcomingPaymentsCalendar({
       today={today}
       headerSummary={headerSummary}
       heatTone="muted"
+      todayClassName="border-0 bg-[radial-gradient(ellipse_at_50%_8%,rgba(255,255,255,0.72)_0%,rgba(255,255,255,0.25)_24%,transparent_46%),radial-gradient(circle_at_50%_92%,rgba(255,255,255,0.64)_0%,rgba(225,242,250,0.24)_30%,transparent_52%),linear-gradient(180deg,rgba(105,151,177,0.44)_0%,rgba(148,184,204,0.36)_58%,rgba(199,224,237,0.68)_100%)] font-semibold text-slate-700 [clip-path:circle(50%_at_50%_50%)] shadow-[inset_0_2px_2px_-1px_rgba(255,255,255,0.72),inset_0_-3px_3px_-2px_rgba(255,255,255,0.72)] drop-shadow-[0_2px_2px_rgba(52,85,106,0.24)]"
       className={cn(
         '!mt-0 !pt-0 [&>div:last-child]:px-0',
         // Scale the day grid with the wider Overview column: taller rows and
@@ -129,6 +148,13 @@ function UpcomingPaymentsCalendar({
 }
 
 const EMPTY_PAYMENT_PLACEHOLDERS = ['empty-a', 'empty-b', 'empty-c'] as const
+
+function upcomingPaymentsLayoutClasses(stacked: boolean) {
+  return {
+    container: cn('flex flex-col gap-4', !stacked && 'sm:flex-row sm:items-start sm:gap-5'),
+    calendar: cn('w-full shrink-0', !stacked && 'max-w-[22rem] sm:w-[22rem]'),
+  }
+}
 
 function EmptyPaymentPlaceholders() {
   return (
@@ -152,16 +178,19 @@ function EmptyPaymentPlaceholders() {
 function UpcomingPaymentsLoading({
   baseCurrency,
   fxRates,
+  stacked = false,
 }: {
   baseCurrency: string
   fxRates: MarketQuote[] | undefined
+  stacked?: boolean
 }) {
+  const layoutClasses = upcomingPaymentsLayoutClasses(stacked)
   return (
     <div
-      className="pointer-events-none flex flex-col gap-4 select-none opacity-[0.38] sm:flex-row sm:items-start sm:gap-5"
+      className={cn('pointer-events-none select-none opacity-[0.38]', layoutClasses.container)}
       aria-label="Loading upcoming payments"
     >
-      <div className="w-full max-w-[22rem] shrink-0 sm:w-[22rem]">
+      <div className={layoutClasses.calendar}>
         <UpcomingPaymentsCalendar
           items={[]}
           selectedDateKey={null}
@@ -180,9 +209,14 @@ function UpcomingPaymentsLoading({
 export interface OverviewSidebarProps {
   className?: string
   baseCurrency: string
+  stacked?: boolean
 }
 
-export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProps) {
+export function OverviewSidebar({
+  className,
+  baseCurrency,
+  stacked = false,
+}: OverviewSidebarProps) {
   const timezone = useProfileTimezone()
   const asOf = getLocalDateKey(new Date(), timezone)
   const { data: subData, isLoading: subLoading } = useSubscriptions(true, asOf)
@@ -231,6 +265,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
   }, [selectedPaymentDateKey])
 
   const isEmpty = !subLoading && upcoming.length === 0
+  const layoutClasses = upcomingPaymentsLayoutClasses(stacked)
 
   return (
     <div className={cn('flex min-w-0 flex-col', className)}>
@@ -246,17 +281,18 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
       >
         <div>
           {subLoading ? (
-            <UpcomingPaymentsLoading baseCurrency={baseCurrency} fxRates={fxRates} />
+            <UpcomingPaymentsLoading
+              baseCurrency={baseCurrency}
+              fxRates={fxRates}
+              stacked={stacked}
+            />
           ) : (
             <div
-              className={cn(
-                'flex flex-col gap-4 sm:flex-row sm:items-start sm:gap-5',
-                isEmpty && 'pointer-events-none select-none'
-              )}
+              className={cn(layoutClasses.container, isEmpty && 'pointer-events-none select-none')}
               aria-disabled={isEmpty || undefined}
             >
               {isEmpty ? <p className="sr-only">No active subscriptions.</p> : null}
-              <div ref={calendarRootRef} className="w-full max-w-[22rem] shrink-0 sm:w-[22rem]">
+              <div ref={calendarRootRef} className={layoutClasses.calendar}>
                 <UpcomingPaymentsCalendar
                   items={subscriptionItems}
                   occurrences={occurrenceData ?? []}
@@ -305,7 +341,7 @@ export function OverviewSidebar({ className, baseCurrency }: OverviewSidebarProp
                                   className="shrink-0 text-zinc-400"
                                   aria-hidden
                                 />
-                                <span className="capitalize">{s.schedule.frequency}</span>
+                                <span>{subscriptionPaymentDateLabel(paymentDate)}</span>
                               </span>
                             </div>
                             <div className="ms-auto shrink-0 text-muted-foreground">

@@ -36,6 +36,8 @@ class GoalFundingBindingActionability(_ClosedContract):
     selected_account_currency: str | None = None
     current_binding_revision: int | None = Field(default=None, ge=1)
     current_funding_amount: GoalDecimal
+    current_attributed_amount: GoalDecimal
+    current_funding_source_revision: str | None = None
     expected_state: GoalExpectedOperationalState
     can_execute: bool
     blockers: list[str]

@@ -1,10 +1,20 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
+import {
+  ArrowDown01Icon,
+  ArrowDown02Icon,
+  ArrowUp02Icon,
+} from '@/components/common/sharpArrowIcons'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
 import { getPeriodDates } from '@/components/transactions/periodRange'
+import {
+  OVERVIEW_KPI_GRID_CLASS_NAME,
+  OverviewKpiCard,
+  OverviewKpiValueRow,
+} from '@/components/ui/OverviewKpiCard'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
+import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import {
   VestrySelectionMenuContent,
   VestrySelectionMenuLabel,
@@ -12,8 +22,14 @@ import {
 } from '@/components/ui/vestry-selection-menu'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { customFetch } from '@/shared/api'
-import { Analytics01Icon, RefreshIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import {
+  AiBrain01Icon,
+  Analytics01Icon,
+  ApiIcon,
+  Coins01Icon,
+  RefreshIcon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 
@@ -34,6 +50,20 @@ type TokenTotals = {
 }
 
 type UsageDailyPoint = TokenTotals & { date: string }
+
+type UsageMetricComparison = {
+  percent: number | null
+  direction: 'up' | 'down' | 'flat' | null
+}
+
+type UsageComparison = {
+  start_date: string | null
+  end_date: string | null
+  requests: UsageMetricComparison
+  total_tokens: UsageMetricComparison
+  shadow_credit_microcredits: UsageMetricComparison
+  shadow_cost_usd_ticks: UsageMetricComparison
+}
 
 type UsageRecentRow = Omit<TokenTotals, 'requests'> & {
   id: string
@@ -63,6 +93,7 @@ type UsageResponse = {
   start_date: string | null
   end_date: string | null
   totals: TokenTotals
+  comparison: UsageComparison
   daily: UsageDailyPoint[]
   recent: UsageRecentRow[]
   recent_total: number
@@ -76,23 +107,6 @@ const DEFAULT_PAGE_SIZE: UsagePageSize = 100
 function isUsagePageSize(value: unknown): value is UsagePageSize {
   return typeof value === 'number' && PAGE_SIZES.includes(value as UsagePageSize)
 }
-
-const FEATURE_NAMES = new Map([
-  ['chat', 'Chat'],
-  ['skill_discovery', 'Skill discovery'],
-  ['transaction_suggestions', 'Transaction suggestions'],
-  ['transaction_parse', 'Transaction parsing'],
-  ['session_title', 'Session titles'],
-  ['context_compaction', 'Context compaction'],
-  ['attribution_evaluator', 'Attribution evaluator'],
-  ['memory_extractor', 'Memory extraction'],
-  ['voyage_embedding', 'Voyage embedding'],
-  ['csv_import', 'CSV import AI'],
-  ['scout', 'Scout research'],
-  ['onboarding', 'Onboarding'],
-  ['automations', 'Automations'],
-  ['other', 'Other'],
-])
 
 const EMPTY_TOTALS: TokenTotals = {
   requests: 0,
@@ -366,15 +380,37 @@ function UsageChart({ points }: { points: UsageDailyPoint[] }) {
   )
 }
 
-function Stat({ label, value, note }: { label: string; value: string; note: string }) {
+function Stat({
+  label,
+  icon,
+  value,
+  comparison,
+}: {
+  label: string
+  icon: IconSvgElement
+  value: string
+  comparison: UsageMetricComparison | undefined
+}) {
+  const change =
+    comparison?.percent != null && comparison.direction != null ? (
+      <span
+        className="flex items-center gap-1 text-zinc-500"
+        aria-label={`${label} ${comparison.direction} ${comparison.percent.toFixed(1)} percent`}
+      >
+        {comparison.direction === 'up' ? (
+          <HugeiconsIcon icon={ArrowUp02Icon} size={12} strokeWidth={1.7} aria-hidden />
+        ) : comparison.direction === 'down' ? (
+          <HugeiconsIcon icon={ArrowDown02Icon} size={12} strokeWidth={1.7} aria-hidden />
+        ) : null}
+        <span>{comparison.percent.toFixed(1)}%</span>
+      </span>
+    ) : null
+
   return (
-    <div className="min-w-0 px-5 py-5 first:pl-0 last:pr-0">
-      <p className="text-xs font-medium text-zinc-400">{label}</p>
-      <p className="mt-2 text-2xl font-medium tracking-[-0.04em] tabular-nums text-zinc-900">
-        {value}
-      </p>
-      <p className="mt-1 truncate text-xs text-zinc-400">{note}</p>
-    </div>
+    <OverviewKpiCard label={label} titleIcon={icon}>
+      <OverviewKpiValueRow value={value} change={change} valueClassName="text-zinc-900" />
+      <div className="min-h-4" aria-hidden />
+    </OverviewKpiCard>
   )
 }
 
@@ -506,38 +542,42 @@ export function AiUsagePage() {
 
           {isLoading && data === null ? (
             <div className="space-y-8">
-              <div className="grid grid-cols-2 border-y border-zinc-100 md:grid-cols-4">
+              <div className={OVERVIEW_KPI_GRID_CLASS_NAME}>
                 {[0, 1, 2, 3].map((index) => (
-                  <div key={index} className="px-5 py-5 first:pl-0">
-                    <Skeleton className="h-3 w-20" />
-                    <Skeleton className="mt-3 h-7 w-24" />
-                  </div>
+                  <OverviewKpiCard key={index} label={<Skeleton className="h-3 w-20" />}>
+                    <Skeleton className="h-7 w-24" />
+                    <div className="min-h-4" aria-hidden />
+                  </OverviewKpiCard>
                 ))}
               </div>
               <Skeleton className="h-[320px] w-full rounded-xl" />
             </div>
           ) : (
             <>
-              <section className="grid grid-cols-2 border-y border-zinc-100 md:grid-cols-4">
+              <section aria-label="AI usage summary" className={OVERVIEW_KPI_GRID_CLASS_NAME}>
                 <Stat
                   label="Requests"
+                  icon={ApiIcon}
                   value={fullNumber(totals.requests)}
-                  note="Successful calls"
+                  comparison={data?.comparison.requests}
                 />
                 <Stat
                   label="Total tokens"
+                  icon={AiBrain01Icon}
                   value={compactNumber(tokenTotal)}
-                  note={fullNumber(tokenTotal)}
+                  comparison={data?.comparison.total_tokens}
                 />
                 <Stat
                   label="Shadow credits"
+                  icon={Coins01Icon}
                   value={formatShadowCredits(totals.shadow_credit_microcredits)}
-                  note="1 Credit = $0.0025 · not deducted"
+                  comparison={data?.comparison.shadow_credit_microcredits}
                 />
                 <Stat
                   label="Provider cost"
+                  icon={Analytics01Icon}
                   value={formatShadowCost(totals.shadow_cost_usd_ticks)}
-                  note={`${formatShadowCredits(totals.glm_credit_microcredits)} GLM · ${formatShadowCredits(totals.voyage_credit_microcredits)} Voyage · ${formatShadowCredits(totals.deepseek_credit_microcredits)} DeepSeek`}
+                  comparison={data?.comparison.shadow_cost_usd_ticks}
                 />
               </section>
 
@@ -574,67 +614,61 @@ export function AiUsagePage() {
                   </div>
                 ) : (
                   <>
-                    <div className="mt-5 overflow-x-auto rounded-2xl border border-zinc-200/80 bg-white">
-                      <table className="w-full min-w-[960px] table-fixed text-left text-xs font-normal">
-                        <thead className="text-xs font-normal text-zinc-400">
-                          <tr>
-                            <th className="w-40 px-4 py-2.5 font-normal">Date</th>
-                            <th className="w-48 px-4 py-2.5 font-normal">Feature</th>
-                            <th className="px-4 py-2.5 font-normal">Model</th>
-                            <th className="w-28 px-4 py-2.5 text-right font-normal">Tokens</th>
-                            <th className="w-28 px-4 py-2.5 text-right font-normal">Credits</th>
-                            <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-zinc-100 border-t border-zinc-100 font-normal">
-                          {data?.recent.map((request) => {
-                            const modelLabel = formatUsageModelLabel(request)
-                            return (
-                              <tr key={request.id} className="hover:bg-zinc-50/70">
-                                <td className="whitespace-nowrap px-4 py-2.5 font-normal text-zinc-400">
-                                  {requestTime(request.created_at, timezone)}
-                                </td>
-                                <td className="truncate px-4 py-2.5 font-normal text-zinc-700">
-                                  {FEATURE_NAMES.get(request.scenario) ?? request.scenario}
-                                </td>
-                                <td
-                                  className="truncate px-4 py-2.5 font-normal tabular-nums text-zinc-600"
-                                  title={`${request.provider} · ${modelLabel}`}
-                                >
-                                  {modelLabel}
-                                </td>
-                                <td
-                                  className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
-                                  title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
-                                >
-                                  {compactNumber(request.total_tokens)}
-                                </td>
-                                <td
-                                  className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
-                                  title={
-                                    request.credit_receipt_id
-                                      ? `Usage estimate receipt ${request.credit_receipt_id}`
-                                      : 'No Credits charged'
-                                  }
-                                >
-                                  {formatUsageTableValue(
-                                    formatShadowCredits(request.credit_microcredits)
-                                  )}
-                                </td>
-                                <td
-                                  className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
-                                  title={usageCostTitle(request)}
-                                >
-                                  {formatUsageTableValue(
-                                    formatUsageCost(request.cost_usd_ticks, request.cost_source)
-                                  )}
-                                </td>
-                              </tr>
-                            )
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                    <VestryDataTable shellClassName="mt-5" className="min-w-[760px]">
+                      <thead className="text-xs font-normal text-zinc-400">
+                        <tr>
+                          <th className="w-40 px-4 py-2.5 font-normal">Date</th>
+                          <th className="px-4 py-2.5 font-normal">Model</th>
+                          <th className="w-28 px-4 py-2.5 text-right font-normal">Tokens</th>
+                          <th className="w-28 px-4 py-2.5 text-right font-normal">Credits</th>
+                          <th className="w-28 px-4 py-2.5 text-right font-normal">Cost</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-zinc-100 border-t border-zinc-100 font-normal">
+                        {data?.recent.map((request) => {
+                          const modelLabel = formatUsageModelLabel(request)
+                          return (
+                            <tr key={request.id} className="hover:bg-zinc-50/70">
+                              <td className="whitespace-nowrap px-4 py-2.5 font-normal text-zinc-400">
+                                {requestTime(request.created_at, timezone)}
+                              </td>
+                              <td
+                                className="truncate px-4 py-2.5 font-normal tabular-nums text-zinc-600"
+                                title={`${request.provider} · ${modelLabel}`}
+                              >
+                                {modelLabel}
+                              </td>
+                              <td
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                title={`${fullNumber(request.input_tokens)} input · ${fullNumber(request.cached_input_tokens)} cached · ${fullNumber(request.output_tokens)} output · ${fullNumber(request.reasoning_tokens)} reasoning`}
+                              >
+                                {compactNumber(request.total_tokens)}
+                              </td>
+                              <td
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                title={
+                                  request.credit_receipt_id
+                                    ? `Usage estimate receipt ${request.credit_receipt_id}`
+                                    : 'No Credits charged'
+                                }
+                              >
+                                {formatUsageTableValue(
+                                  formatShadowCredits(request.credit_microcredits)
+                                )}
+                              </td>
+                              <td
+                                className="whitespace-nowrap px-4 py-2.5 text-right font-normal tabular-nums text-zinc-700"
+                                title={usageCostTitle(request)}
+                              >
+                                {formatUsageTableValue(
+                                  formatUsageCost(request.cost_usd_ticks, request.cost_source)
+                                )}
+                              </td>
+                            </tr>
+                          )
+                        })}
+                      </tbody>
+                    </VestryDataTable>
                     {recentTotal > 0 ? (
                       <div className="mt-3 flex flex-wrap items-center justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-3">

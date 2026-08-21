@@ -1,13 +1,29 @@
-import { ArrowDownLeft01Icon, ArrowUpRight01Icon } from '@/components/common/sharpArrowIcons'
+import { ArrowDownLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { GoalFundingArchiveDialog } from '@/components/goals/GoalFundingArchiveDialog'
-import type { GoalFunding, GoalFundsDirection } from '@/components/goals/api'
+import {
+  type GoalFunding,
+  type GoalFundsDirection,
+  useMoveGoalFunds,
+  usePreviewGoalFunds,
+} from '@/components/goals/api'
+import { createGoalCommandIdempotencyKey } from '@/components/goals/goalCommand'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
-import type { AccountOption } from '@/components/transactions/types'
+import type {
+  AccountOption,
+  TransactionCreateRequest,
+  TransactionCreateResponse,
+} from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
-import { Archive03Icon } from '@hugeicons/core-free-icons'
+import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import {
+  VestrySelectionMenuContent,
+  VestrySelectionMenuOption,
+  VestrySelectionMenuSeparator,
+} from '@/components/ui/vestry-selection-menu'
+import { MoreHorizontalIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 
 type FundedGoalForActions = {
@@ -28,37 +44,114 @@ function goalFundingAccountOption(funding: GoalFunding): AccountOption {
   }
 }
 
-export function GoalFundingActions({ goal }: { goal: FundedGoalForActions }) {
+export function GoalFundingActions({
+  goal,
+  onChangeBinding,
+  onRemoveBinding,
+}: {
+  goal: FundedGoalForActions
+  onChangeBinding?: () => void
+  onRemoveBinding?: () => void
+}) {
   const [dialog, setDialog] = useState<GoalFundsDirection | 'archive' | null>(null)
+  const [menuOpen, setMenuOpen] = useState(false)
+  const commandKeyRef = useRef<string | null>(null)
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const fundingAccount = useMemo(() => goalFundingAccountOption(goal.funding), [goal.funding])
 
-  if (goal.lifecycle_state === 'archived') return null
-
   const isContribution = dialog === 'contribution'
   const transferOpen = dialog === 'contribution' || dialog === 'release'
+  const transferDirection: GoalFundsDirection = isContribution ? 'contribution' : 'release'
+  const previewFunds = usePreviewGoalFunds(goal.id, transferDirection)
+  const moveFunds = useMoveGoalFunds(goal.id, transferDirection)
+
+  if (goal.lifecycle_state === 'archived') return null
+  const openTransfer = (direction: GoalFundsDirection) => {
+    commandKeyRef.current = createGoalCommandIdempotencyKey(direction, goal.id)
+    setDialog(direction)
+  }
+  const createGoalTransfer = async (
+    request: TransactionCreateRequest
+  ): Promise<TransactionCreateResponse> => {
+    const counterpartyAccountId = isContribution
+      ? request.source_account_id
+      : request.destination_account_id
+    if (!counterpartyAccountId) throw new Error('Choose a transfer account.')
+    const quote = await previewFunds.mutateAsync({
+      account_id: counterpartyAccountId,
+      amount: String(request.amount),
+      ...(request.settled_amount != null ? { settled_amount: String(request.settled_amount) } : {}),
+    })
+    commandKeyRef.current ??= createGoalCommandIdempotencyKey(transferDirection, goal.id)
+    const result = await moveFunds.mutateAsync({
+      write_payload: quote.write_payload,
+      idempotency_key: commandKeyRef.current,
+    })
+    commandKeyRef.current = null
+    return { success: result.success, message: result.message }
+  }
+  const runSecondaryAction = (action: () => void) => {
+    setMenuOpen(false)
+    action()
+  }
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="button" size="sm" onClick={() => setDialog('contribution')}>
+      <div className="flex flex-wrap items-center gap-1.5">
+        <Button type="button" size="sm" onClick={() => openTransfer('contribution')}>
           <HugeiconsIcon icon={ArrowDownLeft01Icon} size={14} strokeWidth={1.7} aria-hidden />
           Add funds
         </Button>
-        <Button type="button" size="sm" variant="outline" onClick={() => setDialog('release')}>
-          <HugeiconsIcon icon={ArrowUpRight01Icon} size={14} strokeWidth={1.7} aria-hidden />
-          Release funds
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          onClick={() => setDialog('archive')}
-          className="text-zinc-500"
-        >
-          <HugeiconsIcon icon={Archive03Icon} size={14} strokeWidth={1.7} aria-hidden />
-          Archive
-        </Button>
+        <Popover open={menuOpen} onOpenChange={setMenuOpen}>
+          <PopoverTrigger asChild>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="text-zinc-400 hover:text-zinc-900"
+              aria-label="More funding actions"
+            >
+              <HugeiconsIcon icon={MoreHorizontalIcon} size={14} strokeWidth={1.7} aria-hidden />
+            </Button>
+          </PopoverTrigger>
+          <VestrySelectionMenuContent align="start" sideOffset={6} className="w-40 pt-1 pb-1">
+            <VestrySelectionMenuOption
+              label="Release funds"
+              selected={false}
+              showCheck={false}
+              onSelect={() => runSecondaryAction(() => openTransfer('release'))}
+            />
+            {onChangeBinding || onRemoveBinding ? (
+              <>
+                <VestrySelectionMenuSeparator className="my-1.5" />
+                {onChangeBinding ? (
+                  <VestrySelectionMenuOption
+                    label="Change binding"
+                    selected={false}
+                    showCheck={false}
+                    onSelect={() => runSecondaryAction(onChangeBinding)}
+                  />
+                ) : null}
+                {onRemoveBinding ? (
+                  <VestrySelectionMenuOption
+                    label="Remove binding"
+                    selected={false}
+                    showCheck={false}
+                    onSelect={() => runSecondaryAction(onRemoveBinding)}
+                  />
+                ) : null}
+              </>
+            ) : null}
+            <VestrySelectionMenuSeparator className="my-1.5" />
+            <VestrySelectionMenuOption
+              label="Archive"
+              selected={false}
+              showCheck={false}
+              className="text-red-600 hover:bg-red-50 hover:text-red-700"
+              onSelect={() => runSecondaryAction(() => setDialog('archive'))}
+            />
+          </VestrySelectionMenuContent>
+        </Popover>
       </div>
 
       <TransactionEditorDialog
@@ -78,8 +171,12 @@ export function GoalFundingActions({ goal }: { goal: FundedGoalForActions }) {
         lockDestinationAccount={isContribution}
         fxRates={layoutContext?.marketData?.fx_rates}
         fxRatesLoading={layoutContext?.marketLoading ?? false}
+        createRequest={createGoalTransfer}
         onOpenChange={(open) => {
-          if (!open) setDialog(null)
+          if (!open) {
+            commandKeyRef.current = null
+            setDialog(null)
+          }
         }}
       />
 

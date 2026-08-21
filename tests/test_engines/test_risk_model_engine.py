@@ -23,6 +23,7 @@ from vestry.agents.quant.engines.models import (
     PortfolioRiskMetrics,
     StressTestResult,
 )
+from vestry.agents.quant.engines.market_data import MarketDataEngine
 from vestry.agents.quant.engines.risk_model import RiskModelEngine
 
 
@@ -92,6 +93,48 @@ class TestCalculatePortfolioRisk:
         """Should return PortfolioRiskMetrics model."""
         result = risk_engine.calculate_portfolio_risk(sample_holdings, sample_returns)
         assert isinstance(result, PortfolioRiskMetrics)
+
+    def test_riskfolio_adapter_matches_installed_risk_functions(
+        self,
+        risk_engine: RiskModelEngine,
+    ) -> None:
+        import riskfolio as rp
+
+        returns = pd.DataFrame(
+            {
+                "SPY": [
+                    -0.20,
+                    -0.10,
+                    -0.05,
+                    -0.02,
+                    -0.01,
+                    0.00,
+                    0.01,
+                    0.02,
+                    0.03,
+                    0.04,
+                ]
+            }
+        )
+        portfolio_returns = returns["SPY"]
+
+        result = risk_engine.calculate_portfolio_risk({"SPY": 1.0}, returns)
+
+        assert result.cvar_95 == pytest.approx(
+            rp.RiskFunctions.CVaR_Hist(portfolio_returns.to_numpy(), alpha=0.05)
+        )
+        assert result.var_95 == pytest.approx(
+            rp.RiskFunctions.VaR_Hist(portfolio_returns.to_numpy(), alpha=0.05)
+        )
+        assert result.max_drawdown == pytest.approx(
+            rp.RiskFunctions.MDD_Abs(portfolio_returns.to_numpy())
+        )
+
+        risk_engine._has_riskfolio = False
+        fallback = risk_engine.calculate_portfolio_risk({"SPY": 1.0}, returns)
+        assert fallback.cvar_95 == pytest.approx(result.cvar_95)
+        assert fallback.var_95 == pytest.approx(result.var_95)
+        assert fallback.max_drawdown == pytest.approx(result.max_drawdown)
 
     def test_cvar_is_negative_or_small(
         self, risk_engine: RiskModelEngine, sample_holdings, sample_returns
@@ -209,6 +252,24 @@ class TestRunStressTest:
         
         assert result.portfolio_return == 0.0
         assert result.max_drawdown == 0.0
+
+    @pytest.mark.asyncio
+    async def test_drawdown_includes_initial_wealth_and_recovery_after_trough(
+        self,
+    ) -> None:
+        market_data = MagicMock()
+        market_data.get_crisis_scenario = AsyncMock(
+            return_value=pd.DataFrame(
+                {"SPY": [-0.5, 1.0]},
+                index=pd.period_range("2020-01", periods=2, freq="M"),
+            )
+        )
+        engine = RiskModelEngine(market_data=market_data)
+
+        result = await engine.run_stress_test({"SPY": 1.0}, "2020_covid")
+
+        assert result.max_drawdown == pytest.approx(0.5)
+        assert result.recovery_months == 1
 
 
 class TestOptimizeAllocation:
@@ -389,6 +450,19 @@ class TestAnalyzeHistoricalDrawdown:
             assert result.scenario_id == scenario
 
     @pytest.mark.asyncio
+    async def test_unknown_scenario_is_rejected(
+        self,
+        risk_engine_with_market: RiskModelEngine,
+    ) -> None:
+        with pytest.raises(ValueError, match="unsupported drawdown scenario"):
+            await risk_engine_with_market.analyze_historical_drawdown(
+                portfolio_holdings={},
+                current_net_worth=2_000_000.0,
+                current_liquid_assets=500_000.0,
+                scenario="made_up_crisis",
+            )
+
+    @pytest.mark.asyncio
     async def test_riskfolio_metrics_included(
         self, risk_engine_with_market: RiskModelEngine, sample_holdings
     ):
@@ -403,47 +477,219 @@ class TestAnalyzeHistoricalDrawdown:
         assert result.max_drawdown >= 0
         assert result.volatility_annualized >= 0
 
+    @pytest.mark.asyncio
+    async def test_partial_market_coverage_does_not_reweight_the_portfolio(
+        self,
+    ) -> None:
+        market_data = MagicMock()
+        market_data.get_crisis_scenario = AsyncMock(
+            return_value=pd.DataFrame(
+                {"SPY": [-0.10, -0.05]},
+                index=pd.date_range("2020-02-19", periods=2, freq="D"),
+            )
+        )
+        engine = RiskModelEngine(market_data=market_data)
+
+        result = await engine.analyze_historical_drawdown(
+            portfolio_holdings={"SPY": 0.5, "AAPL": 0.5},
+            current_net_worth=200_000.0,
+            current_liquid_assets=100_000.0,
+            scenario="2020_covid",
+        )
+
+        assert result.calculation_method == "benchmark_estimate"
+        assert result.source_issues == ["requested_tickers_partially_unavailable"]
+        assert result.portfolio_holdings == {"SPY": 0.5, "AAPL": 0.5}
+
+    @pytest.mark.asyncio
+    async def test_drawdown_is_measured_from_the_running_peak(self) -> None:
+        market_data = MagicMock()
+        market_data.get_crisis_scenario = AsyncMock(
+            return_value=pd.DataFrame(
+                {"SPY": [0.50, -0.20]},
+                index=pd.date_range("2020-02-19", periods=2, freq="D"),
+            )
+        )
+        engine = RiskModelEngine(market_data=market_data)
+        engine._has_riskfolio = False
+
+        result = await engine.analyze_historical_drawdown(
+            portfolio_holdings={"SPY": 1.0},
+            current_net_worth=200_000.0,
+            current_liquid_assets=100_000.0,
+            scenario="2020_covid",
+        )
+
+        assert result.calculation_method == "historical_returns"
+        assert result.peak_to_trough_loss_pct == pytest.approx(0.20)
+        assert result.peak_to_trough_loss_amount == pytest.approx(40_000.0)
+
+    @pytest.mark.asyncio
+    async def test_drawdown_running_peak_includes_the_initial_portfolio_value(
+        self,
+    ) -> None:
+        market_data = MagicMock()
+        market_data.get_crisis_scenario = AsyncMock(
+            return_value=pd.DataFrame(
+                {"SPY": [-0.10, -0.10]},
+                index=pd.date_range("2020-02-19", periods=2, freq="D"),
+            )
+        )
+        engine = RiskModelEngine(market_data=market_data)
+        engine._has_riskfolio = False
+
+        result = await engine.analyze_historical_drawdown(
+            portfolio_holdings={"SPY": 1.0},
+            current_net_worth=200_000.0,
+            current_liquid_assets=100_000.0,
+            scenario="2020_covid",
+        )
+
+        assert result.calculation_method == "historical_returns"
+        assert result.peak_to_trough_loss_pct == pytest.approx(0.19)
+
+    @pytest.mark.asyncio
+    async def test_recovery_is_measured_only_after_the_trough(self) -> None:
+        market_data = MagicMock()
+        market_data.get_crisis_scenario = AsyncMock(
+            return_value=pd.DataFrame(
+                {"SPY": [0.10, -0.50]},
+                index=pd.to_datetime(["2020-02-20", "2020-03-23"]),
+            )
+        )
+        engine = RiskModelEngine(market_data=market_data)
+        engine._has_riskfolio = False
+
+        result = await engine.analyze_historical_drawdown(
+            portfolio_holdings={"SPY": 1.0},
+            current_net_worth=200_000.0,
+            current_liquid_assets=100_000.0,
+            scenario="2020_covid",
+        )
+
+        assert result.recovered is False
+        assert result.months_to_recover is None
+
+    @pytest.mark.asyncio
+    async def test_zero_net_worth_keeps_percentage_drawdown_for_nonempty_holdings(
+        self,
+    ) -> None:
+        market_data = MagicMock()
+        market_data.get_crisis_scenario = AsyncMock(
+            return_value=pd.DataFrame(
+                {"SPY": [-0.10, -0.10]},
+                index=pd.to_datetime(["2020-02-20", "2020-03-23"]),
+            )
+        )
+        engine = RiskModelEngine(market_data=market_data)
+        engine._has_riskfolio = False
+
+        result = await engine.analyze_historical_drawdown(
+            portfolio_holdings={"SPY": 1.0},
+            current_net_worth=0.0,
+            current_liquid_assets=0.0,
+            scenario="2020_covid",
+        )
+
+        assert result.calculation_method == "historical_returns"
+        assert result.peak_to_trough_loss_pct == pytest.approx(0.19)
+        assert result.peak_to_trough_loss_amount == 0.0
+        market_data.get_crisis_scenario.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_malformed_observed_returns_are_not_relabelled_as_benchmark_data(
+        self,
+    ) -> None:
+        market_data = MagicMock()
+        market_data.get_crisis_scenario = AsyncMock(
+            return_value=pd.DataFrame(
+                {"SPY": ["not-a-return"]},
+                index=pd.to_datetime(["2020-02-20"]),
+            )
+        )
+        engine = RiskModelEngine(market_data=market_data)
+        engine._has_riskfolio = False
+
+        with pytest.raises(
+            ValueError,
+            match="crisis returns must be finite numeric values",
+        ):
+            await engine.analyze_historical_drawdown(
+                portfolio_holdings={"SPY": 1.0},
+                current_net_worth=200_000.0,
+                current_liquid_assets=100_000.0,
+                scenario="2020_covid",
+            )
+
+    @pytest.mark.asyncio
+    async def test_scenario_result_and_provider_share_one_observation_window(
+        self,
+    ) -> None:
+        market_data = MarketDataEngine()
+        provider_fetch = MagicMock(
+            return_value=pd.DataFrame(
+                {"SPY": [-0.10, 0.05]},
+                index=pd.to_datetime(["2020-02-20", "2020-04-20"]),
+            )
+        )
+        market_data._fetch_crisis_yfinance = provider_fetch
+        engine = RiskModelEngine(market_data=market_data)
+        engine._has_riskfolio = False
+
+        result = await engine.analyze_historical_drawdown(
+            portfolio_holdings={"SPY": 1.0},
+            current_net_worth=200_000.0,
+            current_liquid_assets=100_000.0,
+            scenario="2020_covid",
+        )
+
+        assert result.scenario_start_date == "2020-02-01"
+        assert result.scenario_end_date == "2020-04-30"
+        assert result.scenario_duration_months == 3
+        assert provider_fetch.call_args.args[1:] == (
+            "2020-02-01",
+            "2020-05-01",
+        )
+
 
 class TestEstimateDrawdownFallback:
     """Tests for fallback drawdown estimation."""
 
     def test_fallback_uses_scenario_benchmarks(self, risk_engine: RiskModelEngine):
         """Fallback should use scenario-specific benchmarks."""
-        metadata = {
-            "start_date": "2020-02-19",
-            "end_date": "2020-03-23",
-            "duration_months": 1,
-        }
+        from vestry.domain.financial_scenarios import historical_drawdown_scenario
         
         result = risk_engine._estimate_drawdown_fallback(
             portfolio_holdings={"SPY": 1.0},
             current_net_worth=2000000.0,
             current_liquid_assets=500000.0,
             scenario="2020_covid",
-            metadata=metadata,
+            scenario_definition=historical_drawdown_scenario("2020_covid"),
+            source_issue="test_market_data_unavailable",
         )
         
         # SPY during COVID crashed ~34%
         assert 0.30 <= result.peak_to_trough_loss_pct <= 0.40
+        assert result.calculation_method == "benchmark_estimate"
+        assert result.source_issues == ["test_market_data_unavailable"]
 
     def test_fallback_for_crypto(self, risk_engine: RiskModelEngine):
         """Fallback should use higher drawdown for crypto."""
-        metadata = {
-            "start_date": "2020-02-19",
-            "end_date": "2020-03-23",
-            "duration_months": 1,
-        }
+        from vestry.domain.financial_scenarios import historical_drawdown_scenario
         
         result = risk_engine._estimate_drawdown_fallback(
             portfolio_holdings={"BTC-USD": 1.0},
             current_net_worth=2000000.0,
             current_liquid_assets=500000.0,
             scenario="2020_covid",
-            metadata=metadata,
+            scenario_definition=historical_drawdown_scenario("2020_covid"),
+            source_issue="test_market_data_unavailable",
         )
         
         # BTC during COVID crashed ~50%
         assert result.peak_to_trough_loss_pct >= 0.40
+        assert result.calculation_method == "benchmark_estimate"
+        assert result.source_issues == ["test_market_data_unavailable"]
 
 
 class TestRiskfolioIntegration:
@@ -516,5 +762,6 @@ class TestEdgeCases:
             scenario="2020_covid",
         )
         
-        assert result.peak_to_trough_loss_pct == 0.0
-
+        assert result.peak_to_trough_loss_pct > 0.0
+        assert result.peak_to_trough_loss_amount == 0.0
+        assert result.worst_month_loss_amount == 0.0

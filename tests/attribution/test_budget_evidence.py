@@ -23,6 +23,8 @@ def _payload(categories: list[dict[str, object]]) -> dict[str, object]:
         "period_day_count": 31,
         "elapsed_day_count": 20,
         "remaining_day_count": 11,
+        "period_daily_budget_amount": 645.16,
+        "daily_budget_amount": 1181.82,
         "categories": categories,
         "tags": [
             {
@@ -171,6 +173,21 @@ def test_budget_formulas_are_call_local_and_include_overspend_closure() -> None:
         if item.origin_call_id == "budget-call-1"
         and item.locator.endswith("/categories/cat-social/period_daily_budget_amount")
     )
+    remaining_daily = next(
+        item
+        for item in snapshot.evidence
+        if item.origin_call_id == "budget-call-1"
+        and item.locator.endswith("/categories/cat-social/daily_budget_amount")
+    )
+    plan_daily = next(
+        item
+        for item in snapshot.evidence
+        if item.origin_call_id == "budget-call-1"
+        and item.locator == "/budget-plan/2026-07/daily_budget_amount"
+    )
+    assert daily.quantity.per_unit == "day"
+    assert remaining_daily.quantity.per_unit == "day"
+    assert plan_daily.quantity.per_unit == "day"
     handle = next(
         item for item in snapshot.handles if item.evidence_id == daily.evidence_id
     )

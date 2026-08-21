@@ -9,6 +9,12 @@ MIGRATION = ROOT / "supabase/migrations/20260710000100_automation_runtime.sql"
 DREAM_V2_MIGRATION = (
     ROOT / "supabase/migrations/20260722040000_dream_structured_commit.sql"
 )
+PUBLICATION_V2_MIGRATION = (
+    ROOT / "supabase/migrations/20260815010000_automation_publication_metadata.sql"
+)
+PROJECTION_NOTIFICATION_MIGRATION = (
+    ROOT / "supabase/migrations/20260815020000_automation_projection_notifications.sql"
+)
 
 
 def test_automation_runtime_migration_is_owner_scoped_and_claim_safe() -> None:
@@ -41,9 +47,10 @@ def test_automation_runtime_migration_is_owner_scoped_and_claim_safe() -> None:
 
 def test_attempt_session_migration_drops_definition_and_run_sessions() -> None:
     sql = (
-        ROOT
-        / "supabase/migrations/20260710000300_automation_attempt_sessions.sql"
-    ).read_text().lower()
+        (ROOT / "supabase/migrations/20260710000300_automation_attempt_sessions.sql")
+        .read_text()
+        .lower()
+    )
 
     assert "alter table memory.automations\n    drop column if exists session_id" in sql
     assert (
@@ -55,9 +62,7 @@ def test_attempt_session_migration_drops_definition_and_run_sessions() -> None:
 
 
 def test_memory_service_bootstraps_automation_schema_for_local_desktop() -> None:
-    memory_source = (
-        ROOT / "vestry/infrastructure/rag/memory.py"
-    ).read_text()
+    memory_source = (ROOT / "vestry/infrastructure/rag/memory.py").read_text()
     schema_source = (ROOT / "vestry/automation/schema.py").read_text().lower()
 
     assert "ensure_automation_schema" in memory_source
@@ -65,6 +70,35 @@ def test_memory_service_bootstraps_automation_schema_for_local_desktop() -> None
     assert "create table if not exists memory.automation_runs" in schema_source
     assert "create table if not exists memory.automation_run_attempts" in schema_source
     assert "definition_version integer not null default 1" in schema_source
+
+
+def test_publication_result_migration_matches_the_actual_legacy_shape() -> None:
+    local_bootstrap = build_local_automation_schema_sql(
+        memory_table_schema="public"
+    ).lower()
+    supabase_migration = PUBLICATION_V2_MIGRATION.read_text().lower()
+
+    for source in (local_bootstrap, supabase_migration):
+        assert "result ? 'verified'" in source
+        assert "result->>'schema_version' = '1'" not in source
+        assert "result - 'title' - 'summary' - 'verified'" in source
+        assert "'publication_verification_status', 'unavailable'" in source
+
+    assert "automation-run-result-publication-shape-v2" in local_bootstrap
+
+
+def test_projection_notifications_are_owned_by_database_mutations() -> None:
+    local_bootstrap = build_local_automation_schema_sql(
+        memory_table_schema="public"
+    ).lower()
+    supabase_migration = PROJECTION_NOTIFICATION_MIGRATION.read_text().lower()
+
+    for source in (local_bootstrap, supabase_migration):
+        assert "publish_automation_projection_change" in source
+        assert "pg_notify" in source
+        assert "automations_projection_change" in source
+        assert "automation_runs_projection_change" in source
+        assert "automation_attempts_projection_change" in source
 
 
 def test_supabase_fresh_bootstrap_contains_automation_runtime() -> None:

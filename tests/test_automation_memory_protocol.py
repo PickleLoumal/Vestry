@@ -4,10 +4,13 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from vestry.attribution.contracts import AnswerDocument
 from vestry.automation.memory_store import AutomationMemoryStore
+from vestry.automation.output import build_automation_run_result
 from vestry.automation.service import AutomationService
 from vestry.automation.session_identity import automation_attempt_session_id
 from vestry.automation.triggers import schedule_trigger
+from vestry.automation.updates import AutomationUpdateBus
 
 
 @pytest.mark.asyncio
@@ -65,12 +68,15 @@ async def test_successful_attempt_requires_and_appends_staged_memory(
 
 
 @pytest.mark.asyncio
-async def test_missing_memory_is_non_retryable_protocol_failure(
+async def test_verified_report_survives_missing_memory_update(
     automation_db,
     tmp_path,
 ) -> None:
-    _memory, store, user_id = automation_db
+    memory, store, user_id = automation_db
     now = datetime(2026, 7, 10, 0, 0, tzinfo=UTC)
+    update_bus = AutomationUpdateBus(
+        connection_factory=memory.notification_connection,
+    )
     service = AutomationService(
         store=store,
         clock=lambda: now,
@@ -97,17 +103,37 @@ async def test_missing_memory_is_non_retryable_protocol_failure(
     )
     assert claimed is not None
 
-    failed = await service.complete_attempt(
-        chat_run_id=claimed.attempt.chat_run_id,
-        now=now,
+    result = build_automation_run_result(
+        AnswerDocument.create(
+            document_id="automation-report-1",
+            revision=1,
+            visibility="user",
+            blocks=(),
+            plain_text="# Daily brief\n\nThe complete report was generated.",
+        )
     )
+    async with update_bus.subscribe(user_id=user_id) as subscription:
+        completed = await service.complete_attempt(
+            chat_run_id=claimed.attempt.chat_run_id,
+            now=now,
+            result=result,
+        )
+        update = await update_bus.receive(subscription, timeout=1)
     runs = await service.list_runs(user_id=user_id, automation_id=automation.id)
 
-    assert failed.status == "failed"
-    assert runs[0].status == "failed"
+    assert completed.status == "succeeded"
+    assert completed.result == result
+    assert runs[0].status == "succeeded"
+    assert runs[0].result == result
     assert runs[0].attempt_count == 1
     assert runs[0].attempts[0].memory_status == "failed"
-    assert "required memory update" in (runs[0].error or "")
+    assert "required memory update" in (runs[0].attempts[0].memory_error or "")
+    assert runs[0].error is None
+    assert update is not None
+    assert update.event == "automation_projection_changed"
+    assert update.automation_id == completed.automation_id
+    memory = await service.get_memory(user_id=user_id, automation_id=automation.id)
+    assert "required memory update" not in memory
 
 
 @pytest.mark.asyncio

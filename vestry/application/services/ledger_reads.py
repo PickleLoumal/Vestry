@@ -73,7 +73,10 @@ from vestry.ledger.tag_query import (
     normalize_tags_for_api,
     normalize_transaction_tags_for_write,
 )
-from vestry.ledger.transaction_query import LedgerTransactionQueryRequest
+from vestry.ledger.transaction_query import (
+    TRANSACTION_FRONTIER_ALGORITHM,
+    LedgerTransactionQueryRequest,
+)
 
 SpendingPeriod = Literal["this_week", "recent"]
 
@@ -782,7 +785,7 @@ class LedgerReadService:
             "scope_fingerprint": query_scope["scope_fingerprint"],
             "source_revision": page.source_revision,
             "match_frontier": {
-                "algorithm": "ledger-transaction-frontier-v1",
+                "algorithm": TRANSACTION_FRONTIER_ALGORITHM,
                 "source_revision": page.source_revision,
                 "record_keys": list(page.record_keys),
                 "record_dates": list(page.record_dates),
@@ -908,6 +911,8 @@ class LedgerReadService:
         payload = cls._transaction_payload(tx, account_by_id=account_by_id)
         return {
             "transaction_id": str(tx.id),
+            "journal_entry_id": tx.journal_entry_id,
+            "entry_kind": tx.entry_kind,
             "transaction_type": tx.transaction_type.value,
             "amount": format(tx.amount, "f"),
             "currency": tx.currency.upper(),
@@ -1041,7 +1046,7 @@ class LedgerReadService:
     async def credit_card_payment_options(
         self,
         *,
-        account_id: str | None = None,
+        account_id: str,
         as_of: date | None = None,
     ) -> dict[str, Any]:
         """Return authoritative inputs for an explicit statement-payment decision.
@@ -1057,21 +1062,19 @@ class LedgerReadService:
         query_scope = scope_payload_with_fingerprint(
             {
                 "ledger_id": ledger_id,
-                "entity_scope": (
-                    f"account:{account_id}" if account_id else f"ledger:{ledger_id}"
-                ),
+                "entity_scope": f"account:{account_id}",
                 "account_id": account_id,
                 "as_of": effective_as_of.isoformat(),
                 "timezone": timezone,
                 "source_types": ["credit_card_statement", "asset_account"],
             }
         )
-        all_accounts = await self._all_accounts()
+        all_accounts = await self._all_accounts(as_of=effective_as_of)
         cards = [
             account
             for account in all_accounts
             if account.get("type") == "credit_card"
-            and (account_id is None or str(account.get("id")) == str(account_id))
+            and str(account.get("id")) == str(account_id)
         ]
         funding_accounts = [
             {
@@ -1442,10 +1445,15 @@ class LedgerReadService:
             "as_of": today.isoformat(),
         }
 
-    async def _all_accounts(self) -> list[dict[str, Any]]:
+    async def _all_accounts(self, *, as_of: date | None = None) -> list[dict[str, Any]]:
         accounts: list[dict[str, Any]] = []
         for account_type in ("asset", "liability"):
-            accounts.extend(await self._account_repo.list_accounts(account_type))
+            accounts.extend(
+                await self._account_repo.list_accounts(
+                    account_type,
+                    balance_as_of=as_of,
+                )
+            )
         return accounts
 
     @staticmethod
@@ -1459,6 +1467,9 @@ class LedgerReadService:
             "opening_balance_as_of": account.get("opening_balance_as_of"),
             "account_role": account.get("account_role"),
             "include_net_worth": bool(account.get("include_net_worth", True)),
+            "is_system": bool(account.get("is_system", False)),
+            "system_purpose": account.get("system_purpose"),
+            "managed_by_goal_id": account.get("managed_by_goal_id"),
             "card_network": str(account.get("card_network") or "generic"),
             "card_last4": str(account.get("card_last4") or "").strip() or None,
             "last_activity_date": account.get("last_activity_date"),
@@ -1544,11 +1555,11 @@ class LedgerReadService:
             return None
 
     @staticmethod
-    def _normalize_amount(value: Any, currency: Any) -> float:
+    def _normalize_amount(value: Any, currency: Any) -> Decimal:
         code = LedgerReadService._required_currency(currency, source="money")
         amount = Decimal(str(value or 0))
         validate_currency_amount_precision(amount, code)
-        return float(quantize_currency_amount(amount, code))
+        return quantize_currency_amount(amount, code)
 
     def _bounded_payment_occurrence_range(
         self,

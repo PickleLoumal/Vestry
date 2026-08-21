@@ -19,6 +19,10 @@ from vestry.application.services.installment_policy import (
     scheduled_installment_amount,
 )
 from vestry.domain.financial_metrics import LiquidityCoverage, MetricAvailability
+from vestry.ledger.account_visibility import (
+    user_or_active_goal_funding_account,
+    user_or_goal_funding_account_visible_as_of,
+)
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
@@ -38,6 +42,10 @@ from vestry.ledger.models import (
 from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.series_granularity import (
+    financial_flow_ranges,
+    resolve_series_granularity,
+)
 from vestry.ledger.services.account_balance import (
     compute_account_balance_series,
     compute_account_balances,
@@ -431,12 +439,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             stmt = select(AccountModel).where(
                 AccountModel.ledger_id == ledger_id,
-                or_(
-                    AccountModel.is_system.is_(False),
-                    and_(
-                        AccountModel.is_system.is_(True),
-                        AccountModel.system_purpose == "goal_funding",
-                    ),
+                (
+                    user_or_active_goal_funding_account()
+                    if as_of is None
+                    else user_or_goal_funding_account_visible_as_of(as_of)
                 ),
             )
             accounts = [
@@ -522,6 +528,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 account_ids={
                     account.id for account in accounts if account.include_in_net_worth
                 },
+                as_of=as_of,
             )
             for exposure in installment_exposures:
                 amount_base = await self._convert_to_base(
@@ -625,12 +632,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                                     AccountModel.archived_at.is_(None),
                                     func.date(AccountModel.archived_at) > earliest,
                                 ),
-                                or_(
-                                    AccountModel.is_system.is_(False),
-                                    and_(
-                                        AccountModel.is_system.is_(True),
-                                        AccountModel.system_purpose == "goal_funding",
-                                    ),
+                                user_or_goal_funding_account_visible_as_of(
+                                    earliest
                                 ),
                             )
                         )
@@ -807,12 +810,17 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
 
             period_totals: dict[str, dict[str, Decimal]] = defaultdict(
-                lambda: {"income": Decimal("0"), "expense": Decimal("0")}
+                lambda: {
+                    "income": Decimal("0"),
+                    "expense": Decimal("0"),
+                    "transaction_count": Decimal("0"),
+                }
             )
             for row in flow_rows:
                 transaction_date = row["transaction_date"]
                 period = f"{transaction_date.year}-{transaction_date.month:02d}"
                 period_totals[period][row["type"]] += row["amount_base"]
+                period_totals[period]["transaction_count"] += Decimal("1")
 
             result: list[dict[str, Any]] = []
             for period in resolved_window.periods:
@@ -829,6 +837,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         "expense": float(expense_v),
                         "net": float(income_v - expense_v),
                         "is_partial": resolved_window.is_partial(period),
+                        "transaction_count": int(
+                            period_totals[period]["transaction_count"]
+                        ),
                     }
                 )
             return result
@@ -1396,8 +1407,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         *,
         tx_type: str,
         tag: str | None = None,
+        as_of: date | None = None,
     ) -> dict[str, float]:
-        today = ledger_business_date()
+        today = as_of or ledger_business_date()
         start_current = date(today.year, today.month, 1)
         if today.month == 1:
             py, pm = today.year - 1, 12
@@ -1444,7 +1456,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         }
 
     async def get_expense_mtd_vs_prior_mtd(
-        self, tag: str | None = None
+        self, tag: str | None = None, *, as_of: date | None = None
     ) -> dict[str, Any]:
         """
         Calendar month-to-date expense vs the same calendar-day span last month.
@@ -1454,13 +1466,17 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         month's last day (e.g. Mar 31 → Feb 28/29). Same posted-flow semantics as
         monthly cash-flow expense (``expense`` + ``respect_ei_exclusion``).
         """
-        return await self._flow_mtd_vs_prior_calendar_month(tx_type="expense", tag=tag)
+        return await self._flow_mtd_vs_prior_calendar_month(
+            tx_type="expense", tag=tag, as_of=as_of
+        )
 
     async def get_income_mtd_vs_prior_mtd(
-        self, tag: str | None = None
+        self, tag: str | None = None, *, as_of: date | None = None
     ) -> dict[str, Any]:
         """Month-to-date income vs same span in the prior calendar month."""
-        return await self._flow_mtd_vs_prior_calendar_month(tx_type="income", tag=tag)
+        return await self._flow_mtd_vs_prior_calendar_month(
+            tx_type="income", tag=tag, as_of=as_of
+        )
 
     async def get_account_activity_series(
         self,
@@ -2256,7 +2272,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         include_descendants: bool = True,
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
-    ) -> dict[str, float | int | str]:
+    ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             base_currency = await self._reporting_currency(session, ledger_id)
@@ -2300,12 +2316,64 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ),
                 2,
             )
+
+            dated_rows = [
+                row
+                for row in flow_rows
+                if isinstance(row.get("transaction_date"), date)
+            ]
+            observed_dates = [row["transaction_date"] for row in dated_rows]
+            series_start = start_date or (
+                min(observed_dates) if observed_dates else None
+            )
+            series_end = end_date or (max(observed_dates) if observed_dates else None)
+            bucket_totals: dict[date, dict[str, Any]] = {}
+            bucket_by_month: dict[tuple[int, int], date] = {}
+            granularity = None
+            if series_start and series_end:
+                granularity = resolve_series_granularity(series_start, series_end)
+                for bucket_start, _bucket_end in financial_flow_ranges(
+                    series_start, series_end, granularity
+                ):
+                    bucket_totals[bucket_start] = {
+                        "income": Decimal("0"),
+                        "expense": Decimal("0"),
+                        "entries": set(),
+                    }
+                    bucket_by_month[(bucket_start.year, bucket_start.month)] = (
+                        bucket_start
+                    )
+
+            for row in dated_rows:
+                occurred_on = row["transaction_date"]
+                period = (
+                    occurred_on
+                    if granularity == "day"
+                    else bucket_by_month.get((occurred_on.year, occurred_on.month))
+                )
+                if period is None:
+                    continue
+                flow_type = row["type"]
+                if flow_type in {"income", "expense"}:
+                    bucket_totals[period][flow_type] += Decimal(str(row["amount_base"]))
+                    bucket_totals[period]["entries"].add(str(row["id"]))
+
+            flow_buckets = [
+                {
+                    "period": period,
+                    "income": round(float(totals["income"]), 2),
+                    "expense": round(float(totals["expense"]), 2),
+                    "entries": len(totals["entries"]),
+                }
+                for period, totals in sorted(bucket_totals.items())
+            ]
             return {
                 "income": income,
                 "expense": expense,
                 "balance": round(income - expense, 2),
                 "entries": int(entries or 0),
                 "currency": base_currency,
+                "flow_buckets": flow_buckets,
             }
 
     async def get_transaction_category_breakdown(
@@ -2555,6 +2623,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 total_key: float(published_total),
                 list_key: list_items,
                 "currency": currency,
+                "source_transaction_count": len(flow_rows),
+                "matched_transaction_count": len(filtered),
                 "filters": {
                     "categories": categories,
                     "exclude_categories": exclude_categories,
@@ -2591,12 +2661,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     )
                 published_prev_total = Decimal(str(round(prev_total, 2)))
                 published_change_amount = published_total - published_prev_total
+                percentage_available = published_prev_total > 0
                 published_change_pct = (
                     (
                         published_change_amount / published_prev_total * Decimal("100")
                     ).quantize(Decimal("0.01"))
-                    if published_prev_total > 0
-                    else Decimal("0.00")
+                    if percentage_available
+                    else None
                 )
                 result["comparison"] = {
                     "compare_to": compare_to,
@@ -2613,7 +2684,19 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         prev_end.isoformat() if prev_end is not None else None
                     ),
                     "prev_total": float(published_prev_total),
-                    "change_pct": float(published_change_pct),
+                    "change_pct": (
+                        float(published_change_pct)
+                        if published_change_pct is not None
+                        else None
+                    ),
+                    "percentage_state": (
+                        MetricAvailability.AVAILABLE.value
+                        if percentage_available
+                        else MetricAvailability.UNAVAILABLE.value
+                    ),
+                    "percentage_unavailable_reason": (
+                        None if percentage_available else "zero_baseline"
+                    ),
                     "change_amount": float(published_change_amount),
                 }
 
@@ -2884,19 +2967,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         start_bound: date | None,
         end_bound: date | None,
     ) -> tuple[date | None, date | None]:
-        if start_bound is None and end_bound is None:
-            return None, None
+        if start_bound is None or end_bound is None:
+            raise ValueError(
+                "start_date and end_date are both required for period comparison"
+            )
         compare_mode = (compare_to or "").lower()
         if compare_mode == "yoy":
             return self._shift_year(start_bound, -1), self._shift_year(end_bound, -1)
         # prev_period by default
-        if start_bound is None:
-            return None, None
-        if end_bound is None:
-            # Use same day-count window ending right before current start.
-            end_prev = start_bound - timedelta(days=1)
-            start_prev = self._shift_months(start_bound, 1)
-            return start_prev, end_prev
         span_days = (end_bound - start_bound).days + 1
         end_prev = start_bound - timedelta(days=1)
         start_prev = end_prev - timedelta(days=span_days - 1)

@@ -37,7 +37,6 @@ Requires-Dist: scipy>=1.11.0
 Requires-Dist: numpy-financial>=1.0.0
 Requires-Dist: mortgage>=1.0.5
 Requires-Dist: riskfolio-lib>=6.0.0
-Requires-Dist: cashflower>=0.4.0
 Requires-Dist: celery[redis]<6.0.0,>=5.5.0
 Provides-Extra: demo-datasets
 Requires-Dist: datasets>=3.0.0; extra == "demo-datasets"

@@ -82,6 +82,28 @@ def quantity_signatures_compatible(
     )
 
 
+def additive_quantity_signature(
+    left: QuantitySignature,
+    right: QuantitySignature,
+) -> QuantitySignature:
+    """Return the shared quantity identity for a valid additive pair.
+
+    ``measure`` is the producer-owned additive family. A missing family may
+    inherit the other operand's family, but two different named families are
+    never made compatible by discarding their identity.
+    """
+
+    if left[:4] != right[:4]:
+        raise ValueError("additive operands have different identities")
+    left_measure = left[4]
+    right_measure = right[4]
+    if left_measure is not None and right_measure is not None:
+        if left_measure != right_measure:
+            raise ValueError("additive operands belong to different additive families")
+        return left
+    return (*left[:4], left_measure or right_measure)
+
+
 def infer_formula_quantity_signature(
     expression: str,
     input_signatures: tuple[QuantitySignature | None, ...],
@@ -123,9 +145,7 @@ def infer_formula_quantity_signature(
             left = visit(node.left)
             right = visit(node.right)
             if isinstance(node.op, (ast.Add, ast.Sub)):
-                if left != right:
-                    raise ValueError("additive operands have different identities")
-                return left
+                return additive_quantity_signature(left, right)
             if isinstance(node.op, ast.Mult):
                 left_dimensionless = left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
                 right_dimensionless = right[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
@@ -176,6 +196,7 @@ __all__ = [
     "DIMENSIONLESS_QUANTITY_DIMENSIONS",
     "SCALAR_QUANTITY_SIGNATURE",
     "QuantitySignature",
+    "additive_quantity_signature",
     "declared_quantity_signature",
     "infer_formula_quantity_signature",
     "quantity_signature",

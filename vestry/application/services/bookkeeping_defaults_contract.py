@@ -9,6 +9,22 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 BookkeepingConfidence = Literal["none", "low", "medium", "high"]
+BookkeepingMatchStrategy = Literal[
+    "none",
+    "text_similarity",
+    "tag_similarity",
+    "amount_only_fallback",
+    "amount_only",
+    "category_profile",
+    "llm_rerank",
+]
+BookkeepingCandidateSource = Literal[
+    "none",
+    "recent_rows",
+    "expanded_history",
+    "category_profile",
+    "model_canonical",
+]
 
 
 class BookkeepingRankedAccount(BaseModel):
@@ -17,7 +33,7 @@ class BookkeepingRankedAccount(BaseModel):
     id: str = Field(min_length=1)
     name: str = Field(min_length=1)
     count: int = Field(ge=0)
-    score: float | None = None
+    score: float | None = Field(default=None, ge=0, le=1)
 
 
 class BookkeepingRankedCategory(BaseModel):
@@ -27,7 +43,7 @@ class BookkeepingRankedCategory(BaseModel):
     name: str
     path: str
     count: int = Field(ge=0)
-    score: float | None = None
+    score: float | None = Field(default=None, ge=0, le=1)
 
 
 class BookkeepingMatchedTransaction(BaseModel):
@@ -38,7 +54,7 @@ class BookkeepingMatchedTransaction(BaseModel):
     amount: str
     currency: str = Field(pattern=r"^[A-Z]{3}$")
     date: str
-    score: float | None = None
+    score: float | None = Field(default=None, ge=0, le=1)
     source_account_id: str | None = None
     source_account: str | None = None
     category_id: str | None = None
@@ -62,7 +78,7 @@ class BookkeepingDefaultsResult(BaseModel):
     top_account_confidence: BookkeepingConfidence
     top_category_confidence: BookkeepingConfidence
     match_count: int = Field(ge=0)
-    match_basis: str = Field(min_length=1)
+    match_basis: BookkeepingMatchStrategy
     top_account: BookkeepingRankedAccount | None
     top_category: BookkeepingRankedCategory | None
     top_accounts: list[BookkeepingRankedAccount]
@@ -73,12 +89,12 @@ class BookkeepingDefaultsResult(BaseModel):
     recent_matches: list[BookkeepingMatchedTransaction]
     matched_transaction_ids: list[str]
     description_signal: str
-    match_strategy: str = Field(min_length=1)
-    overall_score: float | None
-    top_account_score: float | None
-    top_category_score: float | None
+    match_strategy: BookkeepingMatchStrategy
+    overall_score: float | None = Field(ge=0, le=1)
+    top_account_score: float | None = Field(ge=0, le=1)
+    top_category_score: float | None = Field(ge=0, le=1)
     matched_terms: list[str]
-    candidate_source: str = Field(min_length=1)
+    candidate_source: BookkeepingCandidateSource
     tag_confidence: BookkeepingConfidence
     ledger_id: str = Field(min_length=1)
     as_of: str
@@ -131,7 +147,10 @@ def bookkeeping_defaults_output_schema() -> dict[str, Any]:
 
 
 __all__ = [
+    "BookkeepingCandidateSource",
+    "BookkeepingConfidence",
     "BookkeepingDefaultsResult",
+    "BookkeepingMatchStrategy",
     "bookkeeping_defaults_output_schema",
     "validate_bookkeeping_defaults_result",
 ]

@@ -87,7 +87,13 @@ import {
   useCreateTransaction,
   useUpdateTransaction,
 } from './api'
-import type { AccountOption, TransactionResponse, TransactionType } from './types'
+import type {
+  AccountOption,
+  TransactionCreateRequest,
+  TransactionCreateResponse,
+  TransactionResponse,
+  TransactionType,
+} from './types'
 import {
   BUSINESS_TAG_FALLBACK,
   mergeFormTagsForUpdate,
@@ -1241,6 +1247,7 @@ export interface AccountTransactionCreateFormProps {
   fxRatesLoading?: boolean
   onCancel: () => void
   onCreated: () => void
+  createRequest?: (request: TransactionCreateRequest) => Promise<TransactionCreateResponse>
   onSubmittingChange?: (isSubmitting: boolean) => void
   /**
    * `dialog` — modal chrome with close control (Transactions page).
@@ -1267,6 +1274,7 @@ export function AccountTransactionCreateForm({
   fxRatesLoading = false,
   onCancel,
   onCreated,
+  createRequest,
   onSubmittingChange,
   presentation = 'dialog',
 }: AccountTransactionCreateFormProps) {
@@ -1694,7 +1702,9 @@ export function AccountTransactionCreateForm({
         : {}
       const result = transaction
         ? await updateTransaction.mutateAsync({ id: transaction.id, ...request, ...editOnlyPatch })
-        : await createTransaction.mutateAsync(request)
+        : createRequest
+          ? await createRequest(request)
+          : await createTransaction.mutateAsync(request)
 
       if (!result.success) {
         setSubmitError(
@@ -2089,6 +2099,18 @@ export function AccountTransactionCreateForm({
               ) : (
                 <span className="text-[13px] font-normal text-zinc-500">Quick suggestions</span>
               )}
+              {suggestionsReady && suggestionsQuery.isError ? (
+                <output className="inline-flex items-center gap-1 text-[12px] text-zinc-400">
+                  Suggestions unavailable
+                  <button
+                    type="button"
+                    className="rounded-full px-1.5 py-0.5 text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                    onClick={() => void suggestionsQuery.refetch()}
+                  >
+                    Retry
+                  </button>
+                </output>
+              ) : null}
               {suggestedAccount ? (
                 <SuggestionCandidate
                   label={`Use suggested account: ${suggestedAccount.name}`}

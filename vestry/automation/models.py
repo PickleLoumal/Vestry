@@ -8,9 +8,13 @@ from enum import StrEnum
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.automation.publication import (
+    AUTOMATION_PUBLICATION_SUMMARY_MAX_CHARS,
+    AUTOMATION_PUBLICATION_TITLE_MAX_CHARS,
+)
 
 
 class AutomationStatus(StrEnum):
@@ -50,18 +54,42 @@ class AutomationMemoryStatus(StrEnum):
 
 
 class AutomationRunResult(BaseModel):
-    """Versioned, verified result projected from a canonical AnswerDocument."""
+    """Versioned result projected from verified answer and publication outputs."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
-    schema_version: Literal[1] = 1
-    title: str = Field(min_length=1, max_length=120)
-    summary: str = Field(min_length=1, max_length=2_000)
+    schema_version: Literal[2] = 2
+    title: str | None = Field(
+        min_length=1,
+        max_length=AUTOMATION_PUBLICATION_TITLE_MAX_CHARS,
+    )
+    summary: str | None = Field(
+        min_length=1,
+        max_length=AUTOMATION_PUBLICATION_SUMMARY_MAX_CHARS,
+    )
+    publication_availability: Literal["available", "unavailable"]
+    publication_verification_status: Literal["passed", "flagged", "unavailable"]
     full_text: str = Field(min_length=1)
     document_id: str = Field(min_length=1)
     document_digest: str = Field(min_length=64, max_length=64)
-    source: Literal["answer_document_extract"] = "answer_document_extract"
-    verified: Literal[True] = True
+    source: Literal["verified_answer_output"] = "verified_answer_output"
+
+    @model_validator(mode="after")
+    def validate_publication_availability(self) -> AutomationRunResult:
+        has_publication = self.title is not None and self.summary is not None
+        if (self.title is None) != (self.summary is None):
+            raise ValueError("publication title and summary must be present together")
+        expected = "available" if has_publication else "unavailable"
+        if self.publication_availability != expected:
+            raise ValueError(
+                "publication_availability must match title and summary presence"
+            )
+        status_available = self.publication_verification_status != "unavailable"
+        if status_available != has_publication:
+            raise ValueError(
+                "publication_verification_status must match publication availability"
+            )
+        return self
 
 
 @dataclass(frozen=True, slots=True)

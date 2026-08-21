@@ -29,6 +29,11 @@ def attach_tool_evidence(
     # Evidence is owned by ToolDef. Producer-authored drafts are never trusted
     # across live execution or durable replay.
     enriched.pop("evidence", None)
+    if enriched.get("error") is True:
+        if spec.default_summary and not enriched.get("summary"):
+            enriched["summary"] = spec.default_summary
+        enriched.setdefault("tool_name", tool_name)
+        return enriched
     if spec.extractors:
         observations: list[EvidenceObservation] = []
         for extractor in spec.extractors:

@@ -56,6 +56,7 @@ from vestry.runtime.provider_credentials import (
     MeteredProviderCredential,
     resolve_metered_provider_credential,
 )
+from vestry.runtime.provider_tool_projection import project_provider_tools
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 logger = get_logger(__name__)
@@ -396,25 +397,8 @@ class GLMResponsesClient:
     ) -> list[dict[str, Any]] | None:
         if not tools:
             return None
-        declarations: list[dict[str, Any]] = []
-        for tool in tools:
-            if tool.get("type") != "function":
-                continue
-            name = tool.get("name")
-            if not isinstance(name, str) or not name:
-                continue
-            declarations.append(
-                {
-                    "type": "function",
-                    "function": {
-                        "name": name,
-                        "description": tool.get("description", "") or "",
-                        "parameters": tool.get("parameters")
-                        or {"type": "object", "properties": {}},
-                    },
-                }
-            )
-        return declarations or None
+        projected = project_provider_tools("glm", tools).mutable_declarations()
+        return projected or None
 
     @staticmethod
     def _response_format(text: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -1049,7 +1033,6 @@ class GLMResponsesClient:
         yield ResponseCompleted(
             response_id=response_id,
             usage=usage,
-            sources=[],
             usage_reported=usage_reported,
             active_context_tokens=active_context_tokens,
             continuation_state=state.to_continuation_state(),

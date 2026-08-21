@@ -8,7 +8,16 @@ import pytest
 
 from vestry.attribution.run import AttributionRun
 from vestry.ledger.repositories.ledger import LedgerReportingContext
-from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.orchestrator.tool_contract import (
+    ToolCatalogSpec,
+    ToolDef,
+    ToolDisplaySpec,
+)
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+)
 from vestry.runtime.loop.context import TurnContextSnapshot
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeTextDelta
@@ -42,6 +51,27 @@ class _Client:
         raise AssertionError(f"unexpected provider call: {kwargs}")
 
 
+def _final_identity() -> dict[str, object]:
+    return {
+        "response_id": None,
+        "item_id": "test-final-answer",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+
+
+def _empty_tool_snapshot(*, automation_id: str | None = None):
+    return compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=()),
+        request=(
+            ToolPoolRequest(mode="automation", automation_id=automation_id)
+            if automation_id is not None
+            else None
+        ),
+    )
+
+
 def _execution_context(
     *,
     route: TurnRoute = TurnRoute.AGENTIC,
@@ -50,6 +80,7 @@ def _execution_context(
     provider_model: str = "glm-test",
     provider_options: dict[str, Any] | None = None,
     extra_metadata: dict[str, Any] | None = None,
+    requires_tool_free_finalization_for_unphased_text: bool = False,
 ) -> TurnExecutionContext:
     metadata: dict[str, Any] = {
         "actor": "user-1",
@@ -79,6 +110,9 @@ def _execution_context(
                 supports_reasoning_encryption=False,
                 supports_non_streaming=True,
                 supports_tool_resumption=True,
+                requires_tool_free_finalization_for_unphased_text=(
+                    requires_tool_free_finalization_for_unphased_text
+                ),
             ),
         ),
         emitter=RunEventEmitter(run_id=request.run_id, start_sequence=7),
@@ -87,7 +121,7 @@ def _execution_context(
 
 
 @pytest.mark.asyncio
-async def test_automation_prompt_requires_complete_deliverable_after_memory_tool(
+async def test_automation_prompt_requires_final_publication_after_all_tools(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
 ) -> None:
@@ -99,13 +133,12 @@ async def test_automation_prompt_requires_complete_deliverable_after_memory_tool
         lambda: SimpleNamespace(automation_root=tmp_path),
     )
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_snapshot(automation_id=str(automation_id)),
         system_prompt_builder=lambda **_: "system",
     )
     context = _execution_context(
         query="生成今晚的完整 CFO 每日简报。",
         extra_metadata={
-            "automation_id": str(automation_id),
             "automation_name": "CFO daily brief",
         },
     )
@@ -115,15 +148,56 @@ async def test_automation_prompt_requires_complete_deliverable_after_memory_tool
         skill_preferences=UserSkillPreferences(),
     )
 
-    assert (
-        "Do not present or draft the requested deliverable before this tool call"
-        in prompt
+    assert "after all research, calculations, other tool calls" in prompt
+    assert "the only tool call in that provider turn" in prompt
+    assert "the final tool call of the attempt" in prompt
+    assert "Report the finding, not the Automation's activity" in prompt
+    assert "add information instead of repeating it" in prompt
+    assert "do not add an H1 or standfirst to `body_markdown`" in prompt
+    assert "runtime publishes its `body_markdown` verbatim" in prompt
+    assert prompt.index("## Automation memory.md") < prompt.index(
+        "## Automation publication protocol"
     )
-    assert (
-        "produce the complete user-requested deliverable as the final answer"
-        in prompt
+
+
+@pytest.mark.asyncio
+async def test_automation_publication_protocol_survives_memory_read_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    def _fail_memory_read(*_args: Any, **_kwargs: Any) -> str:
+        raise OSError("memory unavailable")
+
+    monkeypatch.setattr(
+        "vestry.config.get_settings",
+        lambda: SimpleNamespace(automation_root=tmp_path),
     )
-    assert "must not be replaced by a status confirmation or condensed recap" in prompt
+    monkeypatch.setattr(
+        "vestry.automation.memory_store.AutomationMemoryStore.read",
+        _fail_memory_read,
+    )
+    executor = execution.AgentTurnExecutor(
+        tool_registry=_empty_tool_snapshot(),
+        system_prompt_builder=lambda **_: "system",
+    )
+
+    prompt = await executor._build_system_prompt(
+        _execution_context(
+            query="Prepare the complete brief.",
+            extra_metadata={
+                "automation_id": "00000000-0000-0000-0000-000000000124",
+                "automation_name": "Daily brief",
+            },
+        ),
+        skill_preferences=UserSkillPreferences(),
+    )
+
+    assert "## Automation memory.md" not in prompt
+    assert "## Automation publication protocol" in prompt
+    assert "MUST call `automation_finalize` exactly once" in prompt
+    assert "the final tool call of the attempt" in prompt
 
 
 @pytest.mark.asyncio
@@ -133,7 +207,7 @@ async def test_system_prompt_does_not_duplicate_active_intent_contract(
 
     query = "请用中文排名过去 90 天商户, 找小额重复扣款并给削减顺序。"
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
     )
 
@@ -160,7 +234,11 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
         async def run(self, **kwargs: Any):
             captured["run"] = kwargs
             yield RuntimeTextDelta(text="你好!")
-            yield RuntimeCompleted(response_id="response-1", usage={})
+            yield RuntimeCompleted(
+                response_id="response-1",
+                usage={},
+                final_response_identity=_final_identity(),
+            )
 
     async def _unexpected_dependency() -> Any:
         raise AssertionError("direct route loaded a dynamic dependency")
@@ -170,24 +248,47 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
 
     monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(
-            tools=[{"type": "function", "name": "expensive_tool"}],
-            custom_tool_handlers={"expensive_tool": _unexpected_dependency},
+        tool_registry=compile_tool_execution_snapshot(
+            ToolRegistry(
+                tool_defs=(
+                    ToolDef(
+                        name="expensive_tool",
+                        input_schema={
+                            "type": "object",
+                            "properties": {},
+                            "additionalProperties": False,
+                        },
+                        handler=_unexpected_dependency,
+                        display=ToolDisplaySpec(capability_kind="read"),
+                    ),
+                )
+            )
         ),
         system_prompt_builder=_unexpected_prompt,
         bookkeeping_schema_provider=_unexpected_dependency,
         active_goal_provider=_unexpected_dependency,
         memory_service=object(),  # type: ignore[arg-type]
     )
-    context = _execution_context(route=TurnRoute.DIRECT)
+    context = _execution_context(
+        route=TurnRoute.DIRECT,
+        provider=ProviderName.DEEPSEEK,
+        provider_model="deepseek-test",
+        requires_tool_free_finalization_for_unphased_text=True,
+    )
 
     outcome = await executor(context)
 
     assert outcome.draft_markdown == "你好!"
-    assert captured["constructor"]["tool_registry"].tools == []
-    assert captured["constructor"]["custom_tool_handlers"] == {}
-    assert captured["run"]["tools"] == []
-    assert captured["run"]["opening_route"] == "direct"
+    assert captured["constructor"]["tool_registry"].provider_tools() == []
+    assert (
+        captured["constructor"][
+            "requires_tool_free_finalization_for_unphased_text"
+        ]
+        is True
+    )
+    assert "custom_tool_handlers" not in captured["constructor"]
+    assert "tools" not in captured["run"]
+    assert "opening_route" not in captured["run"]
     assert captured["run"]["input"] == [
         {"role": "system", "content": execution._DIRECT_SYSTEM_PROMPT},
         {"role": "user", "content": "你好"},
@@ -213,7 +314,7 @@ async def test_reporting_currency_dependency_is_conditional_and_injected() -> No
         )
 
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
         reporting_currency_provider=_reporting_context,
     )
@@ -256,11 +357,15 @@ async def test_deepseek_thinking_uses_provider_specific_output_budget(
         async def run(self, **kwargs: Any):
             captured["run"] = kwargs
             yield RuntimeTextDelta(text="完成")
-            yield RuntimeCompleted(response_id="response-1", usage={})
+            yield RuntimeCompleted(
+                response_id="response-1",
+                usage={},
+                final_response_identity=_final_identity(),
+            )
 
     monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
     executor = execution.AgentTurnExecutor(
-        tool_registry=ResponseToolRegistry(tools=[], custom_tool_handlers={}),
+        tool_registry=_empty_tool_snapshot(),
         system_prompt_builder=lambda **_: "system",
     )
 
@@ -294,7 +399,6 @@ def test_explicit_tool_admission_requires_exact_canonical_identifier() -> None:
 async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from vestry.orchestrator.tool_contract import ToolDef
     from vestry.runtime.loop import execution
 
     captured: dict[str, Any] = {}
@@ -303,11 +407,32 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         return arguments
 
     def _tool(name: str) -> ToolDef:
+        if name == "use_tool":
+            return ToolDef(
+                name=name,
+                input_schema={
+                    "type": "object",
+                    "properties": {},
+                    "additionalProperties": False,
+                },
+                handler=None,
+                description_builder=f"Execute {name}.",
+                catalog=ToolCatalogSpec(permission_class="dynamic"),
+                display=ToolDisplaySpec(
+                    capability_kind="command",
+                    transparent_wrapper=True,
+                ),
+            )
         return ToolDef(
             name=name,
-            input_schema={"type": "object", "properties": {}},
+            input_schema={
+                "type": "object",
+                "properties": {},
+                "additionalProperties": False,
+            },
             handler=_handler,
             description_builder=f"Execute {name}.",
+            display=ToolDisplaySpec(capability_kind="read"),
         )
 
     class _FakeLoop:
@@ -317,11 +442,15 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         async def run(self, **kwargs: Any):
             captured["run"] = kwargs
             yield RuntimeTextDelta(text="HKD 7,500")
-            yield RuntimeCompleted(response_id="response-1", usage={})
+            yield RuntimeCompleted(
+                response_id="response-1",
+                usage={},
+                final_response_identity=_final_identity(),
+            )
 
     async def _system_prompt(*_: Any, **kwargs: Any) -> str:
         captured["prompt_tool_names"] = {
-            tool["name"] for tool in kwargs["tool_registry"].tools
+            tool["name"] for tool in kwargs["tool_registry"].provider_tools()
         }
         return "system"
 
@@ -333,10 +462,8 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         "use_tool",
     )
     tool_defs = tuple(_tool(name) for name in tool_names)
-    registry = ResponseToolRegistry(
-        tools=[],
-        custom_tool_handlers=dict.fromkeys(tool_names, _handler),
-        tool_defs=tool_defs,
+    registry = compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=tool_defs),
     )
     monkeypatch.setattr(execution, "ModelToolLoop", _FakeLoop)
     executor = execution.AgentTurnExecutor(
@@ -359,14 +486,17 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         "tool_search",
         "use_tool",
     }
-    assert {tool["name"] for tool in captured["run"]["tools"]} == expected
+    assert {
+        tool["name"]
+        for tool in captured["constructor"]["tool_registry"].provider_tools()
+    } == expected
     assert captured["prompt_tool_names"] == expected
     assert set(
         captured["run"]["runtime_metadata"]["admitted_tool_names"]
     ) == expected
     assert "quant_get_expenses" not in {
         tool["name"]
-        for tool in captured["constructor"]["tool_registry"].tools
+        for tool in captured["constructor"]["tool_registry"].provider_tools()
     }
 
 
@@ -421,6 +551,7 @@ async def test_answer_verifier_returns_outcome_without_emitting_events() -> None
     agent = AgentOutcome(
         draft_markdown="你好!",
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
     guardian = SimpleNamespace(
@@ -473,6 +604,7 @@ async def test_answer_verifier_withholds_invalid_value_markers_claim_locally(
     agent = AgentOutcome(
         draft_markdown=draft,
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 
@@ -504,6 +636,7 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
             "Observed count: 3 [value:e_00000000000000000000]."
         ),
         draft_visibility="user",
+        final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
     )
 

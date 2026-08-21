@@ -26,14 +26,14 @@ import {
   $isAccountMentionNode,
   AccountMentionNode,
 } from './AccountMentionNode'
-import { AccountMentionPlugin } from './AccountMentionPlugin'
+import { ChatMentionPlugin } from './AccountMentionPlugin'
 import { serializeCurrentEditor } from './serialization'
 import { type ChatMention, chatMentionsEqual } from './types'
 
 const EXTERNAL_TEXT_SYNC_TAG = 'vestry-chat-composer-external-sync'
 
 const COMPOSER_PLACEHOLDER_BY_VARIANT = {
-  welcome: 'Ask anything about your money, @ for accounts',
+  welcome: 'Ask anything about your money, @ for accounts and plugins',
   followUp: 'Ask a follow-up',
 } as const
 
@@ -272,7 +272,7 @@ export function ChatComposer({
           contentEditable={
             <ContentEditable
               className={cn(
-                'w-full overflow-y-auto bg-transparent pr-0 text-[14px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] disabled:cursor-not-allowed disabled:opacity-50',
+                'w-full overflow-y-auto bg-transparent pr-0 text-[14px] font-normal leading-[1.5] tracking-[-0.01em] text-zinc-900 outline-none [font-family:var(--font-family-sans)] [font-feature-settings:normal] [font-variant-numeric:normal] disabled:cursor-not-allowed disabled:opacity-50',
                 compact
                   ? 'min-h-7 max-h-[120px] py-[3px] pl-0'
                   : 'min-h-[38px] max-h-[200px] py-1 pl-1.5'
@@ -292,7 +292,7 @@ export function ChatComposer({
         <FocusRequestPlugin focusKey={focusKey} />
         <EditableStatePlugin disabled={disabled} />
         <SendCommandPlugin disabled={disabled} canSend={canSend} onSend={onSend} />
-        <AccountMentionPlugin disabled={disabled} dropUp={dropUp} />
+        <ChatMentionPlugin disabled={disabled} dropUp={dropUp} />
       </div>
     </LexicalComposer>
   )

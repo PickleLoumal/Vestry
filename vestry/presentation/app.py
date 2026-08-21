@@ -53,6 +53,7 @@ from vestry.presentation.routers import (
     categories,
     context,
     csv_imports,
+    feedback,
     goals,
     health,
     installments,
@@ -118,6 +119,7 @@ USER_DATA_WRITE_PREFIXES = (
     "/automations",
     "/budgets",
     "/categories",
+    "/feedback",
     "/goals",
     "/installments",
     "/ledgers",
@@ -128,6 +130,42 @@ USER_DATA_WRITE_PREFIXES = (
     "/subscriptions",
     "/transactions",
 )
+
+
+async def _start_feedback_notification_worker(app: FastAPI) -> None:
+    if settings.is_local_app_runtime:
+        logger.info("feedback_worker_skipped", reason="local_app_runtime")
+        return
+    webhook_url = settings.slack_beta_feedback_webhook_url
+    if not webhook_url:
+        logger.warning("feedback_worker_skipped", reason="slack_webhook_not_configured")
+        return
+
+    from vestry.feedback import (
+        FeedbackNotificationWorker,
+        FeedbackRepository,
+        SlackFeedbackNotifier,
+    )
+
+    worker = FeedbackNotificationWorker(
+        repository=FeedbackRepository(),
+        notifier=SlackFeedbackNotifier(webhook_url=webhook_url),
+        poll_interval_seconds=settings.feedback_notification_poll_seconds,
+    )
+    app.state.feedback_notification_worker = worker
+    app.state.feedback_notification_worker_task = asyncio.create_task(
+        worker.run_forever(), name="feedback-notification-worker"
+    )
+
+
+async def _stop_feedback_notification_worker(app: FastAPI) -> None:
+    worker = getattr(app.state, "feedback_notification_worker", None)
+    task = getattr(app.state, "feedback_notification_worker_task", None)
+    if worker is not None:
+        await worker.stop()
+    if task is not None:
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 async def _prewarm_provider_transports() -> None:
@@ -277,8 +315,23 @@ def create_app() -> FastAPI:
     if settings.is_public_site_runtime:
         app.include_router(landing.router, tags=["Landing"])
         app.include_router(landing.admin_router, tags=["Admin"])
-        app.state.startup_complete = True
-        app.state.rag_schema_ok = True
+        app.include_router(feedback.router)
+
+        @app.on_event("startup")
+        async def public_site_startup_event() -> None:
+            await initialize_ledger_engine()
+            if not await health_check_ledger_db():
+                raise RuntimeError("Vestry PostgreSQL is unavailable")
+            await _start_feedback_notification_worker(app)
+            health.api_route_hash(app)
+            app.state.startup_complete = True
+            app.state.rag_schema_ok = True
+
+        @app.on_event("shutdown")
+        async def public_site_shutdown_event() -> None:
+            await _stop_feedback_notification_worker(app)
+            await close_ledger_engine()
+
         logger.info("public_site_runtime_configured")
         return app
 
@@ -307,11 +360,14 @@ def create_app() -> FastAPI:
     app.include_router(search.router, prefix="/search", tags=["Search"])
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(automations.router, tags=["Automations"])
+    app.include_router(automations.updates_router, tags=["Automations"])
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
     app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
     app.include_router(provider_credentials.router)
     app.include_router(csv_imports.router)
+    if not settings.is_local_app_runtime:
+        app.include_router(feedback.router)
     app.include_router(landing.router, tags=["Landing"])
     app.include_router(landing.admin_router, tags=["Admin"])
 
@@ -365,12 +421,21 @@ def create_app() -> FastAPI:
 
             await initialize_required_rag_services()
             app.state.rag_schema_ok = True
+            from vestry.presentation.dependencies.providers import (
+                get_automation_update_bus,
+            )
+
+            automation_updates = get_automation_update_bus()
+            if automation_updates is None:
+                raise RuntimeError("Automation update transport is unavailable")
+            await automation_updates.verify_transport()
             if settings.subscription_auto_post_enabled:
                 app.state.subscription_auto_post_task = asyncio.create_task(
                     _subscription_auto_post_loop()
                 )
             else:
                 logger.info("subscription_auto_post_skipped", reason="disabled")
+            await _start_feedback_notification_worker(app)
             # VES-168: start the resident WS session-manager eviction loop.
             try:
                 from vestry.presentation.dependencies.providers import (
@@ -425,6 +490,7 @@ def create_app() -> FastAPI:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
                 raise RuntimeError("chat runtime startup failed") from exc
+            health.api_route_hash(app)
             logger.info("startup_prewarm_complete", ledger_db_ok=db_ok)
         except Exception as e:
             # Required database/RAG initialization owns application readiness.
@@ -457,6 +523,8 @@ def create_app() -> FastAPI:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
                     await task
+
+            await _stop_feedback_notification_worker(app)
 
             session_manager = getattr(app.state, "session_manager", None)
 
@@ -512,6 +580,15 @@ def create_app() -> FastAPI:
 
             with contextlib.suppress(Exception):
                 await get_csv_review_resolution_event_bus().close()
+
+            from vestry.presentation.dependencies.providers import (
+                get_automation_update_bus,
+            )
+
+            with contextlib.suppress(Exception):
+                automation_updates = get_automation_update_bus()
+                if automation_updates is not None:
+                    await automation_updates.close()
 
             await close_ledger_engine()
             logger.info("shutdown_cleanup_complete")
@@ -621,13 +698,18 @@ def _configure_cors(app: FastAPI) -> None:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=origins,
+        allow_origin_regex=settings.cors_allowed_origin_regex,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=["X-Request-ID"],
     )
 
-    logger.info("cors_configured", allow_origins=origins)
+    logger.info(
+        "cors_configured",
+        allow_origins=origins,
+        has_origin_regex=bool(settings.cors_allowed_origin_regex),
+    )
 
 
 def _configure_telemetry(app: FastAPI) -> None:

@@ -11,18 +11,35 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Annotated, Literal, TypeAlias
 
-from pydantic import Field, TypeAdapter
+from pydantic import Field, TypeAdapter, field_validator
 
 from vestry.attribution.contracts import (
     AnswerBlock,
     AnswerDocument,
     ArtifactRefBlock,
+    AttributionGraphSnapshot,
     AttributionRunSnapshot,
     BlockquoteBlock,
+    CodeBlock,
+    EvidenceValueInline,
+    HardBreakInline,
+    HeadingBlock,
+    InlineMath,
+    InlineNode,
+    LinkInline,
     ListBlock,
+    MathBlock,
+    NoticeBlock,
+    ParagraphBlock,
     ProposalRefBlock,
+    SoftBreakInline,
+    TableBlock,
+    TerminalCitationInline,
+    TextInline,
+    ThematicBreakBlock,
 )
-from vestry.runtime.contracts import PreservedText, RuntimeModel
+from vestry.runtime.contracts import FrozenJsonObject, PreservedText, RuntimeModel
+from vestry.runtime.json_types import thaw_json_value
 
 ModelMessageRole = Literal["system", "user", "assistant"]
 ModelMessagePhase = Literal["commentary", "final_answer"]
@@ -76,11 +93,67 @@ class ModelFunctionCallOutputItem(RuntimeModel):
     provider_turn: int | None = Field(default=None, ge=0)
 
 
+class ModelWebSearchCallItem(RuntimeModel):
+    """One lossless provider-visible native ``web_search_call`` output item."""
+
+    type: Literal["web_search_call"] = "web_search_call"
+    item_id: str = Field(min_length=1)
+    status: Literal["in_progress", "searching", "completed", "failed"]
+    action: FrozenJsonObject
+    run_id: str | None = Field(default=None, min_length=1)
+    response_id: str | None = Field(default=None, min_length=1)
+    output_index: int | None = Field(default=None, ge=0)
+    provider_turn: int | None = Field(default=None, ge=0)
+
+
 ModelRolloutItem: TypeAlias = Annotated[
-    ModelResponseItem | ModelFunctionCallItem | ModelFunctionCallOutputItem,
+    ModelResponseItem
+    | ModelFunctionCallItem
+    | ModelFunctionCallOutputItem
+    | ModelWebSearchCallItem,
     Field(discriminator="type"),
 ]
 _ROLLOUT_ITEM_ADAPTER = TypeAdapter(ModelRolloutItem)
+
+
+class ContextCheckpointCapsule(RuntimeModel):
+    """Private integrity and lineage metadata for one replacement window.
+
+    The capsule references the canonical Evidence/tool frontier; it never
+    duplicates financial quantities or becomes a second evidence ledger.
+    """
+
+    schema_version: Literal[1] = 1
+    window_id: str = Field(min_length=1)
+    first_window_id: str = Field(min_length=1)
+    previous_window_id: str | None = Field(default=None, min_length=1)
+    implementation: Literal["local_summary"] = "local_summary"
+    provider: str = Field(min_length=1)
+    model: str = Field(min_length=1)
+    active_user_request_sha256: str = Field(pattern=r"^sha256:[0-9a-f]{64}$")
+    evidence_ids: tuple[str, ...] = ()
+    scope_fingerprints: tuple[str, ...] = ()
+    formula_ids: tuple[str, ...] = ()
+    tool_call_ids: tuple[str, ...] = ()
+    tool_snapshot_id: str = Field(min_length=1)
+    input_tokens_before: int = Field(ge=0)
+    compaction_request_tokens: int = Field(ge=0)
+    input_tokens_after: int = Field(ge=0)
+    reserved_output_tokens: int = Field(ge=0)
+    rewritten_tool_outputs: int = Field(ge=0)
+    omitted_tool_output_bytes: int = Field(ge=0)
+    removed_history_groups: int = Field(ge=0)
+
+    @field_validator(
+        "evidence_ids",
+        "scope_fingerprints",
+        "formula_ids",
+        "tool_call_ids",
+        mode="before",
+    )
+    @classmethod
+    def _restore_json_tuple(cls, value: object) -> object:
+        return tuple(value) if isinstance(value, list) else value
 
 
 class ContextCheckpointItem(RuntimeModel):
@@ -93,6 +166,7 @@ class ContextCheckpointItem(RuntimeModel):
     reason: str = Field(min_length=1)
     trigger: str = Field(min_length=1)
     created_for_run_id: str = Field(min_length=1)
+    capsule: ContextCheckpointCapsule | None = None
 
 
 class AttributionFrontierItem(RuntimeModel):
@@ -208,28 +282,181 @@ def _structured_answer_refs(
     return refs
 
 
-def model_visible_answer_text(document: AnswerDocument) -> str:
-    """Project a user-visible answer into durable provider history text.
+def _escape_markdown_text(value: str, *, table_cell: bool = False) -> str:
+    escaped = value.replace("\\", "\\\\")
+    for token in ("`", "*", "_", "[", "]", "<", ">", "#", "~"):
+        escaped = escaped.replace(token, f"\\{token}")
+    if table_cell:
+        escaped = escaped.replace("|", "\\|").replace("\n", "<br>")
+    return escaped
 
-    Text answers retain their verified ``plain_text`` unchanged. A structured-only
-    answer still needs an assistant message envelope so the preceding user message
-    remains model-visible on the next turn. Only server-owned reference identifiers
-    are projected; presentation payloads remain outside provider history.
+
+def _marked_markdown(value: str, marks: tuple[str, ...]) -> str:
+    rendered = value
+    for mark in reversed(marks):
+        if mark == "code":
+            delimiter = "``" if "`" in rendered else "`"
+            rendered = f"{delimiter}{rendered}{delimiter}"
+        elif mark == "strong":
+            rendered = f"**{rendered}**"
+        elif mark == "emphasis":
+            rendered = f"*{rendered}*"
+        elif mark == "strikethrough":
+            rendered = f"~~{rendered}~~"
+    return rendered
+
+
+def _inline_markdown(
+    inlines: tuple[InlineNode, ...],
+    evidence_values: Mapping[str, str],
+    *,
+    table_cell: bool = False,
+) -> str:
+    parts: list[str] = []
+    for inline in inlines:
+        if isinstance(inline, TextInline):
+            text = _escape_markdown_text(inline.text, table_cell=table_cell)
+            parts.append(_marked_markdown(text, inline.marks))
+        elif isinstance(inline, LinkInline):
+            label = _escape_markdown_text(inline.text, table_cell=table_cell)
+            href = inline.href.replace("\\", "\\\\").replace(")", "\\)")
+            title = (
+                f' "{inline.title.replace(chr(34), chr(92) + chr(34))}"'
+                if inline.title
+                else ""
+            )
+            parts.append(_marked_markdown(f"[{label}]({href}{title})", inline.marks))
+        elif isinstance(inline, InlineMath):
+            parts.append(f"${inline.value}$")
+        elif isinstance(inline, SoftBreakInline):
+            parts.append(" " if table_cell else "\n")
+        elif isinstance(inline, HardBreakInline):
+            parts.append("<br>" if table_cell else "  \n")
+        elif isinstance(inline, EvidenceValueInline):
+            value = evidence_values.get(inline.evidence_id, inline.evidence_id)
+            escaped = _escape_markdown_text(value, table_cell=table_cell)
+            parts.append(_marked_markdown(escaped, inline.marks))
+        elif isinstance(inline, TerminalCitationInline):
+            # Terminal citations are runtime presentation, not model-authored text.
+            continue
+    return "".join(parts)
+
+
+def _indent_markdown(value: str, prefix: str, continuation: str) -> str:
+    lines = value.splitlines() or [""]
+    return "\n".join(
+        f"{prefix}{line}" if index == 0 else f"{continuation}{line}"
+        for index, line in enumerate(lines)
+    )
+
+
+def _blocks_markdown(
+    blocks: tuple[AnswerBlock, ...],
+    evidence_values: Mapping[str, str],
+) -> str:
+    rendered_blocks: list[str] = []
+    for block in blocks:
+        if isinstance(block, ParagraphBlock):
+            rendered = _inline_markdown(block.inlines, evidence_values)
+        elif isinstance(block, HeadingBlock):
+            rendered = (
+                f"{'#' * block.level} "
+                f"{_inline_markdown(block.inlines, evidence_values)}"
+            )
+        elif isinstance(block, CodeBlock):
+            fence = "~~~" if "```" in block.value else "```"
+            rendered = f"{fence}{block.language or ''}\n{block.value}\n{fence}"
+        elif isinstance(block, MathBlock):
+            rendered = f"$$\n{block.value}\n$$"
+        elif isinstance(block, ThematicBreakBlock):
+            rendered = "---"
+        elif isinstance(block, NoticeBlock):
+            text = _inline_markdown(block.inlines, evidence_values)
+            rendered = _indent_markdown(text, "> ", "> ")
+        elif isinstance(block, TableBlock):
+            width = max(
+                (len(block.header), *(len(row) for row in block.rows)),
+                default=0,
+            )
+            if width == 0:
+                rendered = ""
+            else:
+                header = [
+                    _inline_markdown(cell.inlines, evidence_values, table_cell=True)
+                    for cell in block.header
+                ]
+                header.extend("" for _ in range(width - len(header)))
+                lines = [
+                    f"| {' | '.join(header)} |",
+                    f"| {' | '.join('---' for _ in range(width))} |",
+                ]
+                for row in block.rows:
+                    cells = [
+                        _inline_markdown(cell.inlines, evidence_values, table_cell=True)
+                        for cell in row
+                    ]
+                    cells.extend("" for _ in range(width - len(cells)))
+                    lines.append(f"| {' | '.join(cells)} |")
+                rendered = "\n".join(lines)
+        elif isinstance(block, ListBlock):
+            items: list[str] = []
+            start = block.start or 1
+            for index, item in enumerate(block.items):
+                body = _blocks_markdown(item.blocks, evidence_values)
+                prefix = f"{start + index}. " if block.ordered else "- "
+                items.append(_indent_markdown(body, prefix, " " * len(prefix)))
+            rendered = "\n".join(items)
+        elif isinstance(block, BlockquoteBlock):
+            rendered = _indent_markdown(
+                _blocks_markdown(block.blocks, evidence_values),
+                "> ",
+                "> ",
+            )
+        elif isinstance(block, ProposalRefBlock | ArtifactRefBlock):
+            rendered = ""
+        else:
+            rendered = ""
+        if rendered:
+            rendered_blocks.append(rendered)
+    return "\n\n".join(rendered_blocks)
+
+
+def model_visible_answer_text(
+    document: AnswerDocument,
+    attribution: AttributionGraphSnapshot,
+) -> str:
+    """Serialize the canonical answer tree into provider-visible Markdown.
+
+    ``plain_text`` is intentionally not the primary projection: it discards
+    tables, lists, headings, links, and code structure. Future turns receive the
+    same semantic document the user saw, while runtime-only terminal citations
+    remain outside model history.
     """
 
+    evidence_values = {
+        item.evidence_id: item.display_value for item in attribution.evidence
+    }
+    markdown = _blocks_markdown(document.blocks, evidence_values).strip()
+    refs = _structured_answer_refs(document.blocks)
+    structured_result = ""
+    if refs:
+        payload = json.dumps(
+            {"blocks": refs},
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        structured_result = f"Vestry structured result: {payload}"
+    if markdown and structured_result:
+        return f"{markdown}\n\n{structured_result}"
+    if markdown:
+        return markdown
     plain_text = document.plain_text.strip()
     if plain_text:
+        if structured_result:
+            return f"{plain_text}\n\n{structured_result}"
         return plain_text
-    refs = _structured_answer_refs(document.blocks)
-    if not refs:
-        return ""
-    payload = json.dumps(
-        {"blocks": refs},
-        ensure_ascii=False,
-        sort_keys=True,
-        separators=(",", ":"),
-    )
-    return f"Vestry structured result: {payload}"
+    return structured_result
 
 
 def response_item_from_function_call(
@@ -284,6 +511,29 @@ def response_item_from_function_call_output(
     )
 
 
+def response_item_from_web_search_call(
+    *,
+    item_id: str,
+    status: Literal["in_progress", "searching", "completed", "failed"],
+    action: dict[str, object],
+    run_id: str | None = None,
+    response_id: str | None = None,
+    output_index: int | None = None,
+    provider_turn: int | None = None,
+) -> ModelWebSearchCallItem:
+    """Build a canonical provider-visible native web-search transcript item."""
+
+    return ModelWebSearchCallItem(
+        item_id=item_id,
+        status=status,
+        action=action,
+        run_id=run_id,
+        response_id=response_id,
+        output_index=output_index,
+        provider_turn=provider_turn,
+    )
+
+
 def validate_response_item(value: object) -> ModelRolloutItem:
     """Validate one persisted transcript item through the discriminated union."""
 
@@ -317,11 +567,21 @@ def provider_input_from_response_items(
                 }
             )
             continue
+        if isinstance(item, ModelFunctionCallOutputItem):
+            provider_input.append(
+                {
+                    "type": "function_call_output",
+                    "call_id": item.call_id,
+                    "output": item.output,
+                }
+            )
+            continue
         provider_input.append(
             {
-                "type": "function_call_output",
-                "call_id": item.call_id,
-                "output": item.output,
+                "type": "web_search_call",
+                "id": item.item_id,
+                "status": item.status,
+                "action": thaw_json_value(item.action),
             }
         )
     return provider_input
@@ -329,6 +589,7 @@ def provider_input_from_response_items(
 
 __all__ = [
     "AttributionFrontierItem",
+    "ContextCheckpointCapsule",
     "ContextCheckpointItem",
     "ModelFunctionCallItem",
     "ModelFunctionCallOutputItem",
@@ -336,6 +597,7 @@ __all__ = [
     "ModelMessageRole",
     "ModelResponseItem",
     "ModelRolloutItem",
+    "ModelWebSearchCallItem",
     "contextual_user_message",
     "is_contextual_user_message",
     "model_visible_answer_text",
@@ -343,5 +605,6 @@ __all__ = [
     "response_item_from_function_call",
     "response_item_from_function_call_output",
     "response_item_from_message",
+    "response_item_from_web_search_call",
     "validate_response_item",
 ]

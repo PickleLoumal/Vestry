@@ -17,5 +17,6 @@ export const GoalCommandReceiptResponseCommandKind = {
   funding_bind: 'funding_bind',
   funding_rebind: 'funding_rebind',
   funding_unbind: 'funding_unbind',
+  funding_balance_inclusion: 'funding_balance_inclusion',
   funded_archive: 'funded_archive',
 } as const

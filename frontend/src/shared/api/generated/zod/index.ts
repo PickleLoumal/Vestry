@@ -243,6 +243,14 @@ export const getAiUsageAiUsageGetResponseTotalsVoyageCreditMicrocreditsMin = 0
 export const getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsDefault = 0
 export const getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsMin = 0
 
+export const getAiUsageAiUsageGetResponseComparisonRequestsPercentMinOne = 0
+
+export const getAiUsageAiUsageGetResponseComparisonTotalTokensPercentMinOne = 0
+
+export const getAiUsageAiUsageGetResponseComparisonShadowCreditMicrocreditsPercentMinOne = 0
+
+export const getAiUsageAiUsageGetResponseComparisonShadowCostUsdTicksPercentMinOne = 0
+
 export const getAiUsageAiUsageGetResponseDailyItemRequestsDefault = 0
 export const getAiUsageAiUsageGetResponseDailyItemRequestsMin = 0
 
@@ -341,6 +349,48 @@ export const getAiUsageAiUsageGetResponse = zod.object({
       .number()
       .min(getAiUsageAiUsageGetResponseTotalsDeepseekCreditMicrocreditsMin)
       .optional(),
+  }),
+  comparison: zod.object({
+    start_date: zod.union([zod.string(), zod.null()]).optional(),
+    end_date: zod.union([zod.string(), zod.null()]).optional(),
+    requests: zod.object({
+      percent: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseComparisonRequestsPercentMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      direction: zod.union([zod.enum(['up', 'down', 'flat']), zod.null()]).optional(),
+    }),
+    total_tokens: zod.object({
+      percent: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseComparisonTotalTokensPercentMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      direction: zod.union([zod.enum(['up', 'down', 'flat']), zod.null()]).optional(),
+    }),
+    shadow_credit_microcredits: zod.object({
+      percent: zod
+        .union([
+          zod
+            .number()
+            .min(getAiUsageAiUsageGetResponseComparisonShadowCreditMicrocreditsPercentMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      direction: zod.union([zod.enum(['up', 'down', 'flat']), zod.null()]).optional(),
+    }),
+    shadow_cost_usd_ticks: zod.object({
+      percent: zod
+        .union([
+          zod.number().min(getAiUsageAiUsageGetResponseComparisonShadowCostUsdTicksPercentMinOne),
+          zod.null(),
+        ])
+        .optional(),
+      direction: zod.union([zod.enum(['up', 'down', 'flat']), zod.null()]).optional(),
+    }),
   }),
   daily: zod.array(
     zod.object({
@@ -2590,6 +2640,16 @@ export const transactionSummaryTransactionsSummaryGetResponse = zod
     balance: zod.number(),
     entries: zod.number(),
     currency: zod.string(),
+    flow_buckets: zod.array(
+      zod
+        .object({
+          period: zod.string().date(),
+          income: zod.number(),
+          expense: zod.number(),
+          entries: zod.number(),
+        })
+        .describe('Reporting-currency income and expense totals for one trend bucket.')
+    ),
   })
   .describe('Tag/date/category-filtered transaction summary for the journal header.')
 
@@ -2708,7 +2768,7 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostBody = zod
       .optional(),
     transaction_type: zod.enum(['expense', 'income', 'transfer']),
   })
-  .describe('Sensitive manual-entry text sent to the GLM-backed suggestion service.')
+  .describe('Sensitive manual-entry text sent to the bookkeeping suggestion service.')
 
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseMatchCountMin = 0
 
@@ -2732,8 +2792,8 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTo
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne = 1
 
-export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTitleConfidenceDefault =
-  'none'
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemCurrencyRegExp =
+  new RegExp('^[A-Z]{3}$')
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne = 1
 
@@ -2746,9 +2806,14 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTo
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinFour = 0
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxFour = 1
 
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseScopeFingerprintRegExp =
+  new RegExp('^[a-f0-9]{64}$')
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSourceRevisionRegExp =
+  new RegExp('^[a-f0-9]{64}$')
+
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse = zod
   .object({
-    summary: zod.string(),
+    summary: zod.string().min(1),
     confidence: zod.enum(['none', 'low', 'medium', 'high']),
     top_account_confidence: zod.enum(['none', 'low', 'medium', 'high']),
     top_category_confidence: zod.enum(['none', 'low', 'medium', 'high']),
@@ -2762,161 +2827,141 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
       'amount_only_fallback',
       'amount_only',
       'category_profile',
-      'glm_rerank',
+      'llm_rerank',
     ]),
-    top_account: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            count: zod
+    top_account: zod.union([
+      zod.object({
+        id: zod.string().min(1),
+        name: zod.string().min(1),
+        count: zod
+          .number()
+          .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountCountMin),
+        score: zod
+          .union([
+            zod
               .number()
               .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountCountMin
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxOne
               ),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Canonical account candidate selected from safe ledger choices.'),
-        zod.null(),
-      ])
-      .optional(),
-    top_category: zod
-      .union([
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            path: zod.string(),
-            count: zod
+            zod.null(),
+          ])
+          .optional(),
+      }),
+      zod.null(),
+    ]),
+    top_category: zod.union([
+      zod.object({
+        id: zod.string().min(1),
+        name: zod.string(),
+        path: zod.string(),
+        count: zod
+          .number()
+          .min(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryCountMin
+          ),
+        score: zod
+          .union([
+            zod
               .number()
               .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryCountMin
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxOne
               ),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Canonical leaf-category candidate selected from safe ledger choices.'),
-        zod.null(),
-      ])
-      .optional(),
-    top_accounts: zod
-      .array(
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            count: zod
+            zod.null(),
+          ])
+          .optional(),
+      }),
+      zod.null(),
+    ]),
+    top_accounts: zod.array(
+      zod.object({
+        id: zod.string().min(1),
+        name: zod.string().min(1),
+        count: zod
+          .number()
+          .min(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemCountMin
+          ),
+        score: zod
+          .union([
+            zod
               .number()
               .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemCountMin
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMaxOne
               ),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountsItemScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Canonical account candidate selected from safe ledger choices.')
-      )
-      .optional(),
-    top_categories: zod
-      .array(
-        zod
-          .object({
-            id: zod.string(),
-            name: zod.string(),
-            path: zod.string(),
-            count: zod
+            zod.null(),
+          ])
+          .optional(),
+      })
+    ),
+    top_categories: zod.array(
+      zod.object({
+        id: zod.string().min(1),
+        name: zod.string(),
+        path: zod.string(),
+        count: zod
+          .number()
+          .min(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemCountMin
+          ),
+        score: zod
+          .union([
+            zod
               .number()
               .min(
-                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemCountMin
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne
               ),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoriesItemScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-          })
-          .describe('Canonical leaf-category candidate selected from safe ledger choices.')
-      )
-      .optional(),
-    suggested_tags: zod.array(zod.string()).optional(),
-    suggested_title: zod.union([zod.string(), zod.null()]).optional(),
-    title_confidence: zod
-      .enum(['none', 'low', 'medium', 'high'])
-      .default(
-        suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTitleConfidenceDefault
-      ),
-    recent_matches: zod
-      .array(
-        zod
-          .object({
-            description: zod.string(),
-            amount: zod.string(),
-            currency: zod.string(),
-            date: zod.string(),
-            source_account_id: zod.union([zod.string(), zod.null()]).optional(),
-            source_account: zod.union([zod.string(), zod.null()]).optional(),
-            category_id: zod.union([zod.string(), zod.null()]).optional(),
-            category_path: zod.union([zod.string(), zod.null()]).optional(),
-            score: zod
-              .union([
-                zod
-                  .number()
-                  .min(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne
-                  )
-                  .max(
-                    suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne
-                  ),
-                zod.null(),
-              ])
-              .optional(),
-            matched_terms: zod.array(zod.string()).optional(),
-          })
-          .describe('Compact evidence row supporting a deterministic bookkeeping suggestion.')
-      )
-      .optional(),
+            zod.null(),
+          ])
+          .optional(),
+      })
+    ),
+    suggested_tags: zod.array(zod.string()),
+    suggested_title: zod.union([zod.string(), zod.null()]),
+    title_confidence: zod.enum(['none', 'low', 'medium', 'high']),
+    recent_matches: zod.array(
+      zod.object({
+        transaction_id: zod.string().min(1),
+        description: zod.string(),
+        amount: zod.string(),
+        currency: zod
+          .string()
+          .regex(
+            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemCurrencyRegExp
+          ),
+        date: zod.string(),
+        score: zod
+          .union([
+            zod
+              .number()
+              .min(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMinOne
+              )
+              .max(
+                suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseRecentMatchesItemScoreMaxOne
+              ),
+            zod.null(),
+          ])
+          .optional(),
+        source_account_id: zod.union([zod.string(), zod.null()]).optional(),
+        source_account: zod.union([zod.string(), zod.null()]).optional(),
+        category_id: zod.union([zod.string(), zod.null()]).optional(),
+        category_path: zod.union([zod.string(), zod.null()]).optional(),
+        matched_terms: zod.array(zod.string()).optional(),
+      })
+    ),
+    matched_transaction_ids: zod.array(zod.string()),
     description_signal: zod.string(),
     match_strategy: zod.enum([
       'none',
@@ -2925,54 +2970,58 @@ export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponse =
       'amount_only_fallback',
       'amount_only',
       'category_profile',
-      'glm_rerank',
+      'llm_rerank',
     ]),
-    overall_score: zod
-      .union([
-        zod
-          .number()
-          .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMinOne)
-          .max(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMaxOne),
-        zod.null(),
-      ])
-      .optional(),
-    top_account_score: zod
-      .union([
-        zod
-          .number()
-          .min(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinFour
-          )
-          .max(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxFour
-          ),
-        zod.null(),
-      ])
-      .optional(),
-    top_category_score: zod
-      .union([
-        zod
-          .number()
-          .min(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinFour
-          )
-          .max(
-            suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxFour
-          ),
-        zod.null(),
-      ])
-      .optional(),
-    matched_terms: zod.array(zod.string()).optional(),
+    overall_score: zod.union([
+      zod
+        .number()
+        .min(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMinOne)
+        .max(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseOverallScoreMaxOne),
+      zod.null(),
+    ]),
+    top_account_score: zod.union([
+      zod
+        .number()
+        .min(
+          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMinFour
+        )
+        .max(
+          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopAccountScoreMaxFour
+        ),
+      zod.null(),
+    ]),
+    top_category_score: zod.union([
+      zod
+        .number()
+        .min(
+          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMinFour
+        )
+        .max(
+          suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseTopCategoryScoreMaxFour
+        ),
+      zod.null(),
+    ]),
+    matched_terms: zod.array(zod.string()),
     candidate_source: zod.enum([
       'none',
       'recent_rows',
       'expanded_history',
       'category_profile',
-      'glm_canonical',
+      'model_canonical',
     ]),
     tag_confidence: zod.enum(['none', 'low', 'medium', 'high']),
+    ledger_id: zod.string().min(1),
+    as_of: zod.string(),
+    scope_fingerprint: zod
+      .string()
+      .regex(
+        suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseScopeFingerprintRegExp
+      ),
+    source_revision: zod
+      .string()
+      .regex(suggestTransactionDefaultsTransactionsSuggestDefaultsPostResponseSourceRevisionRegExp),
   })
-  .describe('Validated GLM defaults with deterministic ledger-history fallback.')
+  .describe('HTTP projection of the canonical bookkeeping-defaults result.')
 
 /**
  * Return one transaction using the same projection as the journal list.
@@ -3806,19 +3855,17 @@ export const getAccountPreviewAccountsAccountIdPreviewGetHeader = zod.object({
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountIsSystemDefault = false
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardIssuerMaxOne = 255
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMinOne = 0
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMaxOne = 100
 
-export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemSourceAccountDefault =
   ''
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemDestinationAccountDefault =
@@ -3860,6 +3907,10 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('System workflow that owns this account, when applicable'),
+        managed_by_goal_id: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Goal that owns this system-managed funding account'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
           .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -3884,9 +3935,9 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitRegExpOne
+                    .number()
+                    .min(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardCreditLimitMinOne
                     ),
                   zod.null(),
                 ])
@@ -3925,9 +3976,9 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                    .number()
+                    .min(
+                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                     ),
                   zod.null(),
                 ])
@@ -3949,16 +4000,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod
-                .union([
-                  zod
-                    .string()
-                    .regex(
-                      getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -4038,6 +4080,7 @@ export const readAccountsSummaryAccountsReadSummaryGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemIsSystemDefault = false
 export const readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault =
   'generic'
 
@@ -4052,6 +4095,9 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       opening_balance_as_of: zod.union([zod.string(), zod.null()]).optional(),
       account_role: zod.union([zod.string(), zod.null()]).optional(),
       include_net_worth: zod.boolean(),
+      is_system: zod.boolean().optional(),
+      system_purpose: zod.union([zod.literal('goal_funding'), zod.null()]).optional(),
+      managed_by_goal_id: zod.union([zod.string(), zod.null()]).optional(),
       card_network: zod
         .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
         .default(readAccountsSummaryAccountsReadSummaryGetResponseAccountsItemCardNetworkDefault),
@@ -4170,8 +4216,18 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
   new RegExp('^[a-f0-9]{64}$')
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseScopeFingerprintRegExp =
   new RegExp('^[a-f0-9]{64}$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemStatementBalanceRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemRemainingDueRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemMinimumPaymentDueRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemEffectivePaidAmountRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemPaymentSnapshotFingerprintRegExp =
   new RegExp('^[a-f0-9]{64}$')
+export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseFundingAccountsItemCurrentBalanceRegExp =
+  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponse = zod.object({
   availability: zod.object({
@@ -4182,7 +4238,7 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
   query_scope: zod.object({
     ledger_id: zod.string(),
     entity_scope: zod.string(),
-    account_id: zod.union([zod.string(), zod.null()]).optional(),
+    account_id: zod.string(),
     as_of: zod.string(),
     timezone: zod.string(),
     source_types: zod.array(zod.enum(['credit_card_statement', 'asset_account'])),
@@ -4212,10 +4268,26 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
           statement_id: zod.string(),
           closing_date: zod.string(),
           due_date: zod.string(),
-          statement_balance: zod.number(),
-          remaining_due: zod.number(),
-          minimum_payment_due: zod.number(),
-          effective_paid_amount: zod.number(),
+          statement_balance: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemStatementBalanceRegExp
+            ),
+          remaining_due: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemRemainingDueRegExp
+            ),
+          minimum_payment_due: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemMinimumPaymentDueRegExp
+            ),
+          effective_paid_amount: zod
+            .string()
+            .regex(
+              readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemEffectivePaidAmountRegExp
+            ),
           cycle_state: zod.enum(['naturally_closed', 'manually_closed']),
           obligation_state: zod.enum(['unpaid', 'partially_paid']),
           payment_attribution_basis: zod.literal('effective_fifo_allocated'),
@@ -4238,7 +4310,11 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
       account_id: zod.string(),
       account_name: zod.string(),
       currency: zod.string(),
-      current_balance: zod.number(),
+      current_balance: zod
+        .string()
+        .regex(
+          readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseFundingAccountsItemCurrentBalanceRegExp
+        ),
     })
   ),
   funding_account_count: zod.number(),
@@ -4776,20 +4852,16 @@ export const getAccountAccountsAccountIdGetHeader = zod.object({
 export const getAccountAccountsAccountIdGetResponseIsSystemDefault = false
 export const getAccountAccountsAccountIdGetResponseCreditCardIssuerMaxOne = 255
 
-export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitRegExpOne = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne = 0
+
 export const getAccountAccountsAccountIdGetResponseCreditCardStatementDayMaxOne = 31
 
 export const getAccountAccountsAccountIdGetResponseCreditCardPaymentDueDayMaxOne = 31
 
-export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMinOne = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMaxOne = 100
-
-export const getAccountAccountsAccountIdGetResponseCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const getAccountAccountsAccountIdGetResponse = zod
   .object({
@@ -4825,6 +4897,10 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .union([zod.string(), zod.null()])
       .optional()
       .describe('System workflow that owns this account, when applicable'),
+    managed_by_goal_id: zod
+      .union([zod.string(), zod.null()])
+      .optional()
+      .describe('Goal that owns this system-managed funding account'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
       .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -4844,9 +4920,7 @@ export const getAccountAccountsAccountIdGetResponse = zod
             .optional(),
           credit_limit: zod
             .union([
-              zod
-                .string()
-                .regex(getAccountAccountsAccountIdGetResponseCreditCardCreditLimitRegExpOne),
+              zod.number().min(getAccountAccountsAccountIdGetResponseCreditCardCreditLimitMinOne),
               zod.null(),
             ])
             .optional(),
@@ -4880,9 +4954,9 @@ export const getAccountAccountsAccountIdGetResponse = zod
           minimum_payment_fixed_amount: zod
             .union([
               zod
-                .string()
-                .regex(
-                  getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountRegExpOne
+                .number()
+                .min(
+                  getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixedAmountMinOne
                 ),
               zod.null(),
             ])
@@ -4900,16 +4974,7 @@ export const getAccountAccountsAccountIdGetResponse = zod
               zod.null(),
             ])
             .optional(),
-          planned_monthly_payment: zod
-            .union([
-              zod
-                .string()
-                .regex(
-                  getAccountAccountsAccountIdGetResponseCreditCardPlannedMonthlyPaymentRegExpOne
-                ),
-              zod.null(),
-            ])
-            .optional(),
+          planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
           installment_outstanding_amount: zod
             .union([zod.number(), zod.null()])
             .optional()
@@ -5128,19 +5193,16 @@ export const updateAccountAccountsAccountIdPutBody = zod
 export const updateAccountAccountsAccountIdPutResponseAccountIsSystemDefault = false
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardIssuerMaxOne = 255
 
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMinOne = 0
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMaxOne = 100
-
-export const updateAccountAccountsAccountIdPutResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const updateAccountAccountsAccountIdPutResponse = zod
   .object({
@@ -5181,6 +5243,10 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .union([zod.string(), zod.null()])
               .optional()
               .describe('System workflow that owns this account, when applicable'),
+            managed_by_goal_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Goal that owns this system-managed funding account'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
               .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -5207,9 +5273,9 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                   credit_limit: zod
                     .union([
                       zod
-                        .string()
-                        .regex(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitRegExpOne
+                        .number()
+                        .min(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardCreditLimitMinOne
                         ),
                       zod.null(),
                     ])
@@ -5248,9 +5314,9 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                   minimum_payment_fixed_amount: zod
                     .union([
                       zod
-                        .string()
-                        .regex(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                        .number()
+                        .min(
+                          updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                         ),
                       zod.null(),
                     ])
@@ -5268,16 +5334,7 @@ export const updateAccountAccountsAccountIdPutResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  planned_monthly_payment: zod
-                    .union([
-                      zod
-                        .string()
-                        .regex(
-                          updateAccountAccountsAccountIdPutResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
+                  planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -5377,7 +5434,194 @@ export const listAccountsAccountsGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const listAccountsAccountsGetResponse = zod.record(zod.string(), zod.unknown())
+export const listAccountsAccountsGetResponseDataItemIsSystemDefault = false
+export const listAccountsAccountsGetResponseDataItemCreditCardIssuerMaxOne = 255
+
+export const listAccountsAccountsGetResponseDataItemCreditCardCreditLimitMinOne = 0
+
+export const listAccountsAccountsGetResponseDataItemCreditCardStatementDayMaxOne = 31
+
+export const listAccountsAccountsGetResponseDataItemCreditCardPaymentDueDayMaxOne = 31
+
+export const listAccountsAccountsGetResponseDataItemCreditCardMinimumPaymentFixedAmountMinOne = 0
+
+export const listAccountsAccountsGetResponseDataItemCreditCardAprMinOne = 0
+export const listAccountsAccountsGetResponseDataItemCreditCardAprMaxOne = 100
+
+export const listAccountsAccountsGetResponseCountMin = 0
+
+export const listAccountsAccountsGetResponse = zod
+  .object({
+    data: zod.array(
+      zod
+        .object({
+          id: zod.string().describe('Ledger account ID'),
+          name: zod.string().describe('Account name'),
+          type: zod.string().describe('Primary account type (asset, liability, or credit_card)'),
+          currency_code: zod.string().describe('Currency code'),
+          current_balance: zod
+            .number()
+            .describe(
+              'Current balance. For credit cards, this reflects the current exposure including remaining installment commitments.'
+            ),
+          current_balance_reporting: zod
+            .union([zod.number(), zod.null()])
+            .optional()
+            .describe('Current balance converted to the ledger reporting currency.'),
+          reporting_currency: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Ledger reporting currency used for current_balance_reporting.'),
+          opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
+          archived_at: zod
+            .union([zod.string().datetime({}), zod.null()])
+            .optional()
+            .describe('When this account was archived; null for active accounts.'),
+          account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
+          include_net_worth: zod.boolean().describe('Include in net worth'),
+          is_system: zod
+            .boolean()
+            .optional()
+            .describe('Whether this account is managed by a Vestry system workflow'),
+          system_purpose: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('System workflow that owns this account, when applicable'),
+          managed_by_goal_id: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Goal that owns this system-managed funding account'),
+          notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
+          card_network: zod
+            .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
+            .describe('Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)'),
+          card_last4: zod
+            .union([zod.string(), zod.null()])
+            .optional()
+            .describe('Safe display-only last four digits of the payment card'),
+          credit_card: zod
+            .union([
+              zod.object({
+                issuer: zod
+                  .union([
+                    zod.string().max(listAccountsAccountsGetResponseDataItemCreditCardIssuerMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                credit_limit: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(listAccountsAccountsGetResponseDataItemCreditCardCreditLimitMinOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                statement_day: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(1)
+                      .max(listAccountsAccountsGetResponseDataItemCreditCardStatementDayMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                payment_due_day: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(1)
+                      .max(listAccountsAccountsGetResponseDataItemCreditCardPaymentDueDayMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                autopay_mode: zod
+                  .union([
+                    zod.enum(['off', 'minimum_due', 'statement_balance', 'full_balance']),
+                    zod.null(),
+                  ])
+                  .optional(),
+                minimum_payment_rule: zod
+                  .union([zod.enum(['issuer_default', 'fixed_amount']), zod.null()])
+                  .optional(),
+                minimum_payment_fixed_amount: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        listAccountsAccountsGetResponseDataItemCreditCardMinimumPaymentFixedAmountMinOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                default_funding_account_id: zod.union([zod.string(), zod.null()]).optional(),
+                repayment_behavior: zod
+                  .union([zod.enum(['full', 'minimum', 'custom']), zod.null()])
+                  .optional(),
+                apr: zod
+                  .union([
+                    zod
+                      .number()
+                      .min(listAccountsAccountsGetResponseDataItemCreditCardAprMinOne)
+                      .max(listAccountsAccountsGetResponseDataItemCreditCardAprMaxOne),
+                    zod.null(),
+                  ])
+                  .optional(),
+                planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
+                installment_outstanding_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe(
+                    'Remaining installment commitments not yet posted into the ledger balance'
+                  ),
+                total_exposure_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe(
+                    'Combined card exposure = current owed + unposted installment commitments'
+                  ),
+                available_credit: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe(
+                    'Remaining available credit after current balance and installment commitments'
+                  ),
+                utilization_pct: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('Credit utilization percentage including installment commitments'),
+                next_statement_amount: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('Backend-calculated open-cycle statement amount as of today'),
+                next_statement_new_charges: zod
+                  .union([zod.number(), zod.null()])
+                  .optional()
+                  .describe('Open-cycle net new charges (excludes carryover from prior cycles)'),
+                next_statement_cycle_start: zod
+                  .union([zod.string(), zod.null()])
+                  .optional()
+                  .describe('Inclusive start date for the open statement cycle'),
+                next_statement_cycle_end: zod
+                  .union([zod.string(), zod.null()])
+                  .optional()
+                  .describe('Statement closing date for the open cycle'),
+              }),
+              zod.null(),
+            ])
+            .optional()
+            .describe('Credit-card specific profile metadata and derived indicators'),
+          last_activity_date: zod
+            .union([zod.string().date(), zod.null()])
+            .optional()
+            .describe(
+              'Most recent ledger transaction date where this account is the primary or counterparty account.'
+            ),
+        })
+        .describe('Response schema for account data.')
+    ),
+    count: zod.number().min(listAccountsAccountsGetResponseCountMin),
+  })
+  .describe('Typed account collection returned by the canonical list endpoint.')
 
 /**
  * Create a ledger account.
@@ -5563,20 +5807,16 @@ export const createAccountAccountsPostBody = zod
 export const createAccountAccountsPostResponseAccountIsSystemDefault = false
 export const createAccountAccountsPostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const createAccountAccountsPostResponseAccountCreditCardCreditLimitRegExpOne = new RegExp(
-  '^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$'
-)
+export const createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const createAccountAccountsPostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const createAccountAccountsPostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const createAccountAccountsPostResponseAccountCreditCardAprMinOne = 0
 export const createAccountAccountsPostResponseAccountCreditCardAprMaxOne = 100
-
-export const createAccountAccountsPostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const createAccountAccountsPostResponse = zod
   .object({
@@ -5617,6 +5857,10 @@ export const createAccountAccountsPostResponse = zod
               .union([zod.string(), zod.null()])
               .optional()
               .describe('System workflow that owns this account, when applicable'),
+            managed_by_goal_id: zod
+              .union([zod.string(), zod.null()])
+              .optional()
+              .describe('Goal that owns this system-managed funding account'),
             notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
             card_network: zod
               .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -5641,10 +5885,8 @@ export const createAccountAccountsPostResponse = zod
                   credit_limit: zod
                     .union([
                       zod
-                        .string()
-                        .regex(
-                          createAccountAccountsPostResponseAccountCreditCardCreditLimitRegExpOne
-                        ),
+                        .number()
+                        .min(createAccountAccountsPostResponseAccountCreditCardCreditLimitMinOne),
                       zod.null(),
                     ])
                     .optional(),
@@ -5678,9 +5920,9 @@ export const createAccountAccountsPostResponse = zod
                   minimum_payment_fixed_amount: zod
                     .union([
                       zod
-                        .string()
-                        .regex(
-                          createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                        .number()
+                        .min(
+                          createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                         ),
                       zod.null(),
                     ])
@@ -5698,16 +5940,7 @@ export const createAccountAccountsPostResponse = zod
                       zod.null(),
                     ])
                     .optional(),
-                  planned_monthly_payment: zod
-                    .union([
-                      zod
-                        .string()
-                        .regex(
-                          createAccountAccountsPostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
+                  planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
                   installment_outstanding_amount: zod
                     .union([zod.number(), zod.null()])
                     .optional()
@@ -5782,19 +6015,16 @@ export const archiveAccountAccountsAccountIdArchivePostHeader = zod.object({
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountIsSystemDefault = false
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne = 0
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne = 100
-
-export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const archiveAccountAccountsAccountIdArchivePostResponse = zod
   .object({
@@ -5833,6 +6063,10 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('System workflow that owns this account, when applicable'),
+        managed_by_goal_id: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Goal that owns this system-managed funding account'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
           .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -5857,9 +6091,9 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitRegExpOne
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardCreditLimitMinOne
                     ),
                   zod.null(),
                 ])
@@ -5898,9 +6132,9 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                    .number()
+                    .min(
+                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                     ),
                   zod.null(),
                 ])
@@ -5922,16 +6156,7 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod
-                .union([
-                  zod
-                    .string()
-                    .regex(
-                      archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -6002,19 +6227,16 @@ export const restoreAccountAccountsAccountIdRestorePostHeader = zod.object({
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountIsSystemDefault = false
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardIssuerMaxOne = 255
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne = 0
+
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardStatementDayMaxOne = 31
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPaymentDueDayMaxOne = 31
 
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne = 0
+
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne = 0
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne = 100
-
-export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne =
-  new RegExp('^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$')
 
 export const restoreAccountAccountsAccountIdRestorePostResponse = zod
   .object({
@@ -6053,6 +6275,10 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
           .union([zod.string(), zod.null()])
           .optional()
           .describe('System workflow that owns this account, when applicable'),
+        managed_by_goal_id: zod
+          .union([zod.string(), zod.null()])
+          .optional()
+          .describe('Goal that owns this system-managed funding account'),
         notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
         card_network: zod
           .enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb'])
@@ -6077,9 +6303,9 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
               credit_limit: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitRegExpOne
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardCreditLimitMinOne
                     ),
                   zod.null(),
                 ])
@@ -6118,9 +6344,9 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
               minimum_payment_fixed_amount: zod
                 .union([
                   zod
-                    .string()
-                    .regex(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountRegExpOne
+                    .number()
+                    .min(
+                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardMinimumPaymentFixedAmountMinOne
                     ),
                   zod.null(),
                 ])
@@ -6142,16 +6368,7 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
                   zod.null(),
                 ])
                 .optional(),
-              planned_monthly_payment: zod
-                .union([
-                  zod
-                    .string()
-                    .regex(
-                      restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardPlannedMonthlyPaymentRegExpOne
-                    ),
-                  zod.null(),
-                ])
-                .optional(),
+              planned_monthly_payment: zod.union([zod.number(), zod.null()]).optional(),
               installment_outstanding_amount: zod
                 .union([zod.number(), zod.null()])
                 .optional()
@@ -7761,6 +7978,8 @@ export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingFundingAcc
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingCurrentAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingAttributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingSourceBreakdownItemOutstandingAmountRegExp =
@@ -8093,6 +8312,12 @@ export const getGoalPortfolioGoalsPortfolioGetResponse = zod.object({
             current_amount: zod
               .string()
               .regex(getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingCurrentAmountRegExp),
+            attributed_amount: zod
+              .string()
+              .regex(
+                getGoalPortfolioGoalsPortfolioGetResponseGoalsItemFundingAttributedAmountRegExp
+              ),
+            include_account_balance: zod.boolean(),
             status: zod.enum(['open_ended', 'below_target', 'funded']),
             source_breakdown: zod
               .array(
@@ -8750,6 +8975,9 @@ export const getGoalGoalsGoalIdGetResponseFundingFundingAccountCurrentBalanceReg
 export const getGoalGoalsGoalIdGetResponseFundingCurrentAmountRegExp = new RegExp(
   '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
 )
+export const getGoalGoalsGoalIdGetResponseFundingAttributedAmountRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
 export const getGoalGoalsGoalIdGetResponseFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const getGoalGoalsGoalIdGetResponseFundingSourceBreakdownItemOutstandingAmountRegExp =
@@ -9049,6 +9277,10 @@ export const getGoalGoalsGoalIdGetResponse = zod.object({
             .regex(getGoalGoalsGoalIdGetResponseFundingFundingAccountCurrentBalanceRegExp),
         }),
         current_amount: zod.string().regex(getGoalGoalsGoalIdGetResponseFundingCurrentAmountRegExp),
+        attributed_amount: zod
+          .string()
+          .regex(getGoalGoalsGoalIdGetResponseFundingAttributedAmountRegExp),
+        include_account_balance: zod.boolean(),
         status: zod.enum(['open_ended', 'below_target', 'funded']),
         source_breakdown: zod
           .array(
@@ -9093,6 +9325,63 @@ export const getGoalGoalsGoalIdGetResponse = zod.object({
     .optional(),
   created_at: zod.string().datetime({}),
   updated_at: zod.string().datetime({}),
+})
+
+/**
+ * @summary Get Goal Funding History
+ */
+export const getGoalFundingHistoryGoalsGoalIdFundingHistoryGetParams = zod.object({
+  goal_id: zod.string(),
+})
+
+export const getGoalFundingHistoryGoalsGoalIdFundingHistoryGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getGoalFundingHistoryGoalsGoalIdFundingHistoryGetResponseMovementsItemAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const getGoalFundingHistoryGoalsGoalIdFundingHistoryGetResponseMovementsItemSettledAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const getGoalFundingHistoryGoalsGoalIdFundingHistoryGetResponse = zod.object({
+  goal_id: zod.string(),
+  movements: zod.array(
+    zod.object({
+      occurrence_key: zod.string(),
+      movement_kind: zod.enum(['contribution', 'release', 'migration', 'return']),
+      binding_revision: zod.number(),
+      transaction_id: zod.string(),
+      date: zod.string().date(),
+      amount: zod
+        .string()
+        .regex(getGoalFundingHistoryGoalsGoalIdFundingHistoryGetResponseMovementsItemAmountRegExp),
+      currency: zod.string(),
+      settled_amount: zod
+        .string()
+        .regex(
+          getGoalFundingHistoryGoalsGoalIdFundingHistoryGetResponseMovementsItemSettledAmountRegExp
+        ),
+      settled_currency: zod.string(),
+      source_account_id: zod.string(),
+      source_account_name: zod.string(),
+      destination_account_id: zod.string(),
+      destination_account_name: zod.string(),
+    })
+  ),
+  availability: zod.enum(['available', 'partial', 'unavailable']),
+  as_of: zod.string().date(),
+  captured_at: zod.string().datetime({}),
+  source_record_key: zod.string(),
+  source_revision: zod.string(),
+  scope_payload: zod.object({
+    scope_kind: zod.literal('goal_funding_history'),
+    ledger_id: zod.string(),
+    goal_id: zod.string(),
+    as_of: zod.string().date(),
+    evaluator_version: zod.string(),
+  }),
+  scope_fingerprint: zod.string(),
+  evaluator_version: zod.string(),
 })
 
 /**
@@ -9246,6 +9535,9 @@ export const createGoalGoalsPostResponseGoalFundingFundingAccountCurrentBalanceR
   '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
 )
 export const createGoalGoalsPostResponseGoalFundingCurrentAmountRegExp = new RegExp(
+  '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
+)
+export const createGoalGoalsPostResponseGoalFundingAttributedAmountRegExp = new RegExp(
   '^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$'
 )
 export const createGoalGoalsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
@@ -9553,6 +9845,10 @@ export const createGoalGoalsPostResponse = zod.object({
           current_amount: zod
             .string()
             .regex(createGoalGoalsPostResponseGoalFundingCurrentAmountRegExp),
+          attributed_amount: zod
+            .string()
+            .regex(createGoalGoalsPostResponseGoalFundingAttributedAmountRegExp),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -9608,6 +9904,7 @@ export const createGoalGoalsPostResponse = zod.object({
       'funding_bind',
       'funding_rebind',
       'funding_unbind',
+      'funding_balance_inclusion',
       'funded_archive',
     ]),
     payload_fingerprint: zod.string(),
@@ -9640,6 +9937,7 @@ export const bindGoalFundingGoalsGoalIdFundingBindingsPostBody = zod.object({
       zod.null(),
     ])
     .optional(),
+  include_account_balance: zod.union([zod.boolean(), zod.null()]).optional(),
   expected_state: zod
     .object({
       definition_revision_id: zod.string(),
@@ -9688,6 +9986,8 @@ export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalAssessment
 export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingAttributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
@@ -10016,6 +10316,12 @@ export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
             .regex(
               bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingCurrentAmountRegExp
             ),
+          attributed_amount: zod
+            .string()
+            .regex(
+              bindGoalFundingGoalsGoalIdFundingBindingsPostResponseGoalFundingAttributedAmountRegExp
+            ),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -10071,6 +10377,7 @@ export const bindGoalFundingGoalsGoalIdFundingBindingsPostResponse = zod.object(
       'funding_bind',
       'funding_rebind',
       'funding_unbind',
+      'funding_balance_inclusion',
       'funded_archive',
     ]),
     payload_fingerprint: zod.string(),
@@ -10105,9 +10412,13 @@ export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostBody 
       zod.null(),
     ])
     .optional(),
+  include_account_balance: zod.union([zod.boolean(), zod.null()]).optional(),
+  funds_disposition: zod.union([zod.enum(['transfer', 'return']), zod.null()]).optional(),
 })
 
 export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostResponseCurrentFundingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostResponseCurrentAttributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 
 export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostResponse = zod.object({
@@ -10125,6 +10436,12 @@ export const previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostRespo
     .regex(
       previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostResponseCurrentFundingAmountRegExp
     ),
+  current_attributed_amount: zod
+    .string()
+    .regex(
+      previewGoalFundingBindingGoalsGoalIdFundingBindingsPreviewPostResponseCurrentAttributedAmountRegExp
+    ),
+  current_funding_source_revision: zod.union([zod.string(), zod.null()]).optional(),
   expected_state: zod
     .object({
       definition_revision_id: zod.string(),
@@ -10154,6 +10471,8 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyIdempotenc
 
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyReasonMaxOne = 1000
 
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyExpectedFundingSourceRevisionMax = 128
+
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBody = zod.object({
   funding_mode: zod.enum(['existing', 'virtual']),
   existing_account_id: zod
@@ -10164,6 +10483,7 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBody = zod.obj
       zod.null(),
     ])
     .optional(),
+  include_account_balance: zod.union([zod.boolean(), zod.null()]).optional(),
   expected_state: zod
     .object({
       definition_revision_id: zod.string(),
@@ -10181,6 +10501,11 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBody = zod.obj
       zod.null(),
     ])
     .optional(),
+  funds_disposition: zod.enum(['transfer', 'return']),
+  expected_funding_source_revision: zod
+    .string()
+    .min(1)
+    .max(rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostBodyExpectedFundingSourceRevisionMax),
 })
 
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
@@ -10218,6 +10543,8 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalAs
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingAttributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
@@ -10546,6 +10873,12 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
             .regex(
               rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingCurrentAmountRegExp
             ),
+          attributed_amount: zod
+            .string()
+            .regex(
+              rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponseGoalFundingAttributedAmountRegExp
+            ),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -10601,6 +10934,7 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
       'funding_bind',
       'funding_rebind',
       'funding_unbind',
+      'funding_balance_inclusion',
       'funded_archive',
     ]),
     payload_fingerprint: zod.string(),
@@ -10608,6 +10942,478 @@ export const rebindGoalFundingGoalsGoalIdFundingBindingsRebindPostResponse = zod
     completed_at: zod.string().datetime({}),
   }),
 })
+
+/**
+ * @summary Set Goal Funding Balance Inclusion
+ */
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostParams =
+  zod.object({
+    goal_id: zod.string(),
+  })
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostHeader =
+  zod.object({
+    authorization: zod.union([zod.string(), zod.null()]).optional(),
+  })
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostBodyIdempotencyKeyMin = 8
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostBodyIdempotencyKeyMax = 255
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostBody =
+  zod.object({
+    include_account_balance: zod.boolean(),
+    expected_state: zod
+      .object({
+        definition_revision_id: zod.string(),
+        lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+        funding_binding_revision: zod.union([zod.number().min(1), zod.null()]).optional(),
+      })
+      .describe('Operational state a command must still observe while holding its lock.'),
+    idempotency_key: zod
+      .string()
+      .min(
+        setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostBodyIdempotencyKeyMin
+      )
+      .max(
+        setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostBodyIdempotencyKeyMax
+      ),
+  })
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemMetricKeyMax = 64
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemEnabledDefault = true
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemScopeTypeDefault =
+  'ledger'
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne = 24
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanCurrencyMin = 3
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanCurrencyMax = 3
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault =
+  'ledger'
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne = 24
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingAttributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+
+export const setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponse =
+  zod.object({
+    success: zod.boolean(),
+    goal: zod.object({
+      id: zod.string(),
+      lifecycle_state: zod.enum(['draft', 'active', 'paused', 'archived']),
+      allowed_lifecycle_targets: zod.array(zod.enum(['draft', 'active', 'paused', 'archived'])),
+      definition: zod.object({
+        id: zod.string(),
+        revision_number: zod.number(),
+        title: zod.string(),
+        purpose: zod.union([zod.string(), zod.null()]).optional(),
+        priority: zod.enum(['none', 'urgent', 'high', 'medium', 'low']),
+        effective_from: zod.string().date(),
+        factors: zod.array(
+          zod.object({
+            metric_key: zod
+              .string()
+              .min(1)
+              .max(
+                setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemMetricKeyMax
+              ),
+            enabled: zod
+              .boolean()
+              .default(
+                setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemEnabledDefault
+              ),
+            scope: zod
+              .object({
+                type: zod
+                  .literal('ledger')
+                  .default(
+                    setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemScopeTypeDefault
+                  ),
+              })
+              .optional(),
+            window: zod.object({
+              kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+              months: zod
+                .union([
+                  zod
+                    .number()
+                    .min(1)
+                    .max(
+                      setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemWindowMonthsMaxOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            }),
+            presentation_role: zod.enum(['primary', 'supporting']).optional(),
+            health_effect: zod.enum(['required', 'informational']).optional(),
+            direction: zod.enum(['at_least', 'at_most']),
+            healthy_boundary: zod
+              .string()
+              .regex(
+                setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemHealthyBoundaryRegExp
+              ),
+            critical_boundary: zod
+              .string()
+              .regex(
+                setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFactorsItemCriticalBoundaryRegExp
+              ),
+            id: zod.string(),
+            identity_key: zod.string(),
+            label: zod.string(),
+            unit: zod.string(),
+            position: zod.number(),
+          })
+        ),
+        funding_plan: zod
+          .union([
+            zod
+              .object({
+                currency: zod
+                  .string()
+                  .min(
+                    setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanCurrencyMin
+                  )
+                  .max(
+                    setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanCurrencyMax
+                  ),
+                target_amount: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalDefinitionFundingPlanTargetAmountRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+              })
+              .describe('Revisioned funding intent; account binding is an operational command.'),
+            zod.null(),
+          ])
+          .optional(),
+        metadata: zod.record(zod.string(), zod.unknown()),
+        recorded_at: zod.string().datetime({}),
+      }),
+      assessment: zod
+        .union([
+          zod.object({
+            assessed_at: zod.string().datetime({}),
+            data_as_of: zod.string().date(),
+            evaluator_version: zod.string(),
+            availability: zod.enum(['available', 'partial', 'unavailable']),
+            scope_payload: zod.object({
+              scope_kind: zod.literal('goal_assessment'),
+              ledger_id: zod.string(),
+              goal_id: zod.string(),
+              definition_revision_id: zod.string(),
+              period_end: zod.string().date(),
+              period_state: zod.enum(['closed', 'current_partial']),
+              evaluator_version: zod.string(),
+              factor_rules: zod.array(
+                zod.object({
+                  factor_rule_id: zod.string(),
+                  identity_key: zod.string(),
+                  unit: zod.string(),
+                  healthy_boundary: zod
+                    .string()
+                    .regex(
+                      setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentScopePayloadFactorRulesItemHealthyBoundaryRegExp
+                    ),
+                  critical_boundary: zod
+                    .string()
+                    .regex(
+                      setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentScopePayloadFactorRulesItemCriticalBoundaryRegExp
+                    ),
+                  direction: zod.enum(['at_least', 'at_most']),
+                  health_effect: zod.enum(['required', 'informational']),
+                })
+              ),
+            }),
+            scope_fingerprint: zod.string(),
+            health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+            completeness: zod.enum(['complete', 'partial', 'none']),
+            weakest_factor_rule_id: zod.union([zod.string(), zod.null()]).optional(),
+            health_inputs: zod.array(
+              zod
+                .object({
+                  factor_rule_id: zod.string(),
+                  metric_key: zod.string(),
+                  health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                  health_effect: zod.enum(['required', 'informational']),
+                  availability: zod.enum(['available', 'partial', 'unavailable']),
+                  is_partial: zod.boolean(),
+                  source_record_key: zod.string(),
+                  source_revision: zod.string(),
+                })
+                .describe('Compact ordered inputs sufficient to replay aggregate Goal health.')
+            ),
+            factors: zod.array(
+              zod.object({
+                factor_rule_id: zod.string(),
+                metric_key: zod.string(),
+                label: zod.string(),
+                health: zod.enum(['healthy', 'at_risk', 'critical', 'unknown']),
+                signed_gap: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemSignedGapRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                normalized_margin: zod
+                  .union([
+                    zod
+                      .string()
+                      .regex(
+                        setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemNormalizedMarginRegExpOne
+                      ),
+                    zod.null(),
+                  ])
+                  .optional(),
+                observation: zod.object({
+                  id: zod.union([zod.string(), zod.null()]).optional(),
+                  metric_key: zod.string(),
+                  window_start: zod.string().date(),
+                  window_end: zod.string().date(),
+                  canonical_value: zod
+                    .union([
+                      zod
+                        .string()
+                        .regex(
+                          setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemObservationCanonicalValueRegExpOne
+                        ),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  value_kind: zod.enum([
+                    'as_of_position',
+                    'closed_period_actual',
+                    'current_period_run_rate',
+                  ]),
+                  special_state: zod.union([zod.enum(['not_depleting']), zod.null()]).optional(),
+                  period_state: zod.enum(['closed', 'current_partial']),
+                  unit: zod.string(),
+                  measure: zod.string(),
+                  aggregation: zod.string(),
+                  availability: zod.enum(['available', 'partial', 'unavailable']),
+                  is_partial: zod.boolean(),
+                  unavailable_reason: zod
+                    .union([
+                      zod.enum([
+                        'missing_fx_rates',
+                        'position_basis_unavailable',
+                        'cashflow_buckets_unavailable',
+                        'non_positive_income',
+                        'non_positive_expense_basis',
+                        'reporting_currency_mismatch',
+                      ]),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  unavailable_details: zod
+                    .union([
+                      zod.object({
+                        missing_fx_rates: zod
+                          .array(
+                            zod.object({
+                              from: zod.string(),
+                              to: zod.string(),
+                            })
+                          )
+                          .optional(),
+                        basis_locator: zod.union([zod.string(), zod.null()]).optional(),
+                        expected_currency: zod.union([zod.string(), zod.null()]).optional(),
+                        actual_currency: zod.union([zod.string(), zod.null()]).optional(),
+                      }),
+                      zod.null(),
+                    ])
+                    .optional(),
+                  source_kind: zod.string(),
+                  source_record_key: zod.string(),
+                  source_revision: zod.string(),
+                  source_locator: zod.string(),
+                  scope_payload: zod.object({
+                    scope_kind: zod.literal('goal_factor_observation'),
+                    ledger_id: zod.string(),
+                    metric_key: zod.string(),
+                    unit: zod.string(),
+                    reporting_currency: zod.string(),
+                    scope: zod.object({
+                      type: zod
+                        .literal('ledger')
+                        .default(
+                          setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemObservationScopePayloadScopeTypeDefault
+                        ),
+                    }),
+                    window: zod.object({
+                      kind: zod.enum(['current_position', 'calendar_month', 'trailing_months']),
+                      months: zod
+                        .union([
+                          zod
+                            .number()
+                            .min(1)
+                            .max(
+                              setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemObservationScopePayloadWindowMonthsMaxOne
+                            ),
+                          zod.null(),
+                        ])
+                        .optional(),
+                    }),
+                    window_start: zod.string().date(),
+                    window_end: zod.string().date(),
+                    period_state: zod.enum(['closed', 'current_partial']),
+                    evaluator_version: zod.string(),
+                  }),
+                  scope_fingerprint: zod.string(),
+                  evaluator_version: zod.string(),
+                  calculated_at: zod.string().datetime({}),
+                  captured_at: zod.string().datetime({}),
+                  derivation: zod
+                    .union([
+                      zod.object({
+                        operation: zod.string(),
+                        expression: zod.string(),
+                        inputs: zod.record(
+                          zod.string(),
+                          zod
+                            .string()
+                            .regex(
+                              setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalAssessmentFactorsItemObservationDerivationInputsRegExpOne
+                            )
+                        ),
+                        evaluator_version: zod.string(),
+                      }),
+                      zod.null(),
+                    ])
+                    .optional(),
+                }),
+              })
+            ),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      funding: zod
+        .union([
+          zod.object({
+            binding_revision: zod.number(),
+            funding_mode: zod.enum(['existing', 'virtual']),
+            funding_account: zod.object({
+              id: zod.string(),
+              name: zod.string(),
+              currency_code: zod.string(),
+              is_virtual: zod.boolean(),
+              current_balance: zod
+                .string()
+                .regex(
+                  setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingFundingAccountCurrentBalanceRegExp
+                ),
+            }),
+            current_amount: zod
+              .string()
+              .regex(
+                setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingCurrentAmountRegExp
+              ),
+            attributed_amount: zod
+              .string()
+              .regex(
+                setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingAttributedAmountRegExp
+              ),
+            include_account_balance: zod.boolean(),
+            status: zod.enum(['open_ended', 'below_target', 'funded']),
+            source_breakdown: zod
+              .array(
+                zod.object({
+                  source_id: zod.string(),
+                  account_id: zod.union([zod.string(), zod.null()]).optional(),
+                  account_name: zod.string(),
+                  contributed_amount: zod
+                    .string()
+                    .regex(
+                      setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp
+                    ),
+                  outstanding_amount: zod
+                    .string()
+                    .regex(
+                      setGoalFundingBalanceInclusionGoalsGoalIdFundingBindingsBalanceInclusionPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp
+                    ),
+                })
+              )
+              .optional(),
+            availability: zod.enum(['available', 'partial', 'unavailable']),
+            as_of: zod.string().date(),
+            captured_at: zod.string().datetime({}),
+            source_record_key: zod.string(),
+            source_revision: zod.string(),
+            scope_payload: zod.object({
+              scope_kind: zod.literal('goal_funding_progress'),
+              ledger_id: zod.string(),
+              goal_id: zod.string(),
+              definition_revision_id: zod.string(),
+              binding_revision: zod.number(),
+              funding_account_id: zod.string(),
+              currency: zod.string(),
+              as_of: zod.string().date(),
+              evaluator_version: zod.string(),
+            }),
+            scope_fingerprint: zod.string(),
+            evaluator_version: zod.string(),
+          }),
+          zod.null(),
+        ])
+        .optional(),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+    }),
+    message: zod.string(),
+    command_receipt: zod.object({
+      idempotency_key: zod.string(),
+      command_kind: zod.enum([
+        'create',
+        'definition_revision',
+        'lifecycle_transition',
+        'funding_bind',
+        'funding_rebind',
+        'funding_unbind',
+        'funding_balance_inclusion',
+        'funded_archive',
+      ]),
+      payload_fingerprint: zod.string(),
+      replayed: zod.boolean(),
+      completed_at: zod.string().datetime({}),
+    }),
+  })
 
 /**
  * @summary Unbind Goal Funding
@@ -10680,6 +11486,8 @@ export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalAs
 export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingAttributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
@@ -11008,6 +11816,12 @@ export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
             .regex(
               unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingCurrentAmountRegExp
             ),
+          attributed_amount: zod
+            .string()
+            .regex(
+              unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponseGoalFundingAttributedAmountRegExp
+            ),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -11063,6 +11877,7 @@ export const unbindGoalFundingGoalsGoalIdFundingBindingsUnbindPostResponse = zod
       'funding_bind',
       'funding_rebind',
       'funding_unbind',
+      'funding_balance_inclusion',
       'funded_archive',
     ]),
     payload_fingerprint: zod.string(),
@@ -11554,6 +12369,8 @@ export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingFund
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingCurrentAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingAttributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
@@ -11881,6 +12698,12 @@ export const contributeToGoalGoalsGoalIdContributionsPostResponse = zod.object({
             .regex(
               contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingCurrentAmountRegExp
             ),
+          attributed_amount: zod
+            .string()
+            .regex(
+              contributeToGoalGoalsGoalIdContributionsPostResponseGoalFundingAttributedAmountRegExp
+            ),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -12377,6 +13200,8 @@ export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingFundingAcc
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingCurrentAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingAttributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
@@ -12702,6 +13527,10 @@ export const releaseFromGoalGoalsGoalIdReleasesPostResponse = zod.object({
           current_amount: zod
             .string()
             .regex(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingCurrentAmountRegExp),
+          attributed_amount: zod
+            .string()
+            .regex(releaseFromGoalGoalsGoalIdReleasesPostResponseGoalFundingAttributedAmountRegExp),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -13131,6 +13960,8 @@ export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingFundingAc
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingCurrentAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingAttributedAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingSourceBreakdownItemOutstandingAmountRegExp =
@@ -13456,6 +14287,12 @@ export const archiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
           current_amount: zod
             .string()
             .regex(archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingCurrentAmountRegExp),
+          attributed_amount: zod
+            .string()
+            .regex(
+              archiveFundedGoalGoalsGoalIdArchivePostResponseGoalFundingAttributedAmountRegExp
+            ),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -13511,6 +14348,7 @@ export const archiveFundedGoalGoalsGoalIdArchivePostResponse = zod.object({
       'funding_bind',
       'funding_rebind',
       'funding_unbind',
+      'funding_balance_inclusion',
       'funded_archive',
     ]),
     payload_fingerprint: zod.string(),
@@ -13704,6 +14542,8 @@ export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
 export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingAttributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
@@ -14032,6 +14872,12 @@ export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
             .regex(
               createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingCurrentAmountRegExp
             ),
+          attributed_amount: zod
+            .string()
+            .regex(
+              createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostResponseGoalFundingAttributedAmountRegExp
+            ),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -14087,6 +14933,7 @@ export const createGoalDefinitionRevisionGoalsGoalIdDefinitionRevisionsPostRespo
       'funding_bind',
       'funding_rebind',
       'funding_unbind',
+      'funding_balance_inclusion',
       'funded_archive',
     ]),
     payload_fingerprint: zod.string(),
@@ -14167,6 +15014,8 @@ export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseG
 export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingFundingAccountCurrentBalanceRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingCurrentAmountRegExp =
+  new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
+export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingAttributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
 export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingSourceBreakdownItemContributedAmountRegExp =
   new RegExp('^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$')
@@ -14495,6 +15344,12 @@ export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
             .regex(
               transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingCurrentAmountRegExp
             ),
+          attributed_amount: zod
+            .string()
+            .regex(
+              transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponseGoalFundingAttributedAmountRegExp
+            ),
+          include_account_balance: zod.boolean(),
           status: zod.enum(['open_ended', 'below_target', 'funded']),
           source_breakdown: zod
             .array(
@@ -14550,6 +15405,7 @@ export const transitionGoalLifecycleGoalsGoalIdLifecycleTransitionsPostResponse 
       'funding_bind',
       'funding_rebind',
       'funding_unbind',
+      'funding_balance_inclusion',
       'funded_archive',
     ]),
     payload_fingerprint: zod.string(),
@@ -16202,11 +17058,52 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateMadDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsBurnRateVolatilityDefault = 'Unknown'
 export const quantDeepscanQuantDeepscanPostResponseMetricsSurvivalRunwayRecommendationDefault = ''
 export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemIsPartialDefault = false
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountMin = 0
+
 export const quantDeepscanQuantDeepscanPostResponseMetricsShockCaseRecoveryMonthsDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureInstallmentCommitmentsDefault = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureInstallmentCommitmentsMin = 0
+
 export const quantDeepscanQuantDeepscanPostResponseMetricsAnomaliesDuplicateReviewGroupsItemConfidenceMin = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsAnomaliesDuplicateReviewGroupsItemConfidenceMax = 1
 
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownScenarioDurationMonthsMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownCurrentNetWorthMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownCurrentLiquidAssetsMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPortfolioValueAtPeakMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPortfolioValueAtTroughMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPeakToTroughLossPctMin = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPeakToTroughLossPctMax = 1
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPeakToTroughLossAmountMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownWorstMonthReturnPctMin =
+  -1
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownWorstMonthReturnPctMax = 1
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownWorstMonthLossAmountMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownLiquidAssetsAtTroughMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownLiquidityEvaporatedAmountMin = 0
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownLiquidityEvaporatedPctMin = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownLiquidityEvaporatedPctMax = 1
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownMonthsToRecoverMinOne = 0
+
 export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownRecoveredDefault = false
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownMaxDrawdownMin = 0
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownMaxDrawdownMax = 1
+
+export const quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownVolatilityAnnualizedMin = 0
+
 export const quantDeepscanQuantDeepscanPostResponseMetricsResilienceFloorHorizonDaysDefault = 30
 export const quantDeepscanQuantDeepscanPostResponseMetricsAccountActivityDaysItemTransactionCountMin = 0
 
@@ -16256,7 +17153,9 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             state: zod
               .enum(['finite', 'not_depleting', 'beyond_horizon', 'depleted', 'unavailable'])
               .optional()
-              .describe('Why a runway month value is present or absent.'),
+              .describe(
+                'Why a runway month value is present or absent.\n\nThe JSON boundary uses these string values. Strict in-process models still\naccept the dumped value so a tool result can be serialized and revalidated\nwithout a second state vocabulary.'
+              ),
             horizon_months: zod
               .union([zod.number(), zod.null()])
               .optional()
@@ -16279,6 +17178,11 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                 .boolean()
                 .optional()
                 .describe('True when the calendar month is incomplete at the analysis as-of date'),
+              transaction_count: zod
+                .number()
+                .min(quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountMin)
+                .optional()
+                .describe('Posted income/expense transaction count in this period'),
             })
             .describe('Single month cash flow entry.')
         ),
@@ -16354,6 +17258,15 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                       debt_quality_score: zod.number(),
                       mortgage_debt: zod.number(),
                       other_debt: zod.number(),
+                      installment_commitments: zod
+                        .number()
+                        .min(
+                          quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureInstallmentCommitmentsMin
+                        )
+                        .optional()
+                        .describe(
+                          'Remaining installment commitments not yet posted into account balances'
+                        ),
                       liquid_assets: zod.number(),
                       diagnosis_tags: zod.array(zod.string()),
                     })
@@ -16444,64 +17357,142 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
               .object({
                 scenario_id: zod
                   .string()
-                  .describe("Scenario identifier (e.g., '2020_covid', '2008_gfc')"),
+                  .describe('Scenario identifier (for example, 2020_covid or 2008_gfc)'),
                 scenario_start_date: zod.string().describe('Crisis start date (ISO format)'),
                 scenario_end_date: zod.string().describe('Crisis end date (ISO format)'),
-                scenario_duration_months: zod.number().describe('Duration of crisis in months'),
-                current_net_worth: zod.number().describe('Current net worth'),
-                current_liquid_assets: zod.number().describe('Current liquid assets'),
+                scenario_duration_months: zod
+                  .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownScenarioDurationMonthsMin
+                  )
+                  .describe('Duration of crisis in months'),
+                current_net_worth: zod
+                  .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownCurrentNetWorthMin
+                  )
+                  .describe('Current net worth'),
+                current_liquid_assets: zod
+                  .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownCurrentLiquidAssetsMin
+                  )
+                  .describe('Current liquid assets'),
                 portfolio_holdings: zod
                   .record(zod.string(), zod.number())
                   .optional()
                   .describe('Portfolio holdings (ticker -> weight, 0-1)'),
                 portfolio_value_at_peak: zod
                   .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPortfolioValueAtPeakMin
+                  )
                   .describe('Portfolio value at pre-crisis peak'),
                 portfolio_value_at_trough: zod
                   .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPortfolioValueAtTroughMin
+                  )
                   .describe('Portfolio value at crisis bottom'),
                 peak_to_trough_loss_pct: zod
                   .number()
-                  .describe('Peak-to-trough loss percentage (0-1, e.g., 0.35 = 35%)'),
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPeakToTroughLossPctMin
+                  )
+                  .max(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPeakToTroughLossPctMax
+                  )
+                  .describe('Peak-to-trough loss ratio (0.35 = 35%)'),
                 peak_to_trough_loss_amount: zod
                   .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownPeakToTroughLossAmountMin
+                  )
                   .describe('Peak-to-trough loss in absolute amount'),
                 worst_month_return_pct: zod
                   .number()
-                  .describe('Worst month return percentage (negative, e.g., -0.20)'),
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownWorstMonthReturnPctMin
+                  )
+                  .max(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownWorstMonthReturnPctMax
+                  )
+                  .describe('Worst month return ratio (for example, -0.20)'),
                 worst_month_loss_amount: zod
                   .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownWorstMonthLossAmountMin
+                  )
                   .describe('Worst month loss in absolute amount'),
                 liquid_assets_at_trough: zod
                   .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownLiquidAssetsAtTroughMin
+                  )
                   .describe('Remaining liquid assets at crisis bottom'),
                 liquidity_evaporated_amount: zod
                   .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownLiquidityEvaporatedAmountMin
+                  )
                   .describe('Liquidity evaporated in absolute amount'),
                 liquidity_evaporated_pct: zod
                   .number()
-                  .describe('Liquidity evaporated percentage (0-1)'),
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownLiquidityEvaporatedPctMin
+                  )
+                  .max(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownLiquidityEvaporatedPctMax
+                  )
+                  .describe('Liquidity evaporated ratio'),
                 months_to_recover: zod
-                  .union([zod.number(), zod.null()])
+                  .union([
+                    zod
+                      .number()
+                      .min(
+                        quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownMonthsToRecoverMinOne
+                      ),
+                    zod.null(),
+                  ])
                   .optional()
                   .describe('Months to recover to pre-crisis level (None if not recovered)'),
                 recovered: zod
                   .boolean()
                   .optional()
-                  .describe('Whether portfolio recovered to pre-crisis level'),
-                max_drawdown: zod.number().describe('Maximum drawdown from Riskfolio (0-1)'),
-                volatility_annualized: zod.number().describe('Annualized volatility during crisis'),
+                  .describe('Whether portfolio recovered to its pre-crisis level'),
+                max_drawdown: zod
+                  .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownMaxDrawdownMin
+                  )
+                  .max(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownMaxDrawdownMax
+                  )
+                  .describe('Maximum drawdown ratio from Riskfolio'),
+                volatility_annualized: zod
+                  .number()
+                  .min(
+                    quantDeepscanQuantDeepscanPostResponseMetricsHistoricalDrawdownVolatilityAnnualizedMin
+                  )
+                  .describe('Annualized volatility ratio during crisis'),
                 cvar_95: zod
                   .union([zod.number(), zod.null()])
                   .optional()
-                  .describe('95% CVaR (Conditional Value at Risk)'),
+                  .describe('95% Conditional Value at Risk'),
                 var_95: zod
                   .union([zod.number(), zod.null()])
                   .optional()
                   .describe('95% VaR (Value at Risk)'),
+                calculation_method: zod
+                  .enum(['historical_returns', 'benchmark_estimate', 'no_position'])
+                  .describe('Whether the result used observed returns or a bounded estimate'),
+                source_issues: zod
+                  .array(zod.string())
+                  .optional()
+                  .describe('Stable source limitations affecting result availability'),
               })
               .describe(
-                'Historical drawdown analysis using Riskfolio-Lib.\n\nThis model contains RAW NUMERICAL DATA only.\nHuman-readable advice generation is the responsibility of Strategist/Presenter layers.\n\nQuant provides: Numbers\nStrategist interprets: Meaning\nPresenter formats: "虽然你净资产200万，但在2020年这种行情下，你一个月会蒸发40万流动性"'
+                'Historical drawdown analysis with explicit source methodology.\n\nThe engine owns numerical scenario results. Interpretation and user-facing\nadvice remain responsibilities of downstream presentation layers.'
               ),
             zod.null(),
           ])
@@ -17390,11 +18381,16 @@ export const executeToolPlaygroundAgentsToolsExecutePostBody = zod
 
 export const executeToolPlaygroundAgentsToolsExecutePostResponseDurationMsMin = 0
 
+export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemModelRefRegExp =
+  new RegExp('^v[1-9][0-9]*$')
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemHandleAliasRegExp =
   new RegExp('^e_[a-f0-9]{20}$')
 
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemQuantityCurrencyMinOne = 3
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemQuantityCurrencyMaxOne = 3
+
+export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemQuantitySemanticRoleDefault =
+  'observation'
 
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemConfidenceMinOne = 0
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemConfidenceMaxOne = 1
@@ -17405,6 +18401,8 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItem
   []
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemFingerprintMin = 64
 export const executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemFingerprintMax = 64
+
+export const executeToolPlaygroundAgentsToolsExecutePostResponseProofAttemptsMin = 0
 
 export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
   .object({
@@ -17420,6 +18418,9 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
       .array(
         zod
           .object({
+            model_ref: zod
+              .string()
+              .regex(executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemModelRefRegExp),
             handle: zod
               .object({
                 alias: zod
@@ -17497,6 +18498,16 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
                             zod.null(),
                           ])
                           .optional(),
+                        semantic_role: zod
+                          .enum([
+                            'observation',
+                            'goal_threshold',
+                            'policy_threshold',
+                            'formula_constant',
+                          ])
+                          .default(
+                            executeToolPlaygroundAgentsToolsExecutePostResponseEvidenceItemItemQuantitySemanticRoleDefault
+                          ),
                       })
                       .describe(
                         'Exact quantity identity used for validation and derivation.\n\n``decimal_value`` is deliberately a strict ``Decimal`` and serializes as a\ndecimal string. Binary floats are never accepted as canonical identity.'
@@ -17592,6 +18603,15 @@ export const executeToolPlaygroundAgentsToolsExecutePostResponse = zod
           .describe('One model-visible handle paired with its canonical evidence record.')
       )
       .optional(),
+    proof: zod
+      .object({
+        status: zod.enum(['available', 'missing', 'not_required']),
+        attempts: zod
+          .number()
+          .min(executeToolPlaygroundAgentsToolsExecutePostResponseProofAttemptsMin),
+        last_error_type: zod.union([zod.string(), zod.null()]).optional(),
+      })
+      .describe('Generation-time proof durability for one playground execution.'),
     attribution_token: zod.string().min(1),
   })
   .describe('Read-only tool playground execution response.')
@@ -19435,6 +20455,9 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetHeader = zod.object
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemConfidenceMinOne = 0
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemConfidenceMaxOne = 1
 
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemSemanticRoleDefault =
+  'observation'
+
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationInputsItemAliasRegExpOne =
   new RegExp('^e_[a-f0-9]{20}$')
 
@@ -19442,9 +20465,9 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTri
   []
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationUnresolvedReasonDefault =
   'input_evidence_not_materialized'
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultTitleMax = 120
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultTitleMaxOne = 120
 
-export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultSummaryMax = 2000
+export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultSummaryMaxOne = 400
 
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultDocumentDigestMin = 64
 export const listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultDocumentDigestMax = 64
@@ -19547,6 +20570,11 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
                   zod.null(),
                 ])
                 .optional(),
+              semantic_role: zod
+                .enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant'])
+                .default(
+                  listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemTriggerEvidenceSnapshotItemSemanticRoleDefault
+                ),
               allowed_display_quantums: zod.array(zod.string()).optional(),
               derivation: zod
                 .union([
@@ -19628,16 +20656,26 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
         .union([
           zod.object({
             schema_version: zod.number(),
-            title: zod
-              .string()
-              .min(1)
-              .max(listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultTitleMax),
-            summary: zod
-              .string()
-              .min(1)
-              .max(
-                listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultSummaryMax
-              ),
+            title: zod.union([
+              zod
+                .string()
+                .min(1)
+                .max(
+                  listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultTitleMaxOne
+                ),
+              zod.null(),
+            ]),
+            summary: zod.union([
+              zod
+                .string()
+                .min(1)
+                .max(
+                  listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultSummaryMaxOne
+                ),
+              zod.null(),
+            ]),
+            publication_availability: zod.enum(['available', 'unavailable']),
+            publication_verification_status: zod.enum(['passed', 'flagged', 'unavailable']),
             full_text: zod.string().min(1),
             document_id: zod.string().min(1),
             document_digest: zod
@@ -19648,8 +20686,7 @@ export const listAutomationRunsAutomationsAutomationIdRunsGetResponse = zod.obje
               .max(
                 listAutomationRunsAutomationsAutomationIdRunsGetResponseRunsItemResultDocumentDigestMax
               ),
-            source: zod.literal('answer_document_extract'),
-            verified: zod.boolean(),
+            source: zod.literal('verified_answer_output'),
           }),
           zod.null(),
         ])
@@ -19679,6 +20716,9 @@ export const listAutomationReviewRunsAutomationRunsGetHeader = zod.object({
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemConfidenceMinOne = 0
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemConfidenceMaxOne = 1
 
+export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemSemanticRoleDefault =
+  'observation'
+
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemDerivationInputsItemAliasRegExpOne =
   new RegExp('^e_[a-f0-9]{20}$')
 
@@ -19686,9 +20726,9 @@ export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvi
   []
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemUnresolvedDerivationUnresolvedReasonDefault =
   'input_evidence_not_materialized'
-export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultTitleMax = 120
+export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultTitleMaxOne = 120
 
-export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultSummaryMax = 2000
+export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultSummaryMaxOne = 400
 
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultDocumentDigestMin = 64
 export const listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultDocumentDigestMax = 64
@@ -19791,6 +20831,11 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
                   zod.null(),
                 ])
                 .optional(),
+              semantic_role: zod
+                .enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant'])
+                .default(
+                  listAutomationReviewRunsAutomationRunsGetResponseRunsItemTriggerEvidenceSnapshotItemSemanticRoleDefault
+                ),
               allowed_display_quantums: zod.array(zod.string()).optional(),
               derivation: zod
                 .union([
@@ -19872,14 +20917,22 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
         .union([
           zod.object({
             schema_version: zod.number(),
-            title: zod
-              .string()
-              .min(1)
-              .max(listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultTitleMax),
-            summary: zod
-              .string()
-              .min(1)
-              .max(listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultSummaryMax),
+            title: zod.union([
+              zod
+                .string()
+                .min(1)
+                .max(listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultTitleMaxOne),
+              zod.null(),
+            ]),
+            summary: zod.union([
+              zod
+                .string()
+                .min(1)
+                .max(listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultSummaryMaxOne),
+              zod.null(),
+            ]),
+            publication_availability: zod.enum(['available', 'unavailable']),
+            publication_verification_status: zod.enum(['passed', 'flagged', 'unavailable']),
             full_text: zod.string().min(1),
             document_id: zod.string().min(1),
             document_digest: zod
@@ -19888,8 +20941,7 @@ export const listAutomationReviewRunsAutomationRunsGetResponse = zod.object({
               .max(
                 listAutomationReviewRunsAutomationRunsGetResponseRunsItemResultDocumentDigestMax
               ),
-            source: zod.literal('answer_document_extract'),
-            verified: zod.boolean(),
+            source: zod.literal('verified_answer_output'),
           }),
           zod.null(),
         ])
@@ -19928,6 +20980,9 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostHeader 
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemConfidenceMinOne = 0
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemConfidenceMaxOne = 1
 
+export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemSemanticRoleDefault =
+  'observation'
+
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemDerivationInputsItemAliasRegExpOne =
   new RegExp('^e_[a-f0-9]{20}$')
 
@@ -19935,9 +20990,9 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
   []
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemUnresolvedDerivationUnresolvedReasonDefault =
   'input_evidence_not_materialized'
-export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultTitleMax = 120
+export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultTitleMaxOne = 120
 
-export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultSummaryMax = 2000
+export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultSummaryMaxOne = 400
 
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultDocumentDigestMin = 64
 export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultDocumentDigestMax = 64
@@ -20036,6 +21091,11 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
               zod.null(),
             ])
             .optional(),
+          semantic_role: zod
+            .enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant'])
+            .default(
+              markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseTriggerEvidenceSnapshotItemSemanticRoleDefault
+            ),
           allowed_display_quantums: zod.array(zod.string()).optional(),
           derivation: zod
             .union([
@@ -20117,16 +21177,26 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
     .union([
       zod.object({
         schema_version: zod.number(),
-        title: zod
-          .string()
-          .min(1)
-          .max(markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultTitleMax),
-        summary: zod
-          .string()
-          .min(1)
-          .max(
-            markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultSummaryMax
-          ),
+        title: zod.union([
+          zod
+            .string()
+            .min(1)
+            .max(
+              markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultTitleMaxOne
+            ),
+          zod.null(),
+        ]),
+        summary: zod.union([
+          zod
+            .string()
+            .min(1)
+            .max(
+              markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultSummaryMaxOne
+            ),
+          zod.null(),
+        ]),
+        publication_availability: zod.enum(['available', 'unavailable']),
+        publication_verification_status: zod.enum(['passed', 'flagged', 'unavailable']),
         full_text: zod.string().min(1),
         document_id: zod.string().min(1),
         document_digest: zod
@@ -20137,8 +21207,7 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
           .max(
             markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponseResultDocumentDigestMax
           ),
-        source: zod.literal('answer_document_extract'),
-        verified: zod.boolean(),
+        source: zod.literal('verified_answer_output'),
       }),
       zod.null(),
     ])
@@ -34811,6 +35880,242 @@ export const deleteCsvImportRawDataImportsSessionIdRawDataDeleteParams = zod.obj
 
 export const deleteCsvImportRawDataImportsSessionIdRawDataDeleteHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+/**
+ * @summary Submit Feedback
+ */
+export const submitFeedbackFeedbackPostHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const submitFeedbackFeedbackPostBodyReasonsMax = 5
+
+export const submitFeedbackFeedbackPostBodyMessageMax = 5000
+
+export const submitFeedbackFeedbackPostBodyAllowContactDefault = false
+export const submitFeedbackFeedbackPostBodyAppVersionMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyBuildShaMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyPlatformMaxOne = 32
+
+export const submitFeedbackFeedbackPostBodyArchitectureMaxOne = 32
+
+export const submitFeedbackFeedbackPostBodyLocaleMaxOne = 32
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsAppVersionMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsBackendVersionMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsDatabaseSchemaVersionMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsOsVersionMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsArchitectureMaxOne = 32
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsLocaleMaxOne = 32
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsSidecarStateMaxOne = 32
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsErrorCodesMax = 20
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsRecentEventsItemResultMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsRecentEventsItemErrorCodeMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsRecentEventsItemErrorCodeRegExpOne =
+  new RegExp('^[a-zA-Z0-9_.:-]+$')
+export const submitFeedbackFeedbackPostBodyDiagnosticsRecentEventsMax = 20
+
+export const submitFeedbackFeedbackPostBodyDiagnosticsSentryEventIdMaxOne = 64
+
+export const submitFeedbackFeedbackPostBodyContextSessionIdMaxOne = 128
+
+export const submitFeedbackFeedbackPostBodyContextInteractionIdMaxOne = 128
+
+export const submitFeedbackFeedbackPostBodyContextMessageIdMaxOne = 128
+
+export const submitFeedbackFeedbackPostBody = zod.object({
+  idempotency_key: zod.string().uuid(),
+  category: zod.enum(['bug', 'idea', 'question', 'ai_response', 'other']),
+  source: zod.enum(['help_menu', 'settings', 'thumbs_down']),
+  reasons: zod
+    .array(zod.enum(['incorrect', 'unclear', 'missing_context', 'tool_data_problem', 'other']))
+    .max(submitFeedbackFeedbackPostBodyReasonsMax)
+    .optional(),
+  reason: zod
+    .union([
+      zod.enum(['incorrect', 'unclear', 'missing_context', 'tool_data_problem', 'other']),
+      zod.null(),
+    ])
+    .optional(),
+  message: zod.string().min(1).max(submitFeedbackFeedbackPostBodyMessageMax),
+  allow_contact: zod.boolean().optional(),
+  installation_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  app_version: zod
+    .union([zod.string().max(submitFeedbackFeedbackPostBodyAppVersionMaxOne), zod.null()])
+    .optional(),
+  build_sha: zod
+    .union([zod.string().max(submitFeedbackFeedbackPostBodyBuildShaMaxOne), zod.null()])
+    .optional(),
+  platform: zod
+    .union([zod.string().max(submitFeedbackFeedbackPostBodyPlatformMaxOne), zod.null()])
+    .optional(),
+  architecture: zod
+    .union([zod.string().max(submitFeedbackFeedbackPostBodyArchitectureMaxOne), zod.null()])
+    .optional(),
+  locale: zod
+    .union([zod.string().max(submitFeedbackFeedbackPostBodyLocaleMaxOne), zod.null()])
+    .optional(),
+  diagnostics: zod
+    .union([
+      zod.object({
+        schema_version: zod.number(),
+        app_version: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsAppVersionMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        backend_version: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsBackendVersionMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        database_schema_version: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsDatabaseSchemaVersionMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        os_version: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsOsVersionMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        architecture: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsArchitectureMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        locale: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsLocaleMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        sidecar_state: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsSidecarStateMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        error_codes: zod
+          .array(zod.string())
+          .max(submitFeedbackFeedbackPostBodyDiagnosticsErrorCodesMax)
+          .optional(),
+        recent_events: zod
+          .array(
+            zod.object({
+              name: zod.enum([
+                'app_started',
+                'app_ready',
+                'app_start_failed',
+                'auth_started',
+                'auth_completed',
+                'auth_failed',
+                'onboarding_started',
+                'onboarding_completed',
+                'account_created',
+                'import_started',
+                'import_completed',
+                'import_failed',
+                'chat_run_started',
+                'chat_run_completed',
+                'chat_run_failed',
+                'chat_run_cancelled',
+                'proposal_reviewed',
+                'feedback_opened',
+                'feedback_submitted',
+                'feedback_queued',
+                'feedback_failed',
+                'sidecar_start_failed',
+                'sidecar_restarted',
+                'update_available',
+                'update_installed',
+                'update_failed',
+                'telemetry_preference_changed',
+              ]),
+              occurred_at: zod.string().datetime({}),
+              result: zod
+                .union([
+                  zod
+                    .string()
+                    .max(submitFeedbackFeedbackPostBodyDiagnosticsRecentEventsItemResultMaxOne),
+                  zod.null(),
+                ])
+                .optional(),
+              error_code: zod
+                .union([
+                  zod
+                    .string()
+                    .max(submitFeedbackFeedbackPostBodyDiagnosticsRecentEventsItemErrorCodeMaxOne)
+                    .regex(
+                      submitFeedbackFeedbackPostBodyDiagnosticsRecentEventsItemErrorCodeRegExpOne
+                    ),
+                  zod.null(),
+                ])
+                .optional(),
+            })
+          )
+          .max(submitFeedbackFeedbackPostBodyDiagnosticsRecentEventsMax)
+          .optional(),
+        sentry_event_id: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyDiagnosticsSentryEventIdMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+  context: zod
+    .union([
+      zod.object({
+        session_id: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyContextSessionIdMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        interaction_id: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyContextInteractionIdMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+        message_id: zod
+          .union([
+            zod.string().max(submitFeedbackFeedbackPostBodyContextMessageIdMaxOne),
+            zod.null(),
+          ])
+          .optional(),
+      }),
+      zod.null(),
+    ])
+    .optional(),
+})
+
+export const submitFeedbackFeedbackPostResponse = zod.object({
+  id: zod.string().uuid(),
+  shortId: zod.string(),
+  state: zod.enum(['received', 'queued_for_notification']),
+  createdAt: zod.string().datetime({}),
 })
 
 /**

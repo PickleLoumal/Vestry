@@ -16,7 +16,7 @@ import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { MemoryRouter, useNavigate } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MODEL_STORAGE_KEY, SESSION_STORAGE_KEY, scopedChatStorageKey } from '../chatStreamUtils'
 
@@ -254,6 +254,13 @@ const answerDocument = (runId: string, text: string): RuntimeStreamEvent => {
     node: null,
     document: answer.document,
     attribution: answer.attribution,
+    final_response_identity: {
+      response_id: `response-${runId}`,
+      item_id: `${runId}:assistant`,
+      output_index: 0,
+      provider_turn: 0,
+      phase: 'final_answer',
+    },
   }
 }
 
@@ -492,10 +499,17 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
   it('binds the requested standard Chat session from an automation deep-link', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
+    let currentLocation = ''
+    const LocationGrabber = () => {
+      const location = useLocation()
+      currentLocation = `${location.pathname}${location.search}`
+      return null
+    }
 
     const deepLinkWrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={['/chat?session=automation-session']}>
+          <LocationGrabber />
           <ChatStreamProvider>{children}</ChatStreamProvider>
         </MemoryRouter>
       </QueryClientProvider>
@@ -510,6 +524,36 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(result.current.sessionId).toBe('automation-session')
     expect(storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')]).toBe('automation-session')
     expect(client()?.connect).not.toHaveBeenCalledWith('old-session', expect.anything())
+    expect(currentLocation).toBe('/chat?session=automation-session')
+  })
+
+  it('consumes fresh once while preserving the requested tab session in the URL', async () => {
+    let currentLocation = ''
+    const LocationGrabber = () => {
+      const location = useLocation()
+      currentLocation = `${location.pathname}${location.search}`
+      return null
+    }
+    const freshSessionWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat?session=fresh-tab-session&fresh=1']}>
+          <LocationGrabber />
+          <ChatStreamProvider>{children}</ChatStreamProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper: freshSessionWrapper })
+
+    await waitFor(() => {
+      expect(result.current.sessionId).toBe('fresh-tab-session')
+      expect(currentLocation).toBe('/chat?session=fresh-tab-session')
+    })
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('fresh-tab-session', expect.anything())
+    })
+    expect(result.current.chatHistory).toEqual([])
   })
 
   it('switches to a session deep-link while Chat is already mounted', async () => {
@@ -674,6 +718,43 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     act(() => {
       emitCompletedReplay('retry-read-run', 'stored question', 'Stored answer')
+      client()?.replayComplete(6)
+    })
+    await act(async () => {})
+
+    expect(mocks.customFetch).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000)
+    })
+    expect(mocks.customFetch).toHaveBeenCalledTimes(2)
+  })
+
+  it('retries until the server acknowledges the rendered attention sequence', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'lagging-read-session'
+
+    const { useChatPageController } = await import('../useChatPageController')
+    renderHook(() => useChatPageController(), { wrapper })
+
+    await waitFor(() => {
+      expect(client()?.connect).toHaveBeenCalledWith('lagging-read-session', expect.any(Number))
+    })
+    mocks.customFetch
+      .mockResolvedValueOnce({
+        session_id: 'lagging-read-session',
+        last_read_global_seq: 5,
+        latest_attention_global_seq: 5,
+        is_unread: false,
+      })
+      .mockResolvedValueOnce({
+        session_id: 'lagging-read-session',
+        last_read_global_seq: 6,
+        latest_attention_global_seq: 6,
+        is_unread: false,
+      })
+    vi.useFakeTimers()
+
+    act(() => {
+      emitCompletedReplay('lagging-read-run', 'stored question', 'Stored answer')
       client()?.replayComplete(6)
     })
     await act(async () => {})

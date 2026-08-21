@@ -25,6 +25,7 @@ class XAIProviderAdapter(BaseProviderAdapter):
                 supports_reasoning_encryption=True,
                 supports_non_streaming=True,
                 supports_tool_resumption=True,
+                supports_web_search_call_replay=True,
             ),
         )
 

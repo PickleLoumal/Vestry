@@ -67,7 +67,7 @@ describe('Goal proposal card model', () => {
       </QueryClientProvider>
     )
 
-    expect(screen.getByLabelText('180,000 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('180,000.00 HKD')).toBeInTheDocument()
     expect(screen.queryByText('New Goal definition')).not.toBeInTheDocument()
     expect(screen.queryByText(/complete data/i)).not.toBeInTheDocument()
     expect(
@@ -136,7 +136,7 @@ describe('Goal proposal card model', () => {
       criticalBoundary: '4',
       health: 'at_risk',
     })
-    expect(formatGoalValue(model.factors[0].currentValue, 'months')).toBe('5.4 months')
+    expect(formatGoalValue(model.factors[0].currentValue, 'months')).toBe('5.40 months')
   })
 
   it('keeps same-metric factor windows separate without a metric-only fallback', () => {
@@ -487,15 +487,83 @@ describe('Goal proposal card model', () => {
     )
 
     expect(screen.getByText('Goal funding binding · bind · goal-1')).toBeInTheDocument()
+    expect(screen.getByText('Funding state before approval')).toBeInTheDocument()
     expect(screen.getByText('Japan trip account')).toBeInTheDocument()
     expect(screen.getAllByText('Unbound').length).toBeGreaterThan(0)
     expect(screen.queryByText(/Unsupported Goal command/)).not.toBeInTheDocument()
   })
 
+  it('renders the canonical Goal funding state returned by an approved command', () => {
+    const proposal = item(
+      'bind_goal_funding',
+      { action: 'bind', goal_id: 'goal-1', funding_mode: 'existing' },
+      {
+        goal_id: 'goal-1',
+        goal_title: 'Emergency resilience',
+        action: 'bind',
+        funding_mode: 'existing',
+        plan_currency: 'HKD',
+        selected_account_id: 'account-1',
+        selected_account_name: 'HSBC One',
+        selected_account_currency: 'HKD',
+        current_binding_revision: null,
+        current_funding_amount: '0',
+        expected_state: {
+          definition_revision_id: 'definition-1',
+          lifecycle_state: 'active',
+          funding_binding_revision: null,
+        },
+        can_execute: true,
+        blockers: [],
+        reason: null,
+      }
+    )
+    proposal.status = 'approved'
+    proposal.execution_result = {
+      goal: {
+        id: 'goal-1',
+        definition: {
+          title: 'Emergency resilience',
+          funding_plan: { currency: 'HKD', target_amount: '20000' },
+        },
+        funding: {
+          binding_revision: 1,
+          funding_mode: 'existing',
+          current_amount: '71891.76',
+          funding_account: {
+            id: 'account-1',
+            name: 'HSBC One',
+            currency_code: 'HKD',
+          },
+        },
+      },
+    }
+
+    render(
+      renderGoalCard(
+        proposal,
+        false,
+        [],
+        {},
+        vi.fn(),
+        vi.fn(),
+        vi.fn(),
+        vi.fn().mockResolvedValue(undefined),
+        false,
+        false
+      )
+    )
+
+    expect(screen.getByText('Funding state after approval')).toBeInTheDocument()
+    expect(screen.getByText('Binding revision 1')).toBeInTheDocument()
+    expect(screen.getByText('Applied binding')).toBeInTheDocument()
+    expect(screen.getByText('Balance HK$71,891.76')).toBeInTheDocument()
+  })
+
   it('formats canonical Decimal strings without crossing the JS number boundary', () => {
-    expect(formatGoalValue('9007199254740993.123456', null)).toBe('9,007,199,254,740,993.123456')
+    expect(formatGoalValue('9007199254740993.123456', null)).toBe('9,007,199,254,740,993.12')
     expect(formatGoalValue('9007199254740993.12', 'HKD')).toBe('HK$9,007,199,254,740,993.12')
-    expect(formatGoalValue('-0.000001', 'percent')).toBe('-0.000001%')
-    expect(formatGoalValue('1.2300', null)).toBe('1.2300')
+    expect(formatGoalValue('-0.000001', 'percent')).toBe('0.00%')
+    expect(formatGoalValue('1.2300', null)).toBe('1.23')
   })
 })

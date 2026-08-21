@@ -148,3 +148,143 @@ def test_user_budget_scope_can_compare_with_same_ledger_financial_scope() -> Non
     assert comparison is not None
     assert comparison["ledger_id"] == "ledger-1"
     assert comparison["entity_scope"] == "ledger:ledger-1"
+
+
+def test_normative_threshold_is_source_bound_and_scope_neutral() -> None:
+    (target,) = user_quantity_evidence("目标储蓄率为 15%。")
+    (observation,) = user_quantity_evidence("当前储蓄率为 15%。")
+
+    assert target.quantity is not None
+    assert target.quantity.semantic_role == "policy_threshold"
+    assert target.metadata["source_quote"] == "目标储蓄率为 15%"
+    assert target.metadata["semantic_classifier"] == "policy-threshold-v2"
+    assert observation.quantity is not None
+    assert observation.quantity.semantic_role == "observation"
+    assert observation.metadata["source_quote"] == "15%"
+
+
+def test_postfix_metric_label_binds_only_the_redline_quantity() -> None:
+    current, target = user_quantity_evidence(
+        "当前储蓄率 4.11% 低于 15% 储蓄率红线。"
+    )
+
+    assert current.quantity is not None
+    assert current.quantity.semantic_role == "observation"
+    assert current.metadata["source_quote"] == "4.11%"
+    assert "semantic_classifier" not in current.metadata
+    assert target.quantity is not None
+    assert target.quantity.semantic_role == "policy_threshold"
+    assert target.metadata["source_quote"] == "15% 储蓄率红线"
+    assert target.metadata["semantic_classifier"] == "policy-threshold-v2"
+
+
+def test_postfix_metric_label_does_not_promote_current_or_baseline_observation(
+) -> None:
+    current, baseline = user_quantity_evidence(
+        "当前储蓄率 4.11%，基线储蓄率 6.5%。"  # noqa: RUF001
+    )
+
+    for draft in (current, baseline):
+        assert draft.quantity is not None
+        assert draft.quantity.semantic_role == "observation"
+        assert "semantic_classifier" not in draft.metadata
+
+
+def test_target_direction_binds_only_the_destination_amount_without_comma() -> None:
+    current, target = user_quantity_evidence(
+        "目标是把当前支出 HKD 1000 降到 HKD 800",
+        reporting_currency="HKD",
+        reporting_ledger_id="ledger-1",
+    )
+
+    assert current.quantity is not None
+    assert current.quantity.semantic_role == "observation"
+    assert current.metadata["source_quote"] == "HKD 1000"
+    assert current.metadata["scope_payload"]["ledger_id"] == "ledger-1"
+    assert target.quantity is not None
+    assert target.quantity.semantic_role == "policy_threshold"
+    assert target.metadata["source_quote"] == "降到 HKD 800"
+
+
+def test_target_direction_binds_only_the_destination_amount_across_comma() -> None:
+    current, target = user_quantity_evidence(
+        "当前支出 HKD 1000，目标是降到 HKD 800",  # noqa: RUF001
+        reporting_currency="HKD",
+        reporting_ledger_id="ledger-1",
+    )
+
+    assert current.quantity is not None
+    assert current.quantity.semantic_role == "observation"
+    assert target.quantity is not None
+    assert target.quantity.semantic_role == "policy_threshold"
+    assert target.metadata["source_quote"] == "降到 HKD 800"
+
+
+def test_english_target_direction_binds_only_the_destination_amount() -> None:
+    current, target = user_quantity_evidence(
+        "Our goal is to reduce current spend from HKD 1000 to HKD 800.",
+        reporting_currency="HKD",
+        reporting_ledger_id="ledger-1",
+    )
+
+    assert current.quantity is not None
+    assert current.quantity.semantic_role == "observation"
+    assert target.quantity is not None
+    assert target.quantity.semantic_role == "policy_threshold"
+    assert target.metadata["source_quote"] == (
+        "reduce current spend from HKD 1000 to HKD 800"
+    )
+
+
+def test_local_upper_and_lower_bound_words_bind_their_amounts() -> None:
+    chinese_cap, chinese_floor = user_quantity_evidence(
+        "每月支出上限 HKD 800，收入至少 HKD 1000",  # noqa: RUF001
+        reporting_currency="HKD",
+        reporting_ledger_id="ledger-1",
+    )
+    english_cap, english_floor = user_quantity_evidence(
+        "Expense cap is HKD 800; income must be at least HKD 1000.",
+        reporting_currency="HKD",
+        reporting_ledger_id="ledger-1",
+    )
+
+    for draft in (chinese_cap, chinese_floor, english_cap, english_floor):
+        assert draft.quantity is not None
+        assert draft.quantity.semantic_role == "policy_threshold"
+
+
+def test_observed_direction_remains_scope_bound_observation() -> None:
+    before, after = user_quantity_evidence(
+        "实际支出已从 HKD 1000 降到 HKD 800",
+        reporting_currency="HKD",
+        reporting_ledger_id="ledger-1",
+    )
+
+    for draft in (before, after):
+        assert draft.quantity is not None
+        assert draft.quantity.semantic_role == "observation"
+        assert draft.metadata["scope_payload"]["ledger_id"] == "ledger-1"
+        assert "semantic_classifier" not in draft.metadata
+
+
+def test_colloquial_rent_amount_binds_to_reporting_currency() -> None:
+    query = (
+        "我这个月住酒店花了多少钱？其实房东说体谅我，"  # noqa: RUF001
+        "所以下个月房租只需要付1500块。于是，如果我的房租是按照账面计算的话，"  # noqa: RUF001
+        "这个酒店实际上花了多少？"  # noqa: RUF001
+    )
+
+    (rent_paid,) = user_quantity_evidence(
+        query,
+        reporting_currency="HKD",
+        reporting_ledger_id="ledger-1",
+    )
+
+    assert rent_paid.quantity is not None
+    assert rent_paid.quantity.dimension == "currency"
+    assert rent_paid.quantity.currency == "HKD"
+    assert rent_paid.quantity.semantic_role == "observation"
+    assert rent_paid.metadata["unit_inference_source"] == (
+        "ledger_reporting_currency"
+    )
+    assert rent_paid.metadata["scope_payload"]["ledger_id"] == "ledger-1"

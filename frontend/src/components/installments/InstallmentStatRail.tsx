@@ -3,8 +3,10 @@ import {
   type ConvertedMoneySummary,
   summarizeConvertedMoney,
 } from '@/components/subscriptions/currency'
-import { MetricCard } from '@/components/ui/MetricCard'
+import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import type { InstallmentResponse, MarketQuote } from '@/shared/api/generated/model'
+import { Calendar03Icon, InvoiceIcon, RepeatIcon, TaskDone01Icon } from '@hugeicons/core-free-icons'
+import type { IconSvgElement } from '@hugeicons/react'
 import type { ReactNode } from 'react'
 import { currencyMinorUnits } from './installmentPolicy'
 import { collectDueWithin, normalizeMonthlyAmount, outstandingAmount } from './utils'
@@ -17,16 +19,16 @@ interface InstallmentStatRailProps {
 
 interface KpiCardProps {
   label: string
+  icon: IconSvgElement
   value: ReactNode
 }
 
-function KpiCard({ label, value }: KpiCardProps) {
+function KpiCard({ label, icon, value }: KpiCardProps) {
   return (
-    <MetricCard layout="compact-kpi" label={label}>
-      <p className="text-[28px] font-light leading-none tabular-nums tracking-tight text-foreground">
-        {value}
-      </p>
-    </MetricCard>
+    <OverviewKpiCard label={label} titleIcon={icon}>
+      <p className="vestry-type-money min-w-0 truncate text-foreground">{value}</p>
+      <div className="min-h-4" aria-hidden />
+    </OverviewKpiCard>
   )
 }
 
@@ -83,12 +85,10 @@ export function InstallmentStatRail({
   const fractionDigits = currencyMinorUnits(baseCurrency)
 
   return (
-    <section
-      aria-label="Installment overview"
-      className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
-    >
+    <section aria-label="Installment overview" className={OVERVIEW_KPI_GRID_CLASS_NAME}>
       <KpiCard
         label="Monthly equivalent"
+        icon={RepeatIcon}
         value={
           <SummaryMoney
             summary={monthlyEquivalent}
@@ -99,6 +99,7 @@ export function InstallmentStatRail({
       />
       <KpiCard
         label="Outstanding"
+        icon={InvoiceIcon}
         value={
           <SummaryMoney
             summary={outstanding}
@@ -107,8 +108,8 @@ export function InstallmentStatRail({
           />
         }
       />
-      <KpiCard label="Active plans" value={String(active.length)} />
-      <KpiCard label="Due in 7 days" value={String(dueIn7.length)} />
+      <KpiCard label="Active plans" icon={TaskDone01Icon} value={String(active.length)} />
+      <KpiCard label="Due in 7 days" icon={Calendar03Icon} value={String(dueIn7.length)} />
     </section>
   )
 }

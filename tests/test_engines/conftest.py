@@ -156,7 +156,6 @@ def mock_market_data_engine():
             inflation_rate=0.025,
             risk_free_rate=0.045,
             gdp_growth=0.02,
-            fx_rates={},
         )
     )
     
@@ -197,9 +196,36 @@ def mock_scout_client():
     # Mock fetch_macro_data
     mock.fetch_macro_data = AsyncMock(
         return_value={
-            "cpi_latest": 0.025,
-            "treasury_10y": 0.045,
-            "gdp_latest": 0.02,
+            "observations": [
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.025,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                },
+                {
+                    "metric_id": "risk_free_rate",
+                    "value_ratio": 0.045,
+                    "unit": "ratio",
+                    "entity_id": "instrument:US10Y",
+                    "observation_date": "2026-08-13",
+                    "provider": "openbb",
+                    "source_key": "treasury_10y_us",
+                },
+                {
+                    "metric_id": "gdp_growth",
+                    "value_ratio": 0.02,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-04-01",
+                    "provider": "openbb",
+                    "source_key": "gdp_real_growth_yoy_us",
+                },
+            ],
+            "provider": "openbb",
         }
     )
     

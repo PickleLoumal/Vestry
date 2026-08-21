@@ -1,21 +1,13 @@
-"use client";
+'use client'
 
-import { cn } from "@/lib/utils";
-import type { CSSProperties, ElementType, HTMLAttributes, Ref } from "react";
-import { flushSync } from "react-dom";
-import {
-  createElement,
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from "react";
+import { cn } from '@/lib/utils'
+import type { CSSProperties, ElementType, HTMLAttributes, Ref } from 'react'
+import { createElement, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 
-const MAX_SPREAD_PX = 72;
+const MAX_SPREAD_PX = 72
 
-const TEXT_SWAP_STYLE_ID = "vestry-text-swap-transitions";
+const TEXT_SWAP_STYLE_ID = 'vestry-text-swap-transitions'
 
 const TEXT_SWAP_STYLES = `
 :root {
@@ -51,41 +43,38 @@ const TEXT_SWAP_STYLES = `
 @media (prefers-reduced-motion: reduce) {
   .t-text-swap { transition: none !important; }
 }
-`;
+`
 
 function ensureTextSwapStyles() {
-  if (typeof document === "undefined" || document.getElementById(TEXT_SWAP_STYLE_ID)) {
-    return;
+  if (typeof document === 'undefined' || document.getElementById(TEXT_SWAP_STYLE_ID)) {
+    return
   }
-  const style = document.createElement("style");
-  style.id = TEXT_SWAP_STYLE_ID;
-  style.textContent = TEXT_SWAP_STYLES;
-  document.head.appendChild(style);
+  const style = document.createElement('style')
+  style.id = TEXT_SWAP_STYLE_ID
+  style.textContent = TEXT_SWAP_STYLES
+  document.head.appendChild(style)
 }
 
 function readSwapDurationMs(fallback: number) {
-  if (typeof document === "undefined") return fallback;
-  const raw = getComputedStyle(document.documentElement)
-    .getPropertyValue("--text-swap-dur")
-    .trim();
-  const n = parseFloat(raw);
-  return Number.isFinite(n) ? n : fallback;
+  if (typeof document === 'undefined') return fallback
+  const raw = getComputedStyle(document.documentElement).getPropertyValue('--text-swap-dur').trim()
+  const n = Number.parseFloat(raw)
+  return Number.isFinite(n) ? n : fallback
 }
 
 function usePrefersReducedMotion() {
   const [reduced, setReduced] = useState(
     () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches
-  );
+      typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  )
   useEffect(() => {
-    const mq = window.matchMedia("(prefers-reduced-motion: reduce)");
-    setReduced(mq.matches);
-    const onChange = () => setReduced(mq.matches);
-    mq.addEventListener("change", onChange);
-    return () => mq.removeEventListener("change", onChange);
-  }, []);
-  return reduced;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    setReduced(mq.matches)
+    const onChange = () => setReduced(mq.matches)
+    mq.addEventListener('change', onChange)
+    return () => mq.removeEventListener('change', onChange)
+  }, [])
+  return reduced
 }
 
 export function computeShimmerSpread(
@@ -93,122 +82,139 @@ export function computeShimmerSpread(
   spread: number,
   maxSpread = MAX_SPREAD_PX
 ): number {
-  return Math.min((text?.length ?? 0) * spread, maxSpread);
+  return Math.min((text?.length ?? 0) * spread, maxSpread)
 }
 
 export interface TextShimmerProps {
-  children: string;
-  as?: ElementType;
-  className?: string;
-  duration?: number;
-  spread?: number;
+  children: string
+  as?: ElementType
+  className?: string
+  duration?: number
+  spread?: number
   /** When true (default), cross-fade / slide the label when `children` text changes. */
-  textSwapOnChange?: boolean;
+  textSwapOnChange?: boolean
+  /** Codex commentary cadence: 600ms delay, 1s sweep, then one sweep every 4s. */
+  cadenced?: boolean
 }
 
 const ShimmerComponent = ({
   children,
-  as: Component = "p",
+  as: Component = 'p',
   className,
   duration = 2,
   spread = 2,
   textSwapOnChange = true,
+  cadenced = false,
 }: TextShimmerProps) => {
-  const nodeRef = useRef<HTMLElement | null>(null);
-  const animationRef = useRef<Animation | null>(null);
-  const pendingTextRef = useRef(children);
-  const [visibleText, setVisibleText] = useState(children);
-  const prefersReducedMotion = usePrefersReducedMotion();
+  const nodeRef = useRef<HTMLElement | null>(null)
+  const animationRef = useRef<Animation | null>(null)
+  const pendingTextRef = useRef(children)
+  const [visibleText, setVisibleText] = useState(children)
+  const prefersReducedMotion = usePrefersReducedMotion()
 
-  pendingTextRef.current = children;
+  pendingTextRef.current = children
 
   useEffect(() => {
-    ensureTextSwapStyles();
-  }, []);
+    ensureTextSwapStyles()
+  }, [])
 
   const dynamicSpread = useMemo(
-    () => computeShimmerSpread(visibleText ?? "", spread),
+    () => computeShimmerSpread(visibleText ?? '', spread),
     [visibleText, spread]
-  );
+  )
 
   useEffect(() => {
-    const node = nodeRef.current;
-    if (!node) return;
-    animationRef.current?.cancel();
-    animationRef.current = node.animate(
-      [
-        { backgroundPosition: "100% center, 100% center" },
-        { backgroundPosition: "0% center, 0% center" },
-      ],
-      {
-        duration: duration * 1000,
-        easing: "linear",
-        iterations: Infinity,
-      }
-    );
+    const node = nodeRef.current
+    if (!node) return
+    animationRef.current?.cancel()
+    let initialDelay: number | undefined
+    let interval: number | undefined
+    const runSweep = () => {
+      animationRef.current?.cancel()
+      animationRef.current = node.animate(
+        [
+          { backgroundPosition: '100% center, 100% center' },
+          { backgroundPosition: '0% center, 0% center' },
+        ],
+        {
+          duration: cadenced ? 1000 : duration * 1000,
+          easing: 'linear',
+          iterations: cadenced ? 1 : Number.POSITIVE_INFINITY,
+        }
+      )
+    }
+    if (cadenced) {
+      initialDelay = window.setTimeout(() => {
+        runSweep()
+        interval = window.setInterval(runSweep, 4000)
+      }, 600)
+    } else {
+      runSweep()
+    }
     return () => {
-      animationRef.current?.cancel();
-      animationRef.current = null;
-    };
-  }, [duration, dynamicSpread]);
+      if (initialDelay !== undefined) window.clearTimeout(initialDelay)
+      if (interval !== undefined) window.clearInterval(interval)
+      animationRef.current?.cancel()
+      animationRef.current = null
+    }
+  }, [cadenced, duration, dynamicSpread])
 
   useLayoutEffect(() => {
     if (!textSwapOnChange || prefersReducedMotion) {
-      setVisibleText(pendingTextRef.current);
-      return;
+      setVisibleText(pendingTextRef.current)
+      return
     }
     if (pendingTextRef.current === visibleText) {
-      return;
+      return
     }
 
-    const el = nodeRef.current;
+    const el = nodeRef.current
     if (!el) {
-      setVisibleText(pendingTextRef.current);
-      return;
+      setVisibleText(pendingTextRef.current)
+      return
     }
 
-    let cancelled = false;
-    const dur = readSwapDurationMs(200);
+    let cancelled = false
+    const dur = readSwapDurationMs(200)
 
-    el.classList.add("is-exit");
+    el.classList.add('is-exit')
     const tid = window.setTimeout(() => {
-      if (cancelled) return;
+      if (cancelled) return
       flushSync(() => {
-        setVisibleText(pendingTextRef.current);
-      });
-      el.classList.remove("is-exit");
-      el.classList.add("is-enter-start");
-      void el.offsetWidth;
-      el.classList.remove("is-enter-start");
-    }, dur);
+        setVisibleText(pendingTextRef.current)
+      })
+      el.classList.remove('is-exit')
+      el.classList.add('is-enter-start')
+      void el.offsetWidth
+      el.classList.remove('is-enter-start')
+    }, dur)
 
     return () => {
-      cancelled = true;
-      window.clearTimeout(tid);
-      el.classList.remove("is-exit", "is-enter-start");
-    };
-  }, [children, prefersReducedMotion, textSwapOnChange, visibleText]);
+      cancelled = true
+      window.clearTimeout(tid)
+      el.classList.remove('is-exit', 'is-enter-start')
+    }
+  }, [children, prefersReducedMotion, textSwapOnChange, visibleText])
 
   return createElement(
     Component,
     {
       ref: nodeRef as Ref<HTMLElement>,
       className: cn(
-        "t-text-swap relative inline-block bg-[length:250%_100%,auto] bg-clip-text",
-        "[--bg:linear-gradient(90deg,#0000_calc(50%-var(--spread)),var(--color-background),#0000_calc(50%+var(--spread)))] [background-repeat:no-repeat,padding-box]",
+        't-text-swap relative inline-block bg-[length:250%_100%,auto] bg-clip-text',
+        '[--bg:linear-gradient(90deg,#0000_calc(50%-var(--spread)),var(--color-background),#0000_calc(50%+var(--spread)))] [background-repeat:no-repeat,padding-box]',
         className,
-        "text-transparent"
+        'text-transparent'
       ),
-      style:
-        {
-          "--spread": `${dynamicSpread}px`,
-          backgroundImage:
-            "var(--bg), linear-gradient(var(--color-muted-foreground), var(--color-muted-foreground))",
-          backgroundPosition: "100% center, 100% center",
-        } as CSSProperties,
+      style: {
+        '--spread': `${dynamicSpread}px`,
+        backgroundImage:
+          'var(--bg), linear-gradient(var(--color-muted-foreground), var(--color-muted-foreground))',
+        backgroundPosition: '100% center, 100% center',
+      } as CSSProperties,
     } satisfies HTMLAttributes<HTMLElement> & { ref: Ref<HTMLElement> },
     visibleText
-  );
-};
+  )
+}
 
-export const Shimmer = memo(ShimmerComponent);
+export const Shimmer = memo(ShimmerComponent)

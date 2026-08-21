@@ -18,8 +18,13 @@ describe('DreamMarkdownEditor', () => {
       />
     )
 
-    expect(await screen.findByRole('heading', { name: 'Cashflow Profile' })).toBeInTheDocument()
+    const heading = await screen.findByRole('heading', { name: 'Cashflow Profile' })
+    expect(heading).toHaveClass('vestry-type-title')
+    expect(screen.getByText('The buffer is', { exact: false }).closest('p')).toHaveClass(
+      'vestry-type-normal'
+    )
     expect(screen.getByText('stable')).toHaveClass('font-semibold')
+    expect(screen.getByTestId('dream-profile-body')).toHaveClass('vestry-type-normal')
     expect(screen.getByTestId('dream-profile-body')).toHaveAttribute('contenteditable', 'true')
 
     act(() => {

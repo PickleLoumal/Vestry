@@ -221,7 +221,7 @@ async def test_entity_confirmation_can_propose_a_typed_pending_account() -> None
             for account in payload["catalogs"]["accounts"]
             if account["reference_kind"] == "pending_account"
         )
-        await registry.custom_tool_handlers["propose_csv_entity_confirmation"](
+        await registry.handlers["propose_csv_entity_confirmation"](
             {
                 "entity_kind": "account",
                 "assignments": [
@@ -281,13 +281,13 @@ async def test_entity_confirmation_can_propose_a_typed_pending_account() -> None
 
 async def test_transfer_can_confirm_a_pending_counter_account_in_one_action() -> None:
     async def script(registry: Any, payload: dict[str, Any]) -> None:
-        assert "propose_csv_entity_confirmation" in registry.custom_tool_handlers
+        assert "propose_csv_entity_confirmation" in registry.handlers
         pending = next(
             account
             for account in payload["catalogs"]["accounts"]
             if account["reference_kind"] == "pending_account"
         )
-        await registry.custom_tool_handlers["propose_csv_entity_confirmation"](
+        await registry.handlers["propose_csv_entity_confirmation"](
             {
                 "entity_kind": "account",
                 "assignments": [
@@ -380,7 +380,7 @@ async def test_fifty_semantic_rows_use_one_stream_and_emit_incrementally() -> No
     async def script(registry: Any, payload: dict[str, Any]) -> None:
         assert len(payload["rows"]) == 50
         for index, request in enumerate(payload["rows"]):
-            await registry.custom_tool_handlers["propose_csv_expense"](
+            await registry.handlers["propose_csv_expense"](
                 {
                     "row": request["row"],
                     "confidence": 0.99,
@@ -417,7 +417,7 @@ async def test_fifty_semantic_rows_use_one_stream_and_emit_incrementally() -> No
 
 async def test_category_frontier_drops_repeated_source_account_field() -> None:
     async def script(registry: Any, _payload: dict[str, Any]) -> None:
-        await registry.custom_tool_handlers["propose_csv_expense"](
+        await registry.handlers["propose_csv_expense"](
             {
                 "row": "r0",
                 "source_account": "a0",
@@ -447,7 +447,7 @@ async def test_category_frontier_drops_repeated_source_account_field() -> None:
 
 async def test_low_confidence_proposal_becomes_terminal_needs_user() -> None:
     async def script(registry: Any, _payload: dict[str, Any]) -> None:
-        await registry.custom_tool_handlers["propose_csv_expense"](
+        await registry.handlers["propose_csv_expense"](
             {
                 "row": "r0",
                 "confidence": 0.4,
@@ -596,7 +596,7 @@ async def test_transfer_classification_needs_no_category_and_accepts_destination
     None
 ):
     async def script(registry: Any, _payload: dict[str, Any]) -> None:
-        await registry.custom_tool_handlers["propose_csv_transfer"](
+        await registry.handlers["propose_csv_transfer"](
             {
                 "row": "r0",
                 "source_account": "a0",
@@ -705,7 +705,7 @@ async def test_ledger_fx_with_exact_linked_counter_leg_can_enter_model() -> None
                 },
             }
         ]
-        rejected = await registry.custom_tool_handlers["propose_csv_transfer"](
+        rejected = await registry.handlers["propose_csv_transfer"](
             {
                 "row": "r0",
                 "settled_amount": "100.00",
@@ -718,7 +718,7 @@ async def test_ledger_fx_with_exact_linked_counter_leg_can_enter_model() -> None
         )
         assert rejected["ok"] is False
         assert rejected["errors"][0]["code"] == "settlement_not_in_evidence"
-        await registry.custom_tool_handlers["propose_csv_transfer"](
+        await registry.handlers["propose_csv_transfer"](
             {
                 "row": "r0",
                 "settled_amount": "12.75",
@@ -828,7 +828,7 @@ async def test_same_currency_amount_mismatch_is_resolved_deterministically() -> 
 async def test_duplicate_match_decision_is_a_typed_terminal_action() -> None:
     async def script(registry: Any, payload: dict[str, Any]) -> None:
         candidate = payload["rows"][0]["duplicate_candidates"][0]
-        await registry.custom_tool_handlers["propose_csv_duplicate_decision"](
+        await registry.handlers["propose_csv_duplicate_decision"](
             {
                 "row": "r0",
                 "match": candidate["alias"],
@@ -896,7 +896,7 @@ async def test_recurring_semantics_use_grounded_model_action_otherwise_needs_use
             for review in recurring["evidenced_reviews"]
             if review["classification"] == "subscription"
         )
-        await registry.custom_tool_handlers["propose_csv_recurring_review"](
+        await registry.handlers["propose_csv_recurring_review"](
             {
                 "row": "r0",
                 "candidate": recurring["alias"],
@@ -977,7 +977,7 @@ async def test_recurring_model_cannot_invent_values_outside_candidate_evidence()
             if review["classification"] == "subscription"
         )
         invented_details = {**evidenced["details"], "amount": "999.99"}
-        rejected = await registry.custom_tool_handlers["propose_csv_recurring_review"](
+        rejected = await registry.handlers["propose_csv_recurring_review"](
             {
                 "row": "r0",
                 "candidate": recurring["alias"],
@@ -990,7 +990,7 @@ async def test_recurring_model_cannot_invent_values_outside_candidate_evidence()
             call_id="recurring-invented",
         )
         validation_errors.extend(rejected["errors"])
-        await registry.custom_tool_handlers["propose_csv_needs_user"](
+        await registry.handlers["propose_csv_needs_user"](
             {
                 "rows": ["r0"],
                 "reason_code": "recurring_facts_required",
@@ -1034,7 +1034,7 @@ async def test_recurring_model_cannot_invent_values_outside_candidate_evidence()
 
 async def test_mapping_action_is_one_session_barrier_outcome() -> None:
     async def script(registry: Any, _payload: dict[str, Any]) -> None:
-        await registry.custom_tool_handlers["propose_csv_mapping_resolution"](
+        await registry.handlers["propose_csv_mapping_resolution"](
             {
                 "rows": ["r0", "r1"],
                 "fields": [
@@ -1077,7 +1077,7 @@ async def test_model_multirow_needs_user_is_persisted_per_row() -> None:
             {"model_alias": "r0", "csv_row_number": 41},
             {"model_alias": "r1", "csv_row_number": 87},
         ]
-        await registry.custom_tool_handlers["propose_csv_needs_user"](
+        await registry.handlers["propose_csv_needs_user"](
             {
                 "rows": ["r0", "r1"],
                 "reason_code": "mapping_source_required",
@@ -1213,7 +1213,7 @@ async def test_unknown_future_signal_fails_closed_with_exact_capability_id() -> 
 
 async def test_real_transfer_group_shares_atomic_id_with_per_row_scopes() -> None:
     async def script(registry: Any, _payload: dict[str, Any]) -> None:
-        await registry.custom_tool_handlers["propose_csv_transfer_group"](
+        await registry.handlers["propose_csv_transfer_group"](
             {
                 "group": "tg0",
                 "members": [

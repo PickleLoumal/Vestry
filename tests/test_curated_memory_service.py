@@ -306,6 +306,39 @@ async def test_supersede_unknown_id_raises(curated_pair) -> None:
 
 
 @pytest.mark.asyncio
+async def test_supersede_rejects_already_superseded_row(curated_pair) -> None:
+    """A stale or concurrent edit must not fork the active memory chain."""
+    _memory, curated, user_id = curated_pair
+
+    original = await curated.write(
+        user_id=user_id,
+        memory_type="feedback",
+        title="Original preference",
+        body="Prefers monthly summaries.",
+        source="agent_inline",
+    )
+    first_revision = await curated.supersede(
+        user_id=user_id,
+        old_id=original.id,
+        new_title="Updated preference",
+        new_body="Prefers weekly summaries.",
+        source="user_edit",
+    )
+
+    with pytest.raises(LookupError, match="active curated memory"):
+        await curated.supersede(
+            user_id=user_id,
+            old_id=original.id,
+            new_title="Stale second edit",
+            new_body="This must not become another active leaf.",
+            source="user_edit",
+        )
+
+    active = await curated.list_for_user(user_id=user_id)
+    assert {row.id for row in active} == {first_revision.id}
+
+
+@pytest.mark.asyncio
 async def test_delete_removes_row_and_reports_hit(curated_pair) -> None:
     _memory, curated, user_id = curated_pair
 

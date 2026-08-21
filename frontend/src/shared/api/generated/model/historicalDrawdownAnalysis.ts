@@ -9,60 +9,107 @@ import type { HistoricalDrawdownAnalysisPortfolioHoldings } from './historicalDr
 import type { HistoricalDrawdownAnalysisMonthsToRecover } from './historicalDrawdownAnalysisMonthsToRecover'
 import type { HistoricalDrawdownAnalysisCvar95 } from './historicalDrawdownAnalysisCvar95'
 import type { HistoricalDrawdownAnalysisVar95 } from './historicalDrawdownAnalysisVar95'
+import type { HistoricalDrawdownAnalysisCalculationMethod } from './historicalDrawdownAnalysisCalculationMethod'
 
 /**
- * Historical drawdown analysis using Riskfolio-Lib.
+ * Historical drawdown analysis with explicit source methodology.
 
-This model contains RAW NUMERICAL DATA only.
-Human-readable advice generation is the responsibility of Strategist/Presenter layers.
-
-Quant provides: Numbers
-Strategist interprets: Meaning
-Presenter formats: "虽然你净资产200万，但在2020年这种行情下，你一个月会蒸发40万流动性"
+The engine owns numerical scenario results. Interpretation and user-facing
+advice remain responsibilities of downstream presentation layers.
  */
 export interface HistoricalDrawdownAnalysis {
-  /** Scenario identifier (e.g., '2020_covid', '2008_gfc') */
+  /** Scenario identifier (for example, 2020_covid or 2008_gfc) */
   scenario_id: string
   /** Crisis start date (ISO format) */
   scenario_start_date: string
   /** Crisis end date (ISO format) */
   scenario_end_date: string
-  /** Duration of crisis in months */
+  /**
+   * Duration of crisis in months
+   * @minimum 0
+   */
   scenario_duration_months: number
-  /** Current net worth */
+  /**
+   * Current net worth
+   * @minimum 0
+   */
   current_net_worth: number
-  /** Current liquid assets */
+  /**
+   * Current liquid assets
+   * @minimum 0
+   */
   current_liquid_assets: number
   /** Portfolio holdings (ticker -> weight, 0-1) */
   portfolio_holdings?: HistoricalDrawdownAnalysisPortfolioHoldings
-  /** Portfolio value at pre-crisis peak */
+  /**
+   * Portfolio value at pre-crisis peak
+   * @minimum 0
+   */
   portfolio_value_at_peak: number
-  /** Portfolio value at crisis bottom */
+  /**
+   * Portfolio value at crisis bottom
+   * @minimum 0
+   */
   portfolio_value_at_trough: number
-  /** Peak-to-trough loss percentage (0-1, e.g., 0.35 = 35%) */
+  /**
+   * Peak-to-trough loss ratio (0.35 = 35%)
+   * @minimum 0
+   * @maximum 1
+   */
   peak_to_trough_loss_pct: number
-  /** Peak-to-trough loss in absolute amount */
+  /**
+   * Peak-to-trough loss in absolute amount
+   * @minimum 0
+   */
   peak_to_trough_loss_amount: number
-  /** Worst month return percentage (negative, e.g., -0.20) */
+  /**
+   * Worst month return ratio (for example, -0.20)
+   * @minimum -1
+   * @maximum 1
+   */
   worst_month_return_pct: number
-  /** Worst month loss in absolute amount */
+  /**
+   * Worst month loss in absolute amount
+   * @minimum 0
+   */
   worst_month_loss_amount: number
-  /** Remaining liquid assets at crisis bottom */
+  /**
+   * Remaining liquid assets at crisis bottom
+   * @minimum 0
+   */
   liquid_assets_at_trough: number
-  /** Liquidity evaporated in absolute amount */
+  /**
+   * Liquidity evaporated in absolute amount
+   * @minimum 0
+   */
   liquidity_evaporated_amount: number
-  /** Liquidity evaporated percentage (0-1) */
+  /**
+   * Liquidity evaporated ratio
+   * @minimum 0
+   * @maximum 1
+   */
   liquidity_evaporated_pct: number
   /** Months to recover to pre-crisis level (None if not recovered) */
   months_to_recover?: HistoricalDrawdownAnalysisMonthsToRecover
-  /** Whether portfolio recovered to pre-crisis level */
+  /** Whether portfolio recovered to its pre-crisis level */
   recovered?: boolean
-  /** Maximum drawdown from Riskfolio (0-1) */
+  /**
+   * Maximum drawdown ratio from Riskfolio
+   * @minimum 0
+   * @maximum 1
+   */
   max_drawdown: number
-  /** Annualized volatility during crisis */
+  /**
+   * Annualized volatility ratio during crisis
+   * @minimum 0
+   */
   volatility_annualized: number
-  /** 95% CVaR (Conditional Value at Risk) */
+  /** 95% Conditional Value at Risk */
   cvar_95?: HistoricalDrawdownAnalysisCvar95
   /** 95% VaR (Value at Risk) */
   var_95?: HistoricalDrawdownAnalysisVar95
+  /** Whether the result used observed returns or a bounded estimate */
+  calculation_method: HistoricalDrawdownAnalysisCalculationMethod
+  /** Stable source limitations affecting result availability */
+  source_issues?: string[]
 }

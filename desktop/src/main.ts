@@ -580,6 +580,7 @@ function registerIpc(): void {
     packaged: app.isPackaged,
     feedback: {
       enabled: appConfig.feedback?.enabled !== false,
+      apiUrl: appConfig.feedback?.apiUrl ?? null,
       maxQueuedItems: boundedPositiveInteger(appConfig.feedback?.maxQueuedItems, 20, 20),
       queueTtlDays: boundedPositiveInteger(appConfig.feedback?.queueTtlDays, 7, 7),
     },

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -62,6 +63,7 @@ class ContextCompactionPolicy:
     max_prompt_tokens: int
     compact_at_tokens: int
     retained_user_message_tokens: int
+    reserved_output_tokens: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,9 +71,22 @@ class ContextCompactionResult:
     messages: list[dict[str, Any]]
     input_budget: ContextBudget
     checkpoint: ContextCheckpointItem | None = None
+    projection: CompactionInputProjection | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class CompactionInputProjection:
+    """Bounded provider input derived without mutating durable tool state."""
+
+    messages: list[dict[str, Any]]
+    input_budget: ContextBudget
+    rewritten_tool_outputs: int = 0
+    omitted_tool_output_bytes: int = 0
+    removed_history_groups: int = 0
 
 
 Summarizer = Callable[[list[dict[str, Any]]], Awaitable[str]]
+CompactionStarted = Callable[[CompactionInputProjection], None]
 
 
 def estimate_provider_input_budget(
@@ -125,9 +140,121 @@ def normalize_codex_provider_history(
     ]
 
 
+def _serialized_tool_output(value: object) -> str:
+    if isinstance(value, str):
+        return value
+    return json.dumps(
+        value,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        default=str,
+    )
+
+
+def _compacted_tool_output(value: object) -> tuple[str, int]:
+    serialized = _serialized_tool_output(value)
+    encoded = serialized.encode("utf-8")
+    return (
+        "Full tool output omitted from this context-window compaction request. "
+        "Canonical runtime state is unchanged.",
+        len(encoded),
+    )
+
+
+def _history_item_groups(
+    history: Sequence[Mapping[str, Any]],
+) -> list[list[dict[str, Any]]]:
+    """Keep one contiguous provider tool frontier atomic while trimming."""
+
+    groups: list[list[dict[str, Any]]] = []
+    index = 0
+    while index < len(history):
+        item = dict(history[index])
+        if item.get("type") not in {"function_call", "function_call_output"}:
+            groups.append([item])
+            index += 1
+            continue
+
+        group: list[dict[str, Any]] = []
+        while index < len(history) and history[index].get("type") in {
+            "function_call",
+            "function_call_output",
+        }:
+            group.append(dict(history[index]))
+            index += 1
+        groups.append(group)
+    return groups
+
+
+def prepare_compaction_input(
+    messages: Sequence[Mapping[str, Any]],
+    *,
+    max_prompt_tokens: int,
+    request_prefix: Sequence[Mapping[str, Any]] = (),
+) -> CompactionInputProjection:
+    """Fit one local compact request while keeping canonical state untouched.
+
+    This ports Codex V2's request-only tool-output rewrite. Vestry's local
+    summary path then removes oldest complete history groups only when the
+    bounded compaction request still cannot fit.
+    """
+
+    hard_limit = max(0, int(max_prompt_tokens))
+    prompt_item = {"role": "user", "content": SUMMARIZATION_PROMPT}
+    prompt_budget = estimate_provider_input_budget([prompt_item])
+    if hard_limit <= prompt_budget.estimated_tokens:
+        raise ContextCompactionLimitError(
+            "Compaction prompt cannot fit inside the current model context window"
+        )
+
+    projected = normalize_codex_provider_history(messages)
+    prefix = [dict(item) for item in request_prefix]
+    rewritten_outputs = 0
+    omitted_bytes = 0
+
+    def capture() -> ContextBudget:
+        return estimate_provider_input_budget([*prefix, *projected, prompt_item])
+
+    budget = capture()
+    if budget.estimated_tokens >= hard_limit:
+        for index in range(len(projected) - 1, -1, -1):
+            item = projected[index]
+            if item.get("type") != "function_call_output":
+                continue
+            replacement, original_bytes = _compacted_tool_output(item.get("output"))
+            if len(replacement.encode("utf-8")) >= original_bytes:
+                continue
+            projected[index] = {**item, "output": replacement}
+            rewritten_outputs += 1
+            omitted_bytes += original_bytes - len(replacement.encode("utf-8"))
+            budget = capture()
+            if budget.estimated_tokens < hard_limit:
+                break
+
+    removed_groups = 0
+    groups = _history_item_groups(projected)
+    while budget.estimated_tokens >= hard_limit and len(groups) > 1:
+        groups.pop(0)
+        removed_groups += 1
+        projected = [item for group in groups for item in group]
+        budget = capture()
+
+    if budget.estimated_tokens >= hard_limit:
+        raise ContextCompactionLimitError(
+            "Compaction history cannot fit inside the current model context window"
+        )
+    return CompactionInputProjection(
+        messages=projected,
+        input_budget=budget,
+        rewritten_tool_outputs=rewritten_outputs,
+        omitted_tool_output_bytes=omitted_bytes,
+        removed_history_groups=removed_groups,
+    )
+
+
 def _summary_message(summary_text: str) -> str:
-    summary = summary_text or "(no summary available)"
-    return f"{SUMMARY_PREFIX}\n{summary}"
+    return f"{SUMMARY_PREFIX}\n{summary_text}"
 
 
 def _truncate_middle_with_token_budget(text: str, max_tokens: int) -> str:
@@ -285,12 +412,15 @@ class ContextCompactor:
         messages: Sequence[Mapping[str, Any]],
         *,
         provider_input: Sequence[Mapping[str, Any]],
+        replacement_source_messages: Sequence[Mapping[str, Any]] | None = None,
         reported_active_context_tokens: int | None = None,
         prefill_input_tokens: int | None = None,
         token_limit_scope: AutoCompactTokenLimitScope = (
             AutoCompactTokenLimitScope.TOTAL
         ),
         run_id: str,
+        on_compaction_started: CompactionStarted | None = None,
+        summarization_prefix: Sequence[Mapping[str, Any]] = (),
     ) -> ContextCompactionResult:
         """Compact using Codex's body-after-prefix soft and full-window hard caps."""
 
@@ -326,8 +456,17 @@ class ContextCompactor:
         ):
             return ContextCompactionResult(messages=history, input_budget=budget)
 
+        projection = prepare_compaction_input(
+            history,
+            max_prompt_tokens=full_context_window_limit,
+            request_prefix=summarization_prefix,
+        )
+        if on_compaction_started is not None:
+            on_compaction_started(projection)
         try:
-            summary = await self._summarizer(history)
+            summary = await self._summarizer(projection.messages)
+            if not summary.strip():
+                raise ValueError("Compaction summarizer returned empty text")
         except Exception as exc:
             logger.warning(
                 "context_compaction_summary_failed",
@@ -337,6 +476,10 @@ class ContextCompactor:
                 prefill_input_tokens=baseline_tokens,
                 estimated_tokens=budget.estimated_tokens,
                 input_sha256=budget.input_sha256,
+                compaction_request_tokens=projection.input_budget.estimated_tokens,
+                rewritten_tool_outputs=projection.rewritten_tool_outputs,
+                omitted_tool_output_bytes=projection.omitted_tool_output_bytes,
+                removed_history_groups=projection.removed_history_groups,
                 error=str(exc),
             )
             raise ContextCompactionLimitError(
@@ -344,7 +487,11 @@ class ContextCompactor:
             ) from exc
 
         replacement_history = build_compacted_history(
-            history,
+            (
+                history
+                if replacement_source_messages is None
+                else replacement_source_messages
+            ),
             summary_text=summary,
             max_user_message_tokens=self._policy.retained_user_message_tokens,
             created_for_run_id=run_id,
@@ -364,6 +511,7 @@ class ContextCompactor:
             ],
             input_budget=budget,
             checkpoint=checkpoint,
+            projection=projection,
         )
 
 
@@ -371,16 +519,27 @@ def policy_from_model_info(
     model_info: ProviderModelInfo,
     *,
     enabled: bool,
+    reserved_output_tokens: int = 0,
 ) -> ContextCompactionPolicy:
     context_window = model_info.effective_context_window()
     compact_at = model_info.auto_compact_token_limit()
     if context_window is None or compact_at is None:
         raise ValueError("model metadata does not define a compaction window")
+    output_reserve = max(0, int(reserved_output_tokens))
+    input_window = context_window - output_reserve
+    if input_window <= 0:
+        raise ValueError("reserved output tokens exhaust the model context window")
+    safe_compact_at = (
+        compact_at
+        if output_reserve == 0
+        else min(compact_at, input_window * 9 // 10)
+    )
     return ContextCompactionPolicy(
         enabled=enabled,
-        max_prompt_tokens=context_window,
-        compact_at_tokens=compact_at,
+        max_prompt_tokens=input_window,
+        compact_at_tokens=safe_compact_at,
         retained_user_message_tokens=COMPACT_USER_MESSAGE_MAX_TOKENS,
+        reserved_output_tokens=output_reserve,
     )
 
 
@@ -388,6 +547,7 @@ __all__ = [
     "SUMMARIZATION_PROMPT",
     "SUMMARY_PREFIX",
     "AutoCompactTokenLimitScope",
+    "CompactionInputProjection",
     "ContextCompactionLimitError",
     "ContextCompactionPolicy",
     "ContextCompactionResult",
@@ -397,4 +557,5 @@ __all__ = [
     "insert_initial_context_before_last_real_user_or_summary",
     "normalize_codex_provider_history",
     "policy_from_model_info",
+    "prepare_compaction_input",
 ]

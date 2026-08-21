@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from vestry.orchestrator.tools.evidence import _attach_evidence
+from vestry.orchestrator.tools.handlers.financial import (
+    contractualize_financial_tool_result,
+    resolve_financial_tool_context,
+)
 
 
 def _quant_tools():
@@ -20,15 +23,26 @@ def build_valuation_handlers(quant_agent) -> dict[str, Any]:
         )
         if not isinstance(result, dict):
             result = {"result": result}
-        return _attach_evidence("valuation_debt_score", result)
+        return result
 
     async def valuation_prepay_vs_invest(arguments: dict[str, Any]) -> dict[str, Any]:
-        result = await _quant_tools().valuation_prepay_vs_invest_impl(
-            agent=quant_agent, **arguments
+        context = await resolve_financial_tool_context(
+            quant_agent,
+            as_of=arguments.get("as_of"),
+            require_as_of=True,
         )
-        if not isinstance(result, dict):
-            result = {"result": result}
-        return _attach_evidence("valuation_prepay_vs_invest", result)
+        result = await _quant_tools().valuation_prepay_vs_invest_impl(
+            agent=quant_agent,
+            reporting_currency=context.reporting_currency,
+            **arguments,
+        )
+        contracted = contractualize_financial_tool_result(
+            tool_name="valuation_prepay_vs_invest",
+            arguments=arguments,
+            result=result,
+            context=context,
+        )
+        return contracted
 
     return {
         "valuation_debt_score": valuation_debt_score,

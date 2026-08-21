@@ -627,6 +627,17 @@ def extract_transactions_query_evidence(
     query_entity_id = (
         f"transaction_query:{payload.get('scope_fingerprint') or 'unscoped'}"
     )
+    match_frontier = payload.get("match_frontier")
+    frontier_algorithm = (
+        str(match_frontier.get("algorithm") or "").strip()
+        if isinstance(match_frontier, dict)
+        else ""
+    )
+    authoring_schema_id = (
+        "ledger.transaction.v2"
+        if frontier_algorithm == "ledger-transaction-frontier-v2"
+        else "ledger.transaction.v1"
+    )
     for date_idx, activity_date in enumerate(
         payload.get("distinct_transaction_dates") or []
     ):
@@ -671,6 +682,8 @@ def extract_transactions_query_evidence(
         metadata = _metadata_with_account_identity(
             {
                 "transaction_id": transaction_id,
+                "journal_entry_id": str(item.get("journal_entry_id") or "").strip(),
+                "entry_kind": str(item.get("entry_kind") or "").strip(),
                 "source_record_key": transaction_id,
                 "entity_type": "transaction",
                 "transaction_description": description,
@@ -690,7 +703,7 @@ def extract_transactions_query_evidence(
             label = f"{label} ({tx_date})"
         transaction_entity_id = f"transaction:{transaction_id}"
         authoring_record_kwargs = {
-            "schema_id": "ledger.transaction.v1",
+            "schema_id": authoring_schema_id,
             "record_id": transaction_id,
             "collection_id": str(payload.get("scope_fingerprint") or "").strip()
             or None,
@@ -2099,6 +2112,7 @@ def extract_budget_plan_evidence(
         expression: str,
         input_keys: tuple[str, ...],
         calculation_method: str,
+        per_unit: str | None = None,
     ) -> None:
         if _coerce_decimal(payload.get(key)) is None or any(
             _coerce_decimal(payload.get(input_key)) is None for input_key in input_keys
@@ -2119,6 +2133,7 @@ def extract_budget_plan_evidence(
             temporal_scope=month or None,
             entity_scope="budget_plan",
             measure="budget_amount",
+            per_unit=per_unit,
             derivation={
                 "expression": expression,
                 "evaluator_version": "decimal-expression-v1",
@@ -2148,6 +2163,7 @@ def extract_budget_plan_evidence(
         expression="round(x0 / x1, 2)",
         input_keys=("total_amount", "period_day_count"),
         calculation_method="Monthly budget / budget period days",
+        per_unit="day",
     )
     add_derived_currency(
         key="daily_budget_amount",
@@ -2155,6 +2171,7 @@ def extract_budget_plan_evidence(
         expression="round(x0 / x1, 2)",
         input_keys=("remaining", "remaining_day_count"),
         calculation_method="Remaining budget / remaining days",
+        per_unit="day",
     )
 
     utilization = _coerce_decimal(payload.get("utilization_pct"))
@@ -2407,6 +2424,7 @@ def extract_budget_plan_evidence(
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="budget_amount",
+                    per_unit="day",
                     derivation={
                         "expression": "round(x0 / x1, 2)",
                         "evaluator_version": "decimal-expression-v1",
@@ -2433,6 +2451,7 @@ def extract_budget_plan_evidence(
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
                     measure="budget_amount",
+                    per_unit="day",
                     derivation={
                         "expression": "round(x0 / x1, 2)",
                         "evaluator_version": "decimal-expression-v1",

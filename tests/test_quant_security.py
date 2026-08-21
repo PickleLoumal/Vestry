@@ -145,147 +145,51 @@ class TestQuantAgentSecurity:
         assert runtime_scoped_repo._owner_user_id == "chat-user"
         assert agent.sql_repo is default_repo
 
-    @pytest.fixture
-    def mock_entries(self):
-        """Mock ledger entries with accounts."""
-        # Create mock entries with account attribute
-        mock_open = MagicMock()
-        mock_open.account = "Expenses:Food:Coffee"
-
-        mock_tx = MagicMock()
-        mock_tx.postings = [
-            MagicMock(account="Expenses:Food:Coffee"),
-            MagicMock(account="Assets:Bank:HSBC"),
-        ]
-
-        return [mock_open, mock_tx]
-
-    def test_extract_accounts_from_entries(self, mock_entries):
-        """Test account extraction from entries."""
-        agent = QuantAgent()
-
-        accounts = agent._extract_accounts_from_entries(mock_entries)
-
-        assert "Expenses:Food:Coffee" in accounts
-        assert "Assets:Bank:HSBC" in accounts
-
     @pytest.mark.asyncio
     async def test_specific_query_with_nonexistent_categories_degrades(self):
         """Test that specific_query with non-existent categories degrades to deep_scan."""
         agent = QuantAgent()
+        repo = AsyncMock()
+        repo.get_expense_category_names.return_value = ["Expenses:Food:Coffee"]
+        agent.sql_repo = repo
 
-        # Mock hydrate_ledger to return minimal data
-        mock_entries = [
-            MagicMock(account="Expenses:Food:Coffee"),
-        ]
-        mock_tx = MagicMock()
-        mock_tx.postings = [MagicMock(account="Expenses:Food:Coffee")]
-        mock_entries.append(mock_tx)
+        with patch.object(
+            agent, "perform_deep_scan", new_callable=AsyncMock
+        ) as mock_deep_scan:
+            expected = MagicMock()
+            mock_deep_scan.return_value = expected
+            directives = QuantDirectives(
+                analysis_mode="specific_query",
+                target_categories_intent=["NonExistentCategory", "AnotherFakeOne"],
+                time_window_months=1,
+            )
 
-        with patch(
-            "vestry.agents.quant.agent.hydrate_ledger", new_callable=AsyncMock
-        ) as mock_hydrate:
-            mock_hydrate.return_value = (mock_entries, {}, 10)
+            report = await agent.execute(directives)
 
-            # Also mock the analytics functions that perform_deep_scan calls
-            with (
-                patch("vestry.agents.quant.agent.query_expenses") as mock_exp,
-                patch("vestry.agents.quant.agent.query_income") as mock_inc,
-                patch("vestry.agents.quant.agent.monthly_cash_flow") as mock_cf,
-                patch(
-                    "vestry.agents.quant.agent.query_net_worth", new_callable=AsyncMock
-                ) as mock_nw,
-            ):
-                mock_exp.return_value = []
-                mock_inc.return_value = []
-                mock_cf.return_value = []
-                mock_nw.return_value = {
-                    "total_assets": 100000,
-                    "total_liabilities": 0,
-                    "net_worth": 100000,
-                    "assets_breakdown": [],
-                }
-
-                directives = QuantDirectives(
-                    analysis_mode="specific_query",
-                    target_categories_intent=["NonExistentCategory", "AnotherFakeOne"],
-                    time_window_months=1,
-                )
-
-                # This should degrade to deep_scan since no categories match
-                report = await agent.execute(directives)
-
-                # Should still return a valid report (degraded to deep_scan)
-                assert report is not None
+        assert report is expected
+        mock_deep_scan.assert_called_once_with(cash_flow_months=1)
 
     @pytest.mark.asyncio
     async def test_execute_handles_unknown_mode_gracefully(self):
         """Test that unknown analysis mode falls back to deep_scan."""
         agent = QuantAgent()
 
-        with patch(
-            "vestry.agents.quant.agent.hydrate_ledger", new_callable=AsyncMock
-        ) as mock_hydrate:
-            mock_hydrate.return_value = ([], {}, 0)
+        with patch.object(
+            agent, "perform_deep_scan", new_callable=AsyncMock
+        ) as mock_deep_scan:
+            mock_deep_scan.return_value = MagicMock()
+            directives = QuantDirectives(
+                analysis_mode="deep_scan",
+                target_categories_intent=[],
+                time_window_months=12,
+            )
 
-            with patch.object(
-                agent, "perform_deep_scan", new_callable=AsyncMock
-            ) as mock_deep_scan:
-                mock_deep_scan.return_value = MagicMock()
+            await agent.execute(directives)
 
-                # Create directives with an invalid mode (would require Pydantic bypass)
-                # Since Pydantic validates, we test the fallback logic directly
-                directives = QuantDirectives(
-                    analysis_mode="deep_scan",  # Use valid mode
-                    target_categories_intent=[],
-                    time_window_months=12,
-                )
-
-                await agent.execute(directives)
-
-                # Should call deep_scan
-                mock_deep_scan.assert_called_once()
-
-
-class TestQuantAgentSchemaAPI:
-    """Test the get_account_schema_summary API."""
-
-    @pytest.mark.asyncio
-    async def test_get_account_schema_returns_top2_levels(self):
-        """Test that schema summary returns Top-2 level accounts."""
-        agent = QuantAgent()
-
-        # Mock entries with various account depths
-        mock_entries = []
-
-        # Add Open directives
-        for account in [
-            "Expenses:Food:Coffee:Starbucks",
-            "Expenses:Food:Groceries",
-            "Expenses:Transport:MTR",
-            "Assets:Bank:HSBC:Savings",
-            "Assets:Brokerage:IBKR",
-        ]:
-            mock_entry = MagicMock()
-            mock_entry.account = account
-            mock_entries.append(mock_entry)
-
-        with patch(
-            "vestry.agents.quant.agent.hydrate_ledger", new_callable=AsyncMock
-        ) as mock_hydrate:
-            mock_hydrate.return_value = (mock_entries, {}, 10)
-
-            schema = await agent.get_account_schema_summary()
-
-            # Should have top-2 level accounts
-            assert "Expenses:Food" in schema
-            assert "Expenses:Transport" in schema
-            assert "Assets:Bank" in schema
-            assert "Assets:Brokerage" in schema
-
-            # Should NOT have deeper levels
-            assert "Expenses:Food:Coffee:Starbucks" not in schema
-            assert "Assets:Bank:HSBC:Savings" not in schema
+        mock_deep_scan.assert_called_once_with(
+            cash_flow_months=12,
+            as_of=None,
+        )
 
 
 if __name__ == "__main__":

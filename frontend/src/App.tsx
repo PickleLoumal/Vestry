@@ -7,6 +7,7 @@ import { DevProfiler } from '@/components/dev/PerformanceMonitor'
 import { BetaFeedbackProvider } from '@/components/feedback/BetaFeedbackProvider'
 import { Toaster } from '@/components/ui/sonner'
 import { UserAuthProvider } from '@/contexts/UserAuthContext'
+import { AutomationUpdatesBridge } from '@/features/automations/AutomationUpdatesBridge'
 import { OnboardingGate } from '@/features/onboarding/OnboardingGate'
 import { beforeSendAnalyticsEvent } from '@/lib/analytics'
 import { isLocalAppMode } from '@/shared/api/runtime'
@@ -63,6 +64,12 @@ const CsvImportPage = lazy(() =>
 const GoalsPage = lazy(() => import('./pages/GoalsPage'))
 const GoalDetailPage = lazy(() =>
   import('./pages/GoalsPage').then((module) => ({ default: module.GoalDetailPage }))
+)
+const PluginsPage = lazy(() =>
+  import('./pages/PluginsPage').then((module) => ({ default: module.PluginsPage }))
+)
+const PluginDetailPage = lazy(() =>
+  import('./pages/PluginsPage').then((module) => ({ default: module.PluginDetailPage }))
 )
 const ChatPage = lazy(() => import('./pages/ChatPage'))
 const ChangelogPage = lazy(() =>
@@ -193,6 +200,8 @@ function AppContent() {
                 <Route path="/transactions" element={<TransactionsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />
                 <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+                <Route path="/plugins" element={<PluginsPage />} />
+                <Route path="/plugins/:pluginId" element={<PluginDetailPage />} />
                 <Route
                   path="/chat"
                   element={
@@ -246,6 +255,7 @@ function App() {
         <DesktopNavigationBridge />
         <DesktopUpdateProgress />
         <UserAuthProvider>
+          <AutomationUpdatesBridge />
           <BetaFeedbackProvider>
             <UserDataCacheBoundary>
               <ChatStreamProvider>

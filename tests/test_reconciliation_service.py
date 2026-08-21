@@ -14,6 +14,8 @@ from vestry.application.services.reconciliation import (
     ReconciliationError,
     ReconciliationIdempotencyConflictError,
 )
+from vestry.attribution.scope import scope_fingerprint
+from vestry.ledger.business_date import ledger_business_date
 from vestry.presentation.routers.accounts import reconcile_account_target_balance
 from vestry.presentation.schemas.reconciliations import TargetBalanceReconcileRequest
 
@@ -48,6 +50,18 @@ def _reconciliation_row(
     notes: str | None = "Balance correction",
     trigger_source: str = "account_detail_inline_edit",
 ) -> SimpleNamespace:
+    transaction_date = ledger_business_date()
+    request_payload = {
+        "account_id": str(account.id),
+        "currency": currency or account.currency,
+        "transaction_date": transaction_date.isoformat(),
+        "notes": notes.strip() if notes else None,
+        "trigger_source": trigger_source.strip(),
+        "request_kind": "target_balance",
+        "target_balance": format(target_balance, "f"),
+        "expected_current_balance": format(balance_before, "f"),
+        "expected_source_revision": None,
+    }
     return SimpleNamespace(
         id=uuid4(),
         ledger_id=account.ledger_id,
@@ -59,6 +73,10 @@ def _reconciliation_row(
         balance_after=target_balance,
         correction_transaction_id=uuid4(),
         idempotency_key="reconcile-0001",
+        request_kind="target_balance",
+        transaction_date=transaction_date,
+        request_payload=request_payload,
+        request_fingerprint=scope_fingerprint(request_payload),
         status="posted",
         notes=notes,
         trigger_source=trigger_source,
@@ -90,21 +108,33 @@ async def test_apply_target_balance_reuses_caller_transaction(monkeypatch) -> No
 
 
 @pytest.mark.asyncio
-async def test_reconciliation_loads_account_with_row_lock() -> None:
+async def test_reconciliation_uses_shared_account_write_lock(monkeypatch) -> None:
+    account = _account()
+    shared_lock = AsyncMock(return_value={account.id: account})
+    monkeypatch.setattr(
+        "vestry.application.services.reconciliation.lock_ledger_accounts_for_write",
+        shared_lock,
+    )
+
     class _Session:
         def __init__(self) -> None:
             self.statement = None
 
         async def scalar(self, statement):
             self.statement = statement
-            return None
+            return account
 
     service = AccountReconciliationService()
     session = _Session()
 
-    await service._load_user_account(session, str(uuid4()), for_update=True)
+    loaded = await service._load_user_account(session, str(account.id), for_update=True)
 
-    assert "FOR UPDATE" in str(session.statement)
+    assert loaded is account
+    shared_lock.assert_awaited_once_with(
+        session,
+        ledger_id=account.ledger_id,
+        account_ids=[account.id],
+    )
 
 
 @pytest.mark.asyncio
@@ -117,7 +147,8 @@ async def test_target_balance_snapshot_uses_canonical_effective_balance(
     service = AccountReconciliationService(owner_user_id="actor-1")
     monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
     monkeypatch.setattr(
-        "vestry.application.services.reconciliation.compute_single_account_balance",
+        service,
+        "_effective_current_balance",
         AsyncMock(return_value=Decimal("90.123")),
     )
 
@@ -150,7 +181,8 @@ async def test_reconciliation_rejects_changed_source_snapshot_before_write(
         AsyncMock(return_value=None),
     )
     monkeypatch.setattr(
-        "vestry.application.services.reconciliation.compute_single_account_balance",
+        service,
+        "_effective_current_balance",
         AsyncMock(return_value=Decimal("90.00")),
     )
 
@@ -214,6 +246,7 @@ async def test_reconciliation_replays_only_a_canonical_matching_request(
         ("expected_current_balance", "91.00"),
         ("notes", "different note"),
         ("trigger_source", "credit_card_statement_payment"),
+        ("transaction_date", "2026-08-20"),
     ],
 )
 async def test_reconciliation_rejects_same_key_with_different_payload(
@@ -259,6 +292,33 @@ async def test_reconciliation_rejects_same_key_with_different_payload(
 
 
 @pytest.mark.asyncio
+async def test_reconciliation_rejects_cross_intent_idempotency_replay(
+    monkeypatch,
+) -> None:
+    service = AccountReconciliationService()
+    account = _account()
+    existing = _reconciliation_row(account)
+    monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
+    monkeypatch.setattr(
+        service,
+        "_load_idempotent_reconciliation",
+        AsyncMock(return_value=existing),
+    )
+
+    with pytest.raises(ReconciliationIdempotencyConflictError):
+        await service._apply_balance_correction_in_session(
+            session=object(),
+            account_id=str(account.id),
+            difference_amount="10.00",
+            currency="HKD",
+            idempotency_key="reconcile-0001",
+            transaction_date=None,
+            notes="Balance correction",
+            trigger_source="account_detail_inline_edit",
+        )
+
+
+@pytest.mark.asyncio
 async def test_reconciliation_rejects_invalid_service_currency_precision(
     monkeypatch,
 ) -> None:
@@ -287,11 +347,16 @@ async def test_reconciliation_unique_race_reloads_and_compares_the_winner(
     account = _account()
     winner = _reconciliation_row(account)
     monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
+    monkeypatch.setattr(
+        service,
+        "_effective_current_balance",
+        AsyncMock(return_value=Decimal("90.00")),
+    )
     load_existing = AsyncMock(side_effect=[None, winner])
     monkeypatch.setattr(service, "_load_idempotent_reconciliation", load_existing)
     monkeypatch.setattr(
         service,
-        "_create_reconciliation",
+        "_post_reconciliation",
         AsyncMock(
             side_effect=IntegrityError(
                 "INSERT INTO account_reconciliations",
@@ -334,7 +399,8 @@ async def test_reconciliation_fails_closed_when_correction_misses_target(
         )
     )
     monkeypatch.setattr(
-        "vestry.application.services.reconciliation.compute_single_account_balance",
+        service,
+        "_effective_current_balance",
         AsyncMock(side_effect=[Decimal("90.00"), Decimal("99.00")]),
     )
     monkeypatch.setattr(
@@ -345,7 +411,7 @@ async def test_reconciliation_fails_closed_when_correction_misses_target(
         "vestry.application.services.reconciliation.LedgerTransactionModule",
         lambda **_kwargs: transaction_module,
     )
-    canonical = service._canonicalize_request(
+    canonical = service._canonicalize_target_balance_request(
         account=account,
         target_balance="100.00",
         currency="HKD",
@@ -354,9 +420,14 @@ async def test_reconciliation_fails_closed_when_correction_misses_target(
         notes=None,
         trigger_source="account_detail_inline_edit",
     )
+    monkeypatch.setattr(
+        service,
+        "_load_idempotent_reconciliation",
+        AsyncMock(return_value=None),
+    )
 
     with pytest.raises(ReconciliationError, match="did not reach"):
-        await service._create_reconciliation(
+        await service._execute_reconciliation(
             session=session,
             account=account,
             canonical=canonical,

@@ -466,7 +466,15 @@ function AnswerCard({ question, answer, roomy = false, questionAlign = 'right' }
       </div>
 
       <div className={`mt-6 ${COMPACT_ANSWER_TYPOGRAPHY}`}>
-        <AttributedAnswerRenderer answer={answer} />
+        <AttributedAnswerRenderer
+          source={{
+            kind: 'canonical',
+            itemId: answer.document.document_id,
+            revealOrigin: 'immediate',
+            document: answer.document,
+            attribution: answer.attribution,
+          }}
+        />
       </div>
     </div>
   )

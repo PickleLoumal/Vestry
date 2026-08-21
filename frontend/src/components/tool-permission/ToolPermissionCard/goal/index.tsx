@@ -1,5 +1,7 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
+import { LinearGoalHealthStatus } from '@/components/goals/LinearGoalHealthStatus'
+import type { GoalHealth } from '@/components/goals/api'
 import { Button } from '@/components/ui/Button'
 import { cn } from '@/lib/utils'
 import { PencilEdit02Icon } from '@hugeicons/core-free-icons'
@@ -17,116 +19,200 @@ import {
   goalLabel,
 } from './helpers'
 
-const healthTone: Record<string, string> = {
-  healthy: 'bg-emerald-50 text-emerald-700',
-  at_risk: 'bg-amber-50 text-amber-700',
-  critical: 'bg-rose-50 text-rose-700',
-  unknown: 'bg-zinc-100 text-zinc-600',
-}
-
 type DefinitionModel = Extract<GoalCardModel, { mode: 'definition' }>
 type LifecycleModel = Extract<GoalCardModel, { mode: 'lifecycle' }>
 type BindingModel = Extract<GoalCardModel, { mode: 'binding' }>
 type FundsModel = Extract<GoalCardModel, { mode: 'funds' }>
 type ArchiveModel = Extract<GoalCardModel, { mode: 'archive' }>
 
-function GoalBadge({ value }: { value: string }) {
+function FundingPlanSummary({
+  plan,
+  fundingAccountName,
+}: {
+  plan: GoalFundingPlanProposalView
+  fundingAccountName: string | null
+}) {
   return (
-    <span
-      className={cn(
-        'vestry-type-small rounded-full px-2 py-1',
-        healthTone[value] ?? 'bg-zinc-100 text-zinc-600'
-      )}
-    >
-      {goalLabel(value)}
-    </span>
-  )
-}
-
-function FundingPlanSummary({ plan }: { plan: GoalFundingPlanProposalView }) {
-  return (
-    <div className="rounded-xl bg-zinc-50 px-4 py-3">
+    <div className="rounded-xl bg-zinc-50 px-4 py-3.5">
       <div className="flex items-center justify-between gap-4">
-        <p className="vestry-type-small text-zinc-400">Funding plan</p>
-        <div className="vestry-type-normal text-right text-zinc-900">
-          {plan.targetAmount === null ? (
-            'Open-ended'
-          ) : (
-            <MoneyParts amount={plan.targetAmount} currency={plan.currency} />
-          )}
+        <div>
+          <p className="vestry-type-normal text-zinc-500">Target balance</p>
+          <div className="vestry-type-normal mt-1 font-normal text-zinc-950">
+            {plan.targetAmount === null ? (
+              'Open-ended'
+            ) : (
+              <MoneyParts
+                amount={plan.targetAmount}
+                currency={plan.currency}
+                options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+              />
+            )}
+          </div>
         </div>
+        {fundingAccountName ? (
+          <div className="min-w-0 text-right">
+            <p className="vestry-type-normal text-zinc-500">Funding account</p>
+            <p className="vestry-type-normal mt-1 truncate font-normal text-zinc-950">
+              {fundingAccountName}
+            </p>
+          </div>
+        ) : null}
       </div>
     </div>
   )
 }
 
-function DefinitionCard({ model }: { model: DefinitionModel }) {
+type DefinitionDraft = {
+  title?: string
+  purpose?: string
+  factors?: Record<string, unknown>[]
+  funding_plan?: Record<string, unknown> | null
+  [key: string]: unknown
+}
+
+const inlineEditClassName =
+  'box-border h-7 rounded-md bg-transparent px-1.5 outline-none transition-[background-color,box-shadow] duration-150 ease-out hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)] disabled:opacity-50'
+
+function DefinitionCard({
+  model,
+  draft,
+  onDraftChange,
+  disabled = false,
+}: {
+  model: DefinitionModel
+  draft?: DefinitionDraft
+  onDraftChange?: (next: DefinitionDraft) => void
+  disabled?: boolean
+}) {
+  const isEditing = Boolean(draft && onDraftChange)
+  const updateDraft = (patch: Partial<DefinitionDraft>) => {
+    if (!draft || !onDraftChange) return
+    onDraftChange({ ...draft, ...patch })
+  }
+  const updateFactor = (index: number, key: string, value: string) => {
+    if (!draft || !onDraftChange) return
+    const factors = [...(draft.factors ?? [])]
+    factors[index] = { ...(factors[index] ?? {}), [key]: value }
+    onDraftChange({ ...draft, factors })
+  }
+
   return (
-    <div className="space-y-5">
-      <div>
-        <h3 className="vestry-type-title text-zinc-900">{model.title}</h3>
-        <div className="vestry-type-small mt-2 flex flex-wrap items-center gap-2 text-zinc-500">
-          {model.priority ? <span className="capitalize">{model.priority}</span> : null}
-          {model.effectiveFrom ? <span>Effective {model.effectiveFrom}</span> : null}
-          {model.previewHealth ? <GoalBadge value={model.previewHealth} /> : null}
+    <div className="space-y-6">
+      <div className="pr-9">
+        <div className="flex flex-wrap items-center gap-2">
+          {isEditing ? (
+            <input
+              aria-label="Goal title"
+              value={draft?.title ?? ''}
+              onChange={(event) => updateDraft({ title: event.target.value })}
+              disabled={disabled}
+              className={cn(
+                inlineEditClassName,
+                '-ml-1.5 min-w-0 flex-1 text-[20px] leading-6 font-bold tracking-[-0.02em] text-zinc-950'
+              )}
+            />
+          ) : (
+            <h3 className="text-[20px] leading-6 font-bold tracking-[-0.02em] text-zinc-950">
+              {model.title}
+            </h3>
+          )}
+          {model.previewHealth ? (
+            <LinearGoalHealthStatus health={model.previewHealth as GoalHealth} />
+          ) : null}
         </div>
-        {model.purpose ? (
-          <p className="vestry-type-normal mt-3 text-zinc-600">{model.purpose}</p>
+        {isEditing ? (
+          <input
+            aria-label="Goal purpose"
+            value={draft?.purpose ?? ''}
+            onChange={(event) => updateDraft({ purpose: event.target.value })}
+            disabled={disabled}
+            className={cn(
+              inlineEditClassName,
+              'vestry-type-normal -ml-1.5 mt-1 w-full text-zinc-500'
+            )}
+          />
+        ) : model.purpose ? (
+          <p className="vestry-type-normal mt-1.5 max-w-xl text-zinc-500">{model.purpose}</p>
         ) : null}
       </div>
 
       {model.factors.length > 0 ? (
-        <div className="overflow-hidden rounded-xl border border-zinc-200">
-          <table className="vestry-type-small w-full text-left">
-            <thead className="bg-zinc-50 text-zinc-500">
-              <tr>
-                <th className="px-3 py-2">Factor</th>
-                <th className="px-3 py-2 text-right">Actual</th>
-                <th className="px-3 py-2 text-right">Healthy</th>
-                <th className="px-3 py-2 text-right">Critical</th>
-                <th className="px-3 py-2 text-right">Health</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-100">
-              {model.factors.map((factor) => (
-                <tr key={factor.key}>
-                  <td className="px-3 py-3">
-                    <div className="flex items-center gap-2">
-                      <p className="text-zinc-900">{factor.label}</p>
-                      {!factor.enabled ? (
-                        <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-[10px] font-medium text-zinc-500">
-                          Disabled
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="mt-0.5 capitalize text-zinc-400">
-                      {factor.role} · {factor.effect} · {factor.window}
-                    </p>
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-zinc-700">
-                    {factor.enabled
-                      ? formatGoalValue(factor.currentValue, factor.unit)
-                      : 'Not assessed'}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-zinc-700">
-                    {factor.direction === 'at_least' ? '≥ ' : '≤ '}
-                    {formatGoalValue(factor.healthyBoundary, factor.unit)}
-                  </td>
-                  <td className="px-3 py-3 text-right tabular-nums text-zinc-700">
-                    {factor.direction === 'at_least' ? '< ' : '> '}
-                    {formatGoalValue(factor.criticalBoundary, factor.unit)}
-                  </td>
-                  <td className="px-3 py-3 text-right">
-                    {factor.enabled ? (
-                      <GoalBadge value={factor.health} />
-                    ) : (
-                      <span className="text-zinc-500">Disabled</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+        <div>
+          <div className="overflow-hidden rounded-xl bg-zinc-50">
+            <div className="vestry-type-normal grid grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 px-4 py-2 text-zinc-500">
+              <span>Factors</span>
+              <span className="text-right">Current</span>
+              <span className="text-right">Target</span>
+            </div>
+            {model.factors.map((factor, index) => (
+              <div
+                key={factor.key}
+                className={cn(
+                  'grid min-h-12 grid-cols-[minmax(0,1fr)_7.5rem_8.5rem] items-center gap-4 border-t border-zinc-200/60 px-4 py-2.5'
+                )}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  {factor.enabled ? (
+                    <LinearGoalHealthStatus
+                      health={factor.health as GoalHealth}
+                      showLabel={false}
+                    />
+                  ) : null}
+                  {isEditing ? (
+                    <input
+                      aria-label={`${factor.label} factor name`}
+                      value={String(draft?.factors?.[index]?.label ?? factor.label)}
+                      onChange={(event) => updateFactor(index, 'label', event.target.value)}
+                      disabled={disabled}
+                      className={cn(
+                        inlineEditClassName,
+                        'vestry-type-normal min-w-0 flex-1 text-zinc-900'
+                      )}
+                    />
+                  ) : (
+                    <p className="vestry-type-normal truncate text-zinc-900">{factor.label}</p>
+                  )}
+                  {!factor.enabled ? (
+                    <span className="vestry-type-xs rounded-full bg-zinc-200/70 px-2 py-0.5 text-zinc-500">
+                      Off
+                    </span>
+                  ) : null}
+                </div>
+                <div className="vestry-type-normal whitespace-nowrap text-right font-normal text-zinc-900">
+                  {factor.enabled ? (
+                    formatGoalValue(factor.currentValue, factor.unit)
+                  ) : (
+                    <span className="text-zinc-400">Not assessed</span>
+                  )}
+                </div>
+                <div className="vestry-type-normal whitespace-nowrap text-right font-normal text-zinc-900">
+                  {factor.enabled ? (
+                    <>
+                      {isEditing ? (
+                        <input
+                          aria-label={`${factor.label} healthy boundary`}
+                          inputMode="decimal"
+                          value={String(draft?.factors?.[index]?.healthy_boundary ?? '')}
+                          onChange={(event) =>
+                            updateFactor(index, 'healthy_boundary', event.target.value)
+                          }
+                          disabled={disabled}
+                          className={cn(
+                            inlineEditClassName,
+                            'vestry-type-normal ml-0.5 w-20 text-right text-zinc-900'
+                          )}
+                        />
+                      ) : (
+                        formatGoalValue(factor.healthyBoundary, factor.unit)
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-zinc-400">—</span>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
       ) : model.fundingPlan ? (
         <p className="rounded-xl bg-zinc-50 px-3 py-2 text-xs text-zinc-500">
@@ -134,7 +220,43 @@ function DefinitionCard({ model }: { model: DefinitionModel }) {
         </p>
       ) : null}
 
-      {model.fundingPlan ? <FundingPlanSummary plan={model.fundingPlan} /> : null}
+      {model.fundingPlan ? (
+        isEditing ? (
+          <div className="rounded-xl bg-zinc-50 px-4 py-3.5">
+            <div className="flex items-center justify-between gap-4">
+              <p className="vestry-type-normal text-zinc-900">Target balance</p>
+              <div className="flex shrink-0 items-center gap-2">
+                <input
+                  aria-label="Goal target balance"
+                  inputMode="decimal"
+                  value={String(draft?.funding_plan?.target_amount ?? '')}
+                  onChange={(event) =>
+                    updateDraft({
+                      funding_plan: {
+                        ...(draft?.funding_plan ?? {}),
+                        target_amount: event.target.value,
+                      },
+                    })
+                  }
+                  disabled={disabled}
+                  className={cn(
+                    inlineEditClassName,
+                    'vestry-type-normal w-28 text-right font-normal text-zinc-900'
+                  )}
+                />
+                <span className="vestry-type-small text-zinc-400">
+                  {String(draft?.funding_plan?.currency ?? model.fundingPlan.currency)}
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <FundingPlanSummary
+            plan={model.fundingPlan}
+            fundingAccountName={model.fundingAccountName}
+          />
+        )
+      ) : null}
     </div>
   )
 }
@@ -191,7 +313,11 @@ function BindingCard({ model }: { model: BindingModel }) {
       </div>
       <div className="grid gap-4 rounded-xl border border-zinc-200 px-4 py-4 sm:grid-cols-2">
         <div>
-          <p className="text-[11px] font-medium text-zinc-400">Current funding state</p>
+          <p className="text-[11px] font-medium text-zinc-400">
+            {model.stateTiming === 'after_approval'
+              ? 'Funding state after approval'
+              : 'Funding state before approval'}
+          </p>
           <p className="mt-1 text-sm font-medium text-zinc-900">
             {model.currentBindingRevision === null
               ? 'Unbound'
@@ -201,11 +327,15 @@ function BindingCard({ model }: { model: BindingModel }) {
             Plan currency {model.planCurrency ?? 'unavailable'}
           </p>
           <p className="mt-2 text-sm tabular-nums text-zinc-700">
-            Balance {formatGoalValue(model.currentFundingAmount, model.planCurrency)}
+            {model.stateTiming === 'after_approval' && model.currentBindingRevision === null
+              ? 'No Goal funding balance'
+              : `Balance ${formatGoalValue(model.currentFundingAmount, model.planCurrency)}`}
           </p>
         </div>
         <div className="sm:text-right">
-          <p className="text-[11px] font-medium text-zinc-400">Selected binding</p>
+          <p className="text-[11px] font-medium text-zinc-400">
+            {model.stateTiming === 'after_approval' ? 'Applied binding' : 'Selected binding'}
+          </p>
           <p className="mt-1 text-sm font-medium text-zinc-900">{selectedAccount}</p>
           {model.selectedAccountId && model.selectedAccountId !== model.selectedAccountName ? (
             <p className="mt-1 break-all text-[11px] text-zinc-400">{model.selectedAccountId}</p>
@@ -475,7 +605,24 @@ export const renderGoalCard = (
   savingEdit: boolean,
   canEdit: boolean
 ) => {
-  if (isEditing) {
+  const model = buildGoalCardModel(item)
+  const definitionField = editableFields.find((field) => field.key === 'definition')
+  const definitionDraftValue = definitionField
+    ? (draftValues.definition ?? initialDraftValueForField(item, definitionField))
+    : null
+  let definitionDraft: DefinitionDraft | undefined
+  if (isEditing && model.mode === 'definition' && typeof definitionDraftValue === 'string') {
+    try {
+      definitionDraft = JSON.parse(definitionDraftValue) as DefinitionDraft
+    } catch {
+      definitionDraft = undefined
+    }
+  }
+  const updateDefinitionDraft = (next: DefinitionDraft) => {
+    setDraftValues((current) => ({ ...current, definition: JSON.stringify(next, null, 2) }))
+  }
+
+  if (isEditing && model.mode !== 'definition') {
     return (
       <div className="space-y-5">
         <div>
@@ -518,10 +665,39 @@ export const renderGoalCard = (
     )
   }
 
-  const model = buildGoalCardModel(item)
   return (
     <div className="relative">
-      {model.mode === 'definition' ? <DefinitionCard model={model} /> : null}
+      {model.mode === 'definition' ? (
+        <>
+          <DefinitionCard
+            model={model}
+            draft={definitionDraft}
+            onDraftChange={definitionDraft ? updateDefinitionDraft : undefined}
+            disabled={savingEdit}
+          />
+          {isEditing ? (
+            <div className="mt-5 flex justify-end gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={cancelEdit}
+                disabled={savingEdit}
+              >
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => void saveEdit(item)}
+                disabled={savingEdit || !definitionDraft}
+              >
+                {savingEdit ? 'Saving…' : 'Save changes'}
+              </Button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
       {model.mode === 'lifecycle' ? <LifecycleCard model={model} /> : null}
       {model.mode === 'binding' ? <BindingCard model={model} /> : null}
       {model.mode === 'funds' ? <FundsCard model={model} /> : null}
@@ -532,7 +708,7 @@ export const renderGoalCard = (
           <p className="mt-1">Unsupported Goal command: {model.actionType}</p>
         </div>
       ) : null}
-      {item.status === 'pending' && canEdit && editableFields.length > 0 ? (
+      {item.status === 'pending' && canEdit && editableFields.length > 0 && !isEditing ? (
         <Button
           type="button"
           variant="ghost"

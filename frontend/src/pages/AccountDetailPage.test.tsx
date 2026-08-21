@@ -130,6 +130,9 @@ describe('AccountDetailPage', () => {
       card_network: 'generic',
       card_last4: null,
       credit_card: null,
+      is_system: false,
+      system_purpose: null,
+      managed_by_goal_id: null,
     })
   })
 
@@ -137,6 +140,34 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+  })
+
+  it('lets the account activity scrollport own unclipped rounded row bleed', () => {
+    accountHooks.transactions = [transactionFixture({ description: 'Anytime Fitness' })]
+
+    renderAccountDetailPage()
+
+    const table = screen.getByRole('table', { name: 'Transaction activity' })
+    expect(table.parentElement).toHaveClass('overflow-auto', 'scrollbar-hide')
+    expect(table.parentElement?.parentElement).not.toHaveClass('overflow-auto')
+    expect(within(table).getAllByRole('columnheader')[0]?.closest('thead')).not.toHaveClass('sticky')
+  })
+
+  it('keeps Goal-owned accounts read-only and points mutations back to the Goal', () => {
+    Object.assign(accountHooks.account, {
+      is_system: true,
+      system_purpose: 'goal_funding',
+      managed_by_goal_id: 'goal-1',
+    })
+
+    renderAccountDetailPage()
+
+    expect(screen.getByRole('link', { name: 'Managed from its Goal' })).toHaveAttribute(
+      'href',
+      '/goals/goal-1'
+    )
+    expect(screen.queryByRole('button', { name: 'Card setup' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reconcile balance' })).not.toBeInTheDocument()
   })
 
   it('clears the full FX contract when editing a foreign purchase amount', async () => {
@@ -190,7 +221,7 @@ describe('AccountDetailPage', () => {
     })
     renderAccountDetailPage()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Account actions' }))
     await userEvent.click(screen.getByRole('button', { name: 'Delete account' }))
 
     const confirmation = screen.getByRole('alertdialog')
@@ -209,7 +240,7 @@ describe('AccountDetailPage', () => {
   it('offers reversible archive separately from permanent deletion', async () => {
     renderAccountDetailPage()
 
-    await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Account actions' }))
     await userEvent.click(screen.getByRole('button', { name: 'Archive account' }))
 
     await waitFor(() => {
@@ -704,12 +735,14 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    const last4Input = screen.getByLabelText('Last 4 digits')
+    const last4Input = screen.getByLabelText('Card number')
     expect(last4Input).toHaveValue('8888')
 
     await userEvent.clear(last4Input)
     await userEvent.type(last4Input, '12ab345')
-    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
 
     expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
       accountId: 'acct_cash',
@@ -748,12 +781,14 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    const cardNameInput = screen.getByLabelText('Card name')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    const cardNameInput = screen.getByLabelText('Account name')
     expect(cardNameInput).toHaveValue('HSBC Visa')
 
     await userEvent.clear(cardNameInput)
     await userEvent.type(cardNameInput, 'HSBC Pulse')
-    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
 
     expect(accountHooks.updateAccount.mutateAsync).toHaveBeenCalledWith({
       accountId: 'acct_cash',
@@ -770,16 +805,18 @@ describe('AccountDetailPage', () => {
       currency_code: 'HKD',
       account_role: 'asset',
       card_network: 'mastercard',
-      card_last4: null,
+      card_last4: '8888',
       credit_card: null,
     })
 
     renderAccountDetailPage()
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await userEvent.click(screen.getByRole('button', { name: 'Card brand' }))
     await userEvent.click(screen.getByRole('button', { name: 'Amex' }))
-    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
 
     const update = accountHooks.updateAccount.mutateAsync.mock.calls[0]?.[0]
     expect(update).toEqual({
@@ -798,6 +835,8 @@ describe('AccountDetailPage', () => {
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
+      card_network: 'visa',
+      card_last4: '8888',
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
@@ -810,12 +849,15 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await userEvent.click(screen.getByLabelText('Minimum payment rule'))
     await userEvent.click(screen.getByRole('button', { name: 'Fixed amount' }))
-    await userEvent.type(screen.getByLabelText('Fixed minimum amount'), '0')
-    await userEvent.click(screen.getByRole('button', { name: 'Save setup' }))
+    await userEvent.type(screen.getByLabelText('Fixed minimum payment amount'), '0')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
 
-    expect(screen.getByText('Fixed minimum amount must be greater than zero.')).toBeInTheDocument()
+    expect(
+      screen.getByText('Fixed minimum payment amount must be greater than zero.')
+    ).toBeInTheDocument()
     expect(accountHooks.updateAccount.mutateAsync).not.toHaveBeenCalled()
   })
 
@@ -980,13 +1022,15 @@ describe('AccountDetailPage', () => {
     expect(screen.getByLabelText('Received amount')).toHaveValue('300.00')
   })
 
-  it('describes the full-balance minimum fallback truthfully', async () => {
+  it('prefills the full-balance minimum fallback in the shared details step', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',
       type: 'credit_card',
       currency_code: 'HKD',
       current_balance: -1500,
       account_role: 'liability',
+      card_network: 'visa',
+      card_last4: '8888',
       credit_card: {
         statement_day: 14,
         payment_due_day: 8,
@@ -998,9 +1042,7 @@ describe('AccountDetailPage', () => {
     renderAccountDetailPage()
 
     await userEvent.click(screen.getByRole('button', { name: 'Card setup' }))
-    await userEvent.hover(screen.getByRole('button', { name: 'Statement day info' }))
-    expect(await screen.findByText('Applies to future cycles only.')).toBeInTheDocument()
-    expect(screen.queryByText(/at least 21 days/i)).not.toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     await userEvent.click(screen.getByLabelText('Minimum payment rule'))
 
     expect(screen.getAllByText('Full statement balance fallback').length).toBeGreaterThan(0)

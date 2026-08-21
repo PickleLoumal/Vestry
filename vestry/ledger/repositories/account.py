@@ -8,14 +8,14 @@ from __future__ import annotations
 
 import calendar
 import uuid
-from collections import defaultdict
 from datetime import UTC, date, datetime
 from decimal import Decimal
 from typing import Any
 
-from sqlalchemy import and_, exists, func, or_, select, union_all
+from sqlalchemy import and_, func, or_, select, union_all
 from sqlalchemy.orm import aliased, selectinload
 
+from vestry.ledger.account_visibility import user_or_active_goal_funding_account
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
     normalize_currency_code,
@@ -43,14 +43,14 @@ from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
 from vestry.ledger.repositories.fx import LedgerFxService
-from vestry.ledger.services.account_balance import compute_account_balances
+from vestry.ledger.services.account_balance_view import (
+    AccountBalanceView,
+    compute_account_balance_views,
+)
+from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
 from vestry.ledger.services.credit_card_statements import (
     build_statement_drafts,
     first_statement_cycle_start,
-)
-from vestry.ledger.services.installment_exposure import (
-    compute_credit_card_current_balance,
-    load_active_installment_exposures,
 )
 
 _CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "amex", "unionpay", "jcb"})
@@ -321,21 +321,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         if not include_goal_virtual:
             return and_(AccountModel.is_system.is_(False), archive_predicate)
 
-        has_active_goal_binding = exists().where(
-            GoalFundingBindingModel.funding_account_id == AccountModel.id,
-            GoalFundingBindingModel.ledger_id == AccountModel.ledger_id,
-            GoalFundingBindingModel.active_binding.is_(True),
-        )
         return and_(
             archive_predicate,
-            or_(
-                AccountModel.is_system.is_(False),
-                and_(
-                    AccountModel.is_system.is_(True),
-                    AccountModel.system_purpose == "goal_funding",
-                    has_active_goal_binding,
-                ),
-            ),
+            user_or_active_goal_funding_account(),
         )
 
     async def _ensure_account_name_available(
@@ -617,15 +605,15 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             # loaded before leaving SQLAlchemy's greenlet context, including for
             # ordinary asset accounts with no credit-card profile.
             await session.refresh(account, attribute_names=["credit_card_profile"])
-            balance = (await self._balance_for_accounts_batch(session, [account]))[
-                account.id
-            ]
+            balance_view = (
+                await self._balance_views_for_accounts_batch(session, [account])
+            )[account.id]
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, [account]
             )
             return self._to_account_dict(
                 account,
-                float(balance),
+                balance_view,
                 statement_summary=statement_summaries.get(account.id),
             )
 
@@ -709,26 +697,24 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             account = (await session.execute(stmt)).scalars().first()
             if account is None:
                 return None
-            balance = (await self._balance_for_accounts_batch(session, [account]))[
-                account.id
-            ]
-            installment_exposures = await self._installment_exposure_for_accounts_batch(
-                session, [account]
-            )
+            balance_view = (
+                await self._balance_views_for_accounts_batch(session, [account])
+            )[account.id]
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, [account]
             )
             activity_by_id = await self._last_activity_date_by_account_ids(
                 session, [account.id]
             )
+            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
+                session, [account.id]
+            )
             return self._to_account_dict(
                 account,
-                float(balance),
-                installment_outstanding_amount=float(
-                    installment_exposures.get(account.id, Decimal("0"))
-                ),
+                balance_view,
                 statement_summary=statement_summaries.get(account.id),
                 last_activity_date=activity_by_id.get(account.id),
+                managed_by_goal_id=managed_goal_ids.get(account.id),
             )
 
     async def get_account_preview(self, account_id: str) -> dict[str, Any] | None:
@@ -747,26 +733,24 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             if account is None:
                 return None
 
-            balance = (await self._balance_for_accounts_batch(session, [account]))[
-                account.id
-            ]
-            installment_exposures = await self._installment_exposure_for_accounts_batch(
-                session, [account]
-            )
+            balance_view = (
+                await self._balance_views_for_accounts_batch(session, [account])
+            )[account.id]
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, [account]
             )
             activity_by_id = await self._last_activity_date_by_account_ids(
                 session, [account.id]
             )
+            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
+                session, [account.id]
+            )
             account_payload = self._to_account_dict(
                 account,
-                float(balance),
-                installment_outstanding_amount=float(
-                    installment_exposures.get(account.id, Decimal("0"))
-                ),
+                balance_view,
                 statement_summary=statement_summaries.get(account.id),
                 last_activity_date=activity_by_id.get(account.id),
+                managed_by_goal_id=managed_goal_ids.get(account.id),
             )
 
             source_account = aliased(AccountModel)
@@ -784,7 +768,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 )
                 .outerjoin(
                     destination_account,
-                    (destination_account.id == CurrentTransactionModel.counter_account_id)
+                    (
+                        destination_account.id
+                        == CurrentTransactionModel.counter_account_id
+                    )
                     & (
                         destination_account.ledger_id
                         == CurrentTransactionModel.ledger_id
@@ -839,6 +826,13 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             account = (await session.execute(stmt)).scalars().first()
             if account is None:
                 return None
+            account = (
+                await lock_ledger_accounts_for_write(
+                    session,
+                    ledger_id=account.ledger_id,
+                    account_ids=[account.id],
+                )
+            )[account.id]
             if account.is_system:
                 return None
 
@@ -942,12 +936,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 await session.delete(account.credit_card_profile)
 
             await session.flush()
-            balance = (await self._balance_for_accounts_batch(session, [account]))[
-                account.id
-            ]
-            installment_exposures = await self._installment_exposure_for_accounts_batch(
-                session, [account]
-            )
+            balance_view = (
+                await self._balance_views_for_accounts_batch(session, [account])
+            )[account.id]
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, [account]
             )
@@ -956,10 +947,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             )
             return self._to_account_dict(
                 account,
-                float(balance),
-                installment_outstanding_amount=float(
-                    installment_exposures.get(account.id, Decimal("0"))
-                ),
+                balance_view,
                 statement_summary=statement_summaries.get(account.id),
                 last_activity_date=activity_by_id.get(account.id),
             )
@@ -989,12 +977,78 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 out[aid] = max_date
         return out
 
+    async def _managed_goal_ids_by_account_ids(
+        self,
+        session,
+        account_ids: list,
+    ) -> dict:
+        """Resolve canonical Goal ownership for actively managed accounts."""
+
+        if not account_ids:
+            return {}
+        stmt = select(
+            GoalFundingBindingModel.funding_account_id,
+            GoalFundingBindingModel.goal_id,
+        ).where(
+            GoalFundingBindingModel.funding_account_id.in_(account_ids),
+            GoalFundingBindingModel.active_binding.is_(True),
+        )
+        return {
+            account_id: str(goal_id)
+            for account_id, goal_id in (await session.execute(stmt)).all()
+        }
+
+    async def get_account_identities(
+        self,
+        account_ids: list[str],
+    ) -> list[dict[str, Any]]:
+        """Resolve visible account identity without loading balance analytics."""
+
+        if not account_ids:
+            return []
+        requested_ids = tuple(
+            dict.fromkeys(self._coerce_uuid(item) for item in account_ids)
+        )
+        async with session_scope() as session:
+            stmt = select(AccountModel).where(
+                AccountModel.id.in_(requested_ids),
+                self._account_visibility_predicate(
+                    include_goal_virtual=True,
+                    archived=False,
+                ),
+            )
+            rows = (await session.execute(self._scope_to_owner(stmt))).scalars().all()
+            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
+                session,
+                [account.id for account in rows],
+            )
+            identities = {
+                account.id: {
+                    "id": str(account.id),
+                    "name": account.name,
+                    "type": account.type,
+                    "currency_code": account.currency,
+                    "card_network": account.card_network or "generic",
+                    "card_last4": account.card_last4,
+                    "is_system": bool(account.is_system),
+                    "system_purpose": account.system_purpose,
+                    "managed_by_goal_id": managed_goal_ids.get(account.id),
+                }
+                for account in rows
+            }
+        return [
+            identities[account_id]
+            for account_id in requested_ids
+            if account_id in identities
+        ]
+
     async def list_accounts(
         self,
         account_type: str | None = None,
         *,
         include_goal_virtual: bool = True,
         archived: bool = False,
+        balance_as_of: date | None = None,
     ) -> list[dict[str, Any]]:
         """List accounts visible to the current ledger owner."""
         async with session_scope() as session:
@@ -1024,11 +1078,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             ledger_id = await self._resolve_ledger_id(session)
             reporting_currency = await load_reporting_currency(session, ledger_id)
             fx_service = LedgerFxService(self._ledger_id)
-            today = ledger_business_date()
+            effective_date = balance_as_of or ledger_business_date()
             rate_cache: dict[tuple[str, str], Decimal] = {}
-            balances = await self._balance_for_accounts_batch(session, list(rows))
-            installment_exposures = await self._installment_exposure_for_accounts_batch(
-                session, list(rows)
+            balance_views = await self._balance_views_for_accounts_batch(
+                session, list(rows), as_of=balance_as_of
             )
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, list(rows)
@@ -1036,17 +1089,17 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             activity_by_id = await self._last_activity_date_by_account_ids(
                 session, [a.id for a in rows]
             )
+            managed_goal_ids = await self._managed_goal_ids_by_account_ids(
+                session, [a.id for a in rows]
+            )
             out: list[dict[str, Any]] = []
             for account in rows:
-                bal = balances.get(account.id, Decimal("0"))
                 account_payload = self._to_account_dict(
                     account,
-                    float(bal),
-                    installment_outstanding_amount=float(
-                        installment_exposures.get(account.id, Decimal("0"))
-                    ),
+                    balance_views[account.id],
                     statement_summary=statement_summaries.get(account.id),
                     last_activity_date=activity_by_id.get(account.id),
+                    managed_by_goal_id=managed_goal_ids.get(account.id),
                 )
                 reporting_balance = Decimal(str(account_payload["current_balance"]))
                 account_currency = (account.currency or reporting_currency).upper()
@@ -1057,17 +1110,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         rate = await fx_service.get_rate(
                             account_currency,
                             reporting_currency,
-                            as_of=today,
+                            as_of=effective_date,
                             session=session,
                             ledger_id=ledger_id,
                         )
                         rate_cache[cache_key] = rate
                     reporting_balance *= rate
-                account_payload["current_balance_reporting"] = float(
-                    quantize_currency_amount(
-                        reporting_balance,
-                        reporting_currency,
-                    )
+                account_payload["current_balance_reporting"] = (
+                    quantize_currency_amount(reporting_balance, reporting_currency)
                 )
                 account_payload["reporting_currency"] = reporting_currency
                 out.append(account_payload)
@@ -1082,6 +1132,13 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             account = (await session.execute(stmt)).scalars().first()
             if account is None:
                 return False
+            account = (
+                await lock_ledger_accounts_for_write(
+                    session,
+                    ledger_id=account.ledger_id,
+                    account_ids=[account.id],
+                )
+            )[account.id]
             if account.is_system:
                 raise ValueError("System accounts cannot be deleted")
             try:
@@ -1112,6 +1169,13 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             account = (await session.execute(stmt)).scalars().first()
             if account is None:
                 return False
+            account = (
+                await lock_ledger_accounts_for_write(
+                    session,
+                    ledger_id=account.ledger_id,
+                    account_ids=[account.id],
+                )
+            )[account.id]
             if account.is_system:
                 raise ValueError("System accounts cannot be archived")
             account.archived_at = datetime.now(UTC) if archived else None
@@ -1134,76 +1198,19 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             include_goal_virtual=False,
         )
 
-    async def _balance_for_accounts_batch(
+    async def _balance_views_for_accounts_batch(
         self,
         session,
         accounts: list[AccountModel],
-    ) -> dict:
-        """Ledger-scoped balances from the canonical posted-Posting Module."""
-        by_ledger: dict = defaultdict(list)
-        for account in accounts:
-            by_ledger[account.ledger_id].append(account)
-        merged: dict = {}
-        for ledger_id, group in by_ledger.items():
-            partial = await compute_account_balances(
-                session=session,
-                ledger_id=ledger_id,
-                accounts=group,
-            )
-            merged.update(partial)
-        return merged
-
-    async def _installment_exposure_for_accounts_batch(
-        self,
-        session,
-        accounts: list[AccountModel],
-    ) -> dict:
-        exposures_by_account: dict[Any, Decimal] = {
-            account.id: Decimal("0") for account in accounts
-        }
-        by_ledger: dict = defaultdict(list)
-        for account in accounts:
-            by_ledger[account.ledger_id].append(account)
-
-        fx_service = LedgerFxService(self._ledger_id)
-        today = ledger_business_date()
-        rate_cache: dict[tuple[Any, str, str, str], Decimal] = {}
-
-        for ledger_id, group in by_ledger.items():
-            account_map = {account.id: account for account in group}
-            exposures = await load_active_installment_exposures(
-                session=session,
-                ledger_id=ledger_id,
-                account_ids=set(account_map.keys()),
-            )
-            for exposure in exposures:
-                account = account_map.get(exposure.account_id)
-                if account is None:
-                    continue
-                amount = exposure.contractual_remaining_amount
-                from_currency = (exposure.currency or account.currency).upper()
-                to_currency = account.currency.upper()
-                if from_currency != to_currency:
-                    cache_key = (
-                        ledger_id,
-                        from_currency,
-                        to_currency,
-                        today.isoformat(),
-                    )
-                    rate = rate_cache.get(cache_key)
-                    if rate is None:
-                        rate = await fx_service.get_rate(
-                            from_currency,
-                            to_currency,
-                            as_of=today,
-                            session=session,
-                            ledger_id=ledger_id,
-                        )
-                        rate_cache[cache_key] = rate
-                    amount = quantize_currency_amount(amount * rate, to_currency)
-                exposures_by_account[account.id] += amount
-
-        return exposures_by_account
+        *,
+        as_of: date | None = None,
+    ) -> dict[Any, AccountBalanceView]:
+        return await compute_account_balance_views(
+            session=session,
+            accounts=accounts,
+            fx_rate_resolver=LedgerFxService(self._ledger_id),
+            as_of=as_of,
+        )
 
     async def _statement_summary_for_accounts_batch(
         self,
@@ -1361,23 +1368,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
     def _to_account_dict(
         self,
         account: AccountModel,
-        current_balance: float,
+        balance_view: AccountBalanceView,
         *,
-        installment_outstanding_amount: float = 0.0,
         statement_summary: dict[str, Any] | None = None,
         last_activity_date: date | None = None,
+        managed_by_goal_id: str | None = None,
     ) -> dict[str, Any]:
-        effective_current_balance = current_balance
-        if account.type == "credit_card":
-            effective_current_balance = float(
-                compute_credit_card_current_balance(
-                    ledger_balance=Decimal(str(current_balance)),
-                    installment_outstanding_amount=Decimal(
-                        str(installment_outstanding_amount)
-                    ),
-                    currency=account.currency,
-                )
-            )
+        effective_current_balance = balance_view.current_balance
+        installment_outstanding_amount = balance_view.installment_outstanding_amount
         credit_card = self._serialize_credit_card_profile(
             account.credit_card_profile,
             current_balance=effective_current_balance,
@@ -1396,6 +1394,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "include_net_worth": account.include_in_net_worth,
             "is_system": bool(account.is_system),
             "system_purpose": account.system_purpose,
+            "managed_by_goal_id": managed_by_goal_id,
             "notes": account.notes,
             "card_network": account.card_network or "generic",
             "card_last4": account.card_last4,

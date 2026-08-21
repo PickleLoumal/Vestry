@@ -29,8 +29,10 @@ from vestry.presentation.schemas.goals import (
     GoalCreateRequest,
     GoalDefinitionRevisionRequest,
     GoalFactorCatalogResponse,
+    GoalFundingBalanceInclusionRequest,
     GoalFundingBindingPreviewRequest,
     GoalFundingBindRequest,
+    GoalFundingHistoryResponse,
     GoalFundingRebindRequest,
     GoalFundingUnbindRequest,
     GoalFundsMutationResponse,
@@ -216,6 +218,32 @@ async def get_goal(goal_id: str) -> GoalResponse:
         raise HTTPException(status_code=500, detail="Failed to fetch goal") from exc
 
 
+@router.get(
+    "/{goal_id}/funding-history",
+    response_model=GoalFundingHistoryResponse,
+)
+async def get_goal_funding_history(goal_id: str) -> GoalFundingHistoryResponse:
+    try:
+        row = await _get_repository().funding_history(goal_id)
+        if row is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        return GoalFundingHistoryResponse.model_validate(row)
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "goal_funding_history_error",
+            error=str(exc),
+            goal_id=goal_id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to read Goal funding history",
+        ) from exc
+
+
 @router.post("", response_model=GoalMutationResponse)
 async def create_goal(request: GoalCreateRequest) -> GoalMutationResponse:
     repo = _get_repository()
@@ -280,6 +308,8 @@ async def preview_goal_funding_binding(
                 request.funding_mode.value if request.funding_mode is not None else None
             ),
             existing_account_id=request.existing_account_id,
+            include_account_balance=request.include_account_balance,
+            funds_disposition=request.funds_disposition,
         )
         return result
     except LookupError as exc:
@@ -332,6 +362,43 @@ async def rebind_goal_funding(
         raise HTTPException(
             status_code=500,
             detail="Failed to rebind Goal funding",
+        ) from exc
+
+
+@router.post(
+    "/{goal_id}/funding-bindings/balance-inclusion",
+    response_model=GoalMutationResponse,
+)
+async def set_goal_funding_balance_inclusion(
+    goal_id: str,
+    request: GoalFundingBalanceInclusionRequest,
+) -> GoalMutationResponse:
+    try:
+        row = await _get_repository().set_funding_balance_inclusion(
+            goal_id,
+            request.model_dump(mode="json"),
+        )
+        if row is None:
+            raise HTTPException(status_code=404, detail="Goal not found")
+        return _mutation_response(
+            row,
+            message="Goal balance inclusion updated successfully",
+        )
+    except HTTPException:
+        raise
+    except (GoalCommandStateConflictError, GoalIdempotencyConflictError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception(
+            "goal_funding_balance_inclusion_error",
+            error=str(exc),
+            goal_id=goal_id,
+        )
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to update Goal balance inclusion",
         ) from exc
 
 

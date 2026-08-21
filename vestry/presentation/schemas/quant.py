@@ -63,6 +63,7 @@ class FinancialStructure(BaseModel):
     )
     installment_commitments: float = Field(
         default=0.0,
+        ge=0,
         description="Remaining installment commitments not yet posted into account balances",
     )
     liquid_assets: float = Field(
@@ -223,6 +224,11 @@ class CashFlowItem(BaseModel):
     net: float = Field(..., description="Net cash flow (income - expense)")
     is_partial: bool = Field(
         default=False, description="Whether this calendar month is incomplete"
+    )
+    transaction_count: int = Field(
+        default=0,
+        ge=0,
+        description="Posted income/expense transaction count in this period",
     )
 
 

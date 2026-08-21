@@ -11,7 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from vestry.agents.scout.models import SearchResult
+from vestry.agents.scout.models import IntelligencePayload, ScoutIntent, SearchResult
 
 
 class TestXAIAgentClient:
@@ -160,9 +160,14 @@ class TestXAISearchClient:
 
         with patch("vestry.agents.scout.sources.settings") as mock_settings:
             mock_settings.xai_api_key = None
+            mock_settings.grok_api_key = None
 
-            client = XAISearchClient()
-            results = await client.search(queries=["test"])
+            with patch(
+                "vestry.agents.scout.sources.resolve_provider_api_key",
+                return_value=None,
+            ):
+                client = XAISearchClient()
+                results = await client.search(queries=["test"])
 
             assert results == []
 
@@ -202,15 +207,31 @@ class TestGeminiSearchClient:
         """Test that Gemini grounding sources map to Scout SearchResult rows."""
         from vestry.agents.scout.sources import GeminiSearchClient
         from vestry.infrastructure.clients.responses_types import (
+            ResponseAssistantMessageDelta,
             ResponseCompleted,
-            ResponseSource,
-            ResponseTextDelta,
+            ResponseWebSearchActivity,
+            ResponseWebSearchSource,
         )
 
         class FakeGeminiClient:
             async def create(self, **kwargs):
                 async def stream():
-                    yield ResponseTextDelta(text="Tokyo costs around HKD 900 daily.")
+                    yield ResponseAssistantMessageDelta(
+                        item_id="gemini-message-resp-1",
+                        phase=None,
+                        text="Tokyo costs around HKD 900 daily.",
+                        output_index=0,
+                    )
+                    yield ResponseWebSearchActivity(
+                        item_id="gemini_web_search_resp_1",
+                        status="completed",
+                        sources=(
+                            ResponseWebSearchSource(
+                                url="https://example.com/tokyo",
+                                title="Tokyo Travel Costs",
+                            ),
+                        ),
+                    )
                     yield ResponseCompleted(
                         response_id="resp_1",
                         usage={
@@ -218,13 +239,6 @@ class TestGeminiSearchClient:
                             "output_tokens": 12,
                             "reasoning_tokens": 0,
                         },
-                        sources=[
-                            ResponseSource(
-                                url="https://example.com/tokyo",
-                                title="Tokyo Travel Costs",
-                                source_type="web",
-                            )
-                        ],
                     )
 
                 return stream()
@@ -259,7 +273,6 @@ class TestGeminiSearchClient:
                             "output_tokens": 12,
                             "reasoning_tokens": 0,
                         },
-                        sources=[],
                     )
 
                 return stream()
@@ -402,6 +415,78 @@ class TestScoutAgentWithXAI:
 
             agent.execute_agentic.assert_not_called()
             search_client.search.assert_called_once()
+
+    @pytest.mark.asyncio
+    async def test_agentic_failure_falls_back_without_reentry(self):
+        """A failed agentic call must make exactly one regular-search fallback."""
+        from vestry.agents.scout.agent import ScoutAgent
+        from vestry.orchestrator.models import ScoutDirectives
+
+        search_client = AsyncMock()
+        search_client.search.return_value = [
+            SearchResult(
+                title="Fallback result",
+                url="https://example.com/fallback",
+                content="Grounded fallback content",
+                source="mock",
+            )
+        ]
+        search_client.close = AsyncMock()
+
+        xai_client = MagicMock()
+        xai_client.execute_agentic = AsyncMock(side_effect=RuntimeError("x.ai failed"))
+        xai_client.close = AsyncMock()
+        on_event = MagicMock()
+
+        with (
+            patch("vestry.agents.scout.agent.settings") as mock_settings,
+            patch(
+                "vestry.agents.scout.agent.resolve_provider_api_key",
+                return_value="test-key",
+            ),
+            patch(
+                "vestry.infrastructure.clients.xai_agent.XAIAgentClient",
+                return_value=xai_client,
+            ),
+        ):
+            mock_settings.llm_provider = "xai"
+            mock_settings.xai_api_key = "test-key"
+            mock_settings.grok_api_key = None
+            mock_settings.xai_x_search_enabled = False
+            mock_settings.xai_inline_citations_enabled = True
+
+            agent = ScoutAgent(search_client=search_client)
+            agent.synthesizer.synthesize = AsyncMock(
+                return_value=IntelligencePayload(
+                    source="scout:test",
+                    timestamp="",
+                    query="Tokyo travel costs",
+                    intent=ScoutIntent(),
+                    summary="Fallback summary",
+                    signals=[],
+                    source_urls=["https://example.com/fallback"],
+                )
+            )
+            payload = await agent.execute(
+                ScoutDirectives(
+                    should_search=True,
+                    search_topic="Tokyo travel costs",
+                    use_agentic_mode=True,
+                ),
+                on_event=on_event,
+            )
+
+        xai_client.execute_agentic.assert_awaited_once()
+        xai_client.close.assert_awaited_once()
+        search_client.search.assert_awaited_once()
+        agent.synthesizer.synthesize.assert_awaited_once()
+        assert payload.source == "scout:test"
+        on_event.assert_any_call(
+            "scout",
+            "Searching the web",
+            "tools",
+            {"search_mode": "web_only"},
+        )
 
 
 class TestAgentResult:

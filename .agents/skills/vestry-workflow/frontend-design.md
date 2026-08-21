@@ -129,10 +129,40 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 
 ### Shared workspace shell
 
-- The app-shell top toolbar keeps its center desktop drag region flexible with
-  only a compact minimum gap. When horizontal space tightens, that gap shrinks
-  before the spend toolbar so the complete financial summary can move left and
-  remain visible; do not restore a large fixed minimum spacer.
+- The app-shell financial summary uses its intrinsic content width and stays
+  aligned to the right edge of the toolbar row. Keep `max-w-full` so it can
+  still contract on narrow desktop widths; do not stretch it with `flex-1` or
+  restore a large fixed minimum spacer.
+- The desktop app sidebar follows the recovered Codex shell contract from the
+  original packaged bundle, not the simplified component-library harness.
+  Docked and floating modes render one complete content slot (account header,
+  primary navigation, Chats, and Help), share the persisted `275px` preferred
+  width and resize primitive, and never add a modal scrim to hover peek.
+- Collapsed-sidebar peek uses the Codex interaction model: a `12px` left-edge
+  threshold, `100ms` titlebar-trigger hover intent, pointer-X containment while
+  the cursor remains within the preferred panel width, popup hold-open, and a
+  post-collapse guard. Shell widths at or below `720px` auto-collapse and
+  restore only while automatic mode remains authoritative. Motion uses the
+  shared spring and becomes immediate under reduced motion.
+- The desktop toolbar's left side is the workspace tab strip. Ordinary sidebar,
+  breadcrumb, search, and in-page navigation replace the active tab's route and
+  identity; they never append a tab. The `+` control is the sole tab-creation
+  action and opens a distinct New chat tab with its own canonical `session` URL.
+  Each tab has a stable id; switching tabs keys the route subtree by that id while
+  chat transcripts remain resident in the existing session-keyed store. Closing
+  an inactive tab leaves the active route untouched; closing the active tab
+  selects its right neighbor, otherwise its left; closing the last tab replaces
+  it with a fresh New chat. Tabs use the route's canonical sidebar icon and
+  expose arrow/Home/End navigation plus Delete. Keep the page-owned `45px`
+  workspace header below the tab strip; a tab label does not replace page
+  breadcrumbs or actions.
+- The Electron titlebar is draggable by default across every unoccupied pixel.
+  Only the exact interactive bounds of the sidebar toggle, Back/Forward,
+  rendered tabs and their close controls, `+`, and toolbar descendants with
+  hover, click, focus, or selection behavior are non-draggable. Display-only
+  financial-toolbar values, separators, surfaces, and empty space remain
+  draggable. Never mark a whole tab strip or toolbar container as
+  `electron-no-drag`; an absent control contributes no hidden no-drag region.
 - Ledger workspace headers use one `45px` desktop chrome. Reuse the shared
   workspace-header implementation and its `electron-drag-region`; do not tune
   page headers independently.
@@ -187,7 +217,8 @@ Build Vestry as a quiet, dense, desktop financial workspace:
   `PeriodSelector`; do not leave it on an unscoped latest-N query. Keep Search
   and Filter on the full Transactions workspace. Render Recent transactions as
   an independent sibling card below Current cycle spending; do not embed its
-  ledger rows inside the spending card. Keep Quick actions above both cards.
+  ledger rows inside the spending card. Overview omits Quick actions; Current
+  cycle spending leads the right rail.
 - The trend card offers a Net worth / Expenses / Income metric toggle in the card
   header (`headerEnd`). Metric switching changes the plotted series only — the
   date range still comes from the page `PeriodSelector`. Expense view inverts the
@@ -264,13 +295,28 @@ Build Vestry as a quiet, dense, desktop financial workspace:
   three-column grid (`minmax(0,1fr)`, `minmax(120px,160px)`, `auto`); its header
   and rows span the parent grid and inherit those tracks with `subgrid`. Never
   attach `subgrid` rows to a non-grid parent or patch the resulting squeeze with
-  child offsets.
+  child offsets. Rows show Goal title, updated date, and the icon-only Goal risk
+  indicator. Do not repeat lifecycle status or render a metric thumbnail in the
+  library row; lifecycle remains available through the index filters.
 - Each Goal opens its own `/goals/:goalId` workspace. The detail shell follows
   the recovered Site detail layout: `max-w-3xl`, title/metadata and preview,
   then the compact Settings / Analytics toolbar above a bordered separator.
 - Settings uses the recovered grouped form hierarchy: General, Goal definition,
   Danger zone, and an end-aligned Save action. Preserve the real Goal mutation
   and lifecycle contracts behind those controls.
+- Goal funding uses the shared ordinary transfer composer, including a freely
+  editable amount, but preview and submission remain Goal-owned commands. A
+  funding occurrence is identified by canonical Goal ID, occurrence key, and
+  transaction ID; never reconstruct Goal history from an account's generic
+  transfer list.
+- Deposit history renders only Goal contribution occurrences. Existing-account
+  bindings may opt into counting the physical account balance toward progress
+  (on by default); virtual bindings never do. Do not add attributed funding on
+  top of an included account balance.
+- Rebinding offers exactly three outcomes: move Goal-attributed funds to the new
+  account, return them to their original source accounts, or cancel. Never move
+  unrelated account balance, and never leave old attributed funds behind while
+  silently routing future contributions elsewhere.
 - Analytics is the only Goal surface that plots metric history. It uses the
   shared page-level `PeriodSelector`, a `h-72` time-series card, and a compact
   metric/current/baseline table. The chart consumes `/goals/{id}/metric-series`:
@@ -548,7 +594,7 @@ Two catalogs, one picker component:
 | --- | --- |
 | GLM 5.2 | Off / High / Max. Normalize compatibility aliases: Minimal→Off, Low/Medium→High, XHigh→Max. |
 | GLM 5.1 | Off / High only (thinking on/off; no `reasoning_effort` on the wire) |
-| DeepSeek V4 Flash / Pro | Off / High / Max. Thinking defaults are always made explicit in the canonical mode id. |
+| DeepSeek V4 Flash / Pro | Low / High / Max. These are the only canonical native Responses efforts; retired Off / Medium / XHigh values are storage-migration inputs, not selectable modes. |
 | GLM 4.7 Flash / FlashX | **No Effort NavRow**. Mode id is the provider model string |
 
 - Switching Model clamps Effort to what the target supports (`coerceEffortForProvider`).
@@ -674,10 +720,27 @@ mode when import and usage drift.
 
 - Caret-anchored: `VestrySelectionMenuShell` + shared
   `vestrySelectionMenuShellClassName` (same surface as Popover content).
-- No section title (label-less `pt-1 pb-1`, same as transaction Account /
-  Type / Date). Rows are **`AccountVestrySelectionOption`**
-  (`showCheck={false}`). Do not inline a duplicate
-  `VestrySelectionMenuOption` + `AccountNetworkMark` layout in the plugin.
+- The menu is one keyboard-owned list with explicit **Plugins** and **Accounts**
+  groups. Plugin rows show the catalog icon, canonical name, and short
+  description. Account rows retain their account identity and balance metadata.
+  Filtering and arrow-key navigation operate over the flattened visible order;
+  section labels are not selectable.
+- Plugin and account row content stays at full opacity in its resting state;
+  never mute the icon/name with the generic command-row opacity veil. Hover and
+  keyboard selection may change the row background without desaturating its
+  contents.
+- Account rows in this Chat menu always use the same `CreditCardIcon` glyph as
+  Account Detail's **Card setup** action. Do not substitute issuer/network logos
+  or wallet marks in this menu.
+- Plugin identity is a first-class Chat mention (`plugin://<id>`), not styled
+  text. The server re-resolves that ID through its canonical plugin-to-skill
+  registry before the turn reaches `SessionActor`; unknown or unavailable
+  plugins fail closed. Persisted transcript input restores the same typed
+  mention rather than inferring identity from the display label.
+- Committed plugin mentions use a transparent inline icon + label treatment:
+  `h-5`, 16 px icon, compact gap, and exact composer font inheritance. Do not
+  use a filled chip, oversized app tile, monospaced font, or inherited tabular
+  numeral features. Selecting the inline mention opens its plugin detail page.
 - Committed `@` pills use `AccountCardPill` `variant="account"`: white +
   border shell (not filled `bg-zinc-100`), `AccountNetworkMark` always
   (issuer logo or wallet icon). In the composer / transcript, size to
@@ -1301,6 +1364,9 @@ flat presets, business-tag filter, and CSV export. It does not reuse the
 stock-style segmented Tabs (`1D`…`MAX`) or the single-date shortcut menu as
 toolbar chrome.
 
+- The full Transactions workspace uses one centered `max-w-6xl` content rail
+  from toolbar through KPI cards and journal. Do not constrain the section back
+  to the legacy `max-w-4xl`, and do not widen only the KPI row.
 - Lead with a date-range button that shows the active bounds as
   `Mon DD - Mon DD` (e.g. `Jun 01 - Jun 30`) plus a chevron. Clicking it opens
   the custom-range dialog; accessible name includes `Custom date range`.
@@ -1335,6 +1401,14 @@ toolbar chrome.
 - Keep the right cluster as a circular Filter icon trigger (cascade Tag /
   Category) plus optional `Export CSV`. Do not reintroduce a second free-text
   “narrow filter” field unless the list API gains a real search param.
+- The Expense / Income / Balance / Entries summary reuses the exact AI Usage
+  `OVERVIEW_KPI_GRID_CLASS_NAME` + `OverviewKpiCard` +
+  `OverviewKpiValueRow` system: four 18 px rounded white cards with the shared
+  outline/shadow, small title icon, 22 px value, and reserved comparison row.
+  Do not restore the border-y KPI strip or maintain transaction-only card
+  geometry. Preserve the journal's existing reporting-currency values, prior
+  comparison percentage/color logic, and negative-balance tone inside the
+  shared component, but omit the redundant `vs prior` suffix.
 - Active Tag / Category filters render as one Linear-style segmented chip per
   dimension above the journal (`h-6`, `text-[11px]`, field · operator · value ·
   clear). One selected value uses `is` + its label; two or three use `is any of`
@@ -1880,9 +1954,9 @@ Credit-card polish is not a card-only theme.
   for review. Collapse via the toolbar sidebar control only.
 - Account detail and Overview activity share one semantic HTML table: column
   headers and rows must live in the same `<table>` / `<thead>` / `<tbody>`, not
-  parallel CSS grids or ARIA table fragments. Keep each `th` sticky against the
-  owning vertical scrollport and use `text-xs` header labels. Do not insert an
-  intermediate overflow container that disables sticky positioning.
+  parallel CSS grids or ARIA table fragments. Header rows scroll with the
+  activity and must not be sticky; use `text-xs` header labels. Do not insert an
+  intermediate overflow container between the table and its owning scrollport.
 - On Account detail, hover, active, and selection backgrounds retain the queue
   gutter bleed (`32px` left, `24px` right). The bleed ends at the list pane when
   the persistent detail sidebar opens; it must not be clipped to the table
@@ -1908,6 +1982,10 @@ Credit-card polish is not a card-only theme.
   without a financial value.
 - Preserve consistent table-side padding and the first meaningful data-column
   alignment between account overview and detail pages.
+- The Accounts roster remains one semantic `<table>` with interactive column
+  headers. Account, Last activity, Currency, Balance, and Limit all support
+  ascending/descending sorting within each account-type group and expose the
+  active direction through `aria-sort`.
 - Avoid decorative emerald/rose strips for assets versus liabilities. Semantic
   color belongs to trend or exception signals, not to permanent table chrome.
 - Credit-card statement lifecycle pills remain neutral. `open`, `finalized`,
@@ -2161,6 +2239,11 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - Dream-unavailable and memory-load errors render as centered
   `VestryStatusPill` content inside `VestryCard`, with deliberate vertical
   breathing room. Do not leave warning copy naked or left-aligned in the card.
+- Dream document typography is the app scale, not a private editorial scale.
+  The profile title uses `vestry-type-display` (26 / 450 / −0.02em), the same
+  role as a Goal name. Body, lists, and `h1`–`h3` use `answerPresentation`
+  (`vestry-type-normal` / `vestry-type-title`). Do not keep a 16/20/24 +
+  `font-semibold` / `tracking-tight` Dream-only voice.
 - Put the compact refresh icon immediately left of `New memory`. The visual
   glyph is smaller and lighter than the button hit target; it must not compete
   with the primary action.
@@ -2255,6 +2338,9 @@ on the page.
 - Changing the period must refetch / filter the request list with the same
   `start_date` / `end_date` as the summary — never leave the table on an
   unfiltered “latest N” while the chart respects the period.
+- Summary KPI comparisons come from `/ai/usage` for the immediately preceding
+  equal-length period. The browser does not rebuild prior totals or calculate
+  percentages; it renders only the returned percentage and direction arrow.
 - Prefer stale-while-revalidate on period change so the chart/table do not
   flash empty. Chart domain bounds come from the loaded response, not from a
   cleared local placeholder.
@@ -2495,10 +2581,13 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Filtered journal empty uses `FilterMailIcon` dual-tone at `20px`; period empty uses `TransactionIcon`; both sit optically mid-column (not flush under the KPI strip).
 - [ ] Overview trend empty uses `Chart03Icon` dual-tone; trend header uses skeletons instead of “No change in this range”.
 - [ ] Overview date-aware KPIs, totals, comparisons, and trend series consume one `/quant/overview-period` response; stock values are not rebuilt from flows.
-- [ ] Overview Quick actions sit above Current cycle spending and the independent Recent transactions card, which uses the selected period.
+- [ ] Overview omits Quick actions; Current cycle spending leads the right rail, and the independent Recent transactions card uses the selected period.
 - [ ] True empty, filtered empty, loading, and error are rendered as distinct states: true empty may include the first-action CTA, filtered empty does not, loading preserves the real card/header shell, and errors use `VestryStatusPill` rather than bare text.
 - [ ] Zero-row Goals, Subscriptions, and Installments omit KPI/filter/calendar/data chrome; Accounts, Overview, Memory, and Automations center their applicable empty content and CTA inside the remaining content region.
 - [ ] Global search uses one server-ranked actor-scoped request with client filtering disabled and no per-domain fanout.
+- [ ] Docked and floating desktop sidebars render the same complete content slot; peek is non-modal, resizable, hover-intent driven, responsive at `720px`, and reduced-motion safe.
+- [ ] Desktop workspace tabs sit above the page header; only `+` creates a tab, ordinary navigation replaces the active tab, chat tabs retain distinct session ids, and active/inactive/last-tab close semantics remain deterministic.
+- [ ] Electron titlebar and toolbar display-only surfaces remain draggable; only exact hover, click, focus, or selection targets opt out with `electron-no-drag`.
 - [ ] Categories is primary Core Ledger navigation; Settings redirects and no category/CSV tree DnD or drag handle remains.
 - [ ] Budget history uses one batched request, explicit assumed-plan identity, completed-month averages, keyboard-selectable bars, and scrollable month menus.
 - [ ] Accounts KPI row is Net worth · Cash · Liabilities · Accounts (not Burn / Runway).
@@ -2510,7 +2599,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Model · Effort is one connected `ChatModelEffortPicker` cascade; it does not auto-open a submenu or dismiss on option select.
 - [ ] Chat/Automations catalogs offer GLM 5.1/5.2 and DeepSeek V4 Flash/Pro; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
 - [ ] GLM 4.7 hides the Effort row; GLM 5.2 uses canonical Off / High / Max ids (`glm-5.2-effort-none`, `glm-5.2-effort-high`, `glm-5.2-effort-max`).
-- [ ] DeepSeek V4 uses canonical Off / High / Max ids, suppresses unsupported `tool_choice` while thinking, and preserves tool-turn `reasoning_content` for continuation.
+- [ ] DeepSeek V4 uses only the native Responses effort ids Low / High / Max; retired Off / Medium / XHigh values are removed by the one-time storage migration, and tool/search continuation is preserved as typed Responses items rather than Chat-Completions `reasoning_content`.
 - [ ] Settings header subtitles are full-width; Privacy copy does not name EU/Germany hosting.
 - [ ] AI usage PeriodSelector filters chart **and** request table; pager is Previous / Page X of Y / Next with Vestry selection for page size.
 - [ ] Period variants are named by time-window semantics; every period clock tooltip shows the saved region/city plus current UTC offset.
@@ -2525,6 +2614,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Reporting-currency menu is one flat searchable VestrySelection list (no group titles/separators) with unclipped leading-icon rows.
 - [ ] Time-zone dialog uses the open-source map inside the Vestry shell, A-Z visible labels, inline UTC offsets, soft map-edge fades, no header/footer separators, and outline Cancel.
 - [ ] Dream preview is one navigable `VestryCard`: title comes from the profile response, `BookOpen02Icon` is reused at every Dream entry point, no separate “Open profile” label remains, overflow is capped/faded, and unavailable/error copy is a centered status pill.
+- [ ] Dream title uses `vestry-type-display`; Dream body/headings use `answerPresentation` rather than a private 16/20/24 + semibold/tracking-tight scale.
 - [ ] Workspace preparation shows the centered pale Login-page Vestry mark with an accessible label and no visible loading sentence or spinner.
 - [ ] Profile success feedback uses Sonner toast rather than inline status copy.
 - [ ] Compact picker empty copy is centered with tight vertical padding.

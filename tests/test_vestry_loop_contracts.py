@@ -66,6 +66,16 @@ def _answer_output(run_id: str) -> RunOutput:
     return RunOutput(document=answer.document, attribution=answer.attribution)
 
 
+def _final_identity(run_id: str) -> dict[str, object]:
+    return {
+        "response_id": None,
+        "item_id": f"{run_id}:assistant",
+        "output_index": 0,
+        "provider_turn": 0,
+        "phase": "final_answer",
+    }
+
+
 def test_turn_request_validates_and_canonicalizes_admission_data() -> None:
     request = TurnRequest(
         run_id="  run-contract  ",
@@ -146,6 +156,7 @@ def test_turn_context_and_model_outputs_are_deeply_immutable() -> None:
             run_id=request.run_id,
             session_id="session-immutable",
         ).freeze(),
+        final_response_identity=_final_identity(request.run_id),
         tool_calls=[
             ToolCallRecord(
                 call_id="call-1",
@@ -236,6 +247,7 @@ def test_turn_outcome_enforces_terminal_payloads_and_freezes_snapshots() -> None
         events=[activity],
         output=_answer_output(request.run_id),
         tool_runtime_state={"completed_calls": ["call-1"]},
+        final_response_identity=_final_identity(request.run_id),
     )
     failed = TurnOutcome(
         request=request,

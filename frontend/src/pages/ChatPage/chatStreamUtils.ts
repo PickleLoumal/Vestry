@@ -149,7 +149,7 @@ export const toolPermissionFromRuntimeResolved = (
 ): ToolPermissionState => ({
   callId: event.call_id,
   toolName: event.tool_name,
-  arguments: {},
+  arguments: event.answers === null ? {} : { answers: event.answers },
   decision: event.decision,
   status:
     event.decision === 'ask'
@@ -570,6 +570,11 @@ const historyMentions = (item: SessionHistoryItem): ChatMention[] | undefined =>
         currency_code: typeof candidate.currency_code === 'string' ? candidate.currency_code : null,
         card_network: typeof candidate.card_network === 'string' ? candidate.card_network : null,
         card_last4: typeof candidate.card_last4 === 'string' ? candidate.card_last4 : null,
+        is_system: candidate.is_system === true,
+        system_purpose:
+          typeof candidate.system_purpose === 'string' ? candidate.system_purpose : null,
+        managed_by_goal_id:
+          typeof candidate.managed_by_goal_id === 'string' ? candidate.managed_by_goal_id : null,
       },
     ]
   })
@@ -644,6 +649,10 @@ const mergeAskUserQuestionDecisionIntoPreviousMessage = (
         : null
 
     Object.assign(candidate, {
+      answerItemId: nextAnswer ? strategistMessage.answerItemId : candidate.answerItemId,
+      answerRevealOrigin: nextAnswer
+        ? strategistMessage.answerRevealOrigin
+        : candidate.answerRevealOrigin,
       content: nextAnswer?.document.plain_text ?? candidate.content,
       document: nextAnswer?.document ?? candidate.document,
       attribution: nextAnswer?.attribution ?? candidate.attribution,
@@ -700,6 +709,8 @@ export const appendThinkingSteps = (
 
 export const runTimelineItemKey = (item: RunTimelineItem): string => {
   switch (item.kind) {
+    case 'commentary':
+      return `assistant:${item.itemId}`
     case 'tool':
     case 'ask_question':
     case 'permission':
@@ -737,6 +748,8 @@ const mergeToolRunTimelineItem = (
       ...next,
       ...previous,
       display: previousDisplay,
+      details:
+        previous.details || next.details ? { ...next.details, ...previous.details } : undefined,
       step: {
         ...next.step,
         ...previous.step,
@@ -769,6 +782,8 @@ const mergeToolRunTimelineItem = (
     ...previous,
     ...next,
     display: mergedDisplay,
+    details:
+      previous.details || next.details ? { ...previous.details, ...next.details } : undefined,
     step: {
       ...previous.step,
       ...next.step,
@@ -781,16 +796,36 @@ const mergeToolRunTimelineItem = (
   }
 }
 
+/** Empty reasoning is visible only as the live placeholder of an active run. */
+export const isRenderableRunTimelineItem = (
+  item: RunTimelineItem,
+  timelineActive = true
+): boolean =>
+  item.kind !== 'thinking' ||
+  item.text.trim().length > 0 ||
+  (timelineActive && item.completedAtMs === null)
+
 /** Merge new run items without moving the position established by each item's first event. */
 export const mergeRunTimelineItems = (
   existing: RunTimelineItem[] | null | undefined,
   next: RunTimelineItem[] | null | undefined
 ): RunTimelineItem[] => {
-  let merged = [...(existing ?? [])]
+  let merged = [...(existing ?? [])].filter((item) => isRenderableRunTimelineItem(item))
   for (const nextItem of next ?? []) {
     const key = runTimelineItemKey(nextItem)
     let index = merged.findIndex((item) => runTimelineItemKey(item) === key)
-    if (index < 0 && nextItem.kind === 'work_activity' && nextItem.status === 'completed') {
+    if (!isRenderableRunTimelineItem(nextItem)) {
+      if (index >= 0) {
+        merged = merged.filter((_, itemIndex) => itemIndex !== index)
+      }
+      continue
+    }
+    if (
+      index < 0 &&
+      nextItem.kind === 'work_activity' &&
+      nextItem.activityKey !== 'web_search' &&
+      nextItem.status === 'completed'
+    ) {
       for (let candidate = merged.length - 1; candidate >= 0; candidate -= 1) {
         const item = merged[candidate]
         if (
@@ -1064,6 +1099,7 @@ export const buildLoadingMessage = (messageId: number, thinkingStartTime: number
   thinkingStartTime,
   document: null,
   attribution: null,
+  liveEvidence: [],
   artifacts: [],
   proposalGroups: [],
   toolPermissions: [],
@@ -1120,6 +1156,8 @@ export const buildChatHistoryFromHistory = (
       id: msgId + 1,
       role: succeeded ? 'strategist' : 'system',
       content,
+      answerItemId: attributedAnswer ? `${item.id}:persisted-answer` : undefined,
+      answerRevealOrigin: attributedAnswer ? 'immediate' : undefined,
       interactionId: item.id,
       artifacts,
       proposalGroups,

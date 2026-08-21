@@ -125,6 +125,26 @@ describe('runtime timeline projection', () => {
     })
   })
 
+  it('parses a failed context checkpoint as a terminal work activity', () => {
+    expect(
+      parseRuntimeStreamEvent({
+        event: 'work_activity',
+        run_id: 'run-1',
+        sequence: 3,
+        item_id: 'work:run-1:context-compaction:cw_1',
+        activity_key: 'context_compaction',
+        status: 'failed',
+        duration_ms: null,
+        metadata: { window_id: 'cw_1' },
+        source: 'orchestrator',
+      })
+    ).toMatchObject({
+      activity_key: 'context_compaction',
+      status: 'failed',
+      metadata: { window_id: 'cw_1' },
+    })
+  })
+
   it('completes a provisional work activity in place without duplicating the row', () => {
     const merged = mergeRunTimelineItems(
       [
@@ -196,6 +216,47 @@ describe('runtime timeline projection', () => {
     expect(merged.map((item) => ('itemId' in item ? item.itemId : null))).toEqual([
       'work:run-1:initial-a1:reviewing-context',
       'work:run-1:frontier-2-b2:reviewing-context',
+    ])
+  })
+
+  it('keeps parallel web searches distinct when their item ids differ', () => {
+    const merged = mergeRunTimelineItems(
+      [
+        {
+          kind: 'work_activity',
+          itemId: 'search:run-1:search-a',
+          activityKey: 'web_search',
+          status: 'started',
+          durationMs: null,
+          metadata: {},
+          details: {
+            action: 'search',
+            queries: ['first query'],
+            sources: [],
+          },
+        },
+      ],
+      [
+        {
+          kind: 'work_activity',
+          itemId: 'search:run-1:search-b',
+          activityKey: 'web_search',
+          status: 'completed',
+          durationMs: 120,
+          metadata: {},
+          details: {
+            action: 'search',
+            queries: ['second query'],
+            sources: [],
+          },
+        },
+      ]
+    )
+
+    expect(merged).toHaveLength(2)
+    expect(merged.map((item) => ('itemId' in item ? item.itemId : null))).toEqual([
+      'search:run-1:search-a',
+      'search:run-1:search-b',
     ])
   })
 
@@ -473,6 +534,7 @@ describe('tool permission contracts', () => {
       output_index: 2,
       provider_turn: 3,
       decision: 'allow',
+      answers: { q1: 'yes', q2: '__vestry_skipped__' },
       reason: 'User approved.',
     })
     if (request.event !== 'tool_permission_request') throw new Error('Expected request')
@@ -491,6 +553,7 @@ describe('tool permission contracts', () => {
       decision: 'allow',
       status: 'allowed',
       itemId: 'item-1',
+      arguments: { answers: { q1: 'yes', q2: '__vestry_skipped__' } },
     })
   })
 
@@ -609,6 +672,8 @@ describe('history reconstruction', () => {
     expect(messages[1]).toMatchObject({
       id: 101,
       role: 'strategist',
+      answerItemId: 'hist-1:persisted-answer',
+      answerRevealOrigin: 'immediate',
       content: 'Runway is 11 months.',
       interactionId: 'hist-1',
       document: answer.document,

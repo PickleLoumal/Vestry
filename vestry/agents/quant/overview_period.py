@@ -10,12 +10,15 @@ from typing import Literal
 
 from vestry.domain.financial_metrics import MetricAvailability
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.ledger.series_granularity import (
+    SeriesGranularity,
+    financial_flow_ranges,
+    resolve_series_granularity,
+)
 
-_DAILY_POSITION_MAX_DAYS = 45
 _MAX_OVERVIEW_DAYS = 3660
 
 ComparisonBasis = Literal["range_start", "prior_period"]
-SeriesGranularity = Literal["day", "month"]
 PercentageUnavailableReason = Literal["zero_baseline", "crosses_zero"]
 
 
@@ -115,7 +118,7 @@ def _position_dates(
     end_date: date,
 ) -> tuple[tuple[date, ...], SeriesGranularity]:
     day_count = (end_date - start_date).days + 1
-    if day_count <= _DAILY_POSITION_MAX_DAYS:
+    if resolve_series_granularity(start_date, end_date) == "day":
         return (
             tuple(start_date + timedelta(days=offset) for offset in range(day_count)),
             "day",
@@ -137,19 +140,7 @@ def _flow_ranges(
     end_date: date,
     granularity: SeriesGranularity,
 ) -> tuple[tuple[date, date], ...]:
-    if granularity == "day":
-        return tuple(
-            (start_date + timedelta(days=offset), start_date + timedelta(days=offset))
-            for offset in range((end_date - start_date).days + 1)
-        )
-
-    buckets: list[tuple[date, date]] = []
-    cursor = start_date
-    while cursor <= end_date:
-        bucket_end = min(_month_end(cursor), end_date)
-        buckets.append((cursor, bucket_end))
-        cursor = bucket_end + timedelta(days=1)
-    return tuple(buckets)
+    return financial_flow_ranges(start_date, end_date, granularity)
 
 
 def _is_partial_month(

@@ -3,7 +3,9 @@ import { describe, expect, it } from 'vitest'
 import {
   CHAT_MODEL_PROVIDERS,
   chatModelIdForEffort,
+  chatModelIsThinking,
   chatModelReasoningEffort,
+  effortOptionsForProvider,
   getModelById,
   isAllowedChatModelId,
   providerForChatModel,
@@ -25,6 +27,14 @@ describe('DeepSeek V4 chat model selection', () => {
       providerModel: 'deepseek-v4-pro',
       label: 'DeepSeek V4 Pro',
     })
+    const lowModeId = chatModelIdForEffort(provider, 'low')
+    expect(lowModeId).toBe('deepseek-v4-pro-effort-low')
+    expect(chatModelReasoningEffort(lowModeId)).toBe('low')
+    expect(chatModelIsThinking(lowModeId)).toBe(true)
+    expect(effortOptionsForProvider(provider)).toEqual(['low', 'high', 'max'])
+    expect(isAllowedChatModelId('deepseek-v4-pro-effort-none')).toBe(false)
+    expect(isAllowedChatModelId('deepseek-v4-pro-effort-medium')).toBe(false)
+    expect(isAllowedChatModelId('deepseek-v4-pro-effort-xhigh')).toBe(false)
   })
 })
 

@@ -5,19 +5,17 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AutomationRunResultResponseTitle } from './automationRunResultResponseTitle'
+import type { AutomationRunResultResponseSummary } from './automationRunResultResponseSummary'
+import type { AutomationRunResultResponsePublicationAvailability } from './automationRunResultResponsePublicationAvailability'
+import type { AutomationRunResultResponsePublicationVerificationStatus } from './automationRunResultResponsePublicationVerificationStatus'
 
 export interface AutomationRunResultResponse {
-  schema_version: 1
-  /**
-   * @minLength 1
-   * @maxLength 120
-   */
-  title: string
-  /**
-   * @minLength 1
-   * @maxLength 2000
-   */
-  summary: string
+  schema_version: 2
+  title: AutomationRunResultResponseTitle
+  summary: AutomationRunResultResponseSummary
+  publication_availability: AutomationRunResultResponsePublicationAvailability
+  publication_verification_status: AutomationRunResultResponsePublicationVerificationStatus
   /** @minLength 1 */
   full_text: string
   /** @minLength 1 */
@@ -27,6 +25,5 @@ export interface AutomationRunResultResponse {
    * @maxLength 64
    */
   document_digest: string
-  source: 'answer_document_extract'
-  verified: true
+  source: 'verified_answer_output'
 }

@@ -1,24 +1,11 @@
-"""
-Cash Flow Engine: Actuarial-grade cash flow modeling using Cashflower.
-
-Replaces linear runway calculation with multi-scenario DAG-based projections.
-"""
+"""Cash-flow projections, spending simulations, and Monte Carlo risk metrics."""
 
 from __future__ import annotations
 
+from math import isfinite
 from typing import TYPE_CHECKING
 
 import numpy as np
-
-from vestry.domain.financial_metrics import SavingsRate
-
-try:
-    from cashflower import Model, ModelPointSet, variable
-except ImportError:
-    # Fallback mode - define minimal interfaces
-    Model = None
-    ModelPointSet = None
-    variable = None
 
 from vestry.agents.quant.engines.models import (
     LifeEventImpact,
@@ -26,11 +13,10 @@ from vestry.agents.quant.engines.models import (
     RunwayState,
     SpendingRiskAssessment,
 )
+from vestry.domain.financial_metrics import SavingsRate
 
 MAX_MONTE_CARLO_SIMULATIONS = 50_000
 MAX_MONTE_CARLO_MONTHS = 360
-DEFAULT_RUNWAY_HORIZON_MONTHS = 120
-NO_INCOME_INTERRUPTION_MONTH = DEFAULT_RUNWAY_HORIZON_MONTHS + 1
 
 if TYPE_CHECKING:
     from vestry.agents.quant.engines.market_data import MarketDataEngine
@@ -56,143 +42,8 @@ def validate_monte_carlo_controls(
     return simulations, horizon_months
 
 
-def _create_liquidity_runway_model():
-    """
-    Factory function to create LiquidityRunwayModel only when Cashflower is available.
-
-    Cashflower uses FUNCTIONAL programming style:
-    - @variable() decorated functions must have signature (t, stoch) - NO self parameter
-    - Model parameters are passed via ModelPointSet
-    - Variable functions access parameters through the model instance provided by cashflower
-    - Variable functions call other variables directly by name (cashflower resolves them)
-    """
-    if Model is None or variable is None or ModelPointSet is None:
-        return None
-
-    class _LiquidityRunwayModel(Model):
-        """
-        Actuarial-grade liquidity model using Cashflower DAG.
-
-        Models liquid asset evolution over time with:
-        - Monthly income/expense flows
-        - Inflation-adjusted expenses
-        - Investment returns on liquid assets
-        - Income interruption scenarios (job loss, etc.)
-
-        Model parameters (passed via ModelPointSet):
-        - initial_liquid_assets: Starting liquid assets
-        - base_monthly_income: Monthly income before interruption
-        - base_monthly_expense: Monthly expense (base, before inflation)
-        - inflation_rate: Annual inflation rate (default 0.025)
-        - expected_return: Annual expected return (default 0.07)
-        - income_stop_month: Month when income stops; horizon + 1 means uninterrupted
-
-        Usage:
-            model = _LiquidityRunwayModel()
-            model_points = ModelPointSet(data=[{
-                "initial_liquid_assets": 100000,
-                "base_monthly_income": 50000,
-                "base_monthly_expense": 40000,
-                "inflation_rate": 0.025,
-                "expected_return": 0.07,
-                "income_stop_month": NO_INCOME_INTERRUPTION_MONTH,
-            }])
-            results = model.run(model_points, max_t=120)
-        """
-
-        @variable()
-        def liquid_assets(t, stoch):
-            """
-            Liquid assets at time t, considering investment returns.
-
-            Formula: A(t) = A(t-1) + Income(t) - Expense(t) + Returns(t)
-            where Returns(t) = A(t-1) * monthly_return_rate
-
-            Note: cashflower provides model instance and other variables in execution context.
-            Variable functions access parameters via model.get() and call other variables by name.
-            """
-            # cashflower provides 'model' in execution context (via closure or global)
-            # Type ignore for now - cashflower's runtime mechanism provides this
-            if t == 0:
-                return model.get("initial_liquid_assets", 0.0)  # type: ignore[name-defined]
-
-            # Call other variables directly (cashflower resolves them at runtime)
-            prev = liquid_assets(t - 1, stoch)  # type: ignore[name-defined]
-            income = monthly_income(t, stoch)  # type: ignore[name-defined]
-            expense = monthly_expense(t, stoch)  # type: ignore[name-defined]
-            expected_return = model.get("expected_return", 0.07)  # type: ignore[name-defined]
-            monthly_return = expected_return / 12
-            investment_return = prev * monthly_return
-
-            return max(0.0, prev + income - expense + investment_return)
-
-        @variable()
-        def monthly_expense(t, stoch):
-            """
-            Monthly expense considering inflation.
-
-            Formula: E(t) = E(0) * (1 + monthly_inflation)^t
-            """
-            base_expense = model.get("base_monthly_expense", 0.0)  # type: ignore[name-defined]
-            inflation_rate = model.get("inflation_rate", 0.025)  # type: ignore[name-defined]
-            monthly_inflation = inflation_rate / 12
-            return base_expense * ((1 + monthly_inflation) ** t)
-
-        @variable()
-        def monthly_income(t, stoch):
-            """
-            Monthly income (can be interrupted by events like job loss).
-
-            Returns 0 after income_stop_month to simulate job loss.
-            """
-            income_stop_month = model.get(  # type: ignore[name-defined]
-                "income_stop_month", NO_INCOME_INTERRUPTION_MONTH
-            )
-            if t >= income_stop_month:
-                return 0.0
-            return model.get("base_monthly_income", 0.0)  # type: ignore[name-defined]
-
-        @variable()
-        def net_cash_flow(t, stoch):
-            """Net cash flow at time t (income - expense)."""
-            return monthly_income(t, stoch) - monthly_expense(t, stoch)  # type: ignore[name-defined]
-
-        @variable()
-        def runway_status(t, stoch):
-            """
-            Real-time status assessment based on liquidity coverage.
-
-            Status levels:
-            - BANKRUPT: Assets <= 0
-            - CRITICAL: Assets < 3 months expenses
-            - WARNING: Assets < 6 months expenses
-            - SAFE: Assets >= 6 months expenses
-            """
-            assets = liquid_assets(t, stoch)  # type: ignore[name-defined]
-            expense = monthly_expense(t, stoch)  # type: ignore[name-defined]
-
-            if assets <= 0:
-                return "BANKRUPT"
-            elif expense > 0 and assets < expense * 3:
-                return "CRITICAL"
-            elif expense > 0 and assets < expense * 6:
-                return "WARNING"
-            return "SAFE"
-
-        @variable()
-        def is_bankrupt(t, stoch):
-            """Binary indicator: 1 if bankrupt, 0 otherwise."""
-            return 1 if liquid_assets(t, stoch) <= 0 else 0  # type: ignore[name-defined]
-
-    return _LiquidityRunwayModel
-
-
-# Create model class at module load time (or None if Cashflower unavailable)
-LiquidityRunwayModel = _create_liquidity_runway_model()
-
-
 class CashFlowEngine:
-    """Professional cash flow engine using Cashflower."""
+    """Deterministic cash-flow projections and stochastic risk simulations."""
 
     def __init__(self, market_data: MarketDataEngine | None = None):
         """
@@ -202,7 +53,6 @@ class CashFlowEngine:
             market_data: Optional market data engine for macro context
         """
         self.market_data = market_data
-        self._has_cashflower = Model is not None
 
     def project_runway(
         self,
@@ -210,206 +60,47 @@ class CashFlowEngine:
         monthly_income: float,
         monthly_expense: float,
         monthly_burn: float | None = None,
-        scenarios: list[dict[str, float]] | None = None,
     ) -> RunwayProjection:
-        """
-        Project runway using multi-scenario Cashflower model.
-
-        Replaces simple division: months = cash / burn
+        """Project income-stable runway using one deterministic burn baseline.
 
         Args:
             liquid_assets: Current liquid assets
             monthly_income: Base monthly income
             monthly_expense: Base monthly expense
-            scenarios: Optional list of scenario parameters
+            monthly_burn: Optional observed burn override
 
         Returns:
-            RunwayProjection with multi-scenario results
+            RunwayProjection with deterministic sensitivity bands
         """
-        if monthly_income - monthly_expense >= 0:
-            return self._project_runway_fallback(
-                liquid_assets, monthly_income, monthly_expense, monthly_burn
-            )
+        return self._project_runway_deterministic(
+            liquid_assets,
+            monthly_income,
+            monthly_expense,
+            monthly_burn,
+        )
 
-        if not self._has_cashflower:
-            # Fallback: Enhanced linear calculation
-            return self._project_runway_fallback(
-                liquid_assets, monthly_income, monthly_expense, monthly_burn
-            )
-
-        try:
-            if LiquidityRunwayModel is None:
-                # Cashflower not available, use fallback
-                return self._project_runway_fallback(
-                    liquid_assets, monthly_income, monthly_expense, monthly_burn
-                )
-
-            # Get macro context for inflation/returns
-            inflation_rate = 0.025  # Default 2.5%
-            expected_return = 0.07  # Default 7%
-
-            # Note: Macro data lookup would require async, using defaults for now
-            # Can be enhanced later with proper async support
-
-            max_months = DEFAULT_RUNWAY_HORIZON_MONTHS
-
-            # Create model instance
-            model = LiquidityRunwayModel()
-
-            # Base scenario - create ModelPointSet with parameters
-            base_model_points = ModelPointSet(
-                data=[
-                    {
-                        "initial_liquid_assets": liquid_assets,
-                        "base_monthly_income": monthly_income,
-                        "base_monthly_expense": monthly_expense,
-                        "inflation_rate": inflation_rate,
-                        "expected_return": expected_return,
-                        "income_stop_month": NO_INCOME_INTERRUPTION_MONTH,
-                    }
-                ]
-            )
-
-            # Run model and find bankruptcy month
-            base_results = model.run(base_model_points, max_t=max_months)
-            base_months, base_state = self._find_bankruptcy_month_from_results(
-                base_results, max_months
-            )
-
-            # Optimistic scenario (lower inflation, higher returns)
-            optimistic_model_points = ModelPointSet(
-                data=[
-                    {
-                        "initial_liquid_assets": liquid_assets,
-                        "base_monthly_income": monthly_income,
-                        "base_monthly_expense": monthly_expense,
-                        "inflation_rate": inflation_rate * 0.8,
-                        "expected_return": expected_return * 1.2,
-                        "income_stop_month": NO_INCOME_INTERRUPTION_MONTH,
-                    }
-                ]
-            )
-            optimistic_results = model.run(optimistic_model_points, max_t=max_months)
-            optimistic_months, optimistic_state = self._find_bankruptcy_month_from_results(
-                optimistic_results, max_months
-            )
-
-            # Pessimistic scenario (higher inflation, lower returns)
-            pessimistic_model_points = ModelPointSet(
-                data=[
-                    {
-                        "initial_liquid_assets": liquid_assets,
-                        "base_monthly_income": monthly_income,
-                        "base_monthly_expense": monthly_expense,
-                        "inflation_rate": inflation_rate * 1.5,
-                        "expected_return": expected_return * 0.5,
-                        "income_stop_month": NO_INCOME_INTERRUPTION_MONTH,
-                    }
-                ]
-            )
-            pessimistic_results = model.run(pessimistic_model_points, max_t=max_months)
-            pessimistic_months, pessimistic_state = self._find_bankruptcy_month_from_results(
-                pessimistic_results, max_months
-            )
-
-            # Calculate bankruptcy probability (simplified: based on scenario weights)
-            bankruptcy_prob = 0.0
-            if pessimistic_months is not None and pessimistic_months < 12:
-                bankruptcy_prob = 0.3
-            elif pessimistic_months is not None and pessimistic_months < 24:
-                bankruptcy_prob = 0.1
-
-            # Determine status and recommendation
-            status = "SAFE"
-            recommendation = "财务状况健康，建议继续投资增值"
-            if base_months is not None and base_months < 3:
-                status = "BANKRUPT"
-                recommendation = "紧急：需要立即削减支出或增加收入"
-            elif base_months is not None and base_months < 6:
-                status = "CRITICAL"
-                recommendation = "高风险：建议制定严格的支出削减计划"
-            elif base_months is not None and base_months < 12:
-                status = "WARNING"
-                recommendation = "注意：建议增加应急储备金"
-
-            return RunwayProjection(
-                base_scenario_months=base_months,
-                base_scenario_state=base_state,
-                projection_horizon_months=max_months,
-                optimistic_scenario_months=optimistic_months,
-                optimistic_scenario_state=optimistic_state,
-                pessimistic_scenario_months=pessimistic_months,
-                pessimistic_scenario_state=pessimistic_state,
-                bankruptcy_probability=bankruptcy_prob,
-                status=status,
-                recommendation=recommendation,
-                monthly_paths=[],  # Can be populated with detailed paths if needed
-            )
-        except Exception:
-            # Fallback on error
-            return self._project_runway_fallback(
-                liquid_assets, monthly_income, monthly_expense, monthly_burn
-            )
-
-    def _find_bankruptcy_month_from_results(
-        self, results, max_months: int = 120
-    ) -> tuple[float | None, RunwayState]:
-        """
-        Find month when bankruptcy occurs from Cashflower model results.
-
-        Args:
-            results: Cashflower model.run() results (dict or DataFrame-like)
-            max_months: Maximum months to project (default 120 = 10 years)
-
-        Returns:
-            Finite depletion month and state, or a typed non-finite state.
-        """
-        try:
-            # Cashflower returns results as a dict or DataFrame
-            # Structure: results[variable_name][t] = value or results[variable_name][model_point_id][t] = value
-            if hasattr(results, "get"):
-                liquid_assets = results.get("liquid_assets", {})
-            elif hasattr(results, "__getitem__"):
-                liquid_assets = (
-                    results["liquid_assets"] if "liquid_assets" in results else {}
-                )
-            else:
-                return None, RunwayState.UNAVAILABLE
-
-            # Handle different result structures
-            if isinstance(liquid_assets, dict):
-                # Find first month where assets <= 0
-                for month in range(max_months):
-                    # Check if it's nested dict (model_point_id -> time -> value)
-                    if month in liquid_assets:
-                        assets = liquid_assets[month]
-                    elif 0 in liquid_assets and isinstance(liquid_assets[0], dict):
-                        # Nested structure: liquid_assets[model_point_id][t]
-                        assets = liquid_assets[0].get(month, None)
-                    else:
-                        continue
-
-                    if assets is not None and assets <= 0:
-                        state = (
-                            RunwayState.DEPLETED if month == 0 else RunwayState.FINITE
-                        )
-                        return float(month), state
-
-            return None, RunwayState.BEYOND_HORIZON
-        except Exception:
-            return None, RunwayState.UNAVAILABLE
-
-    def _project_runway_fallback(
+    def _project_runway_deterministic(
         self,
         liquid_assets: float,
         monthly_income: float,
         monthly_expense: float,
         monthly_burn: float | None = None,
     ) -> RunwayProjection:
-        """Fallback runway calculation (enhanced linear model)."""
-        net_flow = monthly_income - monthly_expense
+        """Calculate a linear runway with explicit sensitivity bands."""
+        values = {
+            "liquid_assets": liquid_assets,
+            "monthly_income": monthly_income,
+            "monthly_expense": monthly_expense,
+            "monthly_burn": monthly_burn,
+        }
+        for name, value in values.items():
+            if value is not None and (not isfinite(value) or value < 0):
+                raise ValueError(f"{name} must be a non-negative finite number")
 
-        if net_flow >= 0:
+        net_flow = monthly_income - monthly_expense
+        burn_rate = monthly_burn if monthly_burn is not None else max(-net_flow, 0.0)
+
+        if burn_rate == 0:
             # Positive cash flow: under the income-stable assumption, assets do
             # not deplete. Emergency coverage is reported separately by spending
             # simulation and balance facts, not through this runway metric.
@@ -420,25 +111,19 @@ class CashFlowEngine:
                 optimistic_scenario_state=RunwayState.NOT_DEPLETING,
                 pessimistic_scenario_months=None,
                 pessimistic_scenario_state=RunwayState.NOT_DEPLETING,
-                bankruptcy_probability=0.0,
                 status="SAFE",
                 recommendation="当前平均净现金流为正，收入稳定口径下流动资产不耗尽",
             )
         else:
-            # Negative cash flow (burning cash). Prefer explicit monthly_burn (e.g. mean of
-            # max(-net,0) per month) so runway matches burn_stats / sidebar Burn rate.
-            burn_rate = (
-                float(monthly_burn)
-                if monthly_burn is not None and monthly_burn > 0
-                else abs(net_flow)
-            )
+            # A positive explicit burn takes precedence over the income/expense
+            # baseline so the executed scenario matches the authored override.
             months = liquid_assets / burn_rate
             runway_state = (
                 RunwayState.DEPLETED if months <= 0 else RunwayState.FINITE
             )
 
             status = "SAFE"
-            recommendation = "当前支出超过收入，请关注现金流"
+            recommendation = "当前采用的月度净消耗为正，请关注现金流"
             if months < 3:
                 status = "BANKRUPT"
                 recommendation = "紧急：需要立即削减支出或增加收入"
@@ -456,7 +141,6 @@ class CashFlowEngine:
                 optimistic_scenario_state=runway_state,
                 pessimistic_scenario_months=months * 0.8,
                 pessimistic_scenario_state=runway_state,
-                bankruptcy_probability=0.3 if months < 6 else 0.1,
                 status=status,
                 recommendation=recommendation,
             )
@@ -713,7 +397,7 @@ class CashFlowEngine:
         expense_amount: float,
         expense_currency: str,
         reporting_currency: str,
-        fx_rate: float = 1.0,
+        fx_rate: float | None = None,
         safety_margin_pct: float = 0.05,
         monthly_expense: float = 0.0,
     ) -> dict[str, float | str | None]:
@@ -734,6 +418,21 @@ class CashFlowEngine:
         Returns:
             Dictionary with expense details and runway impact.
         """
+        expense_currency = expense_currency.strip().upper()
+        reporting_currency = reporting_currency.strip().upper()
+        if len(expense_currency) != 3 or len(reporting_currency) != 3:
+            raise ValueError("expense and reporting currencies must be ISO codes")
+        if fx_rate is None:
+            if expense_currency != reporting_currency:
+                raise ValueError("fx_rate is required for cross-currency spending")
+            fx_rate = 1.0
+        if not isfinite(expense_amount) or expense_amount <= 0:
+            raise ValueError("expense_amount must be a positive finite number")
+        if not isfinite(fx_rate) or fx_rate <= 0:
+            raise ValueError("fx_rate must be a positive finite number")
+        if not isfinite(safety_margin_pct) or not 0 <= safety_margin_pct <= 1:
+            raise ValueError("safety_margin_pct must be between 0 and 1")
+
         # 1. Calculate Total Cost with Safety Margin
         base_cost = expense_amount * fx_rate
         buffered_cost = base_cost * (1 + safety_margin_pct)
@@ -810,7 +509,7 @@ class CashFlowEngine:
         financial_snapshot: dict,
         expense_amount: float,
         expense_currency: str,
-        fx_rate: float = 1.0,
+        fx_rate: float | None = None,
         safety_margin_pct: float = 0.05,
         investment_return_rate: float = 0.07,
         projection_years: int = 10,

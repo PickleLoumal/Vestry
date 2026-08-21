@@ -39,6 +39,14 @@ The in-progress draft and finalized answer are two states of one message.
 Perceived streaming improvements must not create a “rough draft dialect” whose
 tables, fonts, headings, or citation spacing differ from the final answer.
 
+`answerRevealOrigin` is how the next mount reveals. Live ingest of an
+unsettled identity typewriters, including a canonical-first batch that
+already carries the terminal frame — the row keeps the reveal cursor from
+the Working placeholder so settlement cannot snap the first paint to the
+full answer. Replay, persisted history, and `mark_stream_complete` write
+`immediate`, so opening a session or remounting a finished turn paints in
+place. Do not derive a second origin in the row from `streamComplete`.
+
 ## Citation Rendering
 
 - Numeric evidence bindings render in paragraphs, headings, table cells, list

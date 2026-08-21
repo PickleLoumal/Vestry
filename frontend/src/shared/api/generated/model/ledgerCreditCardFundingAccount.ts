@@ -10,5 +10,6 @@ export interface LedgerCreditCardFundingAccount {
   account_id: string
   account_name: string
   currency: string
-  current_balance: number
+  /** @pattern ^(?!^[-+.]*$)[+-]?0*\d*\.?\d*$ */
+  current_balance: string
 }

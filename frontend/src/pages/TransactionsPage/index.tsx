@@ -143,10 +143,10 @@ export function TransactionsPage() {
 
       <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto xl:overflow-hidden">
         <main
-          className="mx-auto min-h-full w-full max-w-4xl p-3 select-none xl:h-full xl:min-h-0 [&_input]:select-text [&_textarea]:select-text"
+          className="mx-auto min-h-full w-full max-w-6xl p-3 select-none xl:h-full xl:min-h-0 [&_input]:select-text [&_textarea]:select-text"
           aria-label="Transactions"
         >
-          <section className="relative flex min-h-[calc(100vh-7rem)] w-full max-w-4xl flex-col overflow-visible xl:h-full xl:min-h-0">
+          <section className="relative flex min-h-[calc(100vh-7rem)] w-full max-w-6xl flex-col overflow-visible xl:h-full xl:min-h-0">
             <TransactionActiveFilterChips
               tagLabels={tagLabels}
               tagOperator={tagOperator}

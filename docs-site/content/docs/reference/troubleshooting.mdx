@@ -62,14 +62,25 @@ Typing approval text does not apply the proposal.
 - wait for an active tool or permission card;
 - answer any displayed question;
 - check whether a proposal requires a separate decision;
+- inspect whether your message is waiting in the queue or being delivered as a Steer;
 - select Stop if the run is no longer useful;
-- refresh the session and inspect the last durable event;
+- refresh the session and inspect the canonical turn status and last committed item;
 - test a short read-only request with the same model;
 - check the matching provider key and AI model settings.
 
 Do not assume a backend task is still running solely because an animation is visible.
 
-During long conversations, visible Thinking can pause while Vestry compacts the model-facing context. Reopen or refresh the same session before retrying: committed tool results, the active objective, and a pending permission continuation can recover from the durable turn state. Starting the same action again can create a separate proposal even when the original turn is still recoverable.
+During long conversations, visible Thinking can pause while Vestry compacts the model-facing context. Reopen or refresh the same session before retrying: committed tool results, the active objective, and a pending permission continuation can recover from the durable turn state. Canonical replay also prevents an already terminal turn from becoming active again merely because an older update arrives after reconnect. Starting the same action again can create a separate proposal even when the original turn is still recoverable.
+
+## A queued Chat message is not sending
+
+- If you selected **Stop**, the queue is paused; select **Resume** to continue.
+- If a row shows a send failure, use Retry, edit the message, or delete it before the queue continues.
+- Confirm that queued-message coordination is available in the current browser or desktop profile.
+- Keep the message in the original queue until opening it in a side chat succeeds.
+- Do not submit a duplicate when the message may already have committed; refresh and inspect the canonical transcript first.
+
+Queued follow-ups are local until their canonical user item reaches the server. They can persist across refresh and synchronize between open windows on the same profile, but they are not guaranteed to follow you to another device.
 
 ## Sources are missing or weak
 

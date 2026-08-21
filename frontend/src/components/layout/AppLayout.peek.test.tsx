@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
 
 vi.mock('@/contexts/UserAuthContext', () => ({
@@ -21,6 +21,16 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 
 vi.mock('@/features/automations/hooks', () => ({
   useUnreadAutomationRunCount: () => ({ data: 0, dataUpdatedAt: 0 }),
+}))
+
+vi.mock('@/features/categories/hooks', () => ({
+  useCategories: () => ({ data: { items: [] } }),
+}))
+
+vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
+  // biome-ignore lint/style/useNamingConvention: mock key must match the component export.
+  TransactionEditorDialog: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="transaction-editor-dialog" /> : null,
 }))
 
 vi.mock('@/hooks/useCuratedMemory', () => ({
@@ -59,6 +69,10 @@ vi.mock('@/components/dev/PerformanceMonitor', () => ({
 }))
 
 describe('AppLayout desktop sidebar peek', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it('places account identity, search, and Add transaction in the sidebar header', () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -82,16 +96,13 @@ describe('AppLayout desktop sidebar peek', () => {
       screen.getByRole('button', { name: 'Account menu (Vestry Demo)' })
     )
     expect(header).toContainElement(screen.getByRole('button', { name: 'Search Vestry' }))
-    const addTransaction = screen.getByRole('link', { name: 'Add transaction' })
+    const addTransaction = screen.getByRole('button', { name: 'Add transaction' })
     expect(header).toContainElement(addTransaction)
-    expect(addTransaction).toHaveAttribute('href', '/transactions?new=1')
     expect(addTransaction).toHaveClass('border', 'bg-white', 'shadow-[0_1px_2px_rgba(0,0,0,0.04)]')
-    expect(header).not.toContainElement(screen.getByRole('button', { name: 'Help' }))
-    const help = screen.getByRole('button', { name: 'Help' })
-    expect(help).toHaveClass('size-7', 'text-zinc-400/70')
-    expect(help).not.toHaveClass('hover:bg-zinc-200/30')
-    expect(help.parentElement).toHaveClass('absolute', 'right-2', 'bottom-2')
-    expect(help.parentElement).not.toHaveClass('min-h-11')
+    fireEvent.click(addTransaction)
+    expect(screen.getByTestId('transaction-editor-dialog')).toBeInTheDocument()
+    expect(screen.getByText('Overview route')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Help' })).not.toBeInTheDocument()
     const newChat = screen.getByRole('link', { name: 'New chat' })
     const automations = screen.getByRole('link', { name: 'Automations' })
     expect(newChat).toHaveAttribute('href', '/chat?new=1')
@@ -102,9 +113,11 @@ describe('AppLayout desktop sidebar peek', () => {
       'href',
       '/settings/profile'
     )
+    expect(screen.getByRole('button', { name: 'Contact us' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Docs' })).toBeInTheDocument()
   })
 
-  it('keeps the collapsed sidebar closed when Cmd+K opens global search', () => {
+  it('keeps the collapsed sidebar closed when Cmd+K opens global search', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -121,26 +134,26 @@ describe('AppLayout desktop sidebar peek', () => {
     )
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Collapse sidebar' })[0])
+    await waitFor(() => {
+      expect(container.querySelector('[data-app-sidebar-peek]')).not.toBeNull()
+    })
     fireEvent.keyDown(window, { key: 'k', metaKey: true })
 
     expect(screen.getByPlaceholderText('Search Vestry')).toBeInTheDocument()
-    const activationStrip = container.querySelector<HTMLElement>('[data-app-sidebar-peek-trigger]')
-    if (!activationStrip) throw new Error('Expected the sidebar peek activation strip')
-    fireEvent.pointerEnter(activationStrip)
+    fireEvent.pointerMove(window, { clientX: 4 })
     expect(container.querySelector('[data-app-sidebar-peek]')).toHaveAttribute(
       'aria-hidden',
       'true'
     )
 
     fireEvent.keyDown(window, { key: 'k', metaKey: true })
-    fireEvent.pointerEnter(activationStrip)
     expect(container.querySelector('[data-app-sidebar-peek]')).toHaveAttribute(
       'aria-hidden',
       'false'
     )
   })
 
-  it('dims behind the left-edge activation strip without blocking it', () => {
+  it('uses Codex hover intent on the titlebar trigger', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     })
@@ -157,21 +170,156 @@ describe('AppLayout desktop sidebar peek', () => {
     )
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Collapse sidebar' })[0])
+    await waitFor(() => {
+      expect(container.querySelector('[data-app-sidebar-peek]')).not.toBeNull()
+    })
+    fireEvent.pointerMove(window, { clientX: 100 })
 
-    const backdrop = container.querySelector<HTMLButtonElement>(
-      'button[aria-label="Dismiss navigation"]'
+    const trigger = container.querySelector<HTMLButtonElement>('[data-app-shell-sidebar-trigger]')
+    if (!trigger) throw new Error('Expected the desktop sidebar trigger')
+    fireEvent.pointerEnter(trigger)
+
+    await new Promise((resolve) => window.setTimeout(resolve, 50))
+    expect(container.querySelector('[data-app-sidebar-peek]')).toHaveAttribute(
+      'aria-hidden',
+      'true'
     )
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-app-sidebar-peek]')).toHaveAttribute(
+        'aria-hidden',
+        'false'
+      )
+    })
+
+    fireEvent.pointerLeave(trigger)
+    fireEvent.pointerMove(window, { clientX: 600 })
+    expect(container.querySelector('[data-app-sidebar-peek]')).toHaveAttribute(
+      'aria-hidden',
+      'true'
+    )
+  })
+
+  it('keeps the collapsed titlebar trigger outside the Electron drag region', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/chat" element={<div>Chat route</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Collapse sidebar' })[0])
+    await waitFor(() => {
+      expect(container.querySelector('[data-app-sidebar-peek-layer]')).not.toBeNull()
+    })
+
+    const trigger = container.querySelector<HTMLButtonElement>('[data-app-shell-sidebar-trigger]')
+    expect(trigger).not.toBeNull()
+    expect(trigger).toHaveClass('electron-no-drag', 'pointer-events-auto')
+    expect(trigger?.closest('.electron-drag-region')).toBeNull()
+
+    if (!trigger) throw new Error('Expected the desktop sidebar trigger')
+    fireEvent.pointerMove(window, { clientX: 100 })
+    fireEvent.pointerEnter(trigger)
+    await waitFor(() => {
+      expect(container.querySelector('[data-app-sidebar-peek]')).toHaveAttribute(
+        'aria-hidden',
+        'false'
+      )
+    })
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute('aria-label', 'Collapse sidebar')
+    expect(trigger).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('renders the complete sidebar as a non-modal, resizable floating panel', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/chat" element={<div>Chat route</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Collapse sidebar' })[0])
+    await waitFor(() => {
+      expect(container.querySelector('[data-app-sidebar-peek-layer]')).not.toBeNull()
+    })
+    fireEvent.pointerMove(window, { clientX: 100 })
+    fireEvent.pointerMove(window, { clientX: 4 })
+
+    const layer = container.querySelector<HTMLElement>('[data-app-sidebar-peek-layer]')
+    const panel = container.querySelector<HTMLElement>('[data-app-sidebar-peek]')
     const activationStrip = container.querySelector<HTMLElement>('[data-app-sidebar-peek-trigger]')
 
-    expect(backdrop).not.toBeNull()
+    expect(layer).toHaveAttribute('aria-hidden', 'false')
+    expect(panel).toContainElement(screen.getByTestId('chat-session-sidebar'))
+    expect(screen.queryByRole('button', { name: 'Help' })).not.toBeInTheDocument()
+    expect(panel).toContainElement(screen.getByRole('link', { name: 'Accounts' }))
+    expect(layer?.querySelector('[role="separator"]')).not.toBeNull()
+    expect(screen.queryByRole('button', { name: 'Dismiss navigation' })).not.toBeInTheDocument()
     expect(activationStrip).not.toBeNull()
-    if (!activationStrip) throw new Error('Expected the sidebar peek activation strip')
-
-    fireEvent.pointerEnter(activationStrip)
-
-    expect(backdrop).toHaveClass('opacity-100')
-    expect(backdrop).toHaveClass('inset-0', 'z-[245]')
     expect(activationStrip?.style.width).toBe('12px')
-    expect(activationStrip).toHaveClass('z-[246]')
+    expect(activationStrip).toHaveClass('pointer-events-none')
+    expect(screen.getAllByTestId('chat-session-sidebar')).toHaveLength(1)
+  })
+
+  it('auto-collapses and restores at the Codex shell-width threshold until manually overridden', () => {
+    let resizeCallback: ResizeObserverCallback | null = null
+    class ResizeObserverMock implements ResizeObserver {
+      constructor(callback: ResizeObserverCallback) {
+        resizeCallback = callback
+      }
+      disconnect() {}
+      observe() {}
+      unobserve() {}
+    }
+    vi.stubGlobal('ResizeObserver', ResizeObserverMock)
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/chat']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/chat" element={<div>Chat route</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const resize = (width: number) => {
+      act(() => {
+        resizeCallback?.([{ contentRect: { width } } as ResizeObserverEntry], {} as ResizeObserver)
+      })
+    }
+
+    resize(700)
+    expect(screen.getAllByRole('button', { name: 'Expand sidebar' }).length).toBeGreaterThan(0)
+    resize(900)
+    expect(screen.getAllByRole('button', { name: 'Collapse sidebar' }).length).toBeGreaterThan(0)
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Collapse sidebar' })[0])
+    resize(700)
+    resize(900)
+    expect(screen.getAllByRole('button', { name: 'Expand sidebar' }).length).toBeGreaterThan(0)
   })
 })

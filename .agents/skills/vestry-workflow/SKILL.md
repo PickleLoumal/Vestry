@@ -12,9 +12,10 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
 - **Repository domain contracts**: Read the relevant section of
   [CONTEXT.md](../../../CONTEXT.md) when work touches a named cross-layer
   contract such as Overview period series, global search, attributed tool runs,
-  evidence references, deterministic quantity binding, payment obligations, or
-  Dream evaluation. It records accepted repository-wide ownership boundaries;
-  implementation convenience does not override it.
+  tool execution snapshots, evidence references, deterministic quantity
+  binding, payment obligations, or Dream evaluation. It records accepted
+  repository-wide ownership boundaries; implementation convenience does not
+  override it.
 - **Frontend design**: For any Vestry frontend layout, settings, form, table,
   filter, hover/focus, selection, card-network mark normalization, model/effort
   picker, AI usage, Automations chrome, or visual-polish task, read
@@ -24,13 +25,15 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
   instruction always overrides an older recorded decision. When making a
   persistent design decision mid-session, update that module before closeout.
 - **Engineering method**: For diagnosis, architecture work, implementation,
-  review, or a bug that crosses layers, read
+  review, a complete-upgrade request, or a bug that crosses layers, read
   [engineering-method.md](engineering-method.md). It defines source-of-truth
-  investigation, hypothesis tracing, reference-code use, real-runtime replay,
-  proportional testing, and the ban on symptom-by-symptom patching.
+  investigation, hypothesis tracing, reference-code use, complete consolidation,
+  real-runtime replay, proportional testing, and the ban on symptom-by-symptom
+  patching.
 - **Chat runtime**: For Chat, WebSocket, session actor, Vestry/model-tool loops,
-  streaming, compaction, checkpoints, permissions, progress events, or
-  long-running user intents, read [chat-runtime.md](chat-runtime.md).
+  streaming, compaction, checkpoints, permissions, replay, read cursors,
+  progress events, or long-running user intents, read
+  [chat-runtime.md](chat-runtime.md).
 - **Citation and provenance**: For evidence, facts, formulas, attribution,
   Guardian, confidence, source snapshots, model projections, or final-answer
   verification, read [citation-provenance.md](citation-provenance.md).
@@ -212,6 +215,18 @@ chore(api): refresh generated contracts for <feature>
 ```
 
 Do not include `.DS_Store`, local DB dumps, local snapshots, or ad hoc debug logs in task commits.
+
+## Complete Upgrade And Consolidation — Hard Rule
+
+When the user asks for a complete fix, full upgrade, complete optimization, or
+equivalent wording, do not silently reinterpret it as a quick first version,
+partial scaffold, compatibility wrapper, or intentionally incomplete MVP.
+Read `Complete upgrade, consolidation, and stability` in
+[engineering-method.md](engineering-method.md), define the bounded end-to-end
+acceptance path, upgrade the existing canonical owner, migrate every in-scope
+consumer, and remove superseded shadow paths. Defensive code must map to a real
+trust boundary or observed failure; TDD and validation remain proportional, not
+ceremonial.
 
 ## Frontend Icon Policy
 

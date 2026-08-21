@@ -3,6 +3,7 @@ import { defineConfig } from 'tsup'
 export default defineConfig({
   entry: [
     'src/main.ts',
+    'src/menu-bar-content.ts',
     'src/preload.ts',
     'src/csp.ts',
     'src/desktop-preferences.ts',

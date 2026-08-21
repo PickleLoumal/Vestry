@@ -1,6 +1,8 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { MetricCard } from '@/components/ui/MetricCard'
+import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import { Calendar03Icon, RepeatIcon, TaskDone01Icon } from '@hugeicons/core-free-icons'
+import type { IconSvgElement } from '@hugeicons/react'
 import type { ReactNode } from 'react'
 import { type ConvertedMoneySummary, summarizeConvertedSubscriptionPeriod } from './currency'
 import { collectUpcomingBills } from './utils'
@@ -11,13 +13,12 @@ interface SubscriptionStatRailProps {
   fxRates?: MarketQuote[]
 }
 
-function Kpi({ label, value }: { label: string; value: ReactNode }) {
+function Kpi({ label, icon, value }: { label: string; icon: IconSvgElement; value: ReactNode }) {
   return (
-    <MetricCard layout="compact-kpi" label={label}>
-      <div className="truncate text-[28px] font-light leading-none tracking-tight tabular-nums text-zinc-900">
-        {value}
-      </div>
-    </MetricCard>
+    <OverviewKpiCard label={label} titleIcon={icon}>
+      <div className="vestry-type-money min-w-0 truncate text-zinc-900">{value}</div>
+      <div className="min-h-4" aria-hidden />
+    </OverviewKpiCard>
   )
 }
 
@@ -37,7 +38,6 @@ function SummaryMoney({ summary, currency }: { summary: ConvertedMoneySummary; c
   )
 }
 
-/** Flat statement-style KPI band: 11px labels, light tabular figures, no cards. */
 export function SubscriptionStatRail({
   subscriptions,
   baseCurrency,
@@ -55,20 +55,19 @@ export function SubscriptionStatRail({
   const upcoming7d = collectUpcomingBills(active, 7)
 
   return (
-    <section
-      aria-label="Subscription overview"
-      className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-4"
-    >
+    <section aria-label="Subscription overview" className={OVERVIEW_KPI_GRID_CLASS_NAME}>
       <Kpi
         label="Monthly burn"
+        icon={RepeatIcon}
         value={<SummaryMoney summary={monthlyBurn} currency={baseCurrency} />}
       />
       <Kpi
         label="Annualized"
+        icon={Calendar03Icon}
         value={<SummaryMoney summary={yearlyCommitment} currency={baseCurrency} />}
       />
-      <Kpi label="Active" value={String(active.length)} />
-      <Kpi label="Due in 7 days" value={String(upcoming7d.length)} />
+      <Kpi label="Active" icon={TaskDone01Icon} value={String(active.length)} />
+      <Kpi label="Due in 7 days" icon={Calendar03Icon} value={String(upcoming7d.length)} />
     </section>
   )
 }

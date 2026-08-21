@@ -106,6 +106,64 @@ def _payment_options_scope() -> dict[str, object]:
     }
 
 
+def _payment_options_result(
+    *,
+    statement_balance: str = "1000.00",
+    remaining_due: str = "900.00",
+    minimum_payment_due: str = "200.00",
+    effective_paid_amount: str = "100.00",
+    snapshot_fingerprint: str = "a" * 64,
+) -> dict[str, object]:
+    scope = _payment_options_scope()
+    return {
+        **scope,
+        "availability": {"state": "available", "reason": None, "issues": []},
+        "as_of": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "cards": [
+            {
+                "account_id": "card-1",
+                "account_name": "HSBC Pulse",
+                "card_network": "generic",
+                "card_last4": None,
+                "currency": "HKD",
+                "default_funding_account_id": "cash-1",
+                "payable_statements": [
+                    {
+                        "statement_id": "statement-1",
+                        "closing_date": "2026-05-31",
+                        "due_date": "2026-06-10",
+                        "statement_balance": Decimal(statement_balance),
+                        "remaining_due": Decimal(remaining_due),
+                        "minimum_payment_due": Decimal(minimum_payment_due),
+                        "effective_paid_amount": Decimal(effective_paid_amount),
+                        "cycle_state": "naturally_closed",
+                        "obligation_state": (
+                            "unpaid"
+                            if Decimal(effective_paid_amount) == 0
+                            else "partially_paid"
+                        ),
+                        "payment_attribution_basis": "effective_fifo_allocated",
+                        "reminder_state": "actionable",
+                        "reminder_reason": "finalized_unpaid",
+                        "recommendation_allowed": True,
+                        "payment_eligible": True,
+                        "payment_snapshot_fingerprint": snapshot_fingerprint,
+                    }
+                ],
+            }
+        ],
+        "card_count": 1,
+        "funding_accounts": [
+            {
+                "account_id": "cash-1",
+                "account_name": "HSBC current",
+                "currency": "HKD",
+                "current_balance": Decimal("5000.00"),
+            }
+        ],
+        "funding_account_count": 1,
+    }
 def test_subscription_tools_register_search_and_change_contract() -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -196,6 +254,10 @@ def test_credit_card_payment_proposal_contract_requires_authoritative_ids() -> N
     } <= required
     assert "propose_credit_card_payment" in handlers
     assert "ledger_credit_card_payment_options_read" in tool["description"]
+    assert "approved payment as authoritative" in tool["description"]
+    assert "balance correction for the variance" in tool["parameters"][
+        "properties"
+    ]["over_under_decision"]["description"]
 
 
 def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -> None:
@@ -395,39 +457,7 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
 
     class _Reads:
         async def credit_card_payment_options(self, **_kwargs):
-            scope = _payment_options_scope()
-            return {
-                **scope,
-                "cards": [
-                    {
-                        "account_id": "card-1",
-                        "account_name": "HSBC Pulse",
-                        "currency": "HKD",
-                        "payable_statements": [
-                            {
-                                "statement_id": "statement-1",
-                                "closing_date": "2026-05-31",
-                                "due_date": "2026-06-10",
-                                "statement_balance": 1000.0,
-                                "remaining_due": 900.0,
-                                "minimum_payment_due": 200.0,
-                                "effective_paid_amount": 100.0,
-                                "cycle_state": "naturally_closed",
-                                "obligation_state": "partially_paid",
-                                "payment_attribution_basis": "effective_fifo_allocated",
-                                "payment_snapshot_fingerprint": "a" * 64,
-                            }
-                        ],
-                    }
-                ],
-                "funding_accounts": [
-                    {
-                        "account_id": "cash-1",
-                        "account_name": "HSBC current",
-                        "currency": "HKD",
-                    }
-                ],
-            }
+            return _payment_options_result()
 
     monkeypatch.setattr(ledger_tools, "LedgerReadService", _Reads)
     service = ProposalService(store=InMemoryProposalStore(), executors={})
@@ -453,7 +483,7 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
     assert revision["payload"]["idempotency_key"].startswith(
         "proposal:credit-card-payment:"
     )
-    assert revision["details"]["payment_amount"] == 900.0
+    assert revision["details"]["payment_amount"] == "900.00"
     assert revision["payload"]["approved_payment_amount"] == "900.00"
     assert revision["payload"]["expected_snapshot_fingerprint"] == "a" * 64
     assert revision["details"]["payment_attribution_basis"] == (
@@ -471,39 +501,11 @@ async def test_credit_card_payment_proposal_requires_explicit_underpayment_polic
 
     class _Reads:
         async def credit_card_payment_options(self, **_kwargs):
-            scope = _payment_options_scope()
-            return {
-                **scope,
-                "cards": [
-                    {
-                        "account_id": "card-1",
-                        "account_name": "Card",
-                        "currency": "HKD",
-                        "payable_statements": [
-                            {
-                                "statement_id": "statement-1",
-                                "statement_balance": 1000.0,
-                                "remaining_due": 1000.0,
-                                "minimum_payment_due": 200.0,
-                                "effective_paid_amount": 0.0,
-                                "closing_date": "2026-05-31",
-                                "due_date": "2026-06-10",
-                                "cycle_state": "naturally_closed",
-                                "obligation_state": "unpaid",
-                                "payment_attribution_basis": "effective_fifo_allocated",
-                                "payment_snapshot_fingerprint": "b" * 64,
-                            }
-                        ],
-                    }
-                ],
-                "funding_accounts": [
-                    {
-                        "account_id": "cash-1",
-                        "account_name": "Cash",
-                        "currency": "HKD",
-                    }
-                ],
-            }
+            return _payment_options_result(
+                remaining_due="1000.00",
+                effective_paid_amount="0.00",
+                snapshot_fingerprint="b" * 64,
+            )
 
     monkeypatch.setattr(ledger_tools, "LedgerReadService", _Reads)
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
@@ -554,17 +556,22 @@ async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key
         summary="",
         item_summary="Pay statement",
         payload={
+            "action_contract_ref": "propose_credit_card_payment@3",
             "account_id": "card-1",
             "statement_id": "statement-1",
             "mode": "full",
             "custom_amount": None,
             "funding_account_id": "cash-1",
             "funding_amount": None,
+            "card_currency": "HKD",
+            "funding_currency": "HKD",
+            "funding_balance": "5000.00",
             "over_under_decision": None,
             "payment_date": "2026-06-10",
             "idempotency_key": "proposal:credit-card-payment:stable-key",
             "approved_payment_amount": "900.00",
             "expected_snapshot_fingerprint": "c" * 64,
+            "payment_options_scope": _payment_options_scope()["query_scope"],
         },
     )
 
@@ -585,6 +592,10 @@ async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key
             "require_finalized": True,
             "approved_payment_amount": Decimal("900.00"),
             "expected_snapshot_fingerprint": "c" * 64,
+            "expected_card_currency": "HKD",
+            "expected_funding_currency": "HKD",
+            "expected_funding_balance": Decimal("5000.00"),
+            "expected_options_scope": _payment_options_scope()["query_scope"],
         }
     ]
 
@@ -1258,7 +1269,7 @@ async def test_all_tools_register_proposal_transaction_flow(
     )
 
     tool_names = {
-        tool["name"] for tool in registry.tools if tool.get("type") == "function"
+        tool["name"] for tool in registry.provider_tools() if tool.get("type") == "function"
     }
     assert {
         "bookkeeping_suggest_defaults",
@@ -1267,16 +1278,26 @@ async def test_all_tools_register_proposal_transaction_flow(
         "propose_transaction",
         "subscription_search",
     }.issubset(tool_names)
+    bookkeeping_suggest_tool = next(
+        tool
+        for tool in registry.provider_tools()
+        if tool.get("name") == "bookkeeping_suggest_defaults"
+    )
+    bookkeeping_parameters = bookkeeping_suggest_tool["parameters"]
+    assert bookkeeping_parameters["required"] == ["as_of", "query"]
+    assert "current session context" in bookkeeping_parameters["properties"][
+        "as_of"
+    ]["description"]
     assert {
         "propose_budget_plan",
         "propose_subscription_change",
         "propose_installment",
-    }.issubset(registry.custom_tool_handlers)
+    }.issubset(registry.handlers)
     assert "propose_savings_transfer" not in tool_names
     assert "propose_subscription" not in tool_names
     assert "propose_budget" not in tool_names
     budget_get_plan_tool = next(
-        tool for tool in registry.tools if tool.get("name") == "budget_get_plan"
+        tool for tool in registry.provider_tools() if tool.get("name") == "budget_get_plan"
     )
     propose_budget_plan_tool = next(
         tool.render_tool()
@@ -1293,7 +1314,7 @@ async def test_all_tools_register_proposal_transaction_flow(
         propose_budget_plan_tool.get("description")
     )
 
-    result = await registry.custom_tool_handlers["propose_transaction"](
+    result = await registry.handlers["propose_transaction"](
         {
             "type": "expense",
             "amount": 88.2,
@@ -1357,14 +1378,14 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
 
     tool = next(
         candidate
-        for candidate in registry.tools
+        for candidate in registry.provider_tools()
         if candidate.get("name") == "propose_transaction"
     )
     assert "ask_user_question" in str(tool["description"])
     assert "settled_amount" in tool["parameters"]["properties"]
     assert "settled_currency" in tool["parameters"]["properties"]
 
-    same_currency_result = await registry.custom_tool_handlers["propose_transaction"](
+    same_currency_result = await registry.handlers["propose_transaction"](
         {
             "type": "transfer",
             "amount": 100,
@@ -1383,7 +1404,7 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
     assert "settled_amount" not in same_currency_payload
 
     with pytest.raises(ValueError, match="ask_user_question"):
-        await registry.custom_tool_handlers["propose_transaction"](
+        await registry.handlers["propose_transaction"](
             {
                 "type": "transfer",
                 "amount": 2350,
@@ -1397,7 +1418,7 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
             actor="dev-token",
         )
 
-    result = await registry.custom_tool_handlers["propose_transaction"](
+    result = await registry.handlers["propose_transaction"](
         {
             "type": "transfer",
             "amount": 2350,
@@ -1439,7 +1460,7 @@ async def test_budget_get_plan_reads_effective_plan(
         proposal_service=proposal_service,
     )
 
-    result = await registry.custom_tool_handlers["budget_get_plan"](
+    result = await registry.handlers["budget_get_plan"](
         {"month": "2026-05", "as_of": "2026-05-15"},
         session_id="sess-1",
         actor="dev-token",
@@ -1585,7 +1606,7 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
             proposal_service=proposal_service,
         )
 
-        result = await registry.custom_tool_handlers["propose_budget_plan"](
+        result = await registry.handlers["propose_budget_plan"](
             {
                 "month": "2026-05",
                 "as_of": "2026-05-15",
@@ -1752,7 +1773,7 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
         proposal_service=proposal_service,
     )
 
-    result = await registry.custom_tool_handlers["propose_budget_plan"](
+    result = await registry.handlers["propose_budget_plan"](
         {
             "month": "2026-05",
             "as_of": "2026-05-15",
@@ -1824,7 +1845,7 @@ async def test_propose_budget_plan_can_create_the_first_plan(
         proposal_service=proposal_service,
     )
 
-    result = await registry.custom_tool_handlers["propose_budget_plan"](
+    result = await registry.handlers["propose_budget_plan"](
         {
             "month": "2026-08",
             "as_of": "2026-07-29",
@@ -1933,7 +1954,7 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
     )
 
     with pytest.raises(ValueError, match="category allocations cannot exceed"):
-        await registry.custom_tool_handlers["propose_budget_plan"](
+        await registry.handlers["propose_budget_plan"](
             {
                 "month": "2026-05",
                 "scenarios": [
@@ -1950,7 +1971,7 @@ async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
         )
 
     with pytest.raises(ValueError, match="tag allocations cannot exceed"):
-        await registry.custom_tool_handlers["propose_budget_plan"](
+        await registry.handlers["propose_budget_plan"](
             {
                 "month": "2026-05",
                 "scenarios": [
@@ -2068,7 +2089,7 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
         proposal_service=proposal_service,
     )
 
-    result = await registry.custom_tool_handlers["propose_transactions"](
+    result = await registry.handlers["propose_transactions"](
         {
             "items": [
                 {
@@ -2124,7 +2145,7 @@ async def test_propose_installment_creates_single_item_group(
         proposal_service=proposal_service,
     )
 
-    result = await registry.custom_tool_handlers["propose_installment"](
+    result = await registry.handlers["propose_installment"](
         {
             "name": "MacBook installment",
             "total_amount": 12000,
@@ -2182,7 +2203,7 @@ async def test_propose_installment_excludes_principal_when_source_transaction_ex
         proposal_service=proposal_service,
     )
 
-    result = await registry.custom_tool_handlers["propose_installment"](
+    result = await registry.handlers["propose_installment"](
         {
             "name": "Linked purchase plan",
             "total_amount": 3000,
@@ -2309,7 +2330,7 @@ async def test_propose_installment_statement_conversion_uses_create_action(
         proposal_service=proposal_service,
     )
 
-    result = await registry.custom_tool_handlers["propose_installment"](
+    result = await registry.handlers["propose_installment"](
         {
             "name": "March statement installment",
             "amount_basis": "principal_total",
@@ -2398,7 +2419,7 @@ async def test_propose_installment_resolves_account_and_category_labels(
         proposal_service=proposal_service,
     )
 
-    result = await registry.custom_tool_handlers["propose_installment"](
+    result = await registry.handlers["propose_installment"](
         {
             "name": "索尼相机分期",
             "total_amount": 3068.06,

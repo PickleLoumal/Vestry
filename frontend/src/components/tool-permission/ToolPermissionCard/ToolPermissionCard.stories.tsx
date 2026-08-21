@@ -737,7 +737,10 @@ export const BudgetPlanAnalysisResultBlock = () => (
           </div>
           <div className="[&_table]:w-full [&_td:nth-child(1)]:w-[5.5rem] [&_td:nth-child(2)]:w-[9.5rem] [&_td:nth-child(2)]:whitespace-nowrap [&_td:nth-child(3)]:w-[9.5rem] [&_td:nth-child(3)]:whitespace-nowrap [&_td:nth-child(4)]:w-[9.5rem] [&_td:nth-child(4)]:whitespace-nowrap [&_td:nth-child(5)]:min-w-[24rem] [&_td:nth-child(5)]:whitespace-normal [&_th:nth-child(1)]:w-[5.5rem] [&_th:nth-child(2)]:w-[9.5rem] [&_th:nth-child(3)]:w-[9.5rem] [&_th:nth-child(4)]:w-[9.5rem] [&_th:nth-child(5)]:min-w-[24rem]">
             <AttributedAnswerRenderer
-              answer={{
+              source={{
+                kind: 'canonical',
+                itemId: budgetPlanAnalysisDocument.document_id,
+                revealOrigin: 'immediate',
                 document: budgetPlanAnalysisDocument,
                 attribution: budgetPlanAnalysisAttribution,
               }}
@@ -969,6 +972,18 @@ export const InstallmentAuthorizationComposer: Story = {
   render: () => <ProposalAuthorizationComposerPreview buildGroup={buildInstallmentProposalGroup} />,
 }
 
+export const GoalAuthorizationComposer: Story = {
+  render: () => (
+    <ProposalAuthorizationComposerPreview buildGroup={buildGoalDefinitionProposalGroup} />
+  ),
+}
+
+export const AccountReconciliationAuthorizationComposer: Story = {
+  render: () => (
+    <ProposalAuthorizationComposerPreview buildGroup={buildAccountReconciliationProposalGroup} />
+  ),
+}
+
 export const AllProposalCards: Story = {
   render: () => (
     <div className="flex flex-col gap-12 pb-12">
@@ -1104,6 +1119,7 @@ export const AccountReconciliation: Story = {
     proposalGroup: buildAccountReconciliationProposalGroup(),
     messageId: 42,
     canAct: true,
+    hideActions: true,
     onApproveProposalGroup: noop,
     onRejectProposalGroup: noop,
     onEditProposalGroupItem: noop,

@@ -34,8 +34,12 @@ from vestry.orchestrator.tool_contract import (
     ToolResultSpec,
     ToolSemanticsSpec,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tools import ResponseToolRegistry
+from vestry.orchestrator.tool_pool import (
+    ToolExecutionSnapshot,
+    ToolPoolRequest,
+    ToolRegistry,
+    compile_tool_execution_snapshot,
+)
 from vestry.runtime.loop.model_loop import RuntimeCompleted, RuntimeEvent
 from vestry.runtime.providers import ProviderName, get_runtime_provider_registry
 
@@ -383,7 +387,7 @@ class CsvResolutionRuntime(Protocol):
         *,
         instructions: str,
         input_items: list[dict[str, Any]],
-        tool_registry: ResponseToolRegistry,
+        tool_registry: ToolExecutionSnapshot,
         metadata: dict[str, str],
         tool_goal_complete: Callable[[], bool],
         max_tool_calls: int,
@@ -416,6 +420,8 @@ def csv_resolution_output_token_budget(*, provider: str, max_tool_calls: int) ->
 
 def _direct_provider_options(*, provider: str, model: str, mode: str) -> dict[str, Any]:
     if mode == "direct":
+        if provider == "deepseek":
+            return {"thinking": True, "reasoning_effort": "low"}
         return {"thinking": False}
 
     from vestry.orchestrator.chat_model_modes import (
@@ -432,6 +438,8 @@ def _direct_provider_options(*, provider: str, model: str, mode: str) -> dict[st
             "Pinned CSV review provider/model/mode do not describe one binding"
         )
     options = dict(provider_options_for_chat_model_mode(mode) or {})
+    if provider == "deepseek":
+        return {"thinking": True, "reasoning_effort": "low"}
     options["thinking"] = False
     options.pop("reasoning_effort", None)
     return options
@@ -457,12 +465,21 @@ class ConfiguredCsvResolutionRuntime:
     async def close(self) -> None:
         """The process runtime registry owns its shared client and transport."""
 
+    @property
+    def provider_tool_variant(self) -> str | None:
+        resolved = get_runtime_provider_registry().resolve(
+            provider=self.provider,
+            provider_model=self.model,
+        )
+        value = getattr(resolved.client, "tool_projection_variant", None)
+        return value if isinstance(value, str) and value else None
+
     async def stream(
         self,
         *,
         instructions: str,
         input_items: list[dict[str, Any]],
-        tool_registry: ResponseToolRegistry,
+        tool_registry: ToolExecutionSnapshot,
         metadata: dict[str, str],
         tool_goal_complete: Callable[[], bool],
         max_tool_calls: int,
@@ -483,12 +500,15 @@ class ConfiguredCsvResolutionRuntime:
                 max_provider_turns=(settings.csv_review_resolution_max_provider_turns),
                 max_repeated_frontiers=3,
             ),
+            requires_tool_free_finalization_for_unphased_text=(
+                resolved.capabilities
+                .requires_tool_free_finalization_for_unphased_text
+            ),
         )
         async for event in loop.run(
             model=self.model,
             input=input_items,
             instructions=instructions,
-            tools=tool_registry.tools,
             # Qwen owns its direct-mode sampling contract in the provider
             # adapter.  Passing the cross-provider deterministic default here
             # suppresses that contract and materially degrades tool selection.
@@ -501,7 +521,6 @@ class ConfiguredCsvResolutionRuntime:
             parallel_tool_calls=True,
             max_tool_calls=max_tool_calls,
             metadata=metadata,
-            opening_route="agentic",
             tool_goal_complete=tool_goal_complete,
             extra_body={"provider_options": dict(self._provider_options)},
         ):
@@ -888,7 +907,6 @@ def _tool_def(
             "draft or Ledger."
         ),
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _arguments: False,
             can_execute_online=lambda _arguments: True,
             is_destructive=lambda _arguments: False,
             interrupt_behavior="cancel",
@@ -1104,7 +1122,7 @@ class CsvResolutionCoordinator:
             if (alias := str(item.get("alias") or "").strip())
         )
 
-    def _tool_registry(self, *, row_aliases: Sequence[str]) -> ResponseToolRegistry:
+    def _tool_registry(self, *, row_aliases: Sequence[str]) -> ToolExecutionSnapshot:
         account_aliases = self._aliases_from_catalog("accounts")
         output_schema = _tool_result_schema(row_aliases)
         definitions: list[ToolDef] = []
@@ -1364,20 +1382,19 @@ class CsvResolutionCoordinator:
         request = ToolPoolRequest(
             provider=self._runtime.provider,
             model=self._runtime.model,
+            provider_tool_variant=getattr(
+                self._runtime,
+                "provider_tool_variant",
+                None,
+            ),
             route="csv_resolution",
             mode=self._runtime.mode,
             enabled_tool_names=frozenset(item.name for item in definitions),
             allow_native_tools=False,
         )
-        return ResponseToolRegistry(
-            tools=[item.render_tool(request) for item in definitions],
-            custom_tool_handlers={
-                item.name: item.custom_handler
-                for item in definitions
-                if item.custom_handler is not None
-            },
-            tool_defs=tuple(definitions),
-            request_ctx=request,
+        return compile_tool_execution_snapshot(
+            ToolRegistry(tool_defs=tuple(definitions)),
+            request,
         )
 
     def _transaction_handler(

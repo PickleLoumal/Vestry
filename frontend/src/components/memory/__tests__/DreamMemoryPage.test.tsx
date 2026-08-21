@@ -160,13 +160,15 @@ describe('DreamMemoryPage', () => {
 
     renderPage()
 
-    expect(await screen.findByDisplayValue('Alice financial profile')).toBeInTheDocument()
+    const title = await screen.findByTestId('dream-profile-title')
+    expect(title).toHaveValue('Alice financial profile')
+    expect(title).toHaveClass('vestry-type-display')
     await waitFor(() =>
       expect(screen.getByTestId('dream-profile-body')).toHaveTextContent(
         'Prefers conservative cash buffers.'
       )
     )
-    expect(screen.getByRole('heading', { name: 'Cashflow Profile' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Cashflow Profile' })).toHaveClass('vestry-type-title')
     expect(screen.getByTestId('dream-profile-body')).not.toHaveTextContent('## Cashflow Profile')
     expect(screen.queryByText('Dream now runs through Automations')).not.toBeInTheDocument()
     expect(screen.queryByRole('tab')).not.toBeInTheDocument()

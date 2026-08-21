@@ -7,12 +7,15 @@
  */
 import type { GoalFundingMode } from './goalFundingMode'
 import type { GoalFundingRebindRequestExistingAccountId } from './goalFundingRebindRequestExistingAccountId'
+import type { GoalFundingRebindRequestIncludeAccountBalance } from './goalFundingRebindRequestIncludeAccountBalance'
 import type { GoalExpectedOperationalState } from './goalExpectedOperationalState'
 import type { GoalFundingRebindRequestReason } from './goalFundingRebindRequestReason'
+import type { GoalFundingRebindRequestFundsDisposition } from './goalFundingRebindRequestFundsDisposition'
 
 export interface GoalFundingRebindRequest {
   funding_mode: GoalFundingMode
   existing_account_id?: GoalFundingRebindRequestExistingAccountId
+  include_account_balance?: GoalFundingRebindRequestIncludeAccountBalance
   expected_state: GoalExpectedOperationalState
   /**
    * @minLength 8
@@ -20,4 +23,10 @@ export interface GoalFundingRebindRequest {
    */
   idempotency_key: string
   reason?: GoalFundingRebindRequestReason
+  funds_disposition: GoalFundingRebindRequestFundsDisposition
+  /**
+   * @minLength 1
+   * @maxLength 128
+   */
+  expected_funding_source_revision: string
 }

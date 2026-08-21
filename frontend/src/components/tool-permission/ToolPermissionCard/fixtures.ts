@@ -322,7 +322,9 @@ export function buildAccountReconciliationProposalGroup(): ProposalGroupView {
   }
 }
 
-export function buildGoalDefinitionProposalGroup(): ProposalGroupView {
+export function buildGoalDefinitionProposalGroup(
+  fundingMode?: 'virtual' | 'existing'
+): ProposalGroupView {
   const factors = [
     {
       proposal_factor_rule_id: 'preview:liquidity',
@@ -361,7 +363,7 @@ export function buildGoalDefinitionProposalGroup(): ProposalGroupView {
     kind: 'goal_definition',
     status: 'pending',
     title: 'Goal definition ready',
-    summary: 'Create a measurable emergency-resilience goal from the current ledger position.',
+    summary: 'Create a six-month cash-runway Goal from the current financial position.',
     version: 1,
     created_at: '2026-08-09T09:35:00+08:00',
     approved_at: null,
@@ -377,9 +379,18 @@ export function buildGoalDefinitionProposalGroup(): ProposalGroupView {
         current_revision: {
           revision_id: 'rev_goal_definition',
           supersedes_revision_id: null,
-          summary: 'Emergency resilience',
+          summary: 'Build a 6-month cash runway',
           details: {
             factors,
+            ...(fundingMode
+              ? {
+                  funding_binding_preview: {
+                    funding_mode: fundingMode,
+                    selected_account_name:
+                      fundingMode === 'virtual' ? 'Cash runway Goal account' : 'HSBC One',
+                  },
+                }
+              : {}),
             metric_snapshot: {
               health: 'at_risk',
               completeness: 'complete',
@@ -389,14 +400,14 @@ export function buildGoalDefinitionProposalGroup(): ProposalGroupView {
                   metric_key: 'liquidity_coverage_months',
                   label: 'Liquidity coverage',
                   health: 'at_risk',
-                  observation: { canonical_value: '5.4', unit: 'months' },
+                  observation: { canonical_value: '5.3', unit: 'months' },
                 },
                 {
                   factor_rule_id: 'preview:savings',
                   metric_key: 'savings_rate_percent',
                   label: 'Savings rate',
                   health: 'healthy',
-                  observation: { canonical_value: '23', unit: 'percent' },
+                  observation: { canonical_value: '35.7', unit: 'percent' },
                 },
               ],
             },
@@ -405,8 +416,8 @@ export function buildGoalDefinitionProposalGroup(): ProposalGroupView {
           payload: {
             action: 'create',
             definition: {
-              title: 'Emergency resilience',
-              purpose: 'Maintain enough liquid runway to absorb an income interruption.',
+              title: 'Build a 6-month cash runway',
+              purpose: 'Keep enough liquid cash to cover six months of essential spending.',
               priority: 'high',
               effective_from: '2026-08-09',
               factors,

@@ -204,6 +204,7 @@ class _GoalFundingBindingRequestBase(BaseModel):
 
     funding_mode: GoalFundingMode
     existing_account_id: str | None = Field(default=None, max_length=128)
+    include_account_balance: bool | None = None
     expected_state: GoalExpectedOperationalState
     idempotency_key: str = Field(min_length=8, max_length=255)
 
@@ -215,6 +216,10 @@ class _GoalFundingBindingRequestBase(BaseModel):
         else:
             if self.existing_account_id is not None:
                 raise ValueError("existing_account_id is invalid for virtual funding")
+            if self.include_account_balance not in {None, False}:
+                raise ValueError(
+                    "include_account_balance is invalid for virtual funding"
+                )
         return self
 
 
@@ -228,6 +233,8 @@ class GoalFundingBindRequest(_GoalFundingBindingRequestBase):
 
 class GoalFundingRebindRequest(_GoalFundingBindingRequestBase):
     reason: str | None = Field(default=None, max_length=1000)
+    funds_disposition: Literal["transfer", "return"]
+    expected_funding_source_revision: str = Field(min_length=1, max_length=128)
 
     @model_validator(mode="after")
     def _require_binding_revision(self) -> Self:
@@ -250,17 +257,40 @@ class GoalFundingUnbindRequest(BaseModel):
         return self
 
 
+class GoalFundingBalanceInclusionRequest(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    include_account_balance: bool
+    expected_state: GoalExpectedOperationalState
+    idempotency_key: str = Field(min_length=8, max_length=255)
+
+    @model_validator(mode="after")
+    def _require_binding_revision(self) -> Self:
+        if self.expected_state.funding_binding_revision is None:
+            raise ValueError(
+                "Balance inclusion change requires an active binding revision"
+            )
+        return self
+
+
 class GoalFundingBindingPreviewRequest(BaseModel):
     model_config = ConfigDict(strict=False, extra="forbid")
 
     action: Literal["bind", "rebind", "unbind"]
     funding_mode: GoalFundingMode | None = None
     existing_account_id: str | None = Field(default=None, max_length=128)
+    include_account_balance: bool | None = None
+    funds_disposition: Literal["transfer", "return"] | None = None
 
     @model_validator(mode="after")
     def _validate_funding_mode(self) -> Self:
         if self.action == "unbind":
-            if self.funding_mode is not None or self.existing_account_id is not None:
+            if (
+                self.funding_mode is not None
+                or self.existing_account_id is not None
+                or self.include_account_balance is not None
+                or self.funds_disposition is not None
+            ):
                 raise ValueError(
                     "Funding unbind preview does not accept a replacement binding"
                 )
@@ -272,6 +302,15 @@ class GoalFundingBindingPreviewRequest(BaseModel):
                 raise ValueError("existing_account_id is required for existing funding")
         elif self.existing_account_id is not None:
             raise ValueError("existing_account_id is invalid for virtual funding")
+        if (
+            self.funding_mode == GoalFundingMode.VIRTUAL
+            and self.include_account_balance
+        ):
+            raise ValueError("include_account_balance is invalid for virtual funding")
+        if self.action == "rebind" and self.funds_disposition is None:
+            raise ValueError("funds_disposition is required for funding rebind")
+        if self.action == "bind" and self.funds_disposition is not None:
+            raise ValueError("funds_disposition is invalid for initial funding bind")
         return self
 
 
@@ -670,6 +709,8 @@ class GoalFundingResponse(BaseModel):
     funding_mode: GoalFundingMode
     funding_account: GoalFundingAccountResponse
     current_amount: GoalDecimal
+    attributed_amount: GoalDecimal
+    include_account_balance: bool
     status: GoalFundingStatus
     source_breakdown: list[GoalFundingSourceResponse] = Field(default_factory=list)
     availability: GoalDataAvailability
@@ -678,6 +719,49 @@ class GoalFundingResponse(BaseModel):
     source_record_key: str
     source_revision: str
     scope_payload: GoalFundingProgressScopePayload
+    scope_fingerprint: str
+    evaluator_version: str
+
+
+class GoalFundingMovementResponse(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    occurrence_key: str
+    movement_kind: Literal["contribution", "release", "migration", "return"]
+    binding_revision: int
+    transaction_id: str
+    date: date
+    amount: GoalDecimal
+    currency: str
+    settled_amount: GoalDecimal
+    settled_currency: str
+    source_account_id: str
+    source_account_name: str
+    destination_account_id: str
+    destination_account_name: str
+
+
+class GoalFundingHistoryScopePayload(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    scope_kind: Literal["goal_funding_history"]
+    ledger_id: str
+    goal_id: str
+    as_of: date
+    evaluator_version: str
+
+
+class GoalFundingHistoryResponse(BaseModel):
+    model_config = ConfigDict(strict=False, extra="forbid")
+
+    goal_id: str
+    movements: list[GoalFundingMovementResponse]
+    availability: GoalDataAvailability
+    as_of: date
+    captured_at: datetime
+    source_record_key: str
+    source_revision: str
+    scope_payload: GoalFundingHistoryScopePayload
     scope_fingerprint: str
     evaluator_version: str
 
@@ -735,6 +819,7 @@ class GoalCommandReceiptResponse(BaseModel):
         "funding_bind",
         "funding_rebind",
         "funding_unbind",
+        "funding_balance_inclusion",
         "funded_archive",
     ]
     payload_fingerprint: str

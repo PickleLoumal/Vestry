@@ -265,7 +265,7 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "[cite:vN,vM]" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "20"
+    assert SkillRegistry.default().get("fact-citation").version == "21"
     assert "**Emit every producer value through a short reference.**" in protocol
     assert "The server renders the canonical display value" in " ".join(
         protocol.split()
@@ -367,7 +367,7 @@ async def test_skill_tool_loads_travel_budget() -> None:
 def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
     relative_path: str,
 ) -> None:
-    """A later-loaded domain skill must not contradict fact-citation v20."""
+    """A later-loaded domain skill must not contradict fact-citation v21."""
 
     text = (Path(__file__).parents[1] / relative_path).read_text(encoding="utf-8")
     normalized = " ".join(text.split())
@@ -382,9 +382,9 @@ def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "20"),
+        ("fact-citation", "21"),
         ("travel-budget", "8"),
-        ("goal-builder", "2"),
+        ("goal-builder", "6"),
         ("mkt-yfinance-data", "3"),
         ("chain-of-thought", "2"),
     ],
@@ -527,6 +527,10 @@ async def test_skill_tool_denies_path_hidden_skill(
             _ = skill_id
             return None
 
+        def list_source_files(self, skill_id: str) -> tuple[str, ...]:
+            _ = skill_id
+            return ()
+
     from vestry.runtime.skills import skill_tool as skill_tool_mod
 
     monkeypatch.setattr(skill_tool_mod, "get_skill_registry", lambda: _Registry())
@@ -571,6 +575,10 @@ async def test_skill_tool_skips_path_gate_without_invocation_context(
         def skill_dir(self, skill_id: str) -> None:
             _ = skill_id
             return None
+
+        def list_source_files(self, skill_id: str) -> tuple[str, ...]:
+            _ = skill_id
+            return ()
 
     from vestry.runtime.skills import skill_tool as skill_tool_mod
 

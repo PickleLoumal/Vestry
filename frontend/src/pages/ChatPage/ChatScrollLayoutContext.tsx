@@ -4,7 +4,7 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useLayoutEffect,
+  useMemo,
   useRef,
 } from 'react'
 
@@ -33,39 +33,40 @@ export const ChatScrollLayoutProvider = ({
 )
 
 /**
- * Coordinates an internal expand/collapse with the transcript's single scroll
- * owner. The target value prevents an automatic collapse scheduled in a layout
- * effect from being reconciled one render too early.
+ * Coordinates an animated internal expand/collapse with the transcript's
+ * single scroll owner. The layout change remains open until the disclosure's
+ * height animation actually completes; finishing at the React state commit
+ * races the remaining animation frames and produces a second scroll jump.
  */
-export const useChatScrollLayoutChange = (committedValue: boolean) => {
+export const useChatScrollLayoutChange = () => {
   const coordinator = useContext(ChatScrollLayoutContext)
-  const pendingTargetRef = useRef<boolean | null>(null)
+  const pendingRef = useRef(false)
 
-  const prepareLayoutChange = useCallback(
-    (targetValue: boolean) => {
-      pendingTargetRef.current = targetValue
+  const beginLayoutChange = useCallback(() => {
+    if (!pendingRef.current) {
+      pendingRef.current = true
       coordinator.beginLayoutChange()
-    },
-    [coordinator]
-  )
-
-  useLayoutEffect(() => {
-    if (pendingTargetRef.current !== committedValue) {
-      return
     }
-    pendingTargetRef.current = null
+  }, [coordinator])
+
+  const finishLayoutChange = useCallback(() => {
+    if (!pendingRef.current) return
+    pendingRef.current = false
     coordinator.finishLayoutChange()
-  }, [committedValue, coordinator])
+  }, [coordinator])
 
   useEffect(
     () => () => {
-      if (pendingTargetRef.current !== null) {
-        pendingTargetRef.current = null
+      if (pendingRef.current) {
+        pendingRef.current = false
         coordinator.finishLayoutChange()
       }
     },
     [coordinator]
   )
 
-  return prepareLayoutChange
+  return useMemo(
+    () => ({ beginLayoutChange, finishLayoutChange }),
+    [beginLayoutChange, finishLayoutChange]
+  )
 }

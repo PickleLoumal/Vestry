@@ -5,11 +5,13 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { ApiError, customFetch } from '@/shared/api'
+import type { SessionReadStateResponse } from '@/shared/api/generated/model'
 import { ChatWsRequestError } from '@/shared/api/ws'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { toast } from 'sonner'
+import { migrateStoredDeepSeekModelPreference } from './chatModelPreferenceMigration'
 import {
   DEFAULT_CHAT_MODEL_ID,
   chatModelReasoningEffort,
@@ -72,7 +74,7 @@ function coerceProposalGroupVersion(raw: unknown): number | null {
 
 function chatLocationWantsFreshSession(search: string) {
   const q = new URLSearchParams(search)
-  return q.get('new') === '1' || q.get('new') === 'true'
+  return q.get('new') === '1' || q.get('new') === 'true' || q.get('fresh') === '1'
 }
 
 function chatLocationPrefill(search: string) {
@@ -187,8 +189,12 @@ export function useChatPageController({
   }, [])
 
   const [modelPreference, setModelPreference] = useState<string>(() => {
-    const stored = getStorageItem(MODEL_STORAGE_KEY)
-    return stored && isAllowedChatModelId(stored) ? getModelById(stored).id : DEFAULT_MODEL
+    const migrated = migrateStoredDeepSeekModelPreference({
+      modelKey: MODEL_STORAGE_KEY,
+      read: getStorageItem,
+      write: setStorageItem,
+    })
+    return migrated && isAllowedChatModelId(migrated) ? getModelById(migrated).id : DEFAULT_MODEL
   })
   const initialSessionId = useMemo(() => {
     return (
@@ -211,6 +217,7 @@ export function useChatPageController({
   )
   const turnQueueSnapshot = useSyncExternalStore(turnQueue.subscribe, getTurnQueueSnapshot)
   const chatHistory = snapshot.messages
+  const contextWindowUsage = snapshot.contextWindowUsage
   const isProcessing = snapshot.isProcessing
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
@@ -418,6 +425,7 @@ export function useChatPageController({
     scrollTranscriptToBottom,
   } = useChatScroll({
     chatHistory,
+    contextWindowUsage,
     isProcessing,
   })
 
@@ -462,9 +470,10 @@ export function useChatPageController({
     bindSession(sessionId, { fresh: !initialSessionId })
   }, [location.search, initialSessionId, sessionId, bindSession])
 
-  // Automation results and other product surfaces deep-link into the standard
-  // Chat runtime with `?session=<id>`. This works both on a cold mount and when
-  // Chat is already mounted, then strips the query so refreshes remain clean.
+  // `session` is the canonical document identity for a chat workspace tab.
+  // Keep it in the URL so switching between tabs cannot collapse distinct
+  // conversations back into one global `/chat` location. `fresh=1` is only a
+  // one-shot creation instruction and is removed after the resident store is reset.
   useEffect(() => {
     if (fixedSessionId) return
     const requestedSessionId = chatLocationSessionId(location.search)
@@ -472,22 +481,24 @@ export function useChatPageController({
       handledSessionLinkRef.current = null
       return
     }
-    if (
-      chatLocationWantsFreshSession(location.search) ||
-      handledSessionLinkRef.current === requestedSessionId
-    ) {
-      return
-    }
+    if (handledSessionLinkRef.current === requestedSessionId) return
+    const fresh = chatLocationWantsFreshSession(location.search)
     didBindInitialRef.current = true
     handledSessionLinkRef.current = requestedSessionId
     setInput('')
     setComposerMentions([])
     setEditingMessageDraft(null)
     setActiveSession(requestedSessionId)
-    bindSession(requestedSessionId)
-    navigate('/chat', { replace: true })
+    bindSession(requestedSessionId, { fresh })
+    if (fresh) {
+      navigate(`/chat?session=${encodeURIComponent(requestedSessionId)}`, {
+        replace: true,
+        state: location.state,
+      })
+    }
   }, [
     location.search,
+    location.state,
     bindSession,
     navigate,
     setActiveSession,
@@ -495,11 +506,10 @@ export function useChatPageController({
     fixedSessionId,
   ])
 
-  // "New session" deep-link (?new=1). The sidebar button navigates here while
-  // ChatPage is ALREADY mounted, so this must react to live `location.search`
-  // changes — a once-only initial-bind guard would swallow it (the reported
-  // "New session 无效" bug). Allocate a fresh id, reset the composer, and strip
-  // the query so a refresh doesn't re-trigger a brand-new session.
+  // Legacy "New session" deep-link (?new=1). Older product surfaces can invoke
+  // it while ChatPage is already mounted, so this must react to live
+  // `location.search`. Allocate a fresh id, reset the composer, and replace the
+  // one-shot query with the canonical session URL.
   //
   // Prefill must be written to draft storage BEFORE setActiveSession: the
   // sessionId-scoped draft restore effect runs on the next render and would
@@ -509,9 +519,11 @@ export function useChatPageController({
     if (!chatLocationWantsFreshSession(location.search)) {
       return
     }
+    if (chatLocationSessionId(location.search)) return
     const prefill = chatLocationPrefill(location.search)
     didBindInitialRef.current = true
     const newId = crypto.randomUUID()
+    handledSessionLinkRef.current = newId
     setStorageItem(draftStorageKey(newId, userId), JSON.stringify({ input: prefill, mentions: [] }))
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
@@ -519,9 +531,13 @@ export function useChatPageController({
     setComposerMentions([])
     setEditingMessageDraft(null)
     if (prefill) setComposerFocusKey((previous) => previous + 1)
-    navigate('/chat', { replace: true })
+    navigate(`/chat?session=${encodeURIComponent(newId)}`, {
+      replace: true,
+      state: location.state,
+    })
   }, [
     location.search,
+    location.state,
     bindSession,
     navigate,
     setActiveSession,
@@ -550,12 +566,30 @@ export function useChatPageController({
       }
     }
 
-    const persistReadCursor = () => {
-      void customFetch(`/agents/sessions/${encodeURIComponent(sessionId)}/read-state`, {
-        method: 'PUT',
-        body,
-      })
-        .then(() => {
+    function scheduleRetry() {
+      retryAttempt += 1
+      const retryDelayMs = Math.min(1_000 * 2 ** (retryAttempt - 1), 30_000)
+      retryTimer = setTimeout(persistReadCursor, retryDelayMs)
+    }
+
+    function persistReadCursor() {
+      void customFetch<SessionReadStateResponse>(
+        `/agents/sessions/${encodeURIComponent(sessionId)}/read-state`,
+        {
+          method: 'PUT',
+          body,
+        }
+      )
+        .then((response) => {
+          if (cancelled) return
+          const acknowledgedSeq = response.last_read_global_seq
+          if (
+            !Number.isSafeInteger(acknowledgedSeq) ||
+            acknowledgedSeq < latestAttentionGlobalSeq
+          ) {
+            scheduleRetry()
+            return
+          }
           persisted = true
           if (!cancelled) invalidateChatSessionList()
         })
@@ -565,9 +599,7 @@ export function useChatPageController({
             releaseSubmission()
             return
           }
-          retryAttempt += 1
-          const retryDelayMs = Math.min(1_000 * 2 ** (retryAttempt - 1), 30_000)
-          retryTimer = setTimeout(persistReadCursor, retryDelayMs)
+          scheduleRetry()
         })
     }
 

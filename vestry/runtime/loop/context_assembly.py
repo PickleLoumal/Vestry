@@ -35,6 +35,7 @@ from vestry.runtime.transcript_items import (
     ModelFunctionCallOutputItem,
     ModelResponseItem,
     ModelRolloutItem,
+    ModelWebSearchCallItem,
     is_contextual_user_message,
     model_visible_answer_text,
     provider_input_from_response_items,
@@ -147,6 +148,8 @@ def _default_component(item: Mapping[str, Any]) -> str:
         return "tool_arguments"
     if item_type == "function_call_output":
         return "tool_outputs"
+    if item_type == "web_search_call":
+        return "native_web_search"
     if item.get("role") == "system":
         return "system"
     return "messages"
@@ -191,26 +194,34 @@ class TranscriptStore(Protocol):
     def history_pairs(self) -> list[ConversationTurn]: ...
 
 
+class CompactionTranscriptStore(TranscriptStore, Protocol):
+    """Transcript view with canonical items and checkpoint lineage."""
+
+    def history_messages(self) -> list[dict[str, Any]]: ...
+
+    def latest_context_checkpoint(self) -> ContextCheckpointItem | None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class TranscriptReplayPolicy:
-    """Deterministic policy for replaying model-visible historical tools.
+    """Deterministic policy for replaying model-visible provider output.
 
-    The latest committed turn may retain its exact typed tool rollout. Older
+    The latest committed turn may retain its exact typed provider rollout. Older
     successful turns default to their canonical user/final-answer envelope,
-    because their tool observations have already been summarized by the final
+    because their observations have already been summarized by the final
     answer or a context checkpoint. Suspended durable intents can opt in by
-    placing their run id in ``full_tool_run_ids``.
+    placing their run id in ``full_rollout_run_ids``.
     """
 
-    retain_latest_completed_tool_rollout: bool = True
-    full_tool_run_ids: frozenset[str] = field(default_factory=frozenset)
+    retain_latest_completed_rollout: bool = True
+    full_rollout_run_ids: frozenset[str] = field(default_factory=frozenset)
 
 
 @dataclass(frozen=True, slots=True)
 class _CommittedRun:
     run_id: str
     items: tuple[ModelRolloutItem, ...]
-    has_valid_tool_rollout: bool
+    has_valid_provider_rollout: bool
 
 
 def _provider_safe_tool_item_indexes(
@@ -278,6 +289,8 @@ def _provider_safe_tool_item_indexes(
 
 def _safe_provider_history(
     messages: Sequence[Mapping[str, Any]],
+    *,
+    include_web_search_calls: bool,
 ) -> tuple[list[dict[str, Any]], list[str]]:
     normalized: list[dict[str, Any]] = []
     labels: list[str] = []
@@ -309,6 +322,30 @@ def _safe_provider_history(
                 labels.append("tool_outputs")
             continue
 
+        if item_type == "web_search_call":
+            if not include_web_search_calls:
+                continue
+            item_id = message.get("id")
+            status = message.get("status")
+            action = message.get("action")
+            if (
+                not isinstance(item_id, str)
+                or not item_id
+                or status not in {"in_progress", "searching", "completed", "failed"}
+                or not isinstance(action, dict)
+            ):
+                continue
+            normalized.append(
+                {
+                    "type": "web_search_call",
+                    "id": item_id,
+                    "status": status,
+                    "action": dict(action),
+                }
+            )
+            labels.append("native_web_search")
+            continue
+
         role = message.get("role")
         content = message.get("content")
         if role not in {"user", "assistant"} or is_contextual_user_message(message):
@@ -335,17 +372,22 @@ class ContextAssembler:
         system_prompt: str,
         query: str,
         transcript_store: TranscriptStore,
+        include_web_search_calls: bool = False,
     ) -> None:
         self._system_prompt = system_prompt
         self._query = query
         self._store = transcript_store
+        self._include_web_search_calls = include_web_search_calls
 
     def assemble(self) -> ContextSnapshot:
         provider_input: list[dict[str, Any]] = [
             {"role": "system", "content": self._system_prompt}
         ]
         component_labels = ["system"]
-        history, history_labels = _safe_provider_history(self._history_messages())
+        history, history_labels = _safe_provider_history(
+            self._history_messages(),
+            include_web_search_calls=self._include_web_search_calls,
+        )
         provider_input.extend(history)
         component_labels.extend(history_labels)
         if self._query:
@@ -394,6 +436,9 @@ class MessageTranscriptStore:
             except Exception:
                 continue
         return _items_to_turns(items)
+
+    def latest_context_checkpoint(self) -> ContextCheckpointItem | None:
+        return None
 
 
 def _items_to_turns(items: Sequence[ModelRolloutItem]) -> list[ConversationTurn]:
@@ -463,7 +508,7 @@ def _validated_response_items_for_run(
     if output is None:
         return None
     document = output.document
-    canonical_answer = model_visible_answer_text(document)
+    canonical_answer = model_visible_answer_text(document, output.attribution)
     if document.visibility != "user" or not canonical_answer:
         return None
 
@@ -547,10 +592,14 @@ def _validated_response_items_for_run(
         ]
         logger.warning("chat_run_events_tool_rollout_unpaired", run_id=run_id)
 
+    has_valid_provider_rollout = has_valid_tool_rollout or any(
+        isinstance(item, ModelWebSearchCallItem) for item in response_items
+    )
+
     return _CommittedRun(
         run_id=run_id,
         items=tuple(response_items),
-        has_valid_tool_rollout=has_valid_tool_rollout,
+        has_valid_provider_rollout=has_valid_provider_rollout,
     )
 
 
@@ -598,11 +647,49 @@ def _checkpoint_projection(
         if isinstance(item, ModelResponseItem):
             projected.append(item)
             continue
-        if item.run_id not in policy.full_tool_run_ids:
+        if item.run_id not in policy.full_rollout_run_ids:
+            continue
+        if isinstance(item, ModelWebSearchCallItem):
+            projected.append(item)
             continue
         if index in safe_indexes:
             projected.append(item)
     return projected
+
+
+def _latest_context_checkpoint(
+    records: Sequence[Any],
+) -> tuple[int, ContextCheckpointItem] | None:
+    for index in range(len(records) - 1, -1, -1):
+        record = records[index]
+        if getattr(record, "item_kind", None) != ITEM_KIND_CONTEXT_CHECKPOINT:
+            continue
+        event = getattr(record, "event", None)
+        if not isinstance(event, dict) or "replacement_history" not in event:
+            logger.warning(
+                "chat_run_events_checkpoint_without_replacement_history",
+                run_id=getattr(record, "run_id", None),
+            )
+            continue
+        try:
+            checkpoint = ContextCheckpointItem.model_validate(event)
+        except Exception as exc:
+            logger.warning(
+                "chat_run_events_checkpoint_invalid",
+                run_id=getattr(record, "run_id", None),
+                error=str(exc),
+            )
+            continue
+        record_run_id = getattr(record, "run_id", None)
+        if checkpoint.created_for_run_id != record_run_id:
+            logger.warning(
+                "chat_run_events_checkpoint_run_mismatch",
+                run_id=record_run_id,
+                created_for_run_id=checkpoint.created_for_run_id,
+            )
+            continue
+        return index, checkpoint
+    return None
 
 
 def _rollout_response_items(
@@ -620,33 +707,9 @@ def _rollout_response_items(
     }
     start = 0
     base: list[ModelRolloutItem] = []
-    for index in range(len(records) - 1, -1, -1):
-        if getattr(records[index], "item_kind", None) != ITEM_KIND_CONTEXT_CHECKPOINT:
-            continue
-        event = getattr(records[index], "event", None)
-        if not isinstance(event, dict) or "replacement_history" not in event:
-            logger.warning(
-                "chat_run_events_checkpoint_without_replacement_history",
-                run_id=getattr(records[index], "run_id", None),
-            )
-            continue
-        try:
-            checkpoint = ContextCheckpointItem.model_validate(event)
-        except Exception as exc:
-            logger.warning(
-                "chat_run_events_checkpoint_invalid",
-                run_id=getattr(records[index], "run_id", None),
-                error=str(exc),
-            )
-            continue
-        record_run_id = getattr(records[index], "run_id", None)
-        if checkpoint.created_for_run_id != record_run_id:
-            logger.warning(
-                "chat_run_events_checkpoint_run_mismatch",
-                run_id=record_run_id,
-                created_for_run_id=checkpoint.created_for_run_id,
-            )
-            continue
+    latest_checkpoint = _latest_context_checkpoint(records)
+    if latest_checkpoint is not None:
+        index, checkpoint = latest_checkpoint
         projected_checkpoint = _checkpoint_projection(
             checkpoint.replacement_history,
             policy=policy,
@@ -660,19 +723,14 @@ def _rollout_response_items(
             )
         )
         start = index + 1
-        break
 
     replay_records = records[start:]
     committed_runs = _run_grouped_response_items(replay_records)
     latest_run_id = committed_runs[-1].run_id if committed_runs else None
     suffix: list[ModelRolloutItem] = []
     for run in committed_runs:
-        wants_tools = (
-            run.run_id in policy.full_tool_run_ids
-            or (
-                policy.retain_latest_completed_tool_rollout
-                and run.run_id == latest_run_id
-            )
+        wants_provider_rollout = run.run_id in policy.full_rollout_run_ids or (
+            policy.retain_latest_completed_rollout and run.run_id == latest_run_id
         )
         exposes_aliases = any(
             isinstance(item, ModelFunctionCallOutputItem)
@@ -684,7 +742,7 @@ def _rollout_response_items(
             and _output_exposes_run_local_evidence_ref(item.output)
             for item in run.items
         )
-        retain_tools = wants_tools and (
+        retain_provider_rollout = wants_provider_rollout and (
             not exposes_run_local_refs
             and (
                 not exposes_aliases
@@ -692,7 +750,7 @@ def _rollout_response_items(
                 or run.run_id in frontier_run_ids
             )
         )
-        if retain_tools and run.has_valid_tool_rollout:
+        if retain_provider_rollout and run.has_valid_provider_rollout:
             suffix.extend(run.items)
         else:
             suffix.extend(_message_envelope(run.items))
@@ -967,9 +1025,14 @@ class CanonicalChatTranscriptStore:
             policy=self.replay_policy,
         )
 
+    def latest_context_checkpoint(self) -> ContextCheckpointItem | None:
+        latest = _latest_context_checkpoint(self.records)
+        return latest[1] if latest is not None else None
+
 
 __all__ = [
     "CanonicalChatTranscriptStore",
+    "CompactionTranscriptStore",
     "ContextAssembler",
     "ContextBudget",
     "ContextComponentBudget",

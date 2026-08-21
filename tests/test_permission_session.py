@@ -20,6 +20,7 @@ from vestry.orchestrator.tool_policy import (
     PendingToolPermission,
 )
 from vestry.runtime import ToolPermissionRequestEvent, ToolPermissionResolvedEvent
+from vestry.runtime.json_types import thaw_json_object
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.permission_session import (
     DurableToolContinuationLeaseLost,
@@ -35,6 +36,20 @@ def _pending(**overrides: object) -> PendingToolPermission:
         "wire_tool_name": "propose_transaction",
         "effective_tool_name": "propose_transaction",
         "tool_ref": "propose_transaction@1",
+        "tool_snapshot_id": "sha256:" + "1" * 64,
+        "tool_pool_request": {
+            "provider": "xai",
+            "model": "grok-test",
+            "provider_tool_variant": None,
+            "route": "vestry_loop",
+            "mode": "chat",
+            "enabled_tool_names": [],
+            "disabled_tool_names": [],
+            "allow_native_tools": True,
+            "automation_id": None,
+            "automation_user_id": None,
+            "automation_grants": [],
+        },
         "arguments": {"amount": 88.2},
         "previous_response_id": "resp-pending-1",
         "provider": "xai",
@@ -74,6 +89,8 @@ def test_permission_session_preserves_pending_snapshot_wire_shape() -> None:
         "wire_tool_name": "propose_transaction",
         "effective_tool_name": "propose_transaction",
         "tool_ref": "propose_transaction@1",
+        "tool_snapshot_id": "sha256:" + "1" * 64,
+        "tool_pool_request": thaw_json_object(pending.tool_pool_request),
         "arguments": {"amount": 88.2},
         "previous_response_id": "resp-pending-1",
         "provider": "xai",
@@ -146,7 +163,7 @@ def test_pending_permission_rejects_a_missing_original_query() -> None:
 
 
 def test_pending_permission_rejects_a_missing_loop_state() -> None:
-    with pytest.raises(ValueError, match="schema 9 loop state"):
+    with pytest.raises(ValueError, match="canonical loop state"):
         _pending(loop_state=None)
 
 

@@ -1359,8 +1359,14 @@ class ScoutAgent:
             )
 
             # Fall back to regular execute
-            logger.info("scout_execute_agentic_fallback", reason="falling_back_to_regular_execute")
-            return await self.execute(directives)
+            logger.info(
+                "scout_execute_agentic_fallback",
+                reason="falling_back_to_regular_execute",
+            )
+            fallback_directives = directives.model_copy(
+                update={"use_agentic_mode": False}
+            )
+            return await self.execute(fallback_directives, on_event=on_event)
 
         finally:
             await agent.close()

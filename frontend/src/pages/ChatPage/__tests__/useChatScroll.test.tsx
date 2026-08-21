@@ -414,8 +414,11 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       result.current.handleScroll()
     })
 
-    // Streamed content grows by 200px: scrollHeight 1100 = 800px content + the
-    // 300px spacer still applied.
+    expect(observe).toHaveBeenCalledWith(content, { box: 'border-box' })
+
+    // The observed border box grows by 200px while the content box is unchanged.
+    // This is the same geometry change as the transcript's composer padding.
+    // scrollHeight 1100 = 800px border box + the 300px spacer still applied.
     setScrollMetrics(container, {
       scrollHeight: 1100,
       scrollTop: 100,
@@ -424,7 +427,12 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     act(() => {
       setAppSidebarResizing(true)
       resizeCallback?.(
-        [{ contentRect: { height: 800 } } as ResizeObserverEntry],
+        [
+          {
+            contentRect: { height: 600 },
+            borderBoxSize: [{ blockSize: 800 }],
+          } as unknown as ResizeObserverEntry,
+        ],
         {} as ResizeObserver
       )
     })

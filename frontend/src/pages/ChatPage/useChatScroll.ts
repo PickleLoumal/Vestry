@@ -11,7 +11,6 @@ import {
   useMemo,
   useRef,
 } from 'react'
-import { type LatestTurnResponsePhase, latestResponsePhaseForHistory } from './responsePhase'
 
 interface UseChatScrollOptions {
   chatHistory: readonly unknown[]
@@ -89,6 +88,13 @@ const runTimelineLayoutSignature = (value: unknown): string => {
 
 const maxScrollTopFor = (container: HTMLElement) =>
   Math.max(0, container.scrollHeight - container.clientHeight)
+
+const observedBlockSize = (entry: ResizeObserverEntry): number => {
+  const borderBox = Array.isArray(entry.borderBoxSize)
+    ? entry.borderBoxSize[0]
+    : entry.borderBoxSize
+  return borderBox?.blockSize ?? entry.contentRect.height
+}
 
 const tailSpacerHeightFor = (tailSpacer: HTMLElement | null) => {
   if (!tailSpacer) return 0
@@ -225,7 +231,6 @@ export function useChatScroll({
   const layoutChangeScrollTopRef = useRef<number | null>(null)
   const contentHeightRef = useRef<number | null>(null)
   const pendingContentHeightRef = useRef<number | null>(null)
-  const latestTurnPhaseRef = useRef<LatestTurnResponsePhase>('idle')
   const transcriptLayoutSignature = useMemo(
     () => chatHistory.map(messageLayoutSignature).join('|'),
     [chatHistory]
@@ -513,13 +518,17 @@ export function useChatScroll({
         if (!entry) {
           return
         }
+        const blockSize = observedBlockSize(entry)
         if (isAppSidebarResizing()) {
-          pendingContentHeightRef.current = entry.contentRect.height
+          pendingContentHeightRef.current = blockSize
           return
         }
-        handleContentResize(entry.contentRect.height)
+        handleContentResize(blockSize)
       })
-      observer.observe(node)
+      // The composer reserve is padding on this element. Content-box
+      // observation misses its processing -> idle change and leaves the tail
+      // spacer one composer gap short, so the browser clamps the active turn.
+      observer.observe(node, { box: 'border-box' })
       resizeObserverRef.current = observer
     },
     [handleContentResize]
@@ -549,17 +558,6 @@ export function useChatScroll({
    */
   useLayoutEffect(() => {
     void transcriptLayoutSignature
-
-    const latestTurnPhase = latestResponsePhaseForHistory(chatHistory)
-    const previousLatestTurnPhase = latestTurnPhaseRef.current
-    latestTurnPhaseRef.current = latestTurnPhase
-    if (
-      previousLatestTurnPhase === 'prework' &&
-      latestTurnPhase === 'final_answer' &&
-      followModeRef.current === 'active-turn'
-    ) {
-      followModeRef.current = 'bottom'
-    }
 
     const latestTurn = latestUserTurnFor(chatHistory)
     if (latestTurn && latestTurn.key !== anchoredTurnKeyRef.current) {

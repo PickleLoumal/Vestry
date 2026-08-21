@@ -19,12 +19,31 @@ from vestry.ledger.repositories.account import (
     compute_credit_card_statement_summary,
     current_credit_card_statement_window,
 )
+from vestry.ledger.services.account_balance_view import AccountBalanceView
 from vestry.presentation.schemas.accounts import (
     AccountCreateRequest,
     CreditCardStatementCarryForwardRequest,
     CreditCardStatementPaymentRequest,
     CreditCardStatementResponse,
 )
+
+
+async def _async_value(value):
+    return value
+
+
+def _balance_view(
+    ledger_balance: str,
+    *,
+    installment_outstanding: str = "0",
+) -> AccountBalanceView:
+    ledger = Decimal(ledger_balance)
+    installment = Decimal(installment_outstanding)
+    return AccountBalanceView(
+        ledger_balance=ledger,
+        installment_outstanding_amount=installment,
+        current_balance=ledger - installment,
+    )
 
 
 @pytest.mark.asyncio
@@ -199,6 +218,10 @@ async def test_account_delete_never_physically_purges_voided_audit_history(
     monkeypatch.setattr(
         "vestry.ledger.repositories.account.session_scope",
         _fake_session_scope,
+    )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.account.lock_ledger_accounts_for_write",
+        lambda *_args, **_kwargs: _async_value({account.id: account}),
     )
 
     result = await LedgerAccountRepository().delete_account(str(account.id))
@@ -484,7 +507,10 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
         minimum_payment_rule="issuer_default",
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(account, -1250.0)
+    payload = LedgerAccountRepository()._to_account_dict(
+        account,
+        _balance_view("-1250.00"),
+    )
 
     assert payload["type"] == "credit_card"
     assert "subtype" not in payload
@@ -522,8 +548,8 @@ async def test_account_create_loads_credit_card_relation_before_serializing(
     async def _name_available(_self, _session, **_kwargs):
         return None
 
-    async def _balances(_self, _session, accounts):
-        return {accounts[0].id: Decimal("100.00")}
+    async def _balance_views(_self, _session, accounts):
+        return {accounts[0].id: _balance_view("100.00")}
 
     async def _statement_summaries(_self, _session, accounts):
         return {accounts[0].id: None}
@@ -542,8 +568,8 @@ async def test_account_create_loads_credit_card_relation_before_serializing(
     )
     monkeypatch.setattr(
         LedgerAccountRepository,
-        "_balance_for_accounts_batch",
-        _balances,
+        "_balance_views_for_accounts_batch",
+        _balance_views,
     )
     monkeypatch.setattr(
         LedgerAccountRepository,
@@ -603,14 +629,11 @@ async def test_account_repo_accepts_null_credit_card_for_standard_update(
     async def _fake_session_scope():
         yield _Session()
 
-    async def _fake_balances(_self, _session, accounts):
-        return {accounts[0].id: Decimal("0")}
+    async def _fake_balance_views(_self, _session, accounts):
+        return {accounts[0].id: _balance_view("0")}
 
     async def _fake_statement_summaries(_self, _session, accounts):
         return {accounts[0].id: []}
-
-    async def _fake_installment_exposures(_self, _session, accounts):
-        return {accounts[0].id: Decimal("0")}
 
     async def _fake_last_activity(_self, _session, account_ids):
         return dict.fromkeys(account_ids)
@@ -619,19 +642,18 @@ async def test_account_repo_accepts_null_credit_card_for_standard_update(
         "vestry.ledger.repositories.account.session_scope", _fake_session_scope
     )
     monkeypatch.setattr(
+        "vestry.ledger.repositories.account.lock_ledger_accounts_for_write",
+        lambda *_args, **_kwargs: _async_value({account.id: account}),
+    )
+    monkeypatch.setattr(
         LedgerAccountRepository,
-        "_balance_for_accounts_batch",
-        _fake_balances,
+        "_balance_views_for_accounts_batch",
+        _fake_balance_views,
     )
     monkeypatch.setattr(
         LedgerAccountRepository,
         "_statement_summary_for_accounts_batch",
         _fake_statement_summaries,
-    )
-    monkeypatch.setattr(
-        LedgerAccountRepository,
-        "_installment_exposure_for_accounts_batch",
-        _fake_installment_exposures,
     )
     monkeypatch.setattr(
         LedgerAccountRepository,
@@ -756,7 +778,10 @@ def test_account_repo_serializes_credit_card_metrics_for_negative_liability_bala
         minimum_payment_fixed_amount=Decimal("500.00"),
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(account, -1123.69)
+    payload = LedgerAccountRepository()._to_account_dict(
+        account,
+        _balance_view("-1123.69"),
+    )
 
     assert payload["credit_card"] is not None
     assert payload["credit_card"]["minimum_payment_fixed_amount"] == 500.0
@@ -788,7 +813,10 @@ def test_account_repo_treats_positive_credit_card_balance_as_card_credit() -> No
         minimum_payment_rule="issuer_default",
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(account, 123.69)
+    payload = LedgerAccountRepository()._to_account_dict(
+        account,
+        _balance_view("123.69"),
+    )
 
     assert payload["credit_card"] is not None
     assert payload["credit_card"]["available_credit"] == pytest.approx(10123.69)
@@ -821,11 +849,10 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
 
     payload = LedgerAccountRepository()._to_account_dict(
         account,
-        -123.69,
-        installment_outstanding_amount=5923.0,
+        _balance_view("-123.69", installment_outstanding="5923.00"),
     )
 
-    assert payload["current_balance"] == pytest.approx(-6046.69)
+    assert Decimal(payload["current_balance"]) == Decimal("-6046.69")
     assert payload["credit_card"] is not None
     assert payload["credit_card"]["installment_outstanding_amount"] == 5923.0
     assert payload["credit_card"]["total_exposure_amount"] == pytest.approx(6046.69)

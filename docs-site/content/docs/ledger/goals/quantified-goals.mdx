@@ -1,142 +1,142 @@
 ---
-title: Quantified Goals
-description: Track a measurable financial outcome with a primary Quant metric, guardrails, and saved evaluation snapshots.
+title: Factor-driven Goals
+description: Define measurable Goal factors, read current health, and inspect ledger-backed metric history.
 ---
 
-A Quantified Goal translates a financial intention into an explicit rule evaluated against Vestry's Quant/deepscan results.
+A factor-driven Goal turns a financial objective into one or more measurable conditions. Each factor is evaluated from the ledger with an explicit metric, window, unit, direction, and pair of health boundaries.
 
-It does not hold money. Its current value comes from the ledger and Quant calculations, while its definition specifies what should be true.
+Factors can stand alone or appear beside a funding plan. They do not hold money and they do not replace the funding-account balance.
 
-## The Goal definition
+## Choose factors from the catalog
 
-Every usable Quantified Goal has one primary metric with:
+The current Goal factor catalog includes:
 
-- a metric identifier;
-- a comparison operator;
-- a target value;
-- an optional user-facing label;
-- an optional unit.
+- Net worth;
+- Liquid assets;
+- Monthly income;
+- Monthly expense;
+- Monthly net cash flow;
+- Savings rate;
+- Liquidity coverage;
+- Survival runway.
 
-The supported comparison operators are:
+The catalog owns each metric's unit, calculation, direction, supported windows, and current partial-period policy. Selecting a label does not create a custom formula or an account-specific filter.
 
-| Operator | Meaning |
+Current factor scope is the whole ledger. Values that require currency consolidation use your reporting currency.
+
+## Define one Primary factor
+
+The first enabled factor is the Primary presentation factor. A factor-backed Goal must have exactly one enabled Primary factor; other enabled factors are Supporting.
+
+Primary and Supporting determine presentation, including the library sparkline and default analytics selection. They do not determine whether a factor affects overall health.
+
+Health effect is a separate choice:
+
+| Health effect | Meaning |
 | --- | --- |
-| At least | The current value must be greater than or equal to the target |
-| At most | The current value must be less than or equal to the target |
-| Equal to | The current value must equal the target |
+| Required | The factor participates in aggregate Goal health. |
+| Informational | The factor remains visible but cannot make aggregate health worse or better. |
 
-Examples include:
+At least one enabled factor must be Required.
 
-- emergency runway at least 6 months;
-- savings rate at least 20%;
-- average monthly expenses at most 25,000 HKD;
-- liquid assets at least 100,000 HKD;
-- liabilities at most a selected amount.
+## Choose the measurement window
 
-Vestry Intelligence prepares Quantified Goals because the metric path, operator, target, and unit must agree with the Quant data that will evaluate them. The Goals page does not expose a manual Quantified Goal builder.
+Each catalog metric exposes only the windows it can calculate correctly.
 
-## Primary metric and guardrails
-
-The primary metric is the outcome the Goal is principally trying to achieve.
-
-Guardrails are secondary conditions that must remain acceptable while pursuing that outcome. For example, a primary liquid-assets target can be paired with a minimum savings-rate guardrail, or an expense target can be paired with a minimum runway guardrail.
-
-Each enabled guardrail has its own metric, operator, target, and unit. A disabled guardrail is not included in evaluation.
-
-Use guardrails for genuine constraints. Adding several loosely related indicators makes the Goal harder to interpret without improving the decision.
-
-## Evaluate Goals
-
-Select **Evaluate goals** to run the current Quant/deepscan calculation and evaluate the stored Quantified Goals.
-
-For each Goal, Vestry:
-
-- resolves the primary metric from the Quant report;
-- compares the current value or supported metric state with the target;
-- evaluates every enabled guardrail;
-- calculates primary-metric progress;
-- derives a health value when progress is measurable;
-- assigns an evaluation state;
-- records blockers;
-- saves a new evaluation snapshot.
-
-Savings Goals are not processed by this evaluator. Their progress comes directly from the funding-account balance.
-
-## Understand Health
-
-Health represents progress toward the primary threshold, capped at 100%.
-
-It is not:
-
-- AI confidence;
-- evidence confidence;
-- the probability that the Goal will be completed;
-- a portfolio risk score.
-
-For an at-least target, health rises as the current value approaches the target. For an at-most target above its limit, health reflects how close the target is relative to the current value. Equal-to targets receive full health only at the target.
-
-Health is calculated from the primary metric. Guardrails affect the evaluation state separately.
-
-## Evaluation states
-
-| State | Meaning |
+| Window | Meaning |
 | --- | --- |
-| On track | The primary metric passes and all evaluated guardrails pass |
-| At risk | The primary metric is close but not yet passing, or a guardrail is not passing |
-| Blocked | The primary metric is materially below its required threshold |
-| Unknown | The metric is missing or cannot be evaluated deterministically |
+| Current position | A point-in-time ledger position, such as net worth or liquid assets. |
+| Calendar month | Activity for the applicable calendar month. |
+| Trailing months | A monthly average or ratio over a selected 1–24 month lookback. |
 
-An evaluation state describes the latest saved measurement. It does not change the Goal's lifecycle status.
+The factor's window belongs to the Goal definition. The analytics period selector controls how much history is displayed; it does not silently change a trailing-three-month factor into another definition.
 
-A Goal can therefore be:
+Current partial periods are identified explicitly. For flow metrics, Vestry can use the catalog's current-month run-rate policy rather than presenting a partial month as though it were closed.
 
-- Active and On track;
-- Active and Blocked;
-- Paused with an earlier saved snapshot;
-- Completed while still retaining historical evaluation information.
+## Set healthy and critical boundaries
 
-## Blockers
+Each factor has a catalog-owned direction.
 
-Evaluation can record a blocker when:
+For an **At least** factor:
 
-- the primary metric is missing;
-- a requested metric is absent from the Quant report;
-- a metric state cannot be compared with the target;
-- the primary threshold is not met;
-- an enabled guardrail is missing, indeterminate, or not met.
+- values at or above the healthy boundary are Healthy;
+- values at or below the critical boundary are Critical;
+- values between the boundaries are At risk;
+- the critical boundary must be lower than the healthy boundary.
 
-Blocked does not mean Vestry changed the ledger or prevented account activity. It means the evaluated financial condition is not currently satisfied.
+For an **At most** factor:
 
-Unknown should not be interpreted as On track. First confirm that the metric exists and that the ledger contains enough information for Quant to calculate it.
+- values at or below the healthy boundary are Healthy;
+- values at or above the critical boundary are Critical;
+- values between the boundaries are At risk;
+- the critical boundary must be higher than the healthy boundary.
 
-## Read current values and snapshots
+Boundary values use the factor's real unit: reporting currency, percentage points, or months. They are not confidence scores or probabilities.
 
-The Goals workspace can show current financial indicators from the live Quant report even before a Goal has a saved evaluation.
+## Understand Goal health
 
-The evaluation badge and Health field come from the latest saved Goal snapshot. Select **Evaluate goals** when you need those stored results refreshed after ledger data changes.
+Each factor receives one health result:
 
-A snapshot retains:
+| Health | Meaning |
+| --- | --- |
+| Healthy | The value meets the healthy side of the rule. |
+| At risk | The value lies between the healthy and critical boundaries. |
+| Critical | The value has reached or crossed the critical boundary. |
+| Unknown | A current value cannot be established from the required ledger inputs. |
 
-- the evaluated primary value;
-- evaluated guardrails;
-- Health;
-- evaluation state;
-- blockers;
-- Quant metadata from the run;
-- evaluation time.
+Aggregate Goal health is the weakest available Required factor. If any Required factor is unavailable or only partially complete, the aggregate result remains Unknown rather than treating missing data as healthy.
 
-The current interface presents the latest snapshot rather than a historical snapshot browser.
+Informational factors can have their own health result but do not determine the aggregate.
 
-## Lifecycle remains a user decision
+Health does not change lifecycle. A Critical Goal remains Active until you pause or archive it, and a Healthy Goal is not archived automatically.
 
-Meeting the primary threshold does not automatically mark a Quantified Goal Completed. Falling below it does not automatically pause the Goal.
+## Create factor rules
 
-Use the lifecycle selector to record the decision you intend:
+From **Goals**, select **New goal**.
 
-- Draft while the target is still being prepared;
-- Active while pursuing it;
-- Paused when temporarily suspended;
-- Completed when you decide the outcome is complete;
-- Archived when the Goal is no longer part of the working portfolio.
+1. Enter the title, purpose, priority, and effective date.
+2. Under **Factor rules**, choose the Primary factor.
+3. Select a supported window and, for a trailing window, the month count.
+4. Enter healthy and critical boundaries in the displayed unit.
+5. Choose Required or Informational.
+6. Add Supporting factors only when they materially clarify the objective.
+7. Add a funding plan if the Goal should also track real money.
+8. Select **Create goal**.
 
-For help designing the metric and guardrails, continue to [Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence).
+New Goals are Active immediately. The same form supports factor-only, funding-only, and combined Goals.
+
+## Read current analytics
+
+Open a Goal and select **Analytics**.
+
+The workspace shows:
+
+- the selected factor's current canonical value;
+- factor health;
+- the healthy baseline;
+- metric history over the selected period;
+- current values and baselines for all enabled factors.
+
+Select another factor row to make it the displayed series. This changes the chart selection, not the saved Primary role.
+
+## Read metric history
+
+History uses closed monthly values and can include the current explicitly partial period. Each point keeps the factor identity, definition revision, unit, ledger scope, source revision, and evaluator version needed to interpret it.
+
+Changing a factor definition creates a new Goal definition revision. Vestry evaluates the currently enabled definition; an earlier value produced under a different factor window or boundary should not be treated as the same rule merely because the metric label matches.
+
+If no value can be calculated for the selected period, the workspace shows that history is unavailable instead of inventing a zero.
+
+## Revise factors carefully
+
+Open **Settings** inside the Goal workspace to change factors, priority, or other definition fields.
+
+Before saving, confirm:
+
+- the Primary factor still represents the objective;
+- Required factors are genuine success conditions;
+- windows match the decision horizon;
+- boundaries use the correct unit and direction;
+- the Goal still contains at least one enabled factor or a funding plan.
+
+For help designing or revising the definition, continue to [Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence).

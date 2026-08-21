@@ -15,7 +15,7 @@ _INTERNAL_AUTOMATION_TOOL_NAMES = frozenset(
     {
         "Skill",
         "automation_manage",
-        "automation_memory_append",
+        "automation_finalize",
         "automation_query",
         "tool_result_fetch",
         "tool_search",
@@ -84,10 +84,7 @@ def _automation_capability_candidates(
         ):
             continue
 
-        try:
-            is_read_only = bool(tool_def.semantics.is_read_only(request))
-        except Exception:
-            is_read_only = False
+        is_read_only = tool_def.is_read_only
         try:
             predicate = tool_def.semantics.is_enabled
             is_enabled = predicate is None or bool(predicate(request))

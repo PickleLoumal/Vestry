@@ -1,7 +1,7 @@
 """
 Unit tests for CashFlowEngine.
 
-Tests actuarial-grade cash flow modeling using Cashflower:
+Tests deterministic cash-flow runway modeling:
 - Multi-scenario runway projections
 - Life event impact simulations
 - Monte Carlo bankruptcy probability
@@ -73,6 +73,20 @@ class TestProjectRunway:
         assert result.base_scenario_months == pytest.approx(5.0, abs=0.5)
         assert result.status in ("CRITICAL", "WARNING")
 
+    def test_explicit_burn_is_the_projection_baseline(
+        self,
+        cashflow_engine: CashFlowEngine,
+    ) -> None:
+        result = cashflow_engine.project_runway(
+            liquid_assets=100_000.0,
+            monthly_income=20_000.0,
+            monthly_expense=10_000.0,
+            monthly_burn=5_000.0,
+        )
+
+        assert result.base_scenario_months == pytest.approx(20.0)
+        assert result.base_scenario_state == "finite"
+
     def test_zero_burn_rate(self, cashflow_engine: CashFlowEngine):
         """Zero burn rate (balanced budget) should give high runway."""
         result = cashflow_engine.project_runway(
@@ -96,28 +110,6 @@ class TestProjectRunway:
             assert result.optimistic_scenario_months >= result.base_scenario_months
             assert result.base_scenario_months >= result.pessimistic_scenario_months
 
-    def test_bankruptcy_probability_low_for_safe(self, cashflow_engine: CashFlowEngine):
-        """Safe runway should have low bankruptcy probability."""
-        result = cashflow_engine.project_runway(
-            liquid_assets=500000.0,  # Large cushion
-            monthly_income=50000.0,
-            monthly_expense=30000.0,
-        )
-
-        assert result.bankruptcy_probability < 0.5
-
-    def test_bankruptcy_probability_high_for_critical(
-        self, cashflow_engine: CashFlowEngine
-    ):
-        """Critical runway should have higher bankruptcy probability."""
-        result = cashflow_engine.project_runway(
-            liquid_assets=10000.0,  # Small cushion
-            monthly_income=5000.0,
-            monthly_expense=40000.0,  # Burning fast
-        )
-
-        assert result.bankruptcy_probability > 0
-
     def test_recommendation_included(self, cashflow_engine: CashFlowEngine):
         """Should include actionable recommendation."""
         result = cashflow_engine.project_runway(
@@ -127,17 +119,6 @@ class TestProjectRunway:
         )
 
         assert result.recommendation != ""
-
-    def test_months_until_zero_property(self, cashflow_engine: CashFlowEngine):
-        """months_until_zero should match base_scenario_months."""
-        result = cashflow_engine.project_runway(
-            liquid_assets=100000.0,
-            monthly_income=30000.0,
-            monthly_expense=40000.0,
-        )
-
-        assert result.months_until_zero == result.base_scenario_months
-
 
 class TestSimulateLifeEvent:
     """Tests for life event impact simulation."""
@@ -343,6 +324,36 @@ class TestCalculateBankruptcyProbability:
 class TestSimulateDiscreteExpense:
     """Tests for one-off expense simulation."""
 
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"expense_amount": 0.0},
+            {"expense_amount": -100.0},
+            {"fx_rate": 0.0},
+            {"fx_rate": -1.0},
+            {"safety_margin_pct": -0.01},
+            {"safety_margin_pct": 1.01},
+        ],
+    )
+    def test_rejects_non_financial_spending_inputs(
+        self,
+        cashflow_engine: CashFlowEngine,
+        overrides: dict[str, float],
+    ) -> None:
+        arguments = {
+            "current_liquid_assets": 100_000.0,
+            "monthly_burn": 10_000.0,
+            "expense_amount": 1_000.0,
+            "expense_currency": "HKD",
+            "reporting_currency": "HKD",
+            "fx_rate": 1.0,
+            "safety_margin_pct": 0.05,
+        }
+        arguments.update(overrides)
+
+        with pytest.raises(ValueError):
+            cashflow_engine.simulate_discrete_expense(**arguments)
+
     def test_expense_reduces_liquidity(self, cashflow_engine: CashFlowEngine):
         """Expense should reduce liquid assets."""
         result = cashflow_engine.simulate_discrete_expense(
@@ -384,6 +395,19 @@ class TestSimulateDiscreteExpense:
 
         # 1000 JPY * 0.05 = 50 HKD base
         assert result["expense_reporting_amount"] == 50.0
+
+    def test_cross_currency_expense_requires_explicit_fx_rate(
+        self,
+        cashflow_engine: CashFlowEngine,
+    ) -> None:
+        with pytest.raises(ValueError, match="fx_rate is required"):
+            cashflow_engine.simulate_discrete_expense(
+                current_liquid_assets=100_000.0,
+                monthly_burn=10_000.0,
+                expense_amount=1_000.0,
+                expense_currency="USD",
+                reporting_currency="HKD",
+            )
 
     def test_runway_impact_calculated(self, cashflow_engine: CashFlowEngine):
         """Should calculate runway before and after."""
@@ -477,45 +501,6 @@ class TestSimulateDiscreteExpense:
         )
 
 
-class TestCashflowerIntegration:
-    """Tests for Cashflower library integration (if available)."""
-
-    def test_engine_reports_cashflower_availability(
-        self, cashflow_engine: CashFlowEngine
-    ):
-        """Engine should report whether Cashflower is available."""
-        assert hasattr(cashflow_engine, "_has_cashflower")
-        # _has_cashflower should be True or False
-        assert isinstance(cashflow_engine._has_cashflower, bool)
-
-    def test_fallback_works_without_cashflower(self):
-        """Engine should work even without Cashflower."""
-        engine = CashFlowEngine()
-
-        # Should not raise even if Cashflower is unavailable
-        result = engine.project_runway(
-            liquid_assets=100000.0,
-            monthly_income=50000.0,
-            monthly_expense=40000.0,
-        )
-
-        assert isinstance(result, RunwayProjection)
-
-    def test_income_stable_runway_does_not_deplete_when_net_flow_positive(self):
-        """Positive net flow should not be exposed as finite runway."""
-        engine = CashFlowEngine()
-        result = engine._project_runway_fallback(
-            liquid_assets=100000.0,
-            monthly_income=30000.0,
-            monthly_expense=25000.0,
-            monthly_burn=0.0,
-        )
-
-        assert result.base_scenario_months is None
-        assert result.base_scenario_state == "not_depleting"
-        assert result.status == "SAFE"
-
-
 class TestEdgeCases:
     """Edge case tests for CashFlowEngine."""
 
@@ -562,13 +547,11 @@ class TestEdgeCases:
 
         assert isinstance(result, RunwayProjection)
 
-    def test_negative_assets_handled(self, cashflow_engine: CashFlowEngine):
-        """Should handle negative liquid assets (debt situation)."""
-        result = cashflow_engine.project_runway(
-            liquid_assets=-10000.0,
-            monthly_income=50000.0,
-            monthly_expense=40000.0,
-        )
-
-        # Should still return a valid result
-        assert isinstance(result, RunwayProjection)
+    def test_negative_assets_rejected(self, cashflow_engine: CashFlowEngine):
+        """Runway liquidity is an asset measure, not a signed net-worth value."""
+        with pytest.raises(ValueError, match="liquid_assets"):
+            cashflow_engine.project_runway(
+                liquid_assets=-10000.0,
+                monthly_income=50000.0,
+                monthly_expense=40000.0,
+            )

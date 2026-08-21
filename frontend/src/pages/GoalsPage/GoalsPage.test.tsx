@@ -12,8 +12,9 @@ const apiMocks = vi.hoisted(() => ({
   useGoalMetricSeries: vi.fn(),
   useReviseGoalDefinition: vi.fn(),
   useTransitionGoalLifecycle: vi.fn(),
+  useGoalFundingHistory: vi.fn(),
+  useSetGoalFundingBalanceInclusion: vi.fn(),
 }))
-
 vi.mock('@/components/goals/api', () => ({
   useGoal: apiMocks.useGoal,
   useGoalFactorCatalog: apiMocks.useGoalFactorCatalog,
@@ -21,10 +22,32 @@ vi.mock('@/components/goals/api', () => ({
   useGoalMetricSeries: apiMocks.useGoalMetricSeries,
   useReviseGoalDefinition: apiMocks.useReviseGoalDefinition,
   useTransitionGoalLifecycle: apiMocks.useTransitionGoalLifecycle,
+  useGoalFundingHistory: apiMocks.useGoalFundingHistory,
+  useSetGoalFundingBalanceInclusion: apiMocks.useSetGoalFundingBalanceInclusion,
 }))
 vi.mock('@/components/goals/GoalCreateDialog', () => ({ GoalCreateDialog: () => null }))
 vi.mock('@/components/goals/GoalFundingActions', () => ({
-  GoalFundingActions: () => <button type="button">Add funds</button>,
+  GoalFundingActions: ({
+    onChangeBinding,
+    onRemoveBinding,
+  }: {
+    onChangeBinding?: () => void
+    onRemoveBinding?: () => void
+  }) => (
+    <>
+      <button type="button">Add funds</button>
+      {onChangeBinding ? (
+        <button type="button" onClick={onChangeBinding}>
+          Change binding
+        </button>
+      ) : null}
+      {onRemoveBinding ? (
+        <button type="button" onClick={onRemoveBinding}>
+          Remove binding
+        </button>
+      ) : null}
+    </>
+  ),
 }))
 vi.mock('@/components/goals/GoalFundingBindingDialog', () => ({
   GoalFundingBindingDialog: () => null,
@@ -50,7 +73,32 @@ vi.mock('recharts', () => ({
   LineChart: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
   CartesianGrid: () => null,
   XAxis: () => null,
-  YAxis: () => null,
+  YAxis: ({
+    domain,
+    hide,
+    niceTicks,
+    tickCount,
+    tickFormatter,
+    width,
+  }: {
+    domain?: [string, string]
+    hide?: boolean
+    niceTicks?: string
+    tickCount?: number
+    tickFormatter?: (value: number) => string
+    width?: number
+  }) =>
+    hide ? null : (
+      <span
+        data-y-axis
+        data-domain={domain?.join(',')}
+        data-nice-ticks={niceTicks}
+        data-tick-count={tickCount}
+        data-tick-fifteen={tickFormatter?.(15)}
+        data-tick-one-hundred-ten-thousand={tickFormatter?.(110000)}
+        data-width={width}
+      />
+    ),
   Tooltip: ({
     animationDuration,
     cursor,
@@ -71,7 +119,13 @@ vi.mock('recharts', () => ({
       data-offset={offset}
     />
   ),
-  ReferenceLine: ({ y }: { y: number }) => <span data-baseline={y} />,
+  ReferenceLine: ({
+    label,
+    y,
+  }: {
+    label?: { value?: string }
+    y: number
+  }) => <span data-baseline={y} data-baseline-label={label?.value} />,
   Line: ({
     activeDot,
     dataKey,
@@ -174,6 +228,15 @@ const series = {
 
 describe('Goals library', () => {
   beforeEach(() => {
+    apiMocks.useGoalFundingHistory.mockReturnValue({
+      data: { movements: [], availability: 'available' },
+      isLoading: false,
+      error: null,
+    })
+    apiMocks.useSetGoalFundingBalanceInclusion.mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn(),
+    })
     apiMocks.useGoals.mockReturnValue({
       data: { goals: [goal], as_of: '2026-08-09' },
       isLoading: false,
@@ -271,20 +334,17 @@ describe('Goals library', () => {
     )
     const goalRow = screen.getByRole('link', { name: 'Open Savings resilience' })
     expect(goalRow).toHaveClass('grid-cols-subgrid')
-    expect(goalRow.children).toHaveLength(4)
+    expect(goalRow.children).toHaveLength(3)
     expect(goalRow.children[0]).toHaveTextContent('Savings resilience')
     expect(goalRow.children[1]).toHaveTextContent('Aug 9')
     expect(within(goalRow).queryByText(/^Goal$/)).not.toBeInTheDocument()
     expect(screen.queryByText('Open')).not.toBeInTheDocument()
-    const activeStatus = within(goalRow).getByText(/^active$/i)
-    expect(activeStatus).toHaveClass('rounded-full')
-    expect(activeStatus.querySelector('.bg-emerald-500')).toBeInTheDocument()
-    const trends = screen.getAllByRole('img', { name: 'Savings rate trend' })
-    expect(trends).toHaveLength(2)
-    expect(trends[0]).not.toHaveClass('border', 'bg-zinc-50')
-    expect(trends[0]).toHaveAttribute('data-baseline-value', '20')
-    expect(trends[0].querySelector('stop[stop-color="#ef4444"]')).toBeInTheDocument()
-    expect(trends[0].querySelector('stop[stop-color="#2e9bf4"]')).toBeInTheDocument()
+    expect(within(goalRow).queryByText(/^active$/i)).not.toBeInTheDocument()
+    expect(within(goalRow).getByLabelText('On track')).toHaveAttribute(
+      'data-health-state',
+      'onTrack'
+    )
+    expect(screen.queryByRole('img', { name: 'Savings rate trend' })).not.toBeInTheDocument()
     expect(screen.queryByText('Savings rate')).not.toBeInTheDocument()
     expect(screen.queryByText('23.46%')).not.toBeInTheDocument()
     expect(screen.queryByText('Healthy')).not.toBeInTheDocument()
@@ -377,7 +437,18 @@ describe('Goals library', () => {
     )
     expect(screen.getByRole('tab', { name: 'Analytics' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getAllByText('23.46%')).toHaveLength(2)
-    expect(screen.getByRole('figure', { name: 'Savings rate over time chart' })).toHaveClass('h-72')
+    const analyticsChart = screen.getByRole('figure', { name: 'Savings rate over time chart' })
+    expect(analyticsChart).toHaveClass('h-72')
+    expect(analyticsChart.closest('section')).toHaveClass('rounded-[16px]')
+    const metricTable = screen.getByText('Metric').closest('table')
+    expect(metricTable?.parentElement).toHaveClass(
+      'overflow-x-auto',
+      'rounded-2xl',
+      'border',
+      'border-zinc-200/80',
+      'bg-white'
+    )
+    expect(metricTable?.parentElement).not.toHaveClass('p-4')
     expect(screen.getByRole('status')).toHaveTextContent('Updating')
     const line = document.querySelector('[data-line="value"]')
     expect(line).toHaveAttribute('data-curve', 'monotone')
@@ -386,7 +457,7 @@ describe('Goals library', () => {
     expect(line).toHaveAttribute('data-active-dot-fill', '#2e9bf4')
     expect(line).toHaveAttribute('data-active-dot-stroke', '#ffffff')
     expect(line).toHaveAttribute('data-active-dot-stroke-width', '2')
-    expect(line?.getAttribute('data-stroke')).toMatch(/^url\(#goal-trend-/)
+    expect(line).toHaveAttribute('data-stroke', '#2e9bf4')
     const tooltip = document.querySelector('[data-chart-tooltip]')
     expect(tooltip).toHaveAttribute('data-animation-duration', '0')
     expect(tooltip).toHaveAttribute('data-animation-active', 'false')
@@ -394,7 +465,36 @@ describe('Goals library', () => {
     expect(tooltip).toHaveAttribute('data-cursor-stroke-width', '1')
     expect(tooltip).toHaveAttribute('data-offset', '6')
     expect(document.querySelector('[data-baseline="20"]')).toBeInTheDocument()
+    expect(document.querySelector('[data-baseline="20"]')).toHaveAttribute(
+      'data-baseline-label',
+      'Baseline 20.00%'
+    )
+    const savingsAxis = document.querySelector('[data-y-axis]')
+    expect(savingsAxis).toHaveAttribute('data-domain', 'auto,auto')
+    expect(savingsAxis).toHaveAttribute('data-nice-ticks', 'snap125')
+    expect(savingsAxis).toHaveAttribute('data-tick-count', '5')
+    expect(savingsAxis).toHaveAttribute('data-tick-fifteen', '15.00%')
+    expect(Number(savingsAxis?.getAttribute('data-width'))).toBeGreaterThan(44)
     expect(screen.getByText('Baseline')).toBeInTheDocument()
+    expect(screen.queryByText('≥')).not.toBeInTheDocument()
+    expect(screen.queryByText('≤')).not.toBeInTheDocument()
+    expect(screen.getByText('Current value').nextElementSibling).toHaveClass('min-h-6', 'items-end')
+    expect(screen.getByText('Health').nextElementSibling).toHaveClass('min-h-6', 'items-end')
+
+    const currentValueCell = screen
+      .getByRole('button', { name: 'Show Savings rate analytics from current value' })
+      .closest('td')
+    const baselineValueCell = screen
+      .getByRole('button', { name: 'Show Savings rate analytics from baseline' })
+      .closest('td')
+    expect(currentValueCell).toHaveClass('text-zinc-900')
+    expect(baselineValueCell).toHaveClass('text-zinc-900')
+    expect(within(currentValueCell as HTMLElement).getByRole('button')).toHaveClass('py-2')
+    expect(within(baselineValueCell as HTMLElement).getByRole('button')).toHaveClass('py-2')
+    expect(screen.getByRole('button', { name: 'Show Savings rate analytics' })).toHaveClass('py-2')
+    expect(
+      screen.getByRole('button', { name: 'Show Savings rate analytics' }).closest('tr')
+    ).toHaveClass('border-b', 'last:border-b-0')
 
     fireEvent.click(screen.getByRole('button', { name: 'Show Net worth analytics' }))
     expect(screen.getByRole('figure', { name: 'Net worth over time chart' })).toBeInTheDocument()
@@ -403,9 +503,14 @@ describe('Goals library', () => {
       'atRisk'
     )
     expect(document.querySelector('[data-baseline="100000"]')).toBeInTheDocument()
-    expect(document.querySelector('[data-line="value"]')?.getAttribute('data-stroke')).toMatch(
-      /^url\(#goal-trend-/
+    expect(document.querySelector('[data-line="value"]')).toHaveAttribute('data-stroke', '#8b5cf6')
+    expect(document.querySelector('[data-baseline="100000"]')).toHaveAttribute(
+      'data-baseline-label',
+      'Baseline 100,000.00 HKD'
     )
+    const moneyAxis = document.querySelector('[data-y-axis]')
+    expect(moneyAxis).toHaveAttribute('data-tick-one-hundred-ten-thousand', '110,000.00')
+    expect(Number(moneyAxis?.getAttribute('data-width'))).toBeGreaterThan(44)
     expect(screen.getByRole('button', { name: 'Show Net worth analytics' })).toHaveAttribute(
       'aria-pressed',
       'true'
@@ -413,12 +518,37 @@ describe('Goals library', () => {
   })
 
   it('shows the persisted funding binding on the Goal page', () => {
+    apiMocks.useGoalFundingHistory.mockReturnValue({
+      data: {
+        availability: 'available',
+        movements: [
+          {
+            transaction_id: 'goal-deposit-1',
+            movement_kind: 'contribution',
+            date: '2026-08-14',
+            source_account_name: 'Primary checking',
+            settled_amount: '500.00',
+            settled_currency: 'HKD',
+          },
+          {
+            transaction_id: 'goal-release-1',
+            movement_kind: 'release',
+            date: '2026-08-14',
+            source_account_name: 'Goal account',
+            settled_amount: '50.00',
+            settled_currency: 'HKD',
+          },
+        ],
+      },
+      isLoading: false,
+      error: null,
+    })
     apiMocks.useGoal.mockReturnValue({
       data: {
         ...goal,
         definition: {
           ...goal.definition,
-          funding_plan: { currency: 'HKD', target_amount: null },
+          funding_plan: { currency: 'HKD', target_amount: '110000' },
         },
         funding: {
           binding_revision: 1,
@@ -431,6 +561,8 @@ describe('Goals library', () => {
             current_balance: '28627',
           },
           current_amount: '28627',
+          attributed_amount: '0',
+          include_account_balance: true,
           status: 'open_ended',
         },
       } as Goal,
@@ -447,15 +579,26 @@ describe('Goals library', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getByRole('heading', { name: 'Funding' })).toBeInTheDocument()
-    expect(screen.getByText('汇丰One(3197)')).toBeInTheDocument()
+    const fundingHeading = screen.getByRole('heading', { name: 'Funding' })
+    expect(fundingHeading.nextElementSibling).toHaveTextContent('汇丰One(3197)')
+    expect(fundingHeading.nextElementSibling).toHaveClass('ms-auto', 'text-right')
+    expect(fundingHeading.nextElementSibling?.querySelector('svg, img')).toBeInTheDocument()
+    expect(fundingHeading.nextElementSibling?.querySelector('span')).toHaveClass('text-zinc-900')
     expect(screen.queryByText('open ended')).not.toBeInTheDocument()
     expect(screen.queryByText('Existing account · HKD')).not.toBeInTheDocument()
     expect(screen.queryByText('Current funding')).not.toBeInTheDocument()
     expect(screen.getByLabelText('28,627.00 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('110,000.00 HKD')).toBeInTheDocument()
+    expect(
+      screen.getByRole('progressbar', { name: 'Funding progress for 汇丰One(3197)' })
+    ).toHaveAttribute('aria-valuenow', '26')
     expect(screen.getByRole('button', { name: 'Add funds' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Change binding' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Remove binding' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Include account balance' })).toBeChecked()
+    expect(screen.getByText('Deposit history')).toBeInTheDocument()
+    expect(screen.getByText('Primary checking')).toBeInTheDocument()
+    expect(screen.queryByText('Goal account')).not.toBeInTheDocument()
   })
 
   it('adds a catalog metric with a complete factor rule and saves it in the revision', async () => {

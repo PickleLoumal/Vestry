@@ -26,6 +26,10 @@ from vestry.agents.quant.engines.models import (
     PortfolioRiskMetrics,
     StressTestResult,
 )
+from vestry.domain.financial_scenarios import (
+    HistoricalDrawdownScenario,
+    historical_drawdown_scenario,
+)
 
 if TYPE_CHECKING:
     from vestry.agents.quant.engines.market_data import MarketDataEngine
@@ -94,37 +98,15 @@ class RiskModelEngine:
 
             normalized_weights = {k: v / total_weight for k, v in weights_subset.items()}
 
-            # Create Riskfolio portfolio - USE RISKFOLIO PROPERLY
-            port = rp.Portfolio(returns=returns_subset)
-            port.assets_stats(method_mu="hist", method_cov="hist")
-
-            # Create weights DataFrame for Riskfolio
-            weights_df = pd.DataFrame(
-                {"weights": [normalized_weights[t] for t in available_tickers]},
-                index=available_tickers,
-            )
-
-            # === USE RISKFOLIO'S PROFESSIONAL RISK METRICS ===
-            # CVaR (Conditional Value at Risk) at 95% confidence
-            # Riskfolio's rm parameter: CVaR = Conditional Value at Risk
-            cvar_95 = rp.RiskFunctions.CVaR_Hist(
-                returns_subset.values,
-                weights_df["weights"].values,
-                alpha=0.05,
-            )
-
-            # VaR (Value at Risk) at 95% confidence
-            var_95 = rp.RiskFunctions.VaR_Hist(
-                returns_subset.values,
-                weights_df["weights"].values,
-                alpha=0.05,
-            )
-
-            # Maximum Drawdown using Riskfolio's function
-            # Calculate portfolio returns for drawdown
             weights_array = np.array([normalized_weights[t] for t in available_tickers])
             portfolio_returns = (returns_subset * weights_array).sum(axis=1)
-            max_drawdown = rp.RiskFunctions.MDD_Abs(portfolio_returns.values)
+            return_series = portfolio_returns.to_numpy(dtype=float)
+
+            # Riskfolio 7.x risk functions consume one already-weighted Tx1
+            # return series. Portfolio weights are not accepted parameters.
+            cvar_95 = rp.RiskFunctions.CVaR_Hist(return_series, alpha=0.05)
+            var_95 = rp.RiskFunctions.VaR_Hist(return_series, alpha=0.05)
+            max_drawdown = rp.RiskFunctions.MDD_Abs(return_series)
 
             # Volatility (standard deviation) - annualized
             volatility = float(portfolio_returns.std() * np.sqrt(252))
@@ -177,16 +159,29 @@ class RiskModelEngine:
 
         portfolio_returns = (returns_subset * weights_array).sum(axis=1)
 
-        # Basic metrics
-        cvar_95 = float(np.percentile(portfolio_returns, 5))
-        cumulative = (1 + portfolio_returns).cumprod()
-        running_max = cumulative.expanding().max()
-        drawdown = (cumulative - running_max) / running_max
-        max_drawdown = float(abs(drawdown.min()))
+        # Match Riskfolio's historical VaR/CVaR convention: positive values
+        # represent loss; guaranteed gains can produce negative risk.
+        sorted_returns = np.sort(portfolio_returns.to_numpy(dtype=float))
+        alpha = 0.05
+        index = int(np.ceil(alpha * len(sorted_returns)) - 1)
+        var_95 = float(-sorted_returns[index])
+        tail_adjustment = sum(
+            sorted_returns[i] - sorted_returns[index] for i in range(index + 1)
+        )
+        cvar_95 = float(
+            -sorted_returns[index]
+            - tail_adjustment / (alpha * len(sorted_returns))
+        )
+        uncompounded_nav = np.concatenate(
+            ([1.0], 1.0 + np.cumsum(portfolio_returns.to_numpy(dtype=float)))
+        )
+        running_max = np.maximum.accumulate(uncompounded_nav)
+        max_drawdown = float(np.max(running_max - uncompounded_nav))
         volatility = float(portfolio_returns.std() * np.sqrt(252))
 
         return PortfolioRiskMetrics(
             cvar_95=cvar_95,
+            var_95=var_95,
             max_drawdown=max_drawdown,
             volatility=volatility,
         )
@@ -245,18 +240,21 @@ class RiskModelEngine:
             total_return = float((1 + portfolio_returns).prod() - 1)
             worst_month = float(portfolio_returns.min())
 
-            cumulative = (1 + portfolio_returns).cumprod()
-            running_max = cumulative.expanding().max()
-            drawdown = (cumulative - running_max) / running_max
-            max_dd = float(abs(drawdown.min()))
+            wealth = np.concatenate(
+                ([1.0], (1 + portfolio_returns).cumprod().to_numpy(dtype=float))
+            )
+            running_max = np.maximum.accumulate(wealth)
+            drawdown = (wealth - running_max) / running_max
+            trough_position = int(np.argmin(drawdown))
+            max_dd = float(abs(drawdown[trough_position]))
 
-            # Recovery months (simplified: months to return to pre-crisis level)
             recovery_months = None
-            if total_return < 0:
-                # Find when cumulative returns cross back above 1.0
-                recovery_idx = (cumulative >= 1.0).idxmax() if (cumulative >= 1.0).any() else None
-                if recovery_idx is not None:
-                    recovery_months = int(recovery_idx)
+            recovery_target = running_max[trough_position]
+            recovered_positions = np.flatnonzero(
+                wealth[trough_position + 1 :] >= recovery_target
+            )
+            if recovered_positions.size:
+                recovery_months = int(recovered_positions[0] + 1)
 
             return StressTestResult(
                 scenario=scenario,
@@ -431,34 +429,19 @@ class RiskModelEngine:
         Returns:
             HistoricalDrawdownAnalysis with crisis impact metrics
         """
-        # Scenario metadata
-        scenario_metadata = {
-            "2020_covid": {
-                "start_date": "2020-02-19",
-                "end_date": "2020-03-23",
-                "duration_months": 1,
-            },
-            "2008_gfc": {
-                "start_date": "2008-09-15",
-                "end_date": "2009-03-09",
-                "duration_months": 6,
-            },
-            "2022_rate_hike": {
-                "start_date": "2022-01-03",
-                "end_date": "2022-10-12",
-                "duration_months": 9,
-            },
-        }
+        scenario_definition = historical_drawdown_scenario(scenario)
+        if scenario_definition is None:
+            raise ValueError(f"unsupported drawdown scenario: {scenario}")
         
-        metadata = scenario_metadata.get(scenario, scenario_metadata["2020_covid"])
-        
-        # Empty portfolio fallback
-        if not portfolio_holdings or current_net_worth == 0:
+        # Position identity comes from the holdings, not from the monetary base.
+        # A zero net-worth base still permits percentage-risk analysis; only the
+        # corresponding currency amounts remain zero.
+        if not portfolio_holdings:
             return HistoricalDrawdownAnalysis(
                 scenario_id=scenario,
-                scenario_start_date=metadata["start_date"],
-                scenario_end_date=metadata["end_date"],
-                scenario_duration_months=metadata["duration_months"],
+                scenario_start_date=scenario_definition.start_date.isoformat(),
+                scenario_end_date=scenario_definition.end_date.isoformat(),
+                scenario_duration_months=scenario_definition.duration_months,
                 current_net_worth=current_net_worth,
                 current_liquid_assets=current_liquid_assets,
                 portfolio_holdings=portfolio_holdings,
@@ -475,6 +458,7 @@ class RiskModelEngine:
                 recovered=True,
                 max_drawdown=0.0,
                 volatility_annualized=0.0,
+                calculation_method="no_position",
             )
         
         try:
@@ -495,7 +479,8 @@ class RiskModelEngine:
                     current_net_worth,
                     current_liquid_assets,
                     scenario,
-                    metadata,
+                    scenario_definition,
+                    source_issue="market_data_unavailable",
                 )
             
             # Filter to available tickers
@@ -506,11 +491,32 @@ class RiskModelEngine:
                     current_net_worth,
                     current_liquid_assets,
                     scenario,
-                    metadata,
+                    scenario_definition,
+                    source_issue="requested_tickers_unavailable",
+                )
+            if len(tickers) != len(portfolio_holdings):
+                return self._estimate_drawdown_fallback(
+                    portfolio_holdings,
+                    current_net_worth,
+                    current_liquid_assets,
+                    scenario,
+                    scenario_definition,
+                    source_issue="requested_tickers_partially_unavailable",
                 )
             
             returns_subset = crisis_returns[tickers]
-            
+            try:
+                returns_subset = returns_subset.apply(
+                    pd.to_numeric,
+                    errors="raise",
+                ).astype(float)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(
+                    "crisis returns must be finite numeric values"
+                ) from exc
+            if not np.isfinite(returns_subset.to_numpy()).all():
+                raise ValueError("crisis returns must be finite numeric values")
+
             # Normalize weights
             weights_subset = {t: portfolio_holdings[t] for t in tickers}
             total_weight = sum(weights_subset.values())
@@ -524,14 +530,12 @@ class RiskModelEngine:
             
             # Calculate cumulative returns (wealth path)
             cumulative_returns = (1 + portfolio_returns).cumprod()
-            
-            # Peak and trough
-            peak_value = cumulative_returns.expanding().max()
-            trough_idx = (cumulative_returns / peak_value).idxmin()
-            trough_value = cumulative_returns.loc[trough_idx] if trough_idx else cumulative_returns.min()
-            
-            # Peak-to-trough metrics
-            peak_to_trough_pct = float(1 - trough_value)  # e.g., 0.35 = 35% loss
+
+            # Measure loss from the running peak, not from the scenario's initial
+            # value. This remains valid when the path rises before it falls.
+            peak_value = cumulative_returns.cummax().clip(lower=1.0)
+            drawdown = cumulative_returns / peak_value - 1
+            peak_to_trough_pct = float(abs(drawdown.min()))
             peak_to_trough_amount = current_net_worth * peak_to_trough_pct
             
             # Worst month
@@ -543,15 +547,19 @@ class RiskModelEngine:
             liquidity_evaporated = current_liquid_assets - liquid_at_trough
             liquidity_evaporated_pct = peak_to_trough_pct  # Same as portfolio
             
-            # Recovery analysis
-            recovered = bool(cumulative_returns.iloc[-1] >= 1.0) if len(cumulative_returns) > 0 else False
+            # Recovery starts at the trough and requires regaining the running
+            # peak that preceded it. A pre-trough gain is part of the drawdown
+            # path, not evidence that the later loss recovered.
+            trough_position = int(np.argmin(drawdown.to_numpy()))
+            trough_index = cumulative_returns.index[trough_position]
+            recovery_target = float(peak_value.iloc[trough_position])
+            post_trough = cumulative_returns.iloc[trough_position + 1 :]
+            recovery_idx = post_trough[post_trough >= recovery_target].first_valid_index()
+            recovered = recovery_idx is not None
             months_to_recover = None
-            if not recovered:
-                # Find when it recovered (if at all)
-                recovery_idx = cumulative_returns[cumulative_returns >= 1.0].first_valid_index()
-                if recovery_idx is not None:
-                    months_to_recover = int((recovery_idx - cumulative_returns.index[0]).days / 30)
-                    recovered = True
+            if recovery_idx is not None:
+                recovery_days = max(int((recovery_idx - trough_index).days), 0)
+                months_to_recover = max(1, (recovery_days + 29) // 30)
             
             # Riskfolio risk metrics
             max_drawdown = 0.0
@@ -571,12 +579,10 @@ class RiskModelEngine:
                     ))
                 except Exception:
                     # Fallback calculation
-                    drawdown = (cumulative_returns - peak_value) / peak_value
                     max_drawdown = float(abs(drawdown.min()))
                     cvar_95 = float(np.percentile(portfolio_returns, 5))
             else:
                 # Numpy fallback
-                drawdown = (cumulative_returns - peak_value) / peak_value
                 max_drawdown = float(abs(drawdown.min()))
                 cvar_95 = float(np.percentile(portfolio_returns, 5))
             
@@ -584,9 +590,9 @@ class RiskModelEngine:
             
             return HistoricalDrawdownAnalysis(
                 scenario_id=scenario,
-                scenario_start_date=metadata["start_date"],
-                scenario_end_date=metadata["end_date"],
-                scenario_duration_months=metadata["duration_months"],
+                scenario_start_date=scenario_definition.start_date.isoformat(),
+                scenario_end_date=scenario_definition.end_date.isoformat(),
+                scenario_duration_months=scenario_definition.duration_months,
                 current_net_worth=current_net_worth,
                 current_liquid_assets=current_liquid_assets,
                 portfolio_holdings=normalized_weights,
@@ -605,16 +611,19 @@ class RiskModelEngine:
                 volatility_annualized=volatility,
                 cvar_95=cvar_95,
                 var_95=var_95,
+                calculation_method="historical_returns",
             )
             
-        except Exception:
-            # Fallback on any error
+        except (ConnectionError, TimeoutError):
+            # Provider transport failures may degrade to the explicit benchmark
+            # contract. Calculation and schema defects deliberately propagate.
             return self._estimate_drawdown_fallback(
                 portfolio_holdings,
                 current_net_worth,
                 current_liquid_assets,
                 scenario,
-                metadata,
+                scenario_definition,
+                source_issue="drawdown_calculation_failed",
             )
     
     def _estimate_drawdown_fallback(
@@ -623,7 +632,9 @@ class RiskModelEngine:
         current_net_worth: float,
         current_liquid_assets: float,
         scenario: str,
-        metadata: dict,
+        scenario_definition: HistoricalDrawdownScenario,
+        *,
+        source_issue: str,
     ) -> HistoricalDrawdownAnalysis:
         """
         Fallback drawdown estimation when market data is unavailable.
@@ -652,7 +663,7 @@ class RiskModelEngine:
             },
         }
         
-        drawdowns = scenario_drawdowns.get(scenario, scenario_drawdowns["2020_covid"])
+        drawdowns = scenario_drawdowns[scenario]
         default_dd = drawdowns.get("default", 0.30)
         
         # Calculate weighted average drawdown
@@ -678,9 +689,9 @@ class RiskModelEngine:
         
         return HistoricalDrawdownAnalysis(
             scenario_id=scenario,
-            scenario_start_date=metadata["start_date"],
-            scenario_end_date=metadata["end_date"],
-            scenario_duration_months=metadata["duration_months"],
+            scenario_start_date=scenario_definition.start_date.isoformat(),
+            scenario_end_date=scenario_definition.end_date.isoformat(),
+            scenario_duration_months=scenario_definition.duration_months,
             current_net_worth=current_net_worth,
             current_liquid_assets=current_liquid_assets,
             portfolio_holdings=portfolio_holdings,
@@ -697,5 +708,6 @@ class RiskModelEngine:
             recovered=False,
             max_drawdown=weighted_drawdown,
             volatility_annualized=0.30,  # Estimated crisis volatility
+            calculation_method="benchmark_estimate",
+            source_issues=[source_issue],
         )
-

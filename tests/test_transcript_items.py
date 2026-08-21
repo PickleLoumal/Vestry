@@ -3,18 +3,67 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    AttributionGraphSnapshot,
+    TableBlock,
+    TableCell,
+    TextInline,
+)
 from vestry.runtime.transcript_items import (
     ContextCheckpointItem,
     ModelFunctionCallItem,
     ModelFunctionCallOutputItem,
     ModelResponseItem,
+    ModelWebSearchCallItem,
     contextual_user_message,
     is_contextual_user_message,
+    model_visible_answer_text,
     provider_input_from_response_items,
     response_item_from_function_call,
     response_item_from_function_call_output,
     response_item_from_message,
+    response_item_from_web_search_call,
 )
+
+
+def test_model_visible_answer_preserves_canonical_gfm_table_structure() -> None:
+    def cell(cell_id: str, text: str) -> TableCell:
+        return TableCell(
+            cell_id=cell_id,
+            inlines=(TextInline(node_id=f"node-{cell_id}", text=text),),
+        )
+
+    document = AnswerDocument.create(
+        document_id="document-table",
+        revision=1,
+        visibility="user",
+        blocks=(
+            TableBlock(
+                block_id="table-1",
+                header=(cell("category", "类别"), cell("amount", "金额")),
+                rows=(
+                    (cell("dining", "餐饮"), cell("dining-amount", "HKD 500")),
+                    (cell("housing", "住房"), cell("housing-amount", "HKD 5,200")),
+                ),
+            ),
+        ),
+        plain_text="类别\n金额\n餐饮\nHKD 500\n住房\nHKD 5,200",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="graph-table",
+        run_id="run-table",
+        session_id="session-table",
+        document_id=document.document_id,
+        revision=document.revision,
+    )
+
+    assert model_visible_answer_text(document, attribution) == (
+        "| 类别 | 金额 |\n"
+        "| --- | --- |\n"
+        "| 餐饮 | HKD 500 |\n"
+        "| 住房 | HKD 5,200 |"
+    )
 
 
 @pytest.mark.parametrize(
@@ -140,6 +189,37 @@ def test_typed_response_items_preserve_phase_call_identity_and_provider_order() 
             "output": '{"matched":true}',
         },
     ]
+
+
+def test_web_search_call_round_trips_lossless_provider_input() -> None:
+    item = response_item_from_web_search_call(
+        item_id="ws-1",
+        status="completed",
+        action={
+            "type": "search",
+            "query": "Hong Kong market outlook",
+            "sources": [{"url": "https://example.com/market", "title": "Market"}],
+        },
+        run_id="run-1",
+        response_id="resp-1",
+        output_index=2,
+        provider_turn=0,
+    )
+
+    assert isinstance(item, ModelWebSearchCallItem)
+    assert provider_input_from_response_items([item]) == [
+        {
+            "type": "web_search_call",
+            "id": "ws-1",
+            "status": "completed",
+            "action": {
+                "type": "search",
+                "query": "Hong Kong market outlook",
+                "sources": [{"url": "https://example.com/market", "title": "Market"}],
+            },
+        }
+    ]
+    assert ModelWebSearchCallItem.model_validate(item.model_dump(mode="json")) == item
 
 
 def test_context_checkpoint_round_trips_replacement_history() -> None:

@@ -5,7 +5,11 @@ import {
 } from '@/components/icons/feedback-thumbs-filled'
 import { IconSwapPair } from '@/components/ui/icon-swap'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
-import { AttributedAnswerRenderer } from '@/components/widgets'
+import {
+  AttributedAnswerRenderer,
+  isPendingAnswerItemId,
+  pendingAnswerItemId,
+} from '@/components/widgets'
 import { postHocVerificationWaveDurationMs } from '@/lib/postHocVerificationAnimation'
 import { hasPostHocVerifiableNumericEvidence } from '@/lib/postHocVerificationCoverage'
 import { customFetch } from '@/shared/api/fetcher'
@@ -23,7 +27,6 @@ import {
   ThumbsUpIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import {
   type ReactElement,
   type ReactNode,
@@ -37,13 +40,12 @@ import {
 import { toast } from 'sonner'
 import { ASK_USER_QUESTION_TOOL_NAME } from './AskQuestionCard'
 import { RunActivityTimeline } from './RunActivityTimeline'
-import { StreamingAgentMessage } from './StreamingAgentMessage'
-import { ThinkingBlock, ToolActivityRow } from './ThinkingBlock'
+import type { RunTimelineRenderContext } from './RunActivityTimeline'
+import { ThinkingBlock, ToolActivityRow, webSearchActivityAction } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
 import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
-import { responsePhaseForMessage } from './responsePhase'
 import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
 
 // Shared empties keep the derived `useMemo`s and child `memo` comparisons
@@ -129,6 +131,10 @@ const isPendingTimelineInteraction = (item: RunTimelineItem, msg: ChatMessage): 
   return (current?.status ?? item.permission.status) === 'pending'
 }
 
+/** Live turns become complete only after their canonical terminal frame. */
+const isTurnComplete = (msg: ChatMessage): boolean =>
+  msg.streamComplete === true || (msg.streamComplete === undefined && msg.isLoading !== true)
+
 type ProposalGroup = NonNullable<ChatMessage['proposalGroups']>[number]
 
 /**
@@ -212,32 +218,66 @@ const proposalActivityAction = (group: ProposalGroup): string => {
 const workActivityCount = (value: unknown): number | null =>
   typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
 
-const workActivityAction = (item: Extract<RunTimelineItem, { kind: 'work_activity' }>): string => {
-  const completed = item.status === 'completed'
-  switch (item.activityKey) {
-    case 'preparing':
-      return completed ? 'Prepared your request' : 'Preparing your request'
-    case 'reviewing_context': {
-      const count = workActivityCount(item.metadata.item_count)
-      if (!completed) return 'Reviewing relevant context'
-      return count !== null && count > 0
-        ? `Reviewed ${count} relevant ${count === 1 ? 'item' : 'items'}`
-        : 'Reviewed relevant context'
+type WorkActivityItem = Extract<RunTimelineItem, { kind: 'work_activity' }>
+
+const WORK_ACTIVITY_COPY: Record<
+  Exclude<WorkActivityItem['activityKey'], 'web_search'>,
+  Record<WorkActivityItem['status'], string>
+> = {
+  preparing: {
+    started: 'Preparing your request',
+    completed: 'Prepared your request',
+    failed: 'Could not prepare your request',
+  },
+  reviewing_context: {
+    started: 'Reviewing relevant context',
+    completed: 'Reviewed relevant context',
+    failed: 'Could not review relevant context',
+  },
+  matching_capabilities: {
+    started: 'Matching relevant capabilities',
+    completed: 'Checked relevant capabilities',
+    failed: 'Could not match relevant capabilities',
+  },
+  assembling_context: {
+    started: 'Assembling analysis context',
+    completed: 'Assembled analysis context',
+    failed: 'Could not assemble analysis context',
+  },
+  preparing_verification: {
+    started: 'Preparing source verification',
+    completed: 'Prepared source verification',
+    failed: 'Could not prepare source verification',
+  },
+  starting_analysis: {
+    started: 'Starting model analysis',
+    completed: 'Started model analysis',
+    failed: 'Could not start model analysis',
+  },
+  context_compaction: {
+    started: 'Condensing prior analysis',
+    completed: 'Condensed prior analysis',
+    failed: 'Could not condense prior analysis',
+  },
+}
+
+const workActivityAction = (item: WorkActivityItem): string => {
+  if (item.activityKey === 'web_search') return webSearchActivityAction(item)
+  if (item.status !== 'completed') return WORK_ACTIVITY_COPY[item.activityKey][item.status]
+
+  if (item.activityKey === 'reviewing_context') {
+    const count = workActivityCount(item.metadata.item_count)
+    if (count !== null && count > 0) {
+      return `Reviewed ${count} relevant ${count === 1 ? 'item' : 'items'}`
     }
-    case 'matching_capabilities': {
-      const count = workActivityCount(item.metadata.match_count)
-      if (!completed) return 'Matching relevant capabilities'
-      return count !== null && count > 0
-        ? `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`
-        : 'Checked relevant capabilities'
-    }
-    case 'assembling_context':
-      return completed ? 'Assembled analysis context' : 'Assembling analysis context'
-    case 'preparing_verification':
-      return completed ? 'Prepared source verification' : 'Preparing source verification'
-    case 'starting_analysis':
-      return completed ? 'Started model analysis' : 'Starting model analysis'
   }
+  if (item.activityKey === 'matching_capabilities') {
+    const count = workActivityCount(item.metadata.match_count)
+    if (count !== null && count > 0) {
+      return `Matched ${count} ${count === 1 ? 'skill' : 'skills'}`
+    }
+  }
+  return WORK_ACTIVITY_COPY[item.activityKey].completed
 }
 
 const ThinkingSection = memo(function ThinkingSection({
@@ -260,12 +300,8 @@ const ThinkingSection = memo(function ThinkingSection({
   const runTimeline = useMemo(
     () =>
       allRunTimeline.filter(
-        (
-          item
-        ): item is Exclude<
-          RunTimelineItem,
-          { kind: 'work_update' } | { kind: 'final_answer' } | { kind: 'error' }
-        > => item.kind !== 'work_update' && item.kind !== 'final_answer' && item.kind !== 'error'
+        (item): item is Exclude<RunTimelineItem, { kind: 'work_update' } | { kind: 'error' }> =>
+          item.kind !== 'work_update' && item.kind !== 'error'
       ),
     [allRunTimeline]
   )
@@ -273,44 +309,34 @@ const ThinkingSection = memo(function ThinkingSection({
   // minting a new `startTime` — and defeating ThinkingBlock's memo — each pass.
   const startTime = useMemo(() => msg.thinkingStartTime ?? Date.now(), [msg.thinkingStartTime])
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
-  const hasCommentary = allRunTimeline.some((item) => item.kind === 'commentary')
   const hasCanonicalAnswer = Boolean(msg.document && msg.attribution)
-  const responsePhase = responsePhaseForMessage(msg)
+  const turnComplete = isTurnComplete(msg)
 
   if (runTimeline.length > 0) {
     const hasPendingInteraction = runTimeline.some((item) =>
       isPendingTimelineInteraction(item, msg)
     )
-    const hasTerminal = allRunTimeline.some(
-      (item) =>
-        (item.kind === 'final_answer' && item.status === 'completed') || item.kind === 'error'
-    )
-    const isComplete =
+    const hasVisibleCompletion =
       hasCanonicalAnswer ||
-      responsePhase === 'final_answer' ||
-      hasTerminal ||
-      (!hasPendingInteraction && !msg.isLoading && msg.streamComplete !== false)
+      msg.content.trim().length > 0 ||
+      allRunTimeline.some((item) => item.kind === 'error')
     return (
       <ThinkingBlock
         steps={NO_THINKING_STEPS}
         runTimeline={runTimeline}
         messageScopeId={messageScopeId ?? `message-${msg.id}`}
         startTime={startTime}
-        isComplete={isComplete}
+        isComplete={turnComplete}
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
         renderRunItem={renderRunItem}
-        collapseOnComplete={!hasPendingInteraction}
+        collapseOnComplete={turnComplete && !hasPendingInteraction && hasVisibleCompletion}
       />
     )
   }
 
-  if (
-    !hasCanonicalAnswer &&
-    !hasCommentary &&
-    (msg.isLoading || (hasWorkUpdate && msg.streamComplete === false))
-  ) {
+  if (!turnComplete && (msg.isLoading || msg.streamComplete === false || hasWorkUpdate)) {
     return (
       <ThinkingBlock
         steps={thinkingSteps}
@@ -324,14 +350,25 @@ const ThinkingSection = memo(function ThinkingSection({
   }
 
   if (thinkingSteps.length === 0) {
-    return null
+    if (msg.thinkingStartTime === undefined) return null
+    return (
+      <ThinkingBlock
+        steps={NO_THINKING_STEPS}
+        startTime={startTime}
+        isComplete={turnComplete}
+        completedDurationMs={msg.durationMs ?? null}
+        usage={msg.usage}
+        pricingModelId={msg.providerModel}
+        collapseOnComplete={turnComplete && (hasCanonicalAnswer || msg.content.trim().length > 0)}
+      />
+    )
   }
 
   return (
     <ThinkingBlock
       steps={thinkingSteps}
       startTime={startTime}
-      isComplete={true}
+      isComplete={turnComplete}
       reasoningText={msg.reasoningText}
       completedDurationMs={msg.durationMs ?? null}
       usage={msg.usage}
@@ -351,53 +388,43 @@ const NarrativeSection = memo(function NarrativeSection({
   postHocVerification?: PostHocVerificationResult | null
   postHocVerificationPending: boolean
 }) {
-  const shouldReduceMotion = useReducedMotion()
-  // A fresh object literal here would re-parse the whole attribution graph on
-  // every render, for every past answer in the session.
-  const answer = useMemo(
-    () =>
-      msg.document && msg.attribution
-        ? { document: msg.document, attribution: msg.attribution }
-        : null,
-    [msg.document, msg.attribution]
+  const source = useMemo(() => {
+    const revealOrigin = msg.answerRevealOrigin ?? (isTurnComplete(msg) ? 'immediate' : 'live')
+    if (msg.document && msg.attribution && msg.answerItemId) {
+      return {
+        kind: 'canonical' as const,
+        itemId: msg.answerItemId,
+        revealOrigin,
+        document: msg.document,
+        attribution: msg.attribution,
+      }
+    }
+    if (msg.answerItemId || msg.isLoading || msg.streamComplete === false) {
+      return {
+        kind: 'preview' as const,
+        itemId: msg.answerItemId ?? pendingAnswerItemId(msg.id),
+        revealOrigin,
+        markdown: msg.content,
+        liveEvidence: msg.liveEvidence ?? [],
+      }
+    }
+    return null
+  }, [
+    msg.answerItemId,
+    msg.answerRevealOrigin,
+    msg.attribution,
+    msg.content,
+    msg.document,
+    msg.id,
+    msg.isLoading,
+    msg.liveEvidence,
+    msg.streamComplete,
+  ])
+
+  const hasTimelineError = (msg.runTimeline ?? NO_RUN_TIMELINE).some(
+    (item) => item.kind === 'error'
   )
-
-  const answerSurface = (
-    kind: 'streaming' | 'canonical',
-    children: ReactNode,
-    className: string
-  ) => (
-    <AnimatePresence initial={false} mode="popLayout">
-      <motion.div
-        key={kind}
-        initial={kind === 'canonical' && !shouldReduceMotion ? { opacity: 0 } : false}
-        animate={{ opacity: 1 }}
-        exit={undefined}
-        transition={{ duration: shouldReduceMotion ? 0 : 0.1, ease: [0.23, 1, 0.32, 1] }}
-        className={`vestry-chat-markdown ${className}`}
-        data-final-answer-body
-        data-answer-surface={kind}
-      >
-        {children}
-      </motion.div>
-    </AnimatePresence>
-  )
-
-  if (answer) {
-    return answerSurface(
-      'canonical',
-      <AttributedAnswerRenderer
-        answer={answer}
-        artifacts={msg.artifacts}
-        renderProposalRef={renderProposalRef}
-        postHocVerification={postHocVerification}
-        postHocVerificationPending={postHocVerificationPending}
-      />,
-      'mt-4 max-w-5xl'
-    )
-  }
-
-  if (!msg.isLoading && msg.content.startsWith('Error:')) {
+  if (!hasTimelineError && !msg.isLoading && msg.content.startsWith('Error:')) {
     return (
       <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
         {msg.content}
@@ -405,11 +432,25 @@ const NarrativeSection = memo(function NarrativeSection({
     )
   }
 
-  if (msg.content) {
-    return answerSurface(
-      'streaming',
-      <StreamingAgentMessage markdown={msg.content} />,
-      'mt-4 max-w-5xl'
+  if (source) {
+    const isPlaceholder =
+      source.kind === 'preview' &&
+      isPendingAnswerItemId(source.itemId) &&
+      source.markdown.length === 0
+    return (
+      <div
+        className={isPlaceholder ? undefined : 'vestry-chat-markdown mt-4 max-w-5xl'}
+        data-final-answer-body={isPlaceholder ? undefined : ''}
+        data-answer-surface={source.kind}
+      >
+        <AttributedAnswerRenderer
+          source={source}
+          artifacts={msg.artifacts}
+          renderProposalRef={renderProposalRef}
+          postHocVerification={postHocVerification}
+          postHocVerificationPending={postHocVerificationPending}
+        />
+      </div>
     )
   }
 
@@ -919,10 +960,6 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       ),
     [runTimeline]
   )
-  const hasTimelineError = useMemo(
-    () => runTimeline.some((item) => item.kind === 'error'),
-    [runTimeline]
-  )
   const displayedProposalGroups = useMemo(
     () => mergeProposalGroupsForDisplay(runTimeline, proposalGroups),
     [proposalGroups, runTimeline]
@@ -1039,8 +1076,12 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   // Identity matters: `ThinkingBlock` compares this prop, so an inline
   // definition would re-render every past turn's timeline on each stream tick.
   const renderTimelineItem = useCallback(
-    (item: Exclude<RunTimelineItem, { kind: 'commentary' }>, context?: { isActive: boolean }) => {
+    (
+      item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
+      context?: RunTimelineRenderContext
+    ) => {
       const isActive = context?.isActive ?? false
+      const timelineActive = context?.timelineActive ?? false
       switch (item.kind) {
         case 'work_activity':
           return (
@@ -1057,6 +1098,8 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
                 },
               }}
               isActive={isActive && item.status === 'started'}
+              webSearchDetails={item.activityKey === 'web_search' ? item.details : undefined}
+              leadingVisual={context?.leadingVisual}
             />
           )
 
@@ -1065,12 +1108,21 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           return null
 
         case 'activity':
-        case 'tool':
         case 'verification':
           return <ToolActivityRow step={item.step} isActive={isActive} />
 
+        case 'tool':
+          return (
+            <ToolActivityRow
+              step={item.step}
+              details={item.details}
+              isActive={isActive}
+              leadingVisual={context?.leadingVisual}
+            />
+          )
+
         case 'thinking':
-          return <ThinkingTimelineRow item={item} isActive={isActive} />
+          return <ThinkingTimelineRow item={item} runActive={timelineActive} />
 
         case 'ask_question': {
           const permission = latestPermission(item)
@@ -1165,11 +1217,6 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
         }
 
-        case 'final_answer':
-          // Narrative owns one stable answer slot below the work timeline.
-          // The verified document completes the same canonical agent item.
-          return null
-
         case 'error':
           return (
             <p role="alert" className="max-w-3xl text-[14px] leading-6 text-red-700">
@@ -1205,14 +1252,12 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         renderItem={renderTimelineItem}
       />
 
-      {!hasTimelineError ? (
-        <NarrativeSection
-          msg={msg}
-          renderProposalRef={renderProposalRef}
-          postHocVerification={postHocRecord?.result}
-          postHocVerificationPending={verificationPending}
-        />
-      ) : null}
+      <NarrativeSection
+        msg={msg}
+        renderProposalRef={renderProposalRef}
+        postHocVerification={postHocRecord?.result}
+        postHocVerificationPending={verificationPending}
+      />
 
       <ToolPermissionSection
         visibleToolPermissions={fallbackToolPermissions}

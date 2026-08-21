@@ -1,13 +1,20 @@
 import 'fake-indexeddb/auto'
-import { FunctionsHttpError } from '@supabase/supabase-js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { UserApiError } from './userClient'
 
-const invoke = vi.hoisted(() => vi.fn())
+const post = vi.hoisted(() => vi.fn())
 const randomUUID = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/supabaseClient', () => ({
-  getSupabaseClient: () => ({ functions: { invoke } }),
+  getSupabaseAccessToken: vi.fn(async () => 'supabase-access-token'),
 }))
+
+vi.mock('@/lib/userClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/userClient')>()),
+  userClient: { post },
+}))
+
+vi.mock('@/shared/api/runtime', () => ({ isLocalAppMode: () => false }))
 
 vi.mock('@/lib/telemetry', () => ({
   captureTelemetryEvent: vi.fn(),
@@ -18,7 +25,7 @@ vi.mock('@/lib/telemetry', () => ({
 
 describe('beta feedback outbox', () => {
   beforeEach(async () => {
-    invoke.mockReset()
+    post.mockReset()
     randomUUID.mockReset()
     randomUUID.mockReturnValue('00000000-0000-4000-8000-000000000002')
     vi.stubGlobal('crypto', { randomUUID })
@@ -34,8 +41,8 @@ describe('beta feedback outbox', () => {
     vi.useRealTimers()
   })
 
-  it('queues a submission when Supabase is unreachable', async () => {
-    invoke.mockRejectedValueOnce(new TypeError('offline'))
+  it('queues a submission when the Vestry feedback API is unreachable', async () => {
+    post.mockRejectedValueOnce(new TypeError('offline'))
     const { listQueuedFeedback, submitBetaFeedback } = await import('./betaFeedback')
 
     const receipt = await submitBetaFeedback({
@@ -57,10 +64,7 @@ describe('beta feedback outbox', () => {
   })
 
   it('surfaces a permanent function response instead of mislabeling it as offline', async () => {
-    invoke.mockResolvedValueOnce({
-      data: null,
-      error: new FunctionsHttpError(new Response('Invalid feedback', { status: 400 })),
-    })
+    post.mockRejectedValueOnce(new UserApiError(400, 'Invalid feedback', null))
     const { listQueuedFeedback, submitBetaFeedback } = await import('./betaFeedback')
 
     await expect(
@@ -72,12 +76,12 @@ describe('beta feedback outbox', () => {
         includeDiagnostics: false,
         ownerId: 'user-a',
       })
-    ).rejects.toThrow('non-2xx')
+    ).rejects.toThrow('Invalid feedback')
     expect(await listQueuedFeedback('user-a')).toEqual([])
   })
 
   it('does not queue a malformed successful response', async () => {
-    invoke.mockResolvedValueOnce({ data: null, error: null })
+    post.mockResolvedValueOnce(null)
     const { listQueuedFeedback, submitBetaFeedback } = await import('./betaFeedback')
 
     await expect(
@@ -99,7 +103,7 @@ describe('beta feedback outbox', () => {
     randomUUID
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000011')
       .mockReturnValueOnce('00000000-0000-4000-8000-000000000012')
-    invoke
+    post
       .mockRejectedValueOnce(new TypeError('offline'))
       .mockRejectedValueOnce(new TypeError('offline'))
     const { flushBetaFeedbackQueue, listQueuedFeedback, submitBetaFeedback } = await import(
@@ -116,19 +120,13 @@ describe('beta feedback outbox', () => {
     await submitBetaFeedback(submission)
     await submitBetaFeedback(submission)
     vi.setSystemTime(new Date('2026-07-16T10:01:00Z'))
-    invoke
+    post
+      .mockRejectedValueOnce(new UserApiError(400, 'Invalid feedback', null))
       .mockResolvedValueOnce({
-        data: null,
-        error: new FunctionsHttpError(new Response('Invalid feedback', { status: 400 })),
-      })
-      .mockResolvedValueOnce({
-        data: {
-          id: 'server-id',
-          shortId: 'SERVER',
-          state: 'received',
-          createdAt: '2026-07-16T10:01:00Z',
-        },
-        error: null,
+        id: '00000000-0000-4000-8000-000000000099',
+        shortId: 'SERVER',
+        state: 'received',
+        createdAt: '2026-07-16T10:01:00Z',
       })
 
     await flushBetaFeedbackQueue('user-a')
@@ -145,7 +143,7 @@ describe('beta feedback outbox', () => {
   it('keeps queued feedback pending when authentication can be refreshed', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
-    invoke.mockRejectedValueOnce(new TypeError('offline'))
+    post.mockRejectedValueOnce(new TypeError('offline'))
     const { flushBetaFeedbackQueue, listQueuedFeedback, submitBetaFeedback } = await import(
       './betaFeedback'
     )
@@ -158,10 +156,7 @@ describe('beta feedback outbox', () => {
       ownerId: 'user-a',
     })
     vi.setSystemTime(new Date('2026-07-16T10:01:00Z'))
-    invoke.mockResolvedValueOnce({
-      data: null,
-      error: new FunctionsHttpError(new Response('Unauthorized', { status: 401 })),
-    })
+    post.mockRejectedValueOnce(new UserApiError(401, 'Unauthorized', null))
 
     await flushBetaFeedbackQueue('user-a')
 
@@ -171,14 +166,11 @@ describe('beta feedback outbox', () => {
   })
 
   it('links detailed thumbs-down feedback to the originating chat response', async () => {
-    invoke.mockResolvedValueOnce({
-      data: {
-        id: 'server-id',
-        shortId: 'SERVER',
-        state: 'received',
-        createdAt: '2026-07-16T10:01:00Z',
-      },
-      error: null,
+    post.mockResolvedValueOnce({
+      id: '00000000-0000-4000-8000-000000000099',
+      shortId: 'SERVER',
+      state: 'received',
+      createdAt: '2026-07-16T10:01:00Z',
     })
     const { submitBetaFeedback } = await import('./betaFeedback')
 
@@ -197,19 +189,17 @@ describe('beta feedback outbox', () => {
       },
     })
 
-    expect(invoke).toHaveBeenCalledWith(
-      'submit-beta-feedback',
+    expect(post).toHaveBeenCalledWith(
+      '/feedback',
       expect.objectContaining({
-        body: expect.objectContaining({
-          reasons: ['incorrect', 'missing_context'],
-          reason: 'incorrect',
-          context: {
-            session_id: 'session-123',
-            interaction_id: 'interaction-456',
-            message_id: 'message-789',
-          },
-        }),
-      })
+        reasons: ['incorrect', 'missing_context'],
+        context: {
+          session_id: 'session-123',
+          interaction_id: 'interaction-456',
+          message_id: 'message-789',
+        },
+      }),
+      { headers: { Authorization: 'Bearer supabase-access-token' } }
     )
   })
 
@@ -219,7 +209,7 @@ describe('beta feedback outbox', () => {
       sequence += 1
       return `00000000-0000-4000-8000-${String(sequence).padStart(12, '0')}`
     })
-    invoke.mockRejectedValue(new TypeError('offline'))
+    post.mockRejectedValue(new TypeError('offline'))
     const { listQueuedFeedback, submitBetaFeedback } = await import('./betaFeedback')
     const submission = {
       category: 'bug' as const,
@@ -239,7 +229,7 @@ describe('beta feedback outbox', () => {
   it("never submits one user's queued feedback under another user", async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
-    invoke.mockRejectedValueOnce(new TypeError('offline'))
+    post.mockRejectedValueOnce(new TypeError('offline'))
     const { flushBetaFeedbackQueue, listQueuedFeedback, submitBetaFeedback } = await import(
       './betaFeedback'
     )
@@ -252,18 +242,18 @@ describe('beta feedback outbox', () => {
       ownerId: 'user-a',
     })
     vi.setSystemTime(new Date('2026-07-16T10:01:00Z'))
-    invoke.mockClear()
+    post.mockClear()
 
     await flushBetaFeedbackQueue('user-b')
 
-    expect(invoke).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
     expect(await listQueuedFeedback('user-a')).toHaveLength(1)
   })
 
   it('deletes expired feedback without requiring an authenticated owner', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-07-16T10:00:00Z'))
-    invoke.mockRejectedValueOnce(new TypeError('offline'))
+    post.mockRejectedValueOnce(new TypeError('offline'))
     const { pruneExpiredBetaFeedbackQueue, submitBetaFeedback } = await import('./betaFeedback')
     await submitBetaFeedback({
       category: 'bug',

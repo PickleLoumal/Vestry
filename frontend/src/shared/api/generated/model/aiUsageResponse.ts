@@ -9,6 +9,7 @@ import type { AiUsageResponseRange } from './aiUsageResponseRange'
 import type { AiUsageResponseStartDate } from './aiUsageResponseStartDate'
 import type { AiUsageResponseEndDate } from './aiUsageResponseEndDate'
 import type { AiUsageTotals } from './aiUsageTotals'
+import type { AiUsageComparison } from './aiUsageComparison'
 import type { AiUsageDailyPoint } from './aiUsageDailyPoint'
 import type { AiUsageRecentRow } from './aiUsageRecentRow'
 import type { AiUsageResponsePageSize } from './aiUsageResponsePageSize'
@@ -18,6 +19,7 @@ export interface AiUsageResponse {
   start_date?: AiUsageResponseStartDate
   end_date?: AiUsageResponseEndDate
   totals: AiUsageTotals
+  comparison: AiUsageComparison
   daily: AiUsageDailyPoint[]
   recent: AiUsageRecentRow[]
   /** @minimum 0 */

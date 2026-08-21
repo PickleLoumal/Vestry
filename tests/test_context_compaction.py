@@ -4,6 +4,10 @@ from contextlib import asynccontextmanager
 
 import pytest
 
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    tool_pool_request_payload,
+)
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
     IntentContractSnapshot,
@@ -20,7 +24,9 @@ from vestry.runtime.loop.compaction import (
     insert_initial_context_before_last_real_user_or_summary,
     normalize_codex_provider_history,
     policy_from_model_info,
+    prepare_compaction_input,
 )
+from vestry.runtime.loop.context_assembly import ContextBudget
 from vestry.runtime.loop.evidence_catalog import runtime_evidence_update_message
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.providers.contracts import ProviderModelInfo
@@ -61,6 +67,25 @@ def test_compaction_prompt_history_matches_codex_call_pair_normalization() -> No
             "output": "aborted",
         },
     ]
+
+
+def test_compaction_request_budget_includes_its_fixed_prefix() -> None:
+    prefix = [{"role": "system", "content": "Financial system contract."}]
+    history = [{"role": "user", "content": "Analyze my cash flow."}]
+
+    projection = prepare_compaction_input(
+        history,
+        max_prompt_tokens=1_000,
+        request_prefix=prefix,
+    )
+
+    assert projection.input_budget == ContextBudget.capture(
+        [
+            *prefix,
+            *history,
+            {"role": "user", "content": SUMMARIZATION_PROMPT},
+        ]
+    )
 
 
 def test_build_compacted_history_retains_recent_real_user_messages() -> None:
@@ -174,6 +199,22 @@ def test_compaction_policy_is_derived_from_current_model_metadata() -> None:
     )
 
 
+def test_compaction_policy_reserves_the_active_provider_output_budget() -> None:
+    policy = policy_from_model_info(
+        ProviderModelInfo(
+            context_window=262_144,
+            effective_context_window_percent=95,
+            source_url="https://provider.example/models/qwen36",
+        ),
+        enabled=True,
+        reserved_output_tokens=81_920,
+    )
+
+    assert policy.max_prompt_tokens == 167_116
+    assert policy.compact_at_tokens == 150_404
+    assert policy.reserved_output_tokens == 81_920
+
+
 def test_build_compacted_history_truncates_the_newest_oversized_user_message() -> None:
     messages = [
         {"role": "user", "content": "older message must not leapfrog the boundary"},
@@ -271,6 +312,8 @@ def test_mid_turn_compaction_inserts_context_before_last_real_message() -> None:
 
 @pytest.mark.asyncio
 async def test_context_compactor_returns_checkpoint_when_over_threshold() -> None:
+    started = []
+
     async def summarize(messages):
         assert len(messages) == 4
         return "The user was anxious about spending and wanted a June budget."
@@ -278,7 +321,7 @@ async def test_context_compactor_returns_checkpoint_when_over_threshold() -> Non
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
             enabled=True,
-            max_prompt_tokens=30,
+            max_prompt_tokens=300,
             compact_at_tokens=20,
             retained_user_message_tokens=40,
         ),
@@ -302,6 +345,7 @@ async def test_context_compactor_returns_checkpoint_when_over_threshold() -> Non
             {"role": "user", "content": "继续细化"},
         ],
         run_id="run-compact",
+        on_compaction_started=started.append,
     )
 
     assert result.checkpoint is not None
@@ -315,10 +359,13 @@ async def test_context_compactor_returns_checkpoint_when_over_threshold() -> Non
     assert "财务焦虑怎么办" in result.messages[0]["content"]
     assert "真实历史开支" in result.messages[1]["content"]
     assert result.messages[-1]["content"].startswith(SUMMARY_PREFIX)
+    assert started == [result.projection]
 
 
 @pytest.mark.asyncio
 async def test_context_compactor_skips_when_under_threshold() -> None:
+    started = []
+
     async def summarize(_messages):  # pragma: no cover - should not be called
         raise AssertionError("summarizer should not run")
 
@@ -337,10 +384,12 @@ async def test_context_compactor_skips_when_under_threshold() -> None:
         messages,
         provider_input=[*messages, {"role": "user", "content": "short"}],
         run_id="run-compact",
+        on_compaction_started=started.append,
     )
 
     assert result.messages == messages
     assert result.checkpoint is None
+    assert started == []
 
 
 @pytest.mark.asyncio
@@ -501,6 +550,30 @@ async def test_context_compactor_fails_closed_on_summary_error() -> None:
 
 
 @pytest.mark.asyncio
+async def test_context_compactor_rejects_empty_summary() -> None:
+    async def summarize(_messages):
+        return " \n"
+
+    compactor = ContextCompactor(
+        policy=ContextCompactionPolicy(
+            enabled=True,
+            max_prompt_tokens=1_000,
+            compact_at_tokens=10,
+            retained_user_message_tokens=40,
+        ),
+        summarizer=summarize,
+    )
+    messages = [{"role": "user", "content": "expensive month " * 20}]
+
+    with pytest.raises(ContextCompactionLimitError, match="token threshold"):
+        await compactor.compact_if_needed(
+            messages,
+            provider_input=[*messages, {"role": "user", "content": "budget"}],
+            run_id="run-empty-summary",
+        )
+
+
+@pytest.mark.asyncio
 async def test_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> None:
     async def summarize(_messages):
         raise RuntimeError("summarizer down")
@@ -508,7 +581,7 @@ async def test_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> N
     compactor = ContextCompactor(
         policy=ContextCompactionPolicy(
             enabled=True,
-            max_prompt_tokens=20,
+            max_prompt_tokens=300,
             compact_at_tokens=10,
             retained_user_message_tokens=40,
         ),
@@ -524,6 +597,44 @@ async def test_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> N
             ],
             run_id="run-over-limit",
         )
+
+
+def test_compaction_projection_drops_parallel_tool_frontier_atomically() -> None:
+    recent = {"role": "user", "content": "current financial request"}
+    hard_limit = ContextBudget.capture(
+        [recent, {"role": "user", "content": SUMMARIZATION_PROMPT}]
+    ).estimated_tokens + 10
+    projection = prepare_compaction_input(
+        [
+            {
+                "type": "function_call",
+                "call_id": "call-1",
+                "name": "ledger_query",
+                "arguments": "x" * 8_000,
+            },
+            {
+                "type": "function_call",
+                "call_id": "call-2",
+                "name": "budget_query",
+                "arguments": "y" * 8_000,
+            },
+            {
+                "type": "function_call_output",
+                "call_id": "call-1",
+                "output": "first",
+            },
+            {
+                "type": "function_call_output",
+                "call_id": "call-2",
+                "output": "second",
+            },
+            recent,
+        ],
+        max_prompt_tokens=hard_limit,
+    )
+
+    assert projection.messages == [recent]
+    assert projection.removed_history_groups == 1
 
 
 @pytest.mark.asyncio
@@ -626,13 +737,16 @@ async def test_durable_frontier_and_context_checkpoint_share_one_transaction(
         provider="xai",
         provider_model="grok-test",
         runtime_metadata={},
+        tool_pool_request=tool_pool_request_payload(
+            ToolPoolRequest(provider="xai", model="grok-test")
+        ),
         frontier_index=1,
         loop_state=ResponsesLoopState.create(),
         next_input=[{"role": "user", "content": "continue"}],
         contract_snapshot=IntentContractSnapshot.create(
             system_prompt="system",
             active_user_request="continue",
-            tool_schema_sha256="sha256:" + "1" * 64,
+            tool_snapshot_id="sha256:" + "1" * 64,
             provider="xai",
             provider_model="grok-test",
         ),

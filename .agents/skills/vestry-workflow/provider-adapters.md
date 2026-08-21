@@ -241,24 +241,55 @@ provider keys in logs, tests, exception text, or live-probe output.
 
 Use these primary references before changing the contract:
 
-- Tool Calls: <https://api-docs.deepseek.com/guides/tool_calls/>
-- JSON Output: <https://api-docs.deepseek.com/guides/json_mode/>
+- Responses API: <https://api-docs.deepseek.com/guides/responses_api/>
+- V4 native Responses announcement:
+  <https://api-docs.deepseek.com/news/news260813/>
+- Official Codex integration:
+  <https://api-docs.deepseek.com/quick_start/agent_integrations/codex/>
 - Error Codes: <https://api-docs.deepseek.com/quick_start/error_codes/>
-- Intermittent plain-text tool-call defect:
-  <https://github.com/deepseek-ai/DeepSeek-V3/issues/1244>
+
+OpenAI Codex has no DeepSeek-specific transport adapter. Its provider boundary
+accepts only the Responses wire API; custom providers contribute endpoint,
+authentication, retry capabilities, and a model catalog describing supported
+reasoning levels and context/tool metadata. DeepSeek works in Codex because the
+provider now implements that canonical protocol, not because Codex recovers
+Chat messages or DSML. Preserve the same separation in Vestry: protocol quirks
+stay in this adapter, while tool execution, commentary classification, final
+answer publication, verification, and persistence stay in the shared runtime.
 
 ### First-class runtime and evidence parity
 
-DeepSeek must behave like GLM at the Responses-like runtime boundary, including
-unlabeled Chat Completions text routing, optimistic draft retraction, reasoning
-windows, fragmented native tool calls, durable continuation, and final-answer
-publication.
+Call `POST /responses` directly. Do not translate canonical Responses input into
+Chat messages, parse `choices[].delta`, wait for `[DONE]`, or recover provider
+control syntax from assistant prose. Consume semantic SSE event types and map
+reasoning text, output text, function calls, web-search activity, and terminal
+response snapshots into Vestry's existing Responses runtime types. Vestry does
+not declare a DeepSeek custom tool; an unsolicited custom-tool event is a
+protocol violation and fails closed.
 
-On a thinking tool-call turn, replay `reasoning_content` exactly. If DeepSeek
-returns a valid tool call without that field, store and replay an explicit
-empty `reasoning_content` rather than omitting the field and breaking the next
-tool-result turn. Preserve the original tool-call ID and do not consume prior
-conversation state until the next request has succeeded.
+The DeepSeek Responses API is stateless. Do not send `previous_response_id`,
+`conversation`, or `store`. Durable continuation stores the exact request input
+plus the provider's authoritative `response.output` items, then replays those
+items with the next tool output. The native Responses cutover is complete:
+DeepSeek continuation state is schema v3 only, and the runtime must pass that
+durable state explicitly when resuming a prior response. The adapter must not
+read v1/v2 Chat checkpoints or maintain a process-local continuation cache as a
+second source of truth. The 2026-08-16 checkpoint audit found no active or
+pending local frontier that depended on the removed Chat checkpoint formats.
+
+DeepSeek's native protocol does not define Codex's `phase` extension. Ignore
+any phase-like field on DeepSeek message items for runtime routing. When no
+wire tool is advertised, phase-less text is the final-answer candidate and can
+stream immediately. When wire tools are advertised, keep phase-less text
+uncommitted until the provider terminal: a typed tool or native-search event
+classifies it as commentary, while a zero-call terminal commits the provider
+continuation and enters the one bounded final-synthesis turn. That closeout
+retains the declarations required by the stateless Responses transcript, sends
+`tool_choice="none"`, disables execution, and streams its first accepted delta
+as the sole canonical final item. The first draft is never published or added
+to rollout items. Never route a tool preamble into the canonical final answer
+or publish a terminal-sized draft burst merely because the provider now uses
+the Responses endpoint.
 
 DeepSeek does not get a provider-specific citation shortcut. Its tool calls
 must enter the same `ModelToolLoop` tool-result, evidence-catalog,
@@ -269,63 +300,63 @@ those shared boundaries; do not fabricate citations from answer prose or patch
 only the renderer.
 
 Strict platform accounting makes usage part of terminal validity. A completed
-DeepSeek response without trustworthy prompt/completion usage fails closed and
+DeepSeek response without trustworthy input/output token usage fails closed and
 is retained as uncertain; it must not be retried automatically because the
 first provider charge cannot be reconciled. Terminal finish reasons must also
 be handled before answer publication, as described below.
 
-### Tool-call recovery is terminal and fail-closed
+### Native tool calls are authoritative
 
-DeepSeek may return a tool call as plain assistant text such as:
+Project Vestry's canonical function declarations directly into Responses tool
+objects. Assemble `response.function_call_arguments.delta` only for streaming
+display state; prefer the authoritative arguments from the corresponding
+`done` event or `response.output` item before execution. Preserve provider call
+IDs and output indices. Native web search uses its own semantic events. Never
+coerce a custom-tool item or custom input into function-call JSON.
 
-```text
-tool_name{"argument":"value"}
-```
+Project the provider capability subset before hashing and sending the snapshot:
+DeepSeek receives only Vestry function declarations and native web search. Do
+not advertise custom tools or ignored built-ins such as code interpreter,
+computer use, file search, or MCP. If DeepSeek nevertheless emits a
+`custom_tool_call` or custom-input event, fail at the adapter protocol boundary;
+do not ignore it, translate it to `ResponseToolCall`, or recover it from DSML.
 
-with `finish_reason=stop` and no native `tool_calls`. Recover this form only
-under all of these conditions:
+DeepSeek documents `parallel_tool_calls` and `max_tool_calls` as ignored and
+does not support `include`, so its adapter must not place those fields on the
+wire. Vestry still owns the user-visible execution contract: the shared
+`ModelToolLoop` enforces the tool-call budget locally and projects
+`parallel_tool_calls=false` into a concurrency limit of one on the existing
+`ToolSchedulerV2`. Providers that honor the request-side flag may generate one
+call and reason again before the next; DeepSeek may emit several calls in one
+turn, but their handlers must never overlap. Do not add a DeepSeek scheduler or
+claim that local serialization changes the provider's generation behavior.
 
-- the name exactly matches one tool declared in the current request;
-- arguments are one complete JSON object;
-- after surrounding whitespace, the entire assistant content is only that one
-  call;
-- there is no prose, prefix, suffix, second call, malformed JSON, or ambiguous
-  tool-name match;
-- a native call with the same canonical name and arguments is not already
-  present.
+There is no DSML plain-text tool recovery on this path. Never parse or execute
+DSML-shaped text to compensate for a missing native tool event. A reserved
+DeepSeek DSML `tool_calls` control prefix leaking at the start of a terminal
+candidate (after optional Unicode whitespace) invalidates that candidate: enter
+the one bounded shared final-synthesis turn when it has not already been used,
+then retract and fail closed if the provider leaks it during that closeout.
+Empty, incomplete, DSML-leaking, or otherwise invalid closeout output never
+earns a third request. This integrity rule is DeepSeek-scoped; ordinary DSML
+mentions and literal marker text from other providers remain text.
 
-Hold only a possible allowlisted prefix across stream chunks until EOF. Once
-the text can no longer be exactly one terminal call, pass it through as normal
-text. Never implement a general parser that searches arbitrary model prose for
-tool-like JSON; that creates a prompt-injection execution path.
+DeepSeek V4's stable model IDs may roll to dated provider versions without an
+ID change (for example V4 Pro 0813). Keep Vestry on the stable IDs and follow
+the current API contract: canonical thinking efforts are `low`, `high`, and
+`max`. Runtime requests reject `none`, `medium`, `xhigh`, and
+`thinking=false`; the completed storage cutover maps their persisted meanings
+to `low` or `high` before the canonical runtime reads them. Automation writes
+persist one matching provider/model/`options.mode` triple; dispatch accepts only
+that canonical mode and durably fails stale, missing, or cross-provider config
+instead of applying the lenient UI preference fallback.
 
-Existing DSML recovery follows the same whitelist, complete-JSON,
-deduplication, and fail-closed rules. If a candidate began as a possible
-terminal call but cannot be recovered unambiguously, record the provider usage,
-do not commit continuation state, and raise a retryable protocol error capped
-at two total attempts. The runtime must honor an exception's stricter
-`max_attempts` even when its global provider policy allows more. A malformed
-candidate must never be published as the final answer.
+### Native structured output
 
-### JSON mode is not native JSON Schema
-
-DeepSeek's public JSON mode guarantees a JSON object, not Vestry's requested
-JSON Schema. Never advertise `json_schema` as a native provider capability or
-silently discard the schema.
-
-For a Vestry `json_schema` request:
-
-1. validate the schema locally before opening a billable attempt;
-2. add an explicit system contract that says JSON, embeds the expected schema,
-   and gives a representative JSON shape;
-3. send only `response_format={"type":"json_object"}` to DeepSeek;
-4. reject empty content, non-JSON, non-object JSON, and schema violations;
-5. reject `finish_reason=length` before attempting to parse truncated JSON;
-6. record returned usage, then retry invalid output at most once without
-   committing failed continuation state.
-
-This contract applies to non-stream background callers such as memory
-extraction and semantic evaluation as well as Chat.
+Forward canonical `text.format` to the Responses endpoint, including native
+`json_schema`. Do not inject a duplicate schema prompt, downgrade it to legacy
+`response_format`, or validate/retry inside the provider adapter. Schema
+validation that belongs to a caller's domain stays at that caller boundary.
 
 ### Tool schema capacity and strict-mode audit
 
@@ -338,17 +369,11 @@ Log bounded dimensions sufficient to measure the deployment:
 
 - tool count;
 - serialized schema bytes and configured budget;
-- number of schemas compatible with DeepSeek strict mode;
-- whether strict beta is enabled;
-- exact-terminal plain-text recovery and rejection events.
+- native Responses wire format.
 
-Do not globally enable strict mode. It uses the beta endpoint and supports only
-a restricted JSON Schema subset. Audit first: object properties must all be
-required, `additionalProperties` must be `false`, and unsupported constructs
-must be reported rather than silently rewritten. Do not prune tools with a
-guessing heuristic merely to fit the budget; relevance selection belongs at a
-tested capability-assembly layer, and budget overflow should fail before a
-billable request.
+Do not prune tools with a guessing heuristic merely to fit the budget;
+relevance selection belongs at a tested capability-assembly layer, and budget
+overflow should fail before a billable request.
 
 ### Structured errors and terminal completion
 
@@ -367,10 +392,12 @@ Bound retained error bodies before decoding or logging them. Never retry a
 missing-usage completion: Vestry cannot safely create a strict Credit receipt
 or know whether another paid request would double-charge.
 
-Treat `content_filter` as terminal and fail closed.
-`insufficient_system_resource` is retryable. The runtime must retract any
-optimistic draft before retry or final failure, and it must not publish a
-failed completion as an answer.
+Consume `response.completed`, `response.incomplete`, and `response.failed` as
+the only successful stream terminal boundaries; DeepSeek does not emit
+`[DONE]`. Map incomplete `max_output_tokens` to the runtime's `length` finish
+reason. A semantic failed response records any included usage before raising.
+The runtime must retract any optimistic draft before retry or final failure,
+and it must not publish a failed completion as an answer.
 
 ### DeepSeek V4 output budget and final closeout
 
@@ -378,16 +405,24 @@ DeepSeek V4 thinking and visible content share the request's output ceiling.
 The platform supports up to 384K output tokens, but that capability ceiling is
 not the normal Chat default. Vestry uses a configurable 32,768-token output
 budget for thinking turns; the generic 4,096-token runtime default is too small
-for V4 Pro High and can be consumed entirely by `reasoning_content`.
+for V4 Pro High and can be consumed entirely by reasoning output.
 
 When a DeepSeek turn reaches the output limit with reasoning but no answer or
 tool call, preserve the existing provider continuation and enter the shared
-text-only final-synthesis path. That closeout request must explicitly disable
-thinking and remove `reasoning_effort` so the next output budget is available
-to the user-facing answer. Do not retry the same reasoning-enabled request,
+text-only final-synthesis path. The shared closeout preserves the canonical tool
+declarations needed to replay Responses history but sends `tool_choice="none"`
+and disables runtime execution. It does not select a provider-specific reasoning
+mode or mutate the original provider options. Do not retry the same request,
 create a second continuation/evidence path, or treat the provider's 384K
 capability limit as the production default. Keep `finish_reason` in terminal
-telemetry so a repeated truncation is diagnosable from the sidecar log.
+telemetry so repeated truncation remains diagnosable.
+
+The invariant is broader than truncation: a successful provider terminal with
+neither a user-facing message nor a tool call is not a completed agent turn.
+Run one bounded, tool-free closeout on the committed frontier, including for a
+fully empty response after tool results. If that closeout is also empty, fail
+the turn explicitly instead of emitting a completed event without answer text
+or looping through repeated synthetic nudges.
 
 ## BYOK usage accounting
 
@@ -476,6 +511,12 @@ Recommended serving baselines:
 - Qwen3.6 has a native 262,144-token context. Qwen advises keeping at least
   128K when reducing context for memory pressure so complex thinking is not
   disproportionately impaired.
+- Resolve context metadata only for an exact published model id. For a private
+  deployment with a different served window, set
+  `QWEN_CONTEXT_WINDOW_OVERRIDE` explicitly; the override applies only to the
+  configured default Qwen model and must remain within 8,192–2,000,000 tokens.
+  Unknown model ids without an explicit override must not inherit a guessed
+  public-model capacity.
 
 The July 25 live replay against the supplied `Qwen3.6-27B` deployment proved:
 
@@ -541,10 +582,8 @@ protocol seams, not every helper branch:
 - reasoning plus fragmented native tool call plus exact continuation;
 - one direct-mode misrouted-reasoning regression;
 - one raw fragmented tool-call recovery/deduplication regression;
-- for DeepSeek, exact terminal plain-text recovery plus one ambiguous
-  stream/non-stream fail-closed seam;
-- for DeepSeek JSON, one table-driven invalid-output retry contract rather than
-  a separate test for every validator helper;
+- for DeepSeek, semantic Responses SSE plus one native tool-result continuation;
+- for DeepSeek structured output, one native non-stream `text.format` request;
 - structured HTTP retry metadata and a provider-level retry cap;
 - platform Credit migration constraints and one real finalized receipt;
 - one reasoning-only/empty terminal result rejected as retryable;

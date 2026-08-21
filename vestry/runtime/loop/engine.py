@@ -28,7 +28,7 @@ from vestry.attribution.evaluation import (
     ShadowEvaluationRunner,
 )
 from vestry.logging import get_logger
-from vestry.orchestrator.tool_outcome import ToolOutcomeAdapter
+from vestry.orchestrator.tool_outcome import server_owned_proposal_group_id
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
     ArtifactEvent,
@@ -338,6 +338,7 @@ class VestryLoop:
             output = RunOutput(
                 document=verification.answer.document,
                 attribution=verification.answer.attribution,
+                publication=verification.publication,
                 artifacts=artifacts,
                 usage=agent.usage,
                 duration_ms=max(0, int((time.perf_counter() - started_at) * 1000)),
@@ -352,6 +353,7 @@ class VestryLoop:
                     else ProviderAttemptSummary()
                 ),
             )
+            published_final_identity = agent.final_response_identity
             for artifact in artifacts:
                 emitter.emit(
                     ArtifactEvent,
@@ -363,11 +365,7 @@ class VestryLoop:
                 node="finalize",
                 document=verification.answer.document,
                 attribution=verification.answer.attribution,
-                final_response_identity=(
-                    thaw_json_object(agent.final_response_identity)
-                    if agent.final_response_identity is not None
-                    else None
-                ),
+                final_response_identity=published_final_identity,
             )
             emitter.emit(
                 RunCompletedEvent,
@@ -377,11 +375,7 @@ class VestryLoop:
                 rollout_response_items=tuple(
                     thaw_json_object(item) for item in agent.rollout_response_items
                 ),
-                final_response_identity=(
-                    thaw_json_object(agent.final_response_identity)
-                    if agent.final_response_identity is not None
-                    else None
-                ),
+                final_response_identity=published_final_identity,
             )
             outcome = TurnOutcome(
                 request=request,
@@ -390,6 +384,7 @@ class VestryLoop:
                 events=emitter.events,
                 output=output,
                 tool_runtime_state=agent.tool_runtime_state,
+                final_response_identity=published_final_identity,
             )
             return outcome
         except asyncio.CancelledError:
@@ -576,7 +571,7 @@ class VestryLoop:
             if tool_result.status != "success" or tool_result.output is None:
                 continue
             raw_output = thaw_json_value(tool_result.output)
-            group_id = ToolOutcomeAdapter.server_owned_proposal_group_id(raw_output)
+            group_id = server_owned_proposal_group_id(raw_output)
             if group_id is not None and group_id not in expected_group_id_set:
                 expected_group_ids.append(group_id)
                 expected_group_id_set.add(group_id)

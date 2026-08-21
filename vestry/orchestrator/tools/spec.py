@@ -14,9 +14,13 @@ from vestry.application.services.bookkeeping_defaults_contract import (
     validate_bookkeeping_defaults_result,
 )
 from vestry.application.services.budget_plan import (
+    budget_execution_materialized_output_schema,
     budget_execution_output_schema,
+    budget_plan_materialized_output_schema,
     budget_plan_output_schema,
+    validate_budget_execution_materialized_tool_output,
     validate_budget_execution_tool_output,
+    validate_budget_materialized_tool_output,
     validate_budget_tool_output,
 )
 from vestry.application.services.goal_tool_contract import (
@@ -37,9 +41,11 @@ from vestry.application.services.proposal_models import (
     validate_grouped_proposal_tool_result,
 )
 from vestry.application.services.quant_tool_contract import (
+    NORMALIZED_QUANT_TOOL_NAMES,
     quant_tool_output_schema,
     validate_quant_tool_result,
 )
+from vestry.domain.financial_scenarios import HISTORICAL_DRAWDOWN_SCENARIOS
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
@@ -69,7 +75,7 @@ from vestry.orchestrator.tools.model_projection import (
     project_formula_for_model,
     project_goal_result_for_model,
     project_merchant_spending_summary_for_model,
-    project_quant_accounts_for_model,
+    project_normalized_financial_result_for_model,
     project_subscriptions_for_model,
     project_transactions_query_for_model,
     project_upcoming_payments_for_model,
@@ -240,9 +246,10 @@ _ASK_USER_QUESTION_TOOL: dict[str, Any] = _function_tool(
 _SKILL_TOOL: dict[str, Any] = _function_tool(
     name=SKILL_TOOL_NAME,
     description=(
-        "Load a Vestry runtime Skill protocol by id (same discovery/inline pattern as "
-        "Claude Code). Call this before applying a skill-specific workflow; full "
-        "instructions arrive in the tool result, not in the system discovery list."
+        "Load a Vestry runtime Skill protocol by id, then read its companion Markdown "
+        "resources on demand through the same tool. Call this before applying a "
+        "skill-specific workflow; instructions arrive in tool results, not in the "
+        "system discovery list."
     ),
     parameters={
         "type": "object",
@@ -256,6 +263,13 @@ _SKILL_TOOL: dict[str, Any] = _function_tool(
             "args": {
                 "type": "string",
                 "description": "Optional opaque args for the skill (often empty).",
+            },
+            "resource": {
+                "type": "string",
+                "description": (
+                    "Optional relative companion Markdown path advertised by the "
+                    "initial Skill result. Load the skill entry point first."
+                ),
             },
         },
     },
@@ -652,10 +666,10 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
                 },
                 "account_id": {
                     "type": "string",
-                    "description": "Optional credit-card account id.",
+                    "description": "Required credit-card account id.",
                 },
             },
-            "required": ["as_of"],
+            "required": ["as_of", "account_id"],
             "additionalProperties": False,
         },
     ),
@@ -806,7 +820,16 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "(currency code or pair key → rate vs ledger reporting currency)."
                     ),
                 },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Required user-local YYYY-MM-DD analysis date. It anchors "
+                        "cash flow, balances, MTD comparisons, resilience, and scope."
+                    ),
+                },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -824,9 +847,21 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "include_breakdown": {
                     "type": "boolean",
                     "default": False,
-                    "description": "Include per-account asset/liability breakdown.",
+                    "description": (
+                        "Include per-account asset/liability breakdown. Aggregate "
+                        "financial structure is returned whenever available."
+                    ),
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Required user-local YYYY-MM-DD position date. It is passed "
+                        "to the ledger query and persisted in query_scope for replay."
+                    ),
                 },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -868,7 +903,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "description": (
                         "Comparison baseline: prev_period for the immediately preceding "
                         "equal-length window, or yoy for the prior-year same window. "
-                        "Omit to disable comparison."
+                        "Requires a bounded relative period or both start_date and "
+                        "end_date. Omit to disable comparison."
                     ),
                 },
                 "categories": {
@@ -959,7 +995,8 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "description": (
                         "Comparison baseline: prev_period for the immediately preceding "
                         "equal-length window, or yoy for the prior-year same window. "
-                        "Omit to disable comparison."
+                        "Requires a bounded relative period or both start_date and "
+                        "end_date. Omit to disable comparison."
                     ),
                 },
                 "categories": {
@@ -1024,7 +1061,16 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "default": 6,
                     "description": "Number of recent calendar months to include (most recent first in series).",
                 },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Required user-local YYYY-MM-DD analysis cut-off. It anchors "
+                        "both the ledger window and persisted query_scope."
+                    ),
+                },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1081,10 +1127,12 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "expense_amount": {
                     "type": "number",
+                    "exclusiveMinimum": 0,
                     "description": "Purchase amount in expense_currency.",
                 },
                 "expense_currency": {
                     "type": "string",
+                    "pattern": "^[A-Z]{3}$",
                     "description": (
                         "Optional ISO currency code for expense_amount. When omitted, "
                         "the Settings reporting currency is used."
@@ -1092,11 +1140,17 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 },
                 "fx_rate": {
                     "type": "number",
-                    "default": 1.0,
-                    "description": "Multiply amount by this to reach ledger reporting currency (1.0 if already reporting currency).",
+                    "exclusiveMinimum": 0,
+                    "description": (
+                        "Multiply amount by this to reach ledger reporting currency. "
+                        "Required when expense_currency differs from the ledger "
+                        "reporting currency; omitted same-currency expenses use 1.0."
+                    ),
                 },
                 "safety_margin_pct": {
                     "type": "number",
+                    "minimum": 0,
+                    "maximum": 1,
                     "default": 0.05,
                     "description": "Extra buffer fraction (e.g. 0.05 = 5%) applied in affordability logic.",
                 },
@@ -1119,24 +1173,11 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "scenario": {
                     "type": "string",
+                    "enum": list(HISTORICAL_DRAWDOWN_SCENARIOS),
                     "default": "2020_covid",
                     "description": "Built-in crisis scenario identifier (e.g. 2020_covid, 2008_gfc).",
                 },
             },
-            "additionalProperties": False,
-        },
-    ),
-    _function_tool(
-        name="quant_get_accounts",
-        description=(
-            "Legacy read for canonical expense category names from the ledger. It does "
-            "not return financial accounts, balances, hierarchy metadata, or transaction "
-            "totals. Use ledger_accounts_read for the chart of accounts and "
-            "quant_get_balance for balance-sheet totals."
-        ),
-        parameters={
-            "type": "object",
-            "properties": {},
             "additionalProperties": False,
         },
     ),
@@ -1170,8 +1211,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, "
             "remaining÷days, percent-of-total, multi-transaction sums). Every financial "
             "input must be passed in extra_context as "
-            '{ "value": <JSON number>, "evidence_ref": "vN" } using that value\'s '
-            "current-turn ref; do not put unit/currency on input objects — set unit and "
+            '{ "evidence_ref": "vN" } using that value\'s current-turn ref. The runtime '
+            "resolves the exact canonical value; do not repeat display values or put "
+            "unit/currency on input objects — set unit and "
             "currency on the formula row. The calculator never reads the ledger itself. "
             "Semantic constants must use a replayable typed provenance. "
             "Batch every derived number intended for the final answer into as few calls as "
@@ -1186,8 +1228,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "reference number—not user goals. Discovering or loading this tool only exposes "
             "its schema; it does not execute a calculation. A calculation succeeded only "
             "when this tool call returns status success/partial with an evidence ref. On "
-            "status=failed, read the errors list (schema path, unknown evidence_ref, or "
-            "quantity mismatch), fix arguments, and retry — never invent the sum in prose."
+            "status=failed, read error and retryable. Retry once only when retryable=true; "
+            "when retryable=false, stop calling the tool and explain the incompatible "
+            "inputs without inventing the sum in prose."
             " The tool name, evidence refs, formula variables, and evaluator details are "
             "private authoring metadata and must never appear in the final answer; explain "
             "a useful method only in domain language."
@@ -1268,54 +1311,70 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                 "extra_context": {
                     "type": "object",
                     "additionalProperties": {
-                        "type": "object",
-                        "additionalProperties": False,
-                        "properties": {
-                            "value": {
-                                "type": "number",
-                                "description": (
-                                    "Exact numeric quantity as a JSON number "
-                                    "(not a string, and not the display text)."
-                                ),
+                        "oneOf": [
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "evidence_ref": {
+                                        "type": "string",
+                                        "pattern": "^v[1-9][0-9]*$",
+                                        "description": (
+                                            "Current-turn short ref such as v27. "
+                                            "Never pass values, opaque aliases, call "
+                                            "ids, or stale ordinals."
+                                        ),
+                                    }
+                                },
+                                "required": ["evidence_ref"],
+                                "additionalProperties": False,
                             },
-                            "evidence_ref": {
-                                "type": "string",
-                                "pattern": "^v[1-9][0-9]*$",
-                                "description": (
-                                    "Current-turn short ref such as v27. Never pass "
-                                    "opaque aliases, call ids, or stale ordinals."
-                                ),
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "value": {"type": "number"},
+                                    "dimension": {
+                                        "type": "string",
+                                        "enum": ["day", "month", "scalar"],
+                                    },
+                                    "provenance": {
+                                        "type": "string",
+                                        "enum": [
+                                            "analysis_horizon",
+                                            "unit_conversion",
+                                        ],
+                                    },
+                                    "start_date": {
+                                        "type": "string",
+                                        "description": (
+                                            "ISO start date for analysis_horizon."
+                                        ),
+                                    },
+                                    "end_date": {
+                                        "type": "string",
+                                        "description": (
+                                            "ISO end date for analysis_horizon."
+                                        ),
+                                    },
+                                    "day_count": {
+                                        "type": "string",
+                                        "enum": ["inclusive", "exclusive_start"],
+                                    },
+                                    "conversion": {
+                                        "type": "string",
+                                        "enum": [
+                                            "ratio_to_percentage",
+                                            "months_per_year",
+                                        ],
+                                    },
+                                },
+                                "required": ["value", "provenance"],
+                                "additionalProperties": False,
                             },
-                            "dimension": {
-                                "type": "string",
-                                "enum": ["day", "month", "scalar"],
-                            },
-                            "provenance": {
-                                "type": "string",
-                                "enum": ["analysis_horizon", "unit_conversion"],
-                            },
-                            "start_date": {
-                                "type": "string",
-                                "description": "ISO start date for analysis_horizon.",
-                            },
-                            "end_date": {
-                                "type": "string",
-                                "description": "ISO end date for analysis_horizon.",
-                            },
-                            "day_count": {
-                                "type": "string",
-                                "enum": ["inclusive", "exclusive_start"],
-                            },
-                            "conversion": {
-                                "type": "string",
-                                "enum": ["ratio_to_percentage", "months_per_year"],
-                            },
-                        },
-                        "required": ["value"],
+                        ],
                     },
                     "description": (
-                        "Named inputs. Each financial quantity object may contain only "
-                        "value + evidence_ref (plus typed-constant fields when applicable). "
+                        "Named inputs. Each financial quantity object contains only "
+                        "evidence_ref; the runtime resolves its canonical value. "
                         "Do not attach unit, currency, label, or display text here — those "
                         "belong on the formula row. Financial quantities require evidence_ref. "
                         "A remaining day count instead requires dimension=day, "
@@ -1341,8 +1400,8 @@ _CASHFLOW_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="cashflow_project_runway",
         description=(
-            "Deterministic runway projection (base / optimistic / pessimistic paths) via "
-            "the Cashflower engine. Omit numeric inputs to pull liquid assets, income, "
+            "Deterministic runway projection with base and sensitivity-band paths. "
+            "Omit numeric inputs to pull liquid assets, income, "
             "and expenses from the ledger; pass overrides only when the user gives "
             "explicit figures."
         ),
@@ -1351,28 +1410,42 @@ _CASHFLOW_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "liquid_assets": {
                     "type": "number",
+                    "minimum": 0,
                     "description": (
                         "Override: current liquid assets in the Settings reporting currency."
                     ),
                 },
                 "monthly_income": {
                     "type": "number",
-                    "description": "Override: avg monthly income.",
+                    "minimum": 0,
+                    "description": (
+                        "Override: average monthly income in the Settings reporting "
+                        "currency."
+                    ),
                 },
                 "monthly_expense": {
                     "type": "number",
-                    "description": "Override: avg monthly expense.",
+                    "minimum": 0,
+                    "description": (
+                        "Override: average monthly expense in the Settings reporting "
+                        "currency."
+                    ),
                 },
                 "monthly_burn": {
                     "type": "number",
-                    "description": "Optional: override burn rate if different from expense.",
+                    "minimum": 0,
+                    "description": (
+                        "Optional monthly net-outflow override in the Settings reporting "
+                        "currency."
+                    ),
                 },
-                "scenarios": {
-                    "type": "array",
-                    "items": {"type": "object"},
-                    "description": "Additional what-if scenarios.",
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
                 },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1538,24 +1611,43 @@ _RISK_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "portfolio_holdings": {
                     "type": "object",
-                    "additionalProperties": {"type": "number"},
+                    "minProperties": 1,
+                    "propertyNames": {
+                        "type": "string",
+                        "pattern": "^[A-Z0-9][A-Z0-9.\\-=^_]{0,19}$",
+                    },
+                    "additionalProperties": {"type": "number", "minimum": 0},
                     "description": "Required allocation fractions per tradable symbol in the scenario set.",
                 },
                 "current_net_worth": {
                     "type": "number",
-                    "description": "Optional override; otherwise loaded from ledger net worth.",
+                    "minimum": 0,
+                    "description": (
+                        "Optional current net-worth base in the Settings reporting "
+                        "currency; otherwise loaded from the ledger."
+                    ),
                 },
                 "current_liquid_assets": {
                     "type": "number",
-                    "description": "Optional override; otherwise derived from ledger liquidity breakdown.",
+                    "minimum": 0,
+                    "description": (
+                        "Optional liquid-assets base in the Settings reporting currency; "
+                        "otherwise derived from the ledger liquidity breakdown."
+                    ),
                 },
                 "scenario": {
                     "type": "string",
+                    "enum": list(HISTORICAL_DRAWDOWN_SCENARIOS),
                     "default": "2020_covid",
                     "description": "Historical stress id (same naming as quant_analyze_drawdown).",
                 },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+                },
             },
-            "required": ["portfolio_holdings"],
+            "required": ["portfolio_holdings", "as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1612,19 +1704,37 @@ _VALUATION_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "prepay_amount": {
                     "type": "number",
-                    "description": "Lump sum in account currency.",
+                    "exclusiveMinimum": 0,
+                    "description": "Lump sum in the Settings reporting currency.",
                 },
                 "mortgage_rate": {
                     "type": "number",
+                    "minimum": 0,
                     "description": "Annual mortgage rate in percent (e.g. 4.0 for 4% APR).",
                 },
                 "expected_return": {
                     "type": "number",
+                    "exclusiveMinimum": -1,
                     "description": "Expected annual investment return as decimal (0.07 = 7% per year).",
                 },
-                "years": {"type": "integer", "description": "Horizon in whole years."},
+                "years": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Horizon in whole years.",
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
+                },
             },
-            "required": ["prepay_amount", "mortgage_rate", "expected_return", "years"],
+            "required": [
+                "prepay_amount",
+                "mortgage_rate",
+                "expected_return",
+                "years",
+                "as_of",
+            ],
             "additionalProperties": False,
         },
     ),
@@ -1711,7 +1821,18 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
         ),
         parameters={
             "type": "object",
-            "properties": {},
+            "properties": {
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": (
+                        "Required current ledger business date (YYYY-MM-DD). This tool "
+                        "does not serve historical macro observations; provider retrieval "
+                        "time is returned separately."
+                    ),
+                },
+            },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -1781,23 +1902,26 @@ _SCORING_TOOLS: list[dict[str, Any]] = [
     _function_tool(
         name="scoring_burn_stats",
         description=(
-            "Descriptive stats on monthly burn (positive net outflow): mean, dispersion, "
-            "and volatility proxy. burn_series defaults from ledger cashflow when missing."
+            "Calculate burn mean, median, standard deviation, median absolute "
+            "deviation, and volatility from a bounded complete-month ledger window."
         ),
         parameters={
             "type": "object",
             "properties": {
-                "burn_series": {
-                    "type": "array",
-                    "items": {"type": "number"},
-                    "description": "Optional explicit burn per month; omit to derive from ledger net cashflow.",
-                },
                 "months": {
                     "type": "integer",
                     "default": 12,
-                    "description": "Months of ledger history when burn_series is omitted.",
+                    "minimum": 1,
+                    "maximum": 60,
+                    "description": "Number of complete ledger months to analyze.",
+                },
+                "as_of": {
+                    "type": "string",
+                    "format": "date",
+                    "description": "Required ledger business date (YYYY-MM-DD) for replayable scope identity.",
                 },
             },
+            "required": ["as_of"],
             "additionalProperties": False,
         },
     ),
@@ -2098,6 +2222,10 @@ _EVIDENCE_ONLY_TOOL_NAMES = frozenset(
         "market_fx_rates",
         "market_macro_indicators",
         "market_historical_returns",
+        "cashflow_project_runway",
+        "risk_analyze_drawdown",
+        "valuation_prepay_vs_invest",
+        "scoring_burn_stats",
     }
 )
 _GOAL_READ_TOOL_NAMES = frozenset(
@@ -2144,27 +2272,48 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         if name == "budget_get_plan":
             output_schema = budget_plan_output_schema()
             validate_output = validate_budget_tool_output
+            materialized_output_schema = budget_plan_materialized_output_schema()
+            validate_materialized_output = validate_budget_materialized_tool_output
             model_projector = project_budget_plan_for_model
         elif name == "budget_analyze_execution":
             output_schema = budget_execution_output_schema()
             validate_output = validate_budget_execution_tool_output
+            materialized_output_schema = (
+                budget_execution_materialized_output_schema()
+            )
+            validate_materialized_output = (
+                validate_budget_execution_materialized_tool_output
+            )
             model_projector = project_budget_execution_for_model
-        elif name.startswith("quant_"):
+        elif name in NORMALIZED_QUANT_TOOL_NAMES:
             output_schema = quant_tool_output_schema(name)
             validate_output = _quant_output_validator(name)
+            materialized_output_schema = None
+            validate_materialized_output = None
             model_projector = {
                 "quant_get_budget_diagnostics": project_budget_diagnostics_for_model,
-                "quant_get_accounts": project_quant_accounts_for_model,
                 "quant_account_snapshot": project_account_snapshot_for_model,
                 "quant_eval_formula": project_formula_for_model,
             }.get(name)
+            if name in {
+                "cashflow_project_runway",
+                "risk_analyze_drawdown",
+                "valuation_prepay_vs_invest",
+                "market_macro_indicators",
+                "scoring_burn_stats",
+            }:
+                model_projector = project_normalized_financial_result_for_model
         else:
             output_schema = None
             validate_output = None
+            materialized_output_schema = None
+            validate_materialized_output = None
             model_projector = None
         return ToolResultSpec(
             output_schema=output_schema,
             validate_output=validate_output,
+            materialized_output_schema=materialized_output_schema,
+            validate_materialized_output=validate_materialized_output,
             model_view=(
                 "evidence_only" if name in _EVIDENCE_ONLY_TOOL_NAMES else "full"
             ),
@@ -2198,6 +2347,30 @@ def _custom_tool_def(
         input_schema=dict(tool_schema.get("parameters") or {}),
         handler=handler,
         description_builder=description,
+        catalog=ToolCatalogSpec(
+            contract_version={
+                "cashflow_project_runway": "2",
+                "risk_analyze_drawdown": "2",
+                "valuation_prepay_vs_invest": "2",
+                "market_macro_indicators": "2",
+                "scoring_burn_stats": "2",
+                "quant_eval_formula": "2",
+            }.get(name, "1"),
+            open_input_schema_paths={
+                "cashflow_simulate_life_event": (
+                    "$.properties.event_params",
+                ),
+                "risk_portfolio_analysis": (
+                    "$.properties.historical_returns",
+                ),
+                "risk_optimize_allocation": (
+                    "$.properties.historical_returns",
+                ),
+                "propose_installment": (
+                    "$.properties.conversion_context",
+                ),
+            }.get(name, ()),
+        ),
         display=ToolDisplaySpec(
             user_facing_name=_tool_display_name(name),
             group=group,
@@ -2266,7 +2439,6 @@ def _bookkeeping_suggest_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -2343,7 +2515,6 @@ def _ledger_read_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -2375,6 +2546,13 @@ def _ledger_read_tool_def(
             result_summary=_result_summary,
         ),
         evidence=_evidence_spec_for_tool(name),
+        catalog=ToolCatalogSpec(
+            namespace="ledger",
+            contract_version=(
+                "2" if name == "ledger_credit_card_payment_options_read" else "1"
+            ),
+            permission_class="read",
+        ),
     )
 
 
@@ -2406,7 +2584,6 @@ def _ask_user_question_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: True,
             requires_user_interaction=True,
         ),
         permissions=ToolPermissionSpec(),
@@ -2463,7 +2640,6 @@ def _remember_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: False,
             requires_user_interaction=False,
         ),
         permissions=ToolPermissionSpec(),
@@ -2503,7 +2679,6 @@ def _proposal_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: False,
             requires_user_interaction=False,
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _ctx: "allow"),
@@ -2524,7 +2699,15 @@ def _proposal_tool_def(
         ),
         catalog=ToolCatalogSpec(
             namespace="ledger",
+            contract_version=(
+                "3" if name == "propose_credit_card_payment" else "1"
+            ),
             permission_class="write",
+            open_input_schema_paths=(
+                ("$.properties.conversion_context",)
+                if name == "propose_installment"
+                else ()
+            ),
             resource_claims=_write_claim(
                 "ledger",
                 "ledger_id",
@@ -2551,7 +2734,6 @@ def _proposal_lookup_tool_def(
         handler=handler,
         description_builder=description,
         semantics=ToolSemanticsSpec(
-            is_read_only=lambda _request: True,
         ),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
@@ -2665,6 +2847,7 @@ def _use_tool_def() -> ToolDef:
             namespace="runtime",
             exposure="direct",
             permission_class="dynamic",
+            open_input_schema_paths=("$.properties.arguments",),
         ),
         display=ToolDisplaySpec(
             user_facing_name="Use capability",
@@ -2772,7 +2955,10 @@ def _native_tool_defs() -> tuple[ToolDef, ...]:
             input_schema={},
             handler=NativeToolAdapter(name="code_interpreter"),
             description_builder="Run sandboxed code for analysis tasks.",
-            semantics=ToolSemanticsSpec(is_read_only=lambda _request: False),
+            catalog=ToolCatalogSpec(
+                namespace="provider",
+                permission_class="write",
+            ),
             display=ToolDisplaySpec(
                 user_facing_name="Code Interpreter",
                 group="native",

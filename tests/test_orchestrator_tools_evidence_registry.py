@@ -8,6 +8,7 @@ Uses verification-before-completion: run
 from __future__ import annotations
 
 import inspect
+import json
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -20,7 +21,6 @@ from vestry.agents.quant.engine_evidence import (
     extract_bankruptcy_prob_evidence,
     extract_burn_stats_evidence,
     extract_debt_score_evidence,
-    extract_deep_scan_balance_evidence,
     extract_drawdown_evidence,
     extract_formula_evidence,
     extract_fx_rate_evidence,
@@ -35,7 +35,6 @@ from vestry.agents.quant.engine_evidence import (
 )
 from vestry.agents.quant.evidence import extract_quant_evidence
 from vestry.agents.scout.evidence import extract_scout_evidence
-from vestry.attribution.source_locator import resolve_source_locator
 from vestry.attribution.tool_evidence import EvidenceObservation
 
 
@@ -88,10 +87,10 @@ def test_every_configured_tool_has_handler(empty_registry) -> None:
 def test_budget_diagnostics_tool_is_registered_end_to_end(empty_registry) -> None:
     from vestry.orchestrator.tools import TOOL_EVIDENCE_CONFIGS
 
-    function_names = _function_names_from_registry(empty_registry.tools)
+    function_names = _function_names_from_registry(empty_registry.provider_tools())
 
     assert "quant_get_budget_diagnostics" not in function_names
-    assert "quant_get_budget_diagnostics" in empty_registry.custom_tool_handlers
+    assert "quant_get_budget_diagnostics" in empty_registry.handlers
     assert (
         empty_registry.get_tool_def("quant_get_budget_diagnostics").catalog.exposure
         == "searchable"
@@ -185,6 +184,69 @@ def test_quant_deep_scan_preserves_mixed_quant_and_calc_sources() -> None:
     assert {fact["source"] for fact in out["evidence"]} >= {"quant", "calc"}
 
 
+def test_quant_deep_scan_does_not_publish_point_in_time_balance_evidence() -> None:
+    import vestry.orchestrator.tools as ot
+
+    out = ot._attach_evidence(
+        "quant_deep_scan",
+        {
+            "reporting_currency": "HKD",
+            "report": {
+                "metrics": {
+                    "net_worth": {
+                        "net_worth": 92_214.0,
+                        "total_assets": 95_959.0,
+                        "total_liabilities": 3_745.0,
+                        "reporting_currency": "HKD",
+                        "financial_structure": {"liquid_assets": 50_000.0},
+                    },
+                    "burn_rate": {
+                        "mean": 3_610.0,
+                        "median": 3_500.0,
+                        "std": 100.0,
+                        "mad": 80.0,
+                        "volatility": "low",
+                    },
+                },
+                "meta": {"query_type": "deep_scan", "cash_flow_months": 3},
+            },
+        },
+    )
+
+    labels = {item["label"] for item in out["evidence"]}
+    assert labels.isdisjoint(
+        {"Net Worth", "Total Assets", "Total Liabilities", "Liquid Assets"}
+    )
+
+
+def test_quant_deep_scan_resolves_duplicate_scan_from_nested_report_meta() -> None:
+    import vestry.orchestrator.tools as ot
+
+    out = ot._attach_evidence(
+        "quant_deep_scan",
+        {
+            "reporting_currency": "HKD",
+            "report": {
+                "metrics": {},
+                "meta": {
+                    "query_type": "deep_scan",
+                    "cash_flow_months": 3,
+                    "duplicate_scan": {"high_confidence_group_count": 2},
+                },
+            },
+        },
+    )
+
+    duplicate_count = next(
+        item
+        for item in out["evidence"]
+        if item["label"] == "High-confidence duplicate group count"
+    )
+    assert duplicate_count["locator"] == (
+        "report.meta.duplicate_scan.high_confidence_group_count"
+    )
+
+
 def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None:
     rows = extract_quant_evidence(
         {
@@ -213,6 +275,10 @@ def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None
         "avg_monthly_net_flow"
     )
     assert by_label["Savings Rate (6-mo)"].metadata["metric_type"] == "savings_rate"
+    assert by_label["Savings Rate (6-mo)"].display_value == "10.80%"
+    assert by_label["Avg Monthly Income"].per_unit == "month"
+    assert by_label["Avg Monthly Expense"].per_unit == "month"
+    assert by_label["Avg Monthly Net Flow"].per_unit == "month"
     assert all(
         by_label[label].temporal_scope == "last_6_months"
         for label in (
@@ -222,6 +288,17 @@ def test_cashflow_summary_evidence_carries_metric_and_window_semantics() -> None
             "Savings Rate (6-mo)",
         )
     )
+
+
+def test_burn_stats_evidence_is_currency_per_month() -> None:
+    rows = extract_burn_stats_evidence(
+        {"mean": 12_000.0, "median": 11_500.0, "std": 500.0, "currency": "HKD"}
+    )
+    by_label = {row.label: row for row in rows}
+
+    assert by_label["Mean Burn Rate"].per_unit == "month"
+    assert by_label["Median Burn Rate"].per_unit == "month"
+    assert by_label["Burn Volatility (StdDev)"].per_unit == "month"
 
 
 def test_extract_quant_evidence_skips_balance_sheet_when_net_worth_in_metrics() -> None:
@@ -273,47 +350,6 @@ def test_extract_quant_evidence_skips_balance_sheet_when_net_worth_in_metrics() 
     assert "Debt Quality Score" not in labels
     # Cash-flow style evidence should still appear
     assert "Burn Rate" in labels or "Net-Burn Runway (3-mo)" in labels
-
-
-def test_extract_deep_scan_balance_evidence_from_report_wrapper() -> None:
-    payload = {
-        "report": {
-            "metrics": {
-                "net_worth": {
-                    "net_worth": 92_214.0,
-                    "total_assets": 95_959.0,
-                    "total_liabilities": 3_745.0,
-                    "reporting_currency": "HKD",
-                    "financial_structure": {
-                        "liquid_assets": 50_000.0,
-                        "liquidity_coverage": {
-                            "state": "available",
-                            "months": 2.9,
-                        },
-                    },
-                },
-            },
-            "meta": {"query_type": "deep_scan"},
-        },
-    }
-    rows = extract_deep_scan_balance_evidence(payload)
-    labels = {r.label for r in rows}
-
-    assert labels == {"Net Worth", "Total Assets", "Total Liabilities", "Liquid Assets"}
-    assert all(r.source == "quant" for r in rows)
-    assert all(r.unit == "currency" for r in rows)
-
-    liquid = next(r for r in rows if r.label == "Liquid Assets")
-    assert liquid.numeric_value == Decimal("50000")
-    assert liquid.currency == "HKD"
-    assert liquid.metadata["metric_type"] == "liquid_assets"
-    assert next(r for r in rows if r.label == "Total Liabilities").metadata[
-        "metric_type"
-    ] == "total_liabilities"
-    assert all(row.locator.startswith("report.metrics.") for row in rows)
-    for row in rows:
-        resolved, _record = resolve_source_locator(payload, row.locator)
-        assert Decimal(str(resolved)) == row.numeric_value
 
 
 def test_income_and_expense_shares_store_replayable_decimal_formulas() -> None:
@@ -449,7 +485,15 @@ def test_attach_evidence_merges_extractors() -> None:
         ),
         (
             "risk_analyze_drawdown",
-            {"scenario_id": "x", "peak_to_trough_loss_pct": -0.3, "max_drawdown": 0.2},
+            {
+                "scenario_id": "2020_covid",
+                "scenario_start_date": "2020-02-19",
+                "scenario_end_date": "2020-03-23",
+                "peak_to_trough_loss_pct": 0.3,
+                "max_drawdown": 0.2,
+                "calculation_method": "historical_returns",
+                "source_issues": [],
+            },
             1,
         ),
         (
@@ -467,7 +511,7 @@ def test_attach_evidence_merges_extractors() -> None:
             {
                 "prepay_npv": 100.0,
                 "invest_npv": 120.0,
-                "difference": 20.0,
+                "net_benefit_invest_over_prepay": 20.0,
                 "recommendation": "invest",
                 "currency": "HKD",
             },
@@ -475,7 +519,22 @@ def test_attach_evidence_merges_extractors() -> None:
         ),
         (
             "market_macro_indicators",
-            {"inflation_rate": 3.2, "risk_free_rate": 4.1, "gdp_growth": 2.0},
+            {
+                "observations": [
+                    {
+                        "metric_id": "inflation_rate",
+                        "value_ratio": 0.032,
+                        "unit": "ratio",
+                        "entity_id": "country:US",
+                        "observation_date": "2026-07-01",
+                        "provider": "openbb",
+                        "source_key": "cpi_yoy_us",
+                    }
+                ],
+                "source": "openbb",
+                "retrieved_at": "2026-08-14T09:30:00+00:00",
+                "source_issues": [],
+            },
             1,
         ),
         ("market_fx_rates", {"base_currency": "HKD", "rates": {"HKD_USD": 0.128}}, 1),
@@ -522,7 +581,6 @@ def test_attach_evidence_merges_extractors() -> None:
             },
             1,
         ),
-        ("quant_get_accounts", {"categories": []}, 0),
         ("market_historical_returns", {"data": {"a": [1, 2]}}, 0),
     ],
 )
@@ -552,7 +610,13 @@ def test_direct_extractor_functions_smoke() -> None:
     )
     assert extract_stress_test_evidence({"scenario": "s", "portfolio_return": -0.1})
     assert extract_drawdown_evidence(
-        {"scenario_id": "s", "peak_to_trough_loss_pct": -0.2}
+        {
+            "scenario_id": "2020_covid",
+            "scenario_start_date": "2020-02-19",
+            "scenario_end_date": "2020-03-23",
+            "peak_to_trough_loss_pct": 0.2,
+            "calculation_method": "historical_returns",
+        }
     )
     assert extract_market_history_evidence(
         {
@@ -565,7 +629,45 @@ def test_direct_extractor_functions_smoke() -> None:
     assert extract_prepay_vs_invest_evidence(
         {"prepay_npv": 1.0, "invest_npv": 2.0, "currency": "HKD"}
     )
-    assert extract_macro_evidence({"inflation_rate": 2.0})
+
+
+def test_drawdown_ratio_boundary_one_is_rendered_as_one_hundred_percent() -> None:
+    rows = extract_drawdown_evidence(
+        {
+            "scenario_id": "total_loss",
+            "scenario_start_date": "2020-02-19",
+            "scenario_end_date": "2020-03-23",
+            "peak_to_trough_loss_pct": 1.0,
+            "max_drawdown": 1.0,
+            "worst_month_return_pct": -1.0,
+            "volatility_annualized": 1.0,
+            "calculation_method": "historical_returns",
+        }
+    )
+    values = {row.label: row.numeric_value for row in rows}
+
+    assert values["Peak-to-Trough Loss (total_loss)"] == Decimal("100")
+    assert values["Max Drawdown (total_loss)"] == Decimal("100")
+    assert values["Worst Month (total_loss)"] == Decimal("-100")
+    assert values["Annualized Volatility"] == Decimal("100")
+    assert {row.temporal_scope for row in rows} == {
+        "2020-02-19/2020-03-23"
+    }
+    assert extract_macro_evidence(
+        {
+            "observations": [
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.02,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                }
+            ]
+        }
+    )
     assert extract_fx_rate_evidence(
         {"base_currency": "HKD", "rates": {"HKD_EUR": 0.11}}
     )
@@ -576,6 +678,63 @@ def test_direct_extractor_functions_smoke() -> None:
     assert extract_formula_evidence(
         {"results": [{"ok": True, "formula": "x", "computed": 1.0}]}
     )
+
+
+def test_macro_ratio_is_published_as_canonical_percentage_points() -> None:
+    rows = extract_macro_evidence(
+        {
+            "observations": [
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.025,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                },
+                {
+                    "metric_id": "risk_free_rate",
+                    "value_ratio": 0.045,
+                    "unit": "ratio",
+                    "entity_id": "instrument:US10Y",
+                    "observation_date": "2026-08-13",
+                    "provider": "openbb",
+                    "source_key": "treasury_10y_us",
+                },
+                {
+                    "metric_id": "gdp_growth",
+                    "value_ratio": 0.02,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-04-01",
+                    "provider": "openbb",
+                    "source_key": "gdp_real_growth_yoy_us",
+                },
+            ],
+            "source": "openbb",
+            "retrieved_at": "2026-08-14T09:30:00+00:00",
+            "source_issues": [],
+        }
+    )
+    by_label = {row.label: row for row in rows}
+
+    assert by_label["Inflation Rate (CPI)"].numeric_value == Decimal("2.500")
+    assert by_label["Inflation Rate (CPI)"].display_value == "2.50%"
+    assert by_label["Risk-Free Rate (10Y Treasury)"].numeric_value == Decimal(
+        "4.500"
+    )
+    assert by_label["GDP Growth"].numeric_value == Decimal("2.00")
+    assert by_label["GDP Growth"].metadata == {
+        "source_unit": "ratio",
+        "unit_conversion": "multiply_by_100",
+        "provider": "openbb",
+        "source_key": "gdp_real_growth_yoy_us",
+        "retrieved_at": "2026-08-14T09:30:00+00:00",
+        "source_issues": [],
+    }
+    assert by_label["GDP Growth"].temporal_scope == "2026-04-01"
+    assert by_label["GDP Growth"].entity_scope == "country:US"
 
 
 def test_cashflow_projection_evidence_use_explicit_income_assumption_labels() -> None:
@@ -647,29 +806,84 @@ def test_extract_market_evidence_skips_missing_optional_fields() -> None:
     assert labels == {"AAPL Price"}
 
 
-def test_extract_macro_evidence_emits_fx_rate_rows() -> None:
+def test_extract_macro_evidence_does_not_own_fx_rates() -> None:
     rows = extract_macro_evidence(
         {
-            "inflation_rate": 2.5,
+            "observations": [
+                {
+                    "metric_id": "inflation_rate",
+                    "value_ratio": 0.025,
+                    "unit": "ratio",
+                    "entity_id": "country:US",
+                    "observation_date": "2026-07-01",
+                    "provider": "openbb",
+                    "source_key": "cpi_yoy_us",
+                }
+            ],
             "fx_rates": {"HKD_USD": 0.128, "HKD_EUR": 0.118},
         }
     )
-    by_label = {r.label: r for r in rows}
 
-    assert "FX HKD_USD" in by_label
-    assert "FX HKD_EUR" in by_label
-    assert by_label["FX HKD_USD"].unit == "rate"
-    assert by_label["FX HKD_USD"].numeric_value == Decimal("0.128")
-    assert by_label["FX HKD_USD"].scope == "external_market"
-    assert by_label["FX HKD_USD"].locator == "fx_rates.HKD_USD"
+    assert [row.label for row in rows] == ["Inflation Rate (CPI)"]
 
 
-def test_extract_fx_rate_evidence_carry_rate_unit() -> None:
+def test_extract_fx_rate_evidence_carries_directional_currency_identity() -> None:
     rows = extract_fx_rate_evidence(
-        {"base_currency": "HKD", "rates": {"HKD_USD": 0.128}}
+        {"base_currency": "HKD", "rates": {"CNY_HKD": 1.165909}}
     )
     assert rows
-    assert all(r.unit == "rate" for r in rows)
+    assert rows[0].unit == "currency"
+    assert rows[0].currency == "HKD"
+    assert rows[0].per_unit == "CNY"
+    assert rows[0].display_value == "HKD 1.165909/CNY"
+
+
+@pytest.mark.asyncio
+async def test_directional_fx_evidence_converts_currency_in_formula() -> None:
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+    from vestry.attribution.contracts import EvidenceDraft
+    from vestry.orchestrator.tools.evidence import _attach_evidence
+
+    fx_payload = _attach_evidence(
+        "market_fx_rates",
+        {"base_currency": "HKD", "rates": {"CNY_HKD": 1.165909}},
+    )
+    fx_draft = EvidenceDraft.model_validate_json(json.dumps(fx_payload["evidence"][0]))
+    assert fx_draft.quantity is not None
+
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "label": "CNY cash in HKD",
+                "formula": "cny_cash * cny_hkd",
+                "unit": "currency",
+                "currency": "HKD",
+            }
+        ],
+        extra_context={
+            "cny_cash": {
+                "value": "3600",
+                "evidence_alias": "e_11111111111111111111",
+            },
+            "cny_hkd": {
+                "value": "1.165909",
+                "evidence_alias": "e_22222222222222222222",
+            },
+        },
+        _quantity_context={
+            "cny_cash": {
+                "decimal_value": Decimal("3600"),
+                "dimension": "currency",
+                "canonical_unit": "CNY",
+                "currency": "CNY",
+            },
+            "cny_hkd": fx_draft.quantity.model_dump(mode="python"),
+        },
+    )
+
+    assert payload["results"][0]["ok"] is True
+    assert payload["results"][0]["computed"] == "4197.272400"
 
 
 # ---------------------------------------------------------------------------

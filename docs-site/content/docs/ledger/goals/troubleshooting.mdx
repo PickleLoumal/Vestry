@@ -1,198 +1,231 @@
 ---
 title: Troubleshoot Goals
-description: Trace unexpected Goal progress, evaluation states, funding transfers, and archive blockers to their owning data.
+description: Trace unexpected Goal health, missing metric history, funding differences, and revision conflicts to their owning data.
 ---
 
-Goals combine lifecycle state with either an account balance or a Quant evaluation. Start by identifying which Goal model owns the unexpected result.
+A Goal can combine lifecycle, factor assessment, and funding progress. Start by identifying which dimension is unexpected instead of treating every label as one status.
 
-## Savings progress is wrong
+## A Goal is Healthy but not Funded
 
-Open the Goal and inspect its funding account.
+This can be correct.
 
-For an existing-account Goal, the full live account balance is progress. Check:
+**Healthy** comes from the Required factors. **Funded** means the funding-account balance reached the optional funding target. A combined Goal can satisfy one without satisfying the other.
+
+Likewise, a Funded Goal can be At risk or Critical when a Required factor is outside its healthy range.
+
+## A Goal is Funded but still Active
+
+This is expected. Funding status does not control lifecycle.
+
+Vestry does not pause or archive a Goal automatically when the account reaches its target. Use the lifecycle control only when Active, Paused, or Archived reflects your decision.
+
+## Funding progress is wrong
+
+Open the Goal and inspect the bound funding account.
+
+For an existing-account binding, the full current account balance is funding progress. Check:
 
 - opening balance and as-of date;
-- ordinary income and spending;
-- transfers into and out of the account;
+- income, spending, and transfers;
 - transaction currency and settlement;
-- reconciliations or corrections.
+- reconciliation or correction activity.
 
-The Goal does not isolate only the portion you intended mentally. If the account is mixed-use, archive the binding deliberately and use a dedicated account for a future Goal.
+The Goal does not isolate the portion you intended mentally. If the account is mixed-use, release or preserve any required funds, then deliberately change or remove the binding.
 
-For a Goal account, inspect:
+For a virtual account, inspect:
 
-- Goal contributions;
-- Goal releases;
+- Goal contributions and releases;
 - cross-currency settled amounts;
 - FX fees;
-- current funding-source attribution.
+- current outstanding source attribution.
 
-Do not correct a virtual Goal account with an ordinary transaction. Use the owning Goal workflow.
+Use the Goal funding workflow rather than posting an unrelated correction directly against a managed virtual account.
 
-## Funded appears but the Goal is still Active
+## Funding progress has no percentage
 
-This is expected.
+An open-ended funding plan has no target amount, so there is no denominator for percentage progress.
 
-Funded means the live Savings Goal balance reached the target amount. Active is the lifecycle state you selected.
+The current funding-account balance remains valid. Revise the Goal definition with a positive funding target if the objective needs a fixed finish line.
 
-Vestry does not automatically complete, pause, or archive a Goal when its target is reached. Change the lifecycle only when it reflects your decision.
-
-## Progress has no percentage
-
-An open-ended Savings Goal has no target amount, so there is no denominator for percentage progress.
-
-The saved amount remains valid. Add a positive target if the Goal should have a finish line.
-
-## A contribution or release is unavailable
+## A funding action is unavailable
 
 Confirm:
 
-- the Savings Goal is not archived;
-- a real source or destination asset account exists;
-- the selected account is not the Goal funding account;
-- the amount is positive;
-- the amount follows the debited currency's decimal precision;
-- the debited balance covers both amount and fee;
-- cross-currency destination amount and rate are complete.
+- the Goal is not archived;
+- the Goal definition contains a funding plan;
+- an active funding account is bound for contributions or releases;
+- the selected counterparty is a real asset account;
+- source, destination, and Goal account are not the same account;
+- the amount is positive and follows currency precision;
+- the debited balance covers the amount and fee;
+- cross-currency settlement is complete.
 
-System-managed Goal accounts do not appear as ordinary transfer counterparties. Open the Goal and use **Add funds** or **Release funds**.
+If the Goal has a funding plan but no binding, select **Bind funding account** first.
+
+## A binding cannot be changed or removed
+
+A virtual funding account must be empty before its binding can change or close. Release all funds first.
+
+Also check that:
+
+- the Goal is not archived;
+- the selected existing account uses the funding-plan currency;
+- it is a real asset account;
+- another active Goal does not already own the account;
+- the Goal definition and binding revision have not changed since the dialog opened.
+
+Changing a funding-plan currency is not a cross-currency rebind. Release funds, remove the binding, revise the plan currency, then bind again as separate actions.
 
 ## The cross-currency result is unexpected
 
-Compare four distinct values:
+Compare:
 
 - source debit;
 - destination credit;
 - executed destination-per-source rate;
-- fee in the debited currency.
+- fee in the debited currency;
+- dated system reference quote.
 
-The initial system quote is a dated estimate. If the bank's actual result differs, enter the actual destination amount or rate before confirmation.
-
-If the transfer has already posted with incorrect settlement facts, inspect the owning Goal transfer rather than changing the Goal target to hide the difference.
+The system quote is an estimate unless it matches the actual settlement you confirmed. If an already posted transfer contains incorrect settlement facts, inspect that transfer rather than changing the Goal target to hide the difference.
 
 ## Funding sources do not match prior contributions
 
-The Goal detail shows each source's **outstanding** amount, not necessarily its lifetime contributed amount.
+The source breakdown shows each source's outstanding amount, not only its lifetime contributed amount.
 
-Releases reduce outstanding attribution proportionally. The rows therefore explain the current Goal balance after releases, not the complete gross contribution history.
+Releases reduce outstanding attribution proportionally. The rows therefore explain the current virtual-account balance after releases.
 
-The outstanding-source total should equal the virtual Goal account balance before archive.
+Before archive, the outstanding-source total must equal the virtual account balance.
+
+## A factor is Unknown
+
+Unknown means Vestry cannot establish a complete current value for at least one Required factor.
+
+Inspect:
+
+- the factor's metric and measurement window;
+- whether the period is current and partial;
+- account and transaction history needed by the calculation;
+- reporting currency and required FX rates;
+- the availability or unavailable-reason details shown by the Goal read.
+
+Unknown is not equivalent to Healthy and should not be replaced with zero.
+
+## A factor is At risk or Critical
+
+Check the factor direction and both boundaries.
+
+- For At least factors, Healthy is at or above the healthy boundary and Critical is at or below the critical boundary.
+- For At most factors, Healthy is at or below the healthy boundary and Critical is at or above the critical boundary.
+- Values between those boundaries are At risk.
+
+Aggregate health follows the weakest Required factor. An Informational factor does not change aggregate health even when its own result is Critical.
+
+## The chart and current value use different periods
+
+The Goal definition owns each factor's measurement window. The Analytics period selector controls how much monthly history is shown.
+
+For example, a trailing-three-month savings-rate factor remains a trailing-three-month calculation when you display one year of history. The one-year selection asks for more observation points; it does not redefine the factor.
+
+The current month can appear as an explicitly partial point. Closed months and current partial periods should not be compared as though they had identical completeness.
+
+## Metric history is empty
+
+Confirm:
+
+- the selected analytics range includes relevant dates;
+- the factor is enabled in the current definition;
+- the ledger contains enough history for its window;
+- required FX and position data are available;
+- the current definition revision still contains that factor identity.
+
+Vestry does not invent zero-value history when a source observation is unavailable.
+
+## A definition will not save
+
+Check the complete definition:
+
+- at least one enabled factor or a funding plan must remain;
+- factor-backed Goals require exactly one enabled Primary factor;
+- at least one enabled factor must be Required;
+- the same metric and window cannot be repeated;
+- each factor must use a catalog-supported window and fixed direction;
+- At least factors require Critical below Healthy;
+- At most factors require Critical above Healthy;
+- trailing-month windows must be 1–24 months;
+- a funding target must be positive and valid for its currency.
+
+## A Goal change reports a conflict
+
+Goal definitions and operational bindings are revisioned. A change can be rejected when the Goal, funding account, balance, source provenance, or quote changed after the action was prepared.
+
+When this happens:
+
+1. reopen or refresh the Goal;
+2. inspect the current definition, lifecycle, binding, and balance;
+3. review the new factor values or funding actionability;
+4. prepare the change again from current state.
+
+Do not repeatedly submit a command frozen against an older revision.
+
+## Goal creation succeeded but funding binding failed
+
+Do not create another Goal.
+
+The Goal definition and binding are separate idempotent steps. Open the created Goal, inspect the funding plan, and retry **Bind funding account** with an eligible same-currency account or a virtual binding.
 
 ## Archive is blocked
 
-Common causes include:
+For a virtual funding account, common causes include:
 
-- Goal balance does not match outstanding provenance;
-- an original source account no longer exists;
-- no valid replacement asset account was selected;
-- a cross-currency return is missing a valid destination amount or rate;
+- account balance does not match outstanding provenance;
+- an original source account is unavailable and no replacement was selected;
+- a replacement is not a real asset account;
+- a cross-currency return lacks a valid amount or rate;
+- the Goal, binding, balance, quote, or source revision changed after preview;
 - the Goal is already archived.
 
-Choose a replacement account for each unavailable source. If balance and provenance differ, reconcile the Goal through its owning financial records before retrying.
+For an existing-account binding, archive unlinks the account without moving its balance.
 
-Do not force the status to Archived. Savings Goal archive must close the active binding and return virtual funds through the dedicated workflow.
-
-## An existing account did not transfer funds during archive
-
-This is expected.
-
-Archiving an existing-account Goal removes the Goal binding. It does not move the account balance or alter its transactions.
-
-Only a virtual Goal account returns its remaining funds during archive.
-
-## A Quantified Goal says Not evaluated
-
-The Goals workspace can display a current Quant value without a saved Goal evaluation.
-
-Select **Evaluate goals** to:
-
-- run the current Quant/deepscan calculation;
-- compare the stored thresholds;
-- save a new evaluation snapshot;
-- refresh Health and the evaluation badge.
-
-If evaluation fails, first confirm that the ledger contains enough account and transaction history for the requested metric.
-
-## Evaluation is Unknown
-
-Unknown means the primary metric is missing or cannot be compared deterministically.
-
-Check:
-
-- metric identifier;
-- expected unit;
-- available Quant/deepscan output;
-- required account and transaction data;
-- whether the selected metric produces a numeric value or a supported state.
-
-Unknown is not equivalent to On track.
-
-## Evaluation is At risk or Blocked
-
-Inspect the primary threshold and all enabled guardrails.
-
-- A primary metric that is not passing but is near its target can produce At risk.
-- A primary metric materially below its target can produce Blocked.
-- A passing primary metric with a failing or indeterminate guardrail produces At risk.
-
-Health describes primary-metric progress only. It can look strong while a guardrail still makes the overall state At risk.
-
-## A current value changed but the badge did not
-
-Current financial indicators can come from the latest live Quant report. The badge and Health come from the latest saved evaluation snapshot.
-
-Select **Evaluate goals** after material ledger changes when you want the saved Goal result refreshed.
-
-The current interface does not expose a historical snapshot browser.
-
-## A scoped Goal does not behave like a page filter
-
-The Goal definition can retain ledger, account, category, or tag scope information, but the current workspace evaluator reads canonical Quant/deepscan metrics.
-
-Do not assume a scope label automatically recalculates every metric for only that account, category, or tag. Use a metric that is actually present in the Quant report and verify its current value before approval.
+Do not bypass a funded archive with an ordinary lifecycle change. The dedicated workflow owns return transfers, source closure, binding closure, and lifecycle together.
 
 ## A Vestry Intelligence proposal is not produced
 
-Vestry stops when a material decision is unresolved, including:
+Vestry stops when a material choice for the requested state machine remains unresolved. Examples include:
 
-- Savings versus Quantified model;
-- existing versus virtual account mode;
-- target or open-ended policy;
-- account selection;
+- factor boundaries or measurement horizon;
+- Required versus Informational effect;
+- funding-plan currency or target;
+- existing versus virtual binding;
+- source or destination account;
 - contribution or release amount;
-- required settlement facts;
-- unsupported archive request.
+- settlement facts;
+- archive replacement accounts.
 
-Answer the requested choice or revise the instruction. Vestry should not guess a source account, move money, or prepare a partial Goal.
-
-For an Automation, add every material choice to the confirmed instruction. Unattended runs cannot conduct interactive Goal intake.
+Answer the requested choice or narrow the instruction. Vestry should not guess a money source, invent a factor, or combine several Goal state machines into one hidden write.
 
 ## A proposal was approved but nothing changed
 
-Confirm that you approved the ProposalCard itself. A chat response such as “yes” does not approve the financial change.
+Confirm that you approved the ProposalCard rather than replying with approval text.
 
-Then verify:
+Then inspect:
 
-- proposal state;
-- Goal portfolio;
-- affected account balances;
-- transfer record when money was involved;
-- lifecycle status;
-- the latest Goal evaluation when applicable.
+- proposal item and group state;
+- current Goal definition revision;
+- lifecycle;
+- funding plan and binding;
+- account balances and transfer history when money was involved.
 
-If the proposal was rejected or became invalid, prepare a new proposal from current Goals and account data rather than repeating the old assumptions.
+If the proposal failed, was superseded, or became non-actionable, prepare a new proposal from the current Goal instead of repeating the earlier assumptions.
 
 ## Trace the owning layer
 
 Use this order:
 
-- identify Savings or Quantified;
-- separate lifecycle, funding, and evaluation labels;
-- inspect the funding account or Quant metric;
-- inspect transfers and settlement;
-- inspect funding provenance for virtual Goals;
-- refresh the evaluation snapshot;
-- review the proposal state;
-- use the dedicated archive workflow for closure.
+1. separate lifecycle, factor health, availability, completeness, and funding status;
+2. inspect the current Goal definition revision;
+3. inspect factor window, source availability, and boundaries;
+4. inspect the funding account and binding revision;
+5. inspect transfers, settlement, and source provenance;
+6. inspect the proposal revision when the action came from Chat.
 
-Correct the underlying account, transfer, metric, or proposal. Do not change a target merely to make an incorrect current value appear acceptable.
+Correct the owning definition, ledger record, binding, or proposal. Do not change a boundary or funding target merely to make an incorrect source value appear acceptable.

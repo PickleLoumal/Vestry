@@ -4,7 +4,11 @@ import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from vestry.config import settings
+from vestry.config import (
+    QWEN_CONTEXT_WINDOW_MAX,
+    QWEN_CONTEXT_WINDOW_MIN,
+    settings,
+)
 
 from .contracts import (
     ProviderCapabilities,
@@ -24,6 +28,9 @@ class ProviderDefaults:
     glm_model: str = field(default_factory=lambda: settings.glm_model)
     deepseek_model: str = field(default_factory=lambda: settings.deepseek_model)
     qwen_model: str = field(default_factory=lambda: settings.qwen_model)
+    qwen_context_window_override: int | None = field(
+        default_factory=lambda: settings.qwen_context_window_override
+    )
 
     def __post_init__(self) -> None:
         normalized_xai_model = normalize_optional_model(self.xai_model)
@@ -41,6 +48,22 @@ class ProviderDefaults:
             raise ValueError("ProviderDefaults.deepseek_model must not be blank")
         if normalized_qwen_model is None:
             raise ValueError("ProviderDefaults.qwen_model must not be blank")
+        if (
+            self.qwen_context_window_override is not None
+            and (
+                isinstance(self.qwen_context_window_override, bool)
+                or not isinstance(self.qwen_context_window_override, int)
+                or not (
+                    QWEN_CONTEXT_WINDOW_MIN
+                    <= self.qwen_context_window_override
+                    <= QWEN_CONTEXT_WINDOW_MAX
+                )
+            )
+        ):
+            raise ValueError(
+                "ProviderDefaults.qwen_context_window_override must be between "
+                f"{QWEN_CONTEXT_WINDOW_MIN} and {QWEN_CONTEXT_WINDOW_MAX}"
+            )
         object.__setattr__(self, "xai_model", normalized_xai_model)
         object.__setattr__(self, "gemini_model", normalized_gemini_model)
         object.__setattr__(self, "glm_model", normalized_glm_model)
@@ -226,6 +249,9 @@ class ProviderRegistry:
             return QwenProviderAdapter(
                 client=client,
                 default_model=self._defaults.qwen_model,
+                context_window_override=(
+                    self._defaults.qwen_context_window_override
+                ),
             )
 
         from .xai import XAIProviderAdapter

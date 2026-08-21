@@ -3,6 +3,13 @@ import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
 import { CategorySelectionCheckbox } from '@/features/categories/CategorySelectionCheckbox'
 import { cn } from '@/lib/utils'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
@@ -231,9 +238,9 @@ function ActivityTableHeader({
     headerSurface && 'border-b-0 bg-zinc-50 first:rounded-l-[10px] last:rounded-r-[10px]'
   )
   return (
-    <thead className="sticky top-0 z-20 bg-white">
-      <tr>
-        <th scope="col" className={cn(headerCellClassName, 'group/header pl-0')}>
+    <TableHeader className="bg-white [&_tr]:border-b-0">
+      <TableRow className="hover:bg-transparent">
+        <TableHead scope="col" className={cn(headerCellClassName, 'group/header pl-0')}>
           {selectionEnabled ? (
             <CategorySelectionCheckbox
               checked={allSelected ? true : someSelected ? 'indeterminate' : false}
@@ -246,25 +253,25 @@ function ActivityTableHeader({
             />
           ) : null}
           Date
-        </th>
-        <th scope="col" className={headerCellClassName}>
+        </TableHead>
+        <TableHead scope="col" className={headerCellClassName}>
           Transaction
-        </th>
+        </TableHead>
         {showAccount ? (
-          <th scope="col" className={headerCellClassName}>
+          <TableHead scope="col" className={headerCellClassName}>
             Account
-          </th>
+          </TableHead>
         ) : null}
         {showCategory ? (
-          <th scope="col" className={headerCellClassName}>
+          <TableHead scope="col" className={headerCellClassName}>
             Category
-          </th>
+          </TableHead>
         ) : null}
-        <th scope="col" className={cn(headerCellClassName, 'pr-0 text-right')}>
+        <TableHead scope="col" className={cn(headerCellClassName, 'pr-0 text-right')}>
           Amount
-        </th>
-      </tr>
-    </thead>
+        </TableHead>
+      </TableRow>
+    </TableHeader>
   )
 }
 
@@ -278,31 +285,37 @@ function ActivityLoadingRows({
   density: TransactionActivityDensity
 }) {
   return (
-    <tbody aria-label="Loading recent activity">
+    <TableBody aria-label="Loading recent activity">
       {ACTIVITY_LOADING_ROW_IDS.map((rowId) => (
-        <tr key={rowId} className={density === 'compact' ? 'h-9' : 'h-11'}>
-          <td className="px-2 pl-0">
+        <TableRow
+          key={rowId}
+          className={cn(
+            'border-zinc-100 hover:bg-transparent',
+            density === 'compact' ? 'h-9' : 'h-11'
+          )}
+        >
+          <TableCell className="px-2 pl-0">
             <Skeleton className="h-3 w-10 rounded-sm bg-zinc-100" />
-          </td>
-          <td className="px-2">
+          </TableCell>
+          <TableCell className="px-2">
             <Skeleton className="h-3 w-36 rounded-sm bg-zinc-100" />
-          </td>
+          </TableCell>
           {showAccount ? (
-            <td className="px-2">
+            <TableCell className="px-2">
               <Skeleton className="h-5 w-24 rounded-full bg-zinc-100" />
-            </td>
+            </TableCell>
           ) : null}
           {showCategory ? (
-            <td className="px-2">
+            <TableCell className="px-2">
               <Skeleton className="h-3 w-24 rounded-sm bg-zinc-100" />
-            </td>
+            </TableCell>
           ) : null}
-          <td className="px-2 pr-0">
+          <TableCell className="px-2 pr-0">
             <Skeleton className="ml-auto h-3 w-20 rounded-sm bg-zinc-100" />
-          </td>
-        </tr>
+          </TableCell>
+        </TableRow>
       ))}
-    </tbody>
+    </TableBody>
   )
 }
 
@@ -317,7 +330,6 @@ export function TransactionActivityTable({
   onToggleSelect,
   onToggleSelectAll,
   buttonRefs,
-  horizontalScroll = false,
   edgeBleed = false,
   showAccount = true,
   showCategory = true,
@@ -335,7 +347,6 @@ export function TransactionActivityTable({
   onToggleSelect?: (transactionId: string) => void
   onToggleSelectAll?: (ids: string[]) => void
   buttonRefs?: MutableRefObject<Map<string, HTMLButtonElement>>
-  horizontalScroll?: boolean
   /** Extend row states into the owning list gutter without changing column alignment. */
   edgeBleed?: boolean
   showAccount?: boolean
@@ -372,186 +383,180 @@ export function TransactionActivityTable({
   }, [selectedIds, visibleIds])
 
   return (
-    <div
+    <table
+      aria-label="Transaction activity"
       className={cn(
-        'w-full min-w-0',
-        horizontalScroll ? 'overflow-x-auto scrollbar-hide' : 'overflow-visible',
+        'w-full table-fixed border-separate border-spacing-0 bg-white text-[13px]',
+        showAccount || showCategory ? 'min-w-[760px]' : null,
         className
       )}
+      data-transaction-activity-table
     >
-      <table
-        aria-label="Transaction activity"
-        className={cn(
-          'w-full table-fixed border-separate border-spacing-0 bg-white text-[13px]',
-          showAccount || showCategory ? 'min-w-[760px]' : null
-        )}
-        data-transaction-activity-table
-      >
-        {showAccount || showCategory ? (
-          <colgroup>
-            <col className="w-[72px]" />
-            <col className="w-[30%]" />
-            {showAccount ? <col className="w-[24%]" /> : null}
-            {showCategory ? <col className="w-[22%]" /> : null}
-            <col className="w-[18%]" />
-          </colgroup>
-        ) : (
-          <colgroup>
-            <col className="w-[18%]" />
-            <col className="w-[44%]" />
-            <col className="w-[38%]" />
-          </colgroup>
-        )}
-        <ActivityTableHeader
-          selectionEnabled={selectionEnabled}
-          allSelected={allSelected}
-          someSelected={someSelected}
-          visibleIds={visibleIds}
+      {showAccount || showCategory ? (
+        <colgroup>
+          <col className="w-[72px]" />
+          <col className="w-[30%]" />
+          {showAccount ? <col className="w-[24%]" /> : null}
+          {showCategory ? <col className="w-[22%]" /> : null}
+          <col className="w-[18%]" />
+        </colgroup>
+      ) : (
+        <colgroup>
+          <col className="w-[18%]" />
+          <col className="w-[44%]" />
+          <col className="w-[38%]" />
+        </colgroup>
+      )}
+      <ActivityTableHeader
+        selectionEnabled={selectionEnabled}
+        allSelected={allSelected}
+        someSelected={someSelected}
+        visibleIds={visibleIds}
+        showAccount={showAccount}
+        showCategory={showCategory}
+        headerSurface={headerSurface}
+        density={density}
+        onToggleSelectAll={onToggleSelectAll}
+      />
+      {loading ? (
+        <ActivityLoadingRows
           showAccount={showAccount}
           showCategory={showCategory}
-          headerSurface={headerSurface}
           density={density}
-          onToggleSelectAll={onToggleSelectAll}
         />
-        {loading ? (
-          <ActivityLoadingRows
-            showAccount={showAccount}
-            showCategory={showCategory}
-            density={density}
-          />
-        ) : (
-          <tbody>
-            {transactions.map((transaction) => {
-              const readOnly = isBalanceReconciliationTransaction(transaction)
-              const canActivate = Boolean(onActivate) && !readOnly
-              const selected = selectedIds.has(transaction.id)
-              const selectedAbove = selectedAdjacency.get(transaction.id)?.above ?? false
-              const selectedBelow = selectedAdjacency.get(transaction.id)?.below ?? false
-              const title = transactionTitle(transaction)
-              const category = categoryLabel(transaction)
+      ) : (
+        <TableBody>
+          {transactions.map((transaction) => {
+            const readOnly = isBalanceReconciliationTransaction(transaction)
+            const canActivate = Boolean(onActivate) && !readOnly
+            const selected = selectedIds.has(transaction.id)
+            const selectedAbove = selectedAdjacency.get(transaction.id)?.above ?? false
+            const selectedBelow = selectedAdjacency.get(transaction.id)?.below ?? false
+            const title = transactionTitle(transaction)
+            const category = categoryLabel(transaction)
 
-              return (
-                <tr
-                  key={transaction.id}
-                  data-transaction-activity-row
-                  data-active={transaction.id === activeTransactionId ? 'true' : undefined}
-                  data-selected={selected ? 'true' : undefined}
-                  onClick={(event) => {
-                    if (!canActivate) return
-                    const target = event.target as HTMLElement
-                    if (target.closest('button, input, [role="checkbox"]')) return
-                    onActivate?.(transaction)
-                  }}
-                  onKeyDown={(event) => {
-                    if (!canActivate || (event.key !== 'Enter' && event.key !== ' ')) return
-                    const target = event.target as HTMLElement
-                    if (target.closest('button, input, [role="checkbox"]')) return
-                    event.preventDefault()
-                    onActivate?.(transaction)
-                  }}
-                  tabIndex={canActivate ? 0 : undefined}
-                  className={cn(
-                    'group [&>td]:transition-colors',
-                    rowHeightClass,
-                    edgeBleed &&
-                      '[&>td:first-child]:relative [&>td:first-child]:before:pointer-events-none [&>td:first-child]:before:absolute [&>td:first-child]:before:inset-y-0 [&>td:first-child]:before:right-full [&>td:first-child]:before:w-8 [&>td:first-child]:before:transition-colors [&>td:last-child]:relative [&>td:last-child]:after:pointer-events-none [&>td:last-child]:after:absolute [&>td:last-child]:after:inset-y-0 [&>td:last-child]:after:left-full [&>td:last-child]:after:w-6 [&>td:last-child]:after:transition-colors',
-                    canActivate &&
-                      cn(
-                        'cursor-pointer hover:[&>td]:bg-zinc-100/80',
-                        edgeBleed &&
-                          'hover:[&>td:first-child]:before:rounded-l-[10px] hover:[&>td:first-child]:before:bg-zinc-100/80 hover:[&>td:last-child]:after:rounded-r-[10px] hover:[&>td:last-child]:after:bg-zinc-100/80'
-                      ),
-                    transaction.id === activeTransactionId &&
-                      cn(
-                        '[&>td]:bg-zinc-100',
-                        edgeBleed &&
-                          '[&>td:first-child]:before:rounded-l-[10px] [&>td:first-child]:before:bg-zinc-100 [&>td:last-child]:after:rounded-r-[10px] [&>td:last-child]:after:bg-zinc-100'
-                      ),
-                    selected &&
-                      cn(
-                        '[&>td]:bg-zinc-100 group-hover:[&>td]:bg-zinc-100',
-                        edgeBleed &&
-                          '[&>td:first-child]:before:bg-zinc-100 [&>td:last-child]:after:bg-zinc-100'
-                      ),
-                    selected &&
-                      !selectedAbove &&
-                      (edgeBleed
-                        ? '[&>td:first-child]:before:rounded-tl-[10px] [&>td:last-child]:after:rounded-tr-[10px]'
-                        : '[&>td:first-child]:rounded-tl-[10px] [&>td:last-child]:rounded-tr-[10px]'),
-                    selected &&
-                      !selectedBelow &&
-                      (edgeBleed
-                        ? '[&>td:first-child]:before:rounded-bl-[10px] [&>td:last-child]:after:rounded-br-[10px]'
-                        : '[&>td:first-child]:rounded-bl-[10px] [&>td:last-child]:rounded-br-[10px]')
-                  )}
+            return (
+              <TableRow
+                key={transaction.id}
+                data-transaction-activity-row
+                data-active={transaction.id === activeTransactionId ? 'true' : undefined}
+                data-selected={selected ? 'true' : undefined}
+                onClick={(event) => {
+                  if (!canActivate) return
+                  const target = event.target as HTMLElement
+                  if (target.closest('button, input, [role="checkbox"]')) return
+                  onActivate?.(transaction)
+                }}
+                onKeyDown={(event) => {
+                  if (!canActivate || (event.key !== 'Enter' && event.key !== ' ')) return
+                  const target = event.target as HTMLElement
+                  if (target.closest('button, input, [role="checkbox"]')) return
+                  event.preventDefault()
+                  onActivate?.(transaction)
+                }}
+                tabIndex={canActivate ? 0 : undefined}
+                className={cn(
+                  'group border-zinc-100 hover:bg-transparent [&>td]:transition-colors',
+                  rowHeightClass,
+                  edgeBleed &&
+                    '[&>td:first-child]:relative [&>td:first-child]:before:pointer-events-none [&>td:first-child]:before:absolute [&>td:first-child]:before:inset-y-0 [&>td:first-child]:before:right-full [&>td:first-child]:before:w-8 [&>td:first-child]:before:transition-colors [&>td:last-child]:relative [&>td:last-child]:after:pointer-events-none [&>td:last-child]:after:absolute [&>td:last-child]:after:inset-y-0 [&>td:last-child]:after:left-full [&>td:last-child]:after:w-6 [&>td:last-child]:after:transition-colors',
+                  canActivate &&
+                    cn(
+                      'cursor-pointer hover:[&>td]:bg-zinc-100/80',
+                      edgeBleed &&
+                        'hover:[&>td:first-child]:before:rounded-l-[10px] hover:[&>td:first-child]:before:bg-zinc-100/80 hover:[&>td:last-child]:after:rounded-r-[10px] hover:[&>td:last-child]:after:bg-zinc-100/80'
+                    ),
+                  transaction.id === activeTransactionId &&
+                    cn(
+                      '[&>td]:bg-zinc-100',
+                      edgeBleed &&
+                        '[&>td:first-child]:before:rounded-l-[10px] [&>td:first-child]:before:bg-zinc-100 [&>td:last-child]:after:rounded-r-[10px] [&>td:last-child]:after:bg-zinc-100'
+                    ),
+                  selected &&
+                    cn(
+                      '[&>td]:bg-zinc-100 group-hover:[&>td]:bg-zinc-100',
+                      edgeBleed &&
+                        '[&>td:first-child]:before:bg-zinc-100 [&>td:last-child]:after:bg-zinc-100'
+                    ),
+                  selected &&
+                    !selectedAbove &&
+                    (edgeBleed
+                      ? '[&>td:first-child]:before:rounded-tl-[10px] [&>td:last-child]:after:rounded-tr-[10px]'
+                      : '[&>td:first-child]:rounded-tl-[10px] [&>td:last-child]:rounded-tr-[10px]'),
+                  selected &&
+                    !selectedBelow &&
+                    (edgeBleed
+                      ? '[&>td:first-child]:before:rounded-bl-[10px] [&>td:last-child]:after:rounded-br-[10px]'
+                      : '[&>td:first-child]:rounded-bl-[10px] [&>td:last-child]:rounded-br-[10px]')
+                )}
+              >
+                <TableCell
+                  className={cn('relative px-2 pl-0 tabular-nums text-zinc-600', cellPadClass)}
                 >
-                  <td className={cn('relative px-2 pl-0 tabular-nums text-zinc-600', cellPadClass)}>
-                    {selectionEnabled ? (
-                      <CategorySelectionCheckbox
-                        checked={selected}
-                        onCheckedChange={() => onToggleSelect?.(transaction.id)}
-                        label={`Select transaction: ${title}`}
-                        className={cn(
-                          'absolute -left-5 top-1/2 z-[1] -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
-                          selected && 'opacity-100'
-                        )}
-                      />
-                    ) : null}
-                    {formatActivityDate(transaction.date)}
-                  </td>
-                  <td className={cn('min-w-0 px-2', cellPadClass)}>
-                    {canActivate ? (
-                      <button
-                        ref={(node) => {
-                          if (!buttonRefs) return
-                          if (node) buttonRefs.current.set(transaction.id, node)
-                          else buttonRefs.current.delete(transaction.id)
-                        }}
-                        type="button"
-                        aria-current={transaction.id === activeTransactionId ? 'true' : undefined}
-                        aria-label={`Review transaction: ${title}`}
-                        onClick={(event) => {
-                          event.stopPropagation()
-                          onActivate?.(transaction)
-                        }}
-                        className={cn(
-                          '-ml-1.5 box-border block h-6 max-w-full rounded-md bg-transparent px-1.5 text-left text-[13px] font-medium leading-5 outline-none transition-[background-color,box-shadow] duration-150 ease-out',
-                          readOnly ? 'text-zinc-500' : 'text-zinc-900',
-                          'hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)]'
-                        )}
-                      >
-                        <span className="block truncate">{title}</span>
-                      </button>
-                    ) : (
-                      <span
-                        className={cn(
-                          'block truncate',
-                          readOnly ? 'text-zinc-500' : 'text-zinc-900'
-                        )}
-                      >
-                        {title}
-                      </span>
-                    )}
-                  </td>
-                  {showAccount ? (
-                    <td className={cn('min-w-0 px-2', cellPadClass)}>
-                      <ActivityAccountCell transaction={transaction} accountsById={accountsById} />
-                    </td>
+                  {selectionEnabled ? (
+                    <CategorySelectionCheckbox
+                      checked={selected}
+                      onCheckedChange={() => onToggleSelect?.(transaction.id)}
+                      label={`Select transaction: ${title}`}
+                      className={cn(
+                        'absolute -left-5 top-1/2 z-[1] -translate-y-1/2 opacity-0 group-hover:opacity-100 focus-visible:opacity-100',
+                        selected && 'opacity-100'
+                      )}
+                    />
                   ) : null}
-                  {showCategory ? (
-                    <td className={cn('min-w-0 truncate px-2 text-zinc-900', cellPadClass)}>
-                      {category ?? <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>}
-                    </td>
-                  ) : null}
-                  <td className={cn('min-w-0 px-2 pr-0 text-right tabular-nums', cellPadClass)}>
-                    <ActivityAmountCell transaction={transaction} amountBasis={amountBasis} />
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        )}
-      </table>
-    </div>
+                  {formatActivityDate(transaction.date)}
+                </TableCell>
+                <TableCell className={cn('min-w-0 px-2', cellPadClass)}>
+                  {canActivate ? (
+                    <button
+                      ref={(node) => {
+                        if (!buttonRefs) return
+                        if (node) buttonRefs.current.set(transaction.id, node)
+                        else buttonRefs.current.delete(transaction.id)
+                      }}
+                      type="button"
+                      aria-current={transaction.id === activeTransactionId ? 'true' : undefined}
+                      aria-label={`Review transaction: ${title}`}
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onActivate?.(transaction)
+                      }}
+                      className={cn(
+                        '-ml-1.5 box-border block h-6 max-w-full rounded-md bg-transparent px-1.5 text-left text-[13px] font-medium leading-5 outline-none transition-[background-color,box-shadow] duration-150 ease-out',
+                        readOnly ? 'text-zinc-500' : 'text-zinc-900',
+                        'hover:bg-white hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.06)] focus:bg-white focus:shadow-[0_0_0_1px_rgba(0,0,0,0.12),0_0_0_3px_rgba(0,0,0,0.05)]'
+                      )}
+                    >
+                      <span className="block truncate">{title}</span>
+                    </button>
+                  ) : (
+                    <span
+                      className={cn('block truncate', readOnly ? 'text-zinc-500' : 'text-zinc-900')}
+                    >
+                      {title}
+                    </span>
+                  )}
+                </TableCell>
+                {showAccount ? (
+                  <TableCell className={cn('min-w-0 px-2', cellPadClass)}>
+                    <ActivityAccountCell transaction={transaction} accountsById={accountsById} />
+                  </TableCell>
+                ) : null}
+                {showCategory ? (
+                  <TableCell className={cn('min-w-0 truncate px-2 text-zinc-900', cellPadClass)}>
+                    {category ?? <span className="text-zinc-300">{EMPTY_VALUE_MARK}</span>}
+                  </TableCell>
+                ) : null}
+                <TableCell
+                  className={cn('min-w-0 px-2 pr-0 text-right tabular-nums', cellPadClass)}
+                >
+                  <ActivityAmountCell transaction={transaction} amountBasis={amountBasis} />
+                </TableCell>
+              </TableRow>
+            )
+          })}
+        </TableBody>
+      )}
+    </table>
   )
 }

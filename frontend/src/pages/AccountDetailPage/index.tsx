@@ -1,28 +1,24 @@
 import {
   Archive03Icon,
-  Cancel01Icon,
   CheckmarkCircle02Icon,
   CreditCardIcon,
   Delete02Icon,
-  InformationCircleIcon,
   LayoutAlignLeftIcon,
   LayoutAlignRightIcon,
   MinusPlus02Icon,
-  WalletCardsIcon,
+  MoreHorizontalIcon,
 } from '@hugeicons/core-free-icons'
-import { ArrowDown01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useReducedMotion } from 'framer-motion'
 import { ChevronRight } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useNavigate, useOutletContext, useParams } from 'react-router'
+import { Link, useNavigate, useOutletContext, useParams } from 'react-router'
 import { toast } from 'sonner'
 
 import { AccountCardFace } from '@/components/accounts/AccountCardFace'
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
-import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { BalanceReconciliationDialog } from '@/components/accounts/BalanceReconciliationDialog'
 import {
@@ -32,7 +28,6 @@ import {
 import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import { StatementStatusPill } from '@/components/accounts/StatementStatusPill'
-import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { AccountTransactionDetailSidebar } from '@/components/transactions/AccountTransactionDetailSidebar'
@@ -45,7 +40,6 @@ import {
   isBalanceReconciliationTransaction,
 } from '@/components/transactions/types'
 import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -58,7 +52,6 @@ import {
 } from '@/components/ui/alert-dialog'
 import {
   Dialog,
-  DialogClose,
   DialogContent,
   DialogDescription,
   DialogFooter,
@@ -76,24 +69,23 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { Textarea } from '@/components/ui/textarea'
-import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import {
   VestrySelectionMenuContent,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
-import {
-  WORKSPACE_FORM_OVERLAY_CLASS,
-  workspaceFormLabelClassName,
-} from '@/components/ui/workspace-form-dialog'
+import { WORKSPACE_FORM_OVERLAY_CLASS } from '@/components/ui/workspace-form-dialog'
 import { useCategories } from '@/features/categories/hooks'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
-import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
+import {
+  CreateAccountMorphingForm,
+  type CreateAccountCardNetwork,
+  type CreateAccountMorphingSubmitData,
+} from '@/pages/AccountsPage/CreateAccountMorphingForm'
 import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
 import type { CreditCardStatementResponse } from '@/shared/api/generated/model/creditCardStatementResponse'
-import currencyCodes from '@/shared/currency-codes.json'
 import {
   useDeleteAccountAccountsAccountIdDelete,
   useListAccountsAccountsGet,
@@ -127,44 +119,6 @@ type TargetBalanceReconcileResponse = {
   idempotent_retry: boolean
 }
 
-const CURRENCIES = currencyCodes as string[]
-
-const AUTOPAY_MODE_OPTIONS = [
-  { value: 'off', label: 'No preference' },
-  { value: 'minimum_due', label: 'Plan minimum due' },
-  { value: 'statement_balance', label: 'Plan statement balance' },
-  { value: 'full_balance', label: 'Plan full balance' },
-] as const
-const MINIMUM_PAYMENT_RULE_OPTIONS = [
-  { value: 'issuer_default', label: 'Full statement balance fallback' },
-  { value: 'fixed_amount', label: 'Fixed amount' },
-] as const
-const CARD_MODE_OPTIONS = [
-  { value: 'standard', label: 'Standard account' },
-  { value: 'credit_card', label: 'Credit card' },
-] as const
-const ACCOUNT_ROLE_OPTIONS = [
-  { value: 'asset', label: 'Asset' },
-  { value: 'liability', label: 'Liability' },
-] as const
-const CARD_NETWORK_OPTIONS = [
-  { value: 'generic', label: 'Default' },
-  { value: 'visa', label: 'Visa' },
-  { value: 'mastercard', label: 'Mastercard' },
-  { value: 'amex', label: 'Amex' },
-  { value: 'unionpay', label: 'UnionPay' },
-  { value: 'jcb', label: 'JCB' },
-] as const
-
-/** Dense h-8 controls — match AccountsPage / New account form. */
-const cardSetupControlClassName =
-  'box-border h-8 rounded-[9px] border border-zinc-200 bg-white px-2.5 py-0 text-[13px] leading-none text-zinc-900 shadow-none transition-colors hover:bg-zinc-50 focus-visible:border-zinc-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 [&::-webkit-calendar-picker-indicator]:my-0 [&::-webkit-datetime-edit]:leading-none [&::-webkit-datetime-edit-fields-wrapper]:p-0'
-
-const cardSetupSelectTriggerClassName = cn(
-  cardSetupControlClassName,
-  'flex items-center justify-between gap-2 text-left font-normal leading-none [&_span]:leading-none'
-)
-
 type CreditCardStatement = CreditCardStatementResponse
 
 type CreditCardStatementPaymentResponse = {
@@ -191,7 +145,6 @@ type CreditCardDetailMetrics = {
   next_statement_cycle_end?: string | null
 }
 
-type MinimumPaymentRule = 'issuer_default' | 'fixed_amount'
 type PaymentProgressKind = CreditCardStatement['payment_progress_kind']
 type StatementDisplayStatus =
   | 'open'
@@ -201,8 +154,6 @@ type StatementDisplayStatus =
   | 'unpaid'
   | 'partially paid'
 type TimelineState = 'pending' | 'active' | 'inactive'
-type CardNetworkOption = (typeof CARD_NETWORK_OPTIONS)[number]['value']
-type CardModeOption = (typeof CARD_MODE_OPTIONS)[number]['value']
 
 type CreditCardProfileUpdatePayload = NonNullable<AccountUpdateRequest['credit_card']> & {
   default_funding_account_id?: string
@@ -215,84 +166,17 @@ type AccountSettingsUpdatePayload = Omit<AccountUpdateRequest, 'account_type'> &
 
 const EMPTY_STATEMENTS: CreditCardStatement[] = []
 
-function isCardNetworkOption(value: string | null | undefined): value is CardNetworkOption {
-  return CARD_NETWORK_OPTIONS.some((option) => option.value === value)
-}
-
-function cardBrandLogoClassName(network: CardNetworkOption): string | undefined {
-  if (network === 'generic') return undefined
-  if (network === 'amex' || network === 'jcb') return 'h-4 w-auto'
-  if (network === 'visa') return 'h-3 w-auto'
-  return 'h-3.5 w-auto'
-}
-
-function CardBrandMark({
-  network,
-  muted = false,
-}: {
-  network: CardNetworkOption
-  muted?: boolean
-}) {
+function isCardNetworkOption(
+  value: string | null | undefined
+): value is CreateAccountCardNetwork {
   return (
-    <AccountNetworkMark
-      account={{ card_network: network }}
-      muted={muted}
-      iconSize={15}
-      className={cardBrandLogoClassName(network)}
-    />
+    value === 'generic' ||
+    value === 'visa' ||
+    value === 'mastercard' ||
+    value === 'amex' ||
+    value === 'unionpay' ||
+    value === 'jcb'
   )
-}
-
-/** Label-adjacent info tip — same chrome as chat message footer tooltips. */
-function CardSetupFieldInfo({ label, tip }: { label: string; tip: string }) {
-  return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={`${label} info`}
-          className="inline-flex size-4 shrink-0 items-center justify-center rounded text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-700"
-        >
-          <HugeiconsIcon icon={InformationCircleIcon} size={12} strokeWidth={1.7} aria-hidden />
-        </button>
-      </TooltipTrigger>
-      <TooltipContent
-        side="top"
-        className="mb-0.5 max-w-[220px] rounded-lg border border-zinc-200/80 bg-white px-2.5 py-1.5 text-[12px] font-normal leading-snug text-zinc-900 shadow-[0_6px_18px_-10px_rgba(0,0,0,0.24),0_1px_5px_-3px_rgba(0,0,0,0.16)]"
-      >
-        {tip}
-      </TooltipContent>
-    </Tooltip>
-  )
-}
-
-function CardSetupFieldLabel({
-  htmlFor,
-  children,
-  tip,
-}: {
-  htmlFor?: string
-  children: string
-  tip?: string
-}) {
-  return (
-    <div className="flex items-center gap-1">
-      <Label htmlFor={htmlFor} className={workspaceFormLabelClassName}>
-        {children}
-      </Label>
-      {tip ? <CardSetupFieldInfo label={children} tip={tip} /> : null}
-    </div>
-  )
-}
-
-function normalizeMinimumPaymentRule(value: string | null | undefined): MinimumPaymentRule {
-  return value === 'fixed_amount' ? 'fixed_amount' : 'issuer_default'
-}
-
-function parseOptionalNumber(value: string): number | undefined {
-  if (!value.trim()) return undefined
-  const parsed = Number.parseFloat(value)
-  return Number.isFinite(parsed) ? parsed : undefined
 }
 
 function setsEqual<T>(a: Set<T>, b: Set<T>): boolean {
@@ -1039,33 +923,10 @@ export function AccountDetailPage() {
   const [reconcileFlash, setReconcileFlash] = useState<string | null>(null)
   const [reconcileError, setReconcileError] = useState<string | null>(null)
   const [settingsEditOpen, setSettingsEditOpen] = useState(false)
-  const [settingsBusy, setSettingsBusy] = useState(false)
   const [archiveBusy, setArchiveBusy] = useState(false)
-  const [settingsError, setSettingsError] = useState<string | null>(null)
+  const [accountActionsOpen, setAccountActionsOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [deleteError, setDeleteError] = useState<string | null>(null)
-  const [metadataAccountName, setMetadataAccountName] = useState('')
-  const [metadataCurrencyCode, setMetadataCurrencyCode] = useState('')
-  const [metadataRole, setMetadataRole] = useState<'asset' | 'liability'>('asset')
-  const [cardMode, setCardMode] = useState<CardModeOption>('standard')
-  const [metadataCardNetwork, setMetadataCardNetwork] = useState<CardNetworkOption>('generic')
-  const [metadataCardLast4, setMetadataCardLast4] = useState('')
-  const [metadataCreditLimit, setMetadataCreditLimit] = useState('')
-  const [metadataStatementDay, setMetadataStatementDay] = useState('')
-  const [metadataPaymentDueDay, setMetadataPaymentDueDay] = useState('')
-  const [metadataAutopayMode, setMetadataAutopayMode] = useState<
-    'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-  >('off')
-  const [metadataMinimumPaymentRule, setMetadataMinimumPaymentRule] =
-    useState<MinimumPaymentRule>('issuer_default')
-  const [metadataMinimumPaymentFixedAmount, setMetadataMinimumPaymentFixedAmount] = useState('')
-  const [metadataDefaultFundingAccountId, setMetadataDefaultFundingAccountId] = useState('none')
-  const [cardModeMenuOpen, setCardModeMenuOpen] = useState(false)
-  const [accountRoleMenuOpen, setAccountRoleMenuOpen] = useState(false)
-  const [cardBrandMenuOpen, setCardBrandMenuOpen] = useState(false)
-  const [autopayMenuOpen, setAutopayMenuOpen] = useState(false)
-  const [minPaymentRuleMenuOpen, setMinPaymentRuleMenuOpen] = useState(false)
-  const [fundingAccountMenuOpen, setFundingAccountMenuOpen] = useState(false)
   const [activeTransaction, setActiveTransaction] = useState<TransactionResponse | null>(null)
   const [detailSidebarOpen, setDetailSidebarOpen] = useState(false)
   const [checkedTransactionIds, setCheckedTransactionIds] = useState<Set<string>>(() => new Set())
@@ -1115,24 +976,11 @@ export function AccountDetailPage() {
   } | null>(null)
 
   const { data: accountsRes } = useListAccountsAccountsGet()
-  const { currency: reportingCurrency } = useReportingCurrency()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const categoriesQuery = useCategories()
   const updateAccount = useUpdateAccountAccountsAccountIdPut()
   const deleteAccount = useDeleteAccountAccountsAccountIdDelete()
-  const accounts =
-    accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
-  const userCurrencyCodes = useMemo(() => {
-    const seen = new Set<string>()
-    const codes: string[] = []
-    for (const raw of [reportingCurrency, ...accounts.map((item) => item.currency_code)]) {
-      const code = raw?.trim().toUpperCase() ?? ''
-      if (!code || seen.has(code) || !CURRENCIES.includes(code)) continue
-      seen.add(code)
-      codes.push(code)
-    }
-    return codes
-  }, [accounts, reportingCurrency])
+  const accounts = accountsRes?.data ?? []
 
   const toggleStatementCollapsed = (statementKey: string) => {
     setCollapsedStatementKeys((current) => {
@@ -1361,14 +1209,14 @@ export function AccountDetailPage() {
   }
 
   const isCreditCard = account.type === 'credit_card'
+  const isSystemAccount = account.is_system === true
+  const isGoalFundingAccount = isSystemAccount && account.system_purpose === 'goal_funding'
   const creditCard = account.credit_card as CreditCardDetailMetrics | null | undefined
   const accountMoneyTolerance = currencyTolerance(account.currency_code)
   const accountInputStep = currencyInputStep(account.currency_code)
   const fundingAccounts = accounts.filter(
-    (candidate) => candidate.type === 'asset' && candidate.id !== account.id
-  )
-  const selectedFundingAccount = fundingAccounts.find(
-    (candidate) => candidate.id === metadataDefaultFundingAccountId
+    (candidate) =>
+      candidate.type === 'asset' && candidate.id !== account.id && candidate.is_system !== true
   )
   const { inflow, outflow } = accountFlowTotals
   const currentCardOwed = isCreditCard ? Math.max(-account.current_balance, 0) : null
@@ -1390,112 +1238,31 @@ export function AccountDetailPage() {
     : 'Enter the current balance from your external record. If it differs from the ledger, a correction entry is posted.'
 
   function openSettingsEditor() {
-    if (!account) return
-    setMetadataAccountName(account.name)
-    setMetadataCurrencyCode(account.currency_code)
-    setMetadataRole(
-      account.type === 'liability' || account.type === 'credit_card' ? 'liability' : 'asset'
-    )
-    setCardMode(account.type === 'credit_card' ? 'credit_card' : 'standard')
-    setMetadataCardNetwork(
-      isCardNetworkOption(account.card_network) ? account.card_network : 'generic'
-    )
-    setMetadataCardLast4(account.card_last4 ?? '')
-    setMetadataCreditLimit(
-      account.credit_card?.credit_limit != null ? String(account.credit_card.credit_limit) : ''
-    )
-    setMetadataStatementDay(
-      account.credit_card?.statement_day != null ? String(account.credit_card.statement_day) : ''
-    )
-    setMetadataPaymentDueDay(
-      account.credit_card?.payment_due_day != null
-        ? String(account.credit_card.payment_due_day)
-        : ''
-    )
-    setMetadataAutopayMode(account.credit_card?.autopay_mode ?? 'off')
-    setMetadataMinimumPaymentRule(
-      normalizeMinimumPaymentRule(account.credit_card?.minimum_payment_rule)
-    )
-    setMetadataMinimumPaymentFixedAmount(
-      account.credit_card?.minimum_payment_fixed_amount != null
-        ? String(account.credit_card.minimum_payment_fixed_amount)
-        : ''
-    )
-    setMetadataDefaultFundingAccountId(creditCard?.default_funding_account_id ?? 'none')
-    setSettingsError(null)
     setSettingsEditOpen(true)
   }
 
-  async function submitAccountSettings() {
+  async function submitAccountSettings(data: CreateAccountMorphingSubmitData) {
     if (!account) return
-    setSettingsError(null)
-    const settingsCurrency = metadataCurrencyCode.trim().toUpperCase() || account.currency_code
-    const creditLimitWire = metadataCreditLimit.trim()
-      ? currencyAmountInputToWire(metadataCreditLimit, settingsCurrency)
-      : null
-    const fixedMinimumWire = metadataMinimumPaymentFixedAmount.trim()
-      ? currencyAmountInputToWire(metadataMinimumPaymentFixedAmount, settingsCurrency)
-      : null
-    const creditLimitAmount = creditLimitWire == null ? undefined : Number(creditLimitWire)
-    const fixedMinimumAmount = fixedMinimumWire == null ? undefined : Number(fixedMinimumWire)
-    if (!metadataAccountName.trim()) {
-      setSettingsError('Enter a card name before saving.')
-      return
+    const nextAccountType = data.accountType
+    const updatePayload: AccountSettingsUpdatePayload = {
+      name: data.name,
+      ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
+      ...(data.currencyCode !== account.currency_code
+        ? { currency_code: data.currencyCode }
+        : {}),
+      include_net_worth: data.includeNetWorth,
+      notes: data.notes,
+      card_network: data.cardNetwork,
+      card_last4: data.cardLast4 ?? null,
+      credit_card:
+        nextAccountType === 'credit_card'
+          ? {
+              ...(account.credit_card?.issuer ? { issuer: account.credit_card.issuer } : {}),
+              ...data.creditCard,
+            }
+          : null,
     }
-    if (!settingsCurrency) {
-      setSettingsError('Select a currency before saving.')
-      return
-    }
-    if (metadataCreditLimit.trim() && creditLimitWire == null) {
-      setSettingsError('Credit limit has invalid precision for this currency.')
-      return
-    }
-    if (
-      cardMode === 'credit_card' &&
-      metadataMinimumPaymentRule === 'fixed_amount' &&
-      metadataMinimumPaymentFixedAmount.trim() &&
-      fixedMinimumWire == null
-    ) {
-      setSettingsError('Fixed minimum amount has invalid precision for this currency.')
-      return
-    }
-    if (
-      cardMode === 'credit_card' &&
-      metadataMinimumPaymentRule === 'fixed_amount' &&
-      (fixedMinimumAmount == null || fixedMinimumAmount <= 0)
-    ) {
-      setSettingsError('Fixed minimum amount must be greater than zero.')
-      setSettingsBusy(false)
-      return
-    }
-    setSettingsBusy(true)
     try {
-      const nextAccountType = cardMode === 'credit_card' ? 'credit_card' : metadataRole
-      const updatePayload: AccountSettingsUpdatePayload = {
-        name: metadataAccountName.trim(),
-        ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
-        ...(settingsCurrency !== account.currency_code ? { currency_code: settingsCurrency } : {}),
-        card_network: metadataCardNetwork,
-        card_last4: metadataCardLast4.trim() || null,
-        credit_card:
-          cardMode === 'credit_card'
-            ? {
-                // Issuer is no longer editable; preserve existing so card-face
-                // brand matching is not cleared on save.
-                ...(account.credit_card?.issuer ? { issuer: account.credit_card.issuer } : {}),
-                credit_limit: creditLimitAmount,
-                statement_day: parseOptionalNumber(metadataStatementDay),
-                payment_due_day: parseOptionalNumber(metadataPaymentDueDay),
-                autopay_mode: metadataAutopayMode,
-                minimum_payment_rule: metadataMinimumPaymentRule,
-                minimum_payment_fixed_amount: fixedMinimumAmount,
-                default_funding_account_id:
-                  metadataDefaultFundingAccountId === 'none'
-                    ? undefined
-                    : metadataDefaultFundingAccountId,
-              }
-            : null,
-      }
       await updateAccount.mutateAsync({
         accountId: account.id,
         data: updatePayload,
@@ -1504,9 +1271,7 @@ export function AccountDetailPage() {
       toast.success('Card settings updated.')
       setSettingsEditOpen(false)
     } catch (error) {
-      setSettingsError(error instanceof Error ? error.message : 'Failed to update card settings.')
-    } finally {
-      setSettingsBusy(false)
+      toast.error(error instanceof Error ? error.message : 'Failed to update card settings.')
     }
   }
 
@@ -1533,17 +1298,15 @@ export function AccountDetailPage() {
 
   async function submitAccountArchive() {
     if (!account || archiveBusy) return
-    setSettingsError(null)
     setArchiveBusy(true)
     try {
       await customFetch(`/accounts/${account.id}/archive`, { method: 'POST' })
       await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
       await invalidateLedgerDerivedQueries(queryClient)
       toast.success('Account archived.', { description: account.name })
-      setSettingsEditOpen(false)
       navigate('/accounts', { replace: true })
     } catch (error) {
-      setSettingsError(error instanceof Error ? error.message : 'Failed to archive account.')
+      toast.error(error instanceof Error ? error.message : 'Failed to archive account.')
     } finally {
       setArchiveBusy(false)
     }
@@ -1897,37 +1660,95 @@ export function AccountDetailPage() {
               {reconcileFlash ? (
                 <div className="text-xs font-normal text-emerald-600">{reconcileFlash}</div>
               ) : null}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-                onClick={openSettingsEditor}
-              >
-                <HugeiconsIcon icon={CreditCardIcon} size={14} strokeWidth={1.7} aria-hidden />
-                Card setup
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
-                onClick={() => {
-                  const snap = formatCurrencyAmountForWire(
-                    account.current_balance,
-                    account.currency_code
-                  )
-                  expectedBalanceSnapshotStrRef.current = snap
-                  setReconcileAmountValue(snap)
-                  setReconcileDate(getLocalDateKey(new Date(), timezone))
-                  setBalanceEditOpen(true)
-                  setReconcileError(null)
-                  setReconcileFlash(null)
-                }}
-              >
-                <HugeiconsIcon icon={MinusPlus02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                {reconcileButtonLabel}
-              </Button>
+              {isSystemAccount ? (
+                isGoalFundingAccount && account.managed_by_goal_id ? (
+                  <Link
+                    to={`/goals/${account.managed_by_goal_id}`}
+                    className="text-xs text-zinc-500 underline-offset-4 hover:text-zinc-800 hover:underline"
+                  >
+                    Managed from its Goal
+                  </Link>
+                ) : (
+                  <p className="text-xs text-zinc-500">Managed by Vestry</p>
+                )
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                    onClick={openSettingsEditor}
+                  >
+                    <HugeiconsIcon icon={CreditCardIcon} size={14} strokeWidth={1.7} aria-hidden />
+                    Card setup
+                  </Button>
+                  <Popover open={accountActionsOpen} onOpenChange={setAccountActionsOpen}>
+                    <PopoverTrigger asChild>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        aria-label="Account actions"
+                        className="h-7 w-7 shrink-0 rounded-full border-[0.5px] border-black/[0.08] bg-white p-0 text-zinc-500 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+                      >
+                        <HugeiconsIcon
+                          icon={MoreHorizontalIcon}
+                          size={14}
+                          strokeWidth={1.7}
+                          aria-hidden
+                        />
+                      </Button>
+                    </PopoverTrigger>
+                    <VestrySelectionMenuContent align="end" sideOffset={6} className="pt-1 pb-1">
+                      <VestrySelectionMenuOption
+                        icon={
+                          <HugeiconsIcon icon={Archive03Icon} size={14} strokeWidth={1.7} aria-hidden />
+                        }
+                        label={archiveBusy ? 'Archiving…' : 'Archive account'}
+                        disabled={archiveBusy}
+                        onSelect={() => {
+                          setAccountActionsOpen(false)
+                          void submitAccountArchive()
+                        }}
+                      />
+                      <VestrySelectionMenuOption
+                        icon={
+                          <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                        }
+                        label="Delete account"
+                        className="text-red-600 hover:text-red-700"
+                        onSelect={() => {
+                          setAccountActionsOpen(false)
+                          setDeleteError(null)
+                          setDeleteOpen(true)
+                        }}
+                      />
+                    </VestrySelectionMenuContent>
+                  </Popover>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 gap-2 rounded-full border-[0.5px] border-black/[0.08] bg-white px-2.5 text-[12px] text-zinc-700 shadow-none"
+                    onClick={() => {
+                      const snap = formatCurrencyAmountForWire(
+                        account.current_balance,
+                        account.currency_code
+                      )
+                      expectedBalanceSnapshotStrRef.current = snap
+                      setReconcileAmountValue(snap)
+                      setReconcileDate(getLocalDateKey(new Date(), timezone))
+                      setBalanceEditOpen(true)
+                      setReconcileError(null)
+                      setReconcileFlash(null)
+                    }}
+                  >
+                    <HugeiconsIcon icon={MinusPlus02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                    {reconcileButtonLabel}
+                  </Button>
+                </>
+              )}
               <Button
                 type="button"
                 variant="outline"
@@ -2209,7 +2030,7 @@ export function AccountDetailPage() {
                   </div>
                 ) : (
                   // Same bleed pattern as Categories, tighter gutters for account detail density.
-                  <div className="scrollbar-hide -mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-auto px-10 pb-28 pt-1">
+                  <div className="-mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-auto px-10 pb-28 pt-1 scrollbar-hide">
                     <TransactionActivityTable
                       transactions={paginatedTransactions}
                       activeTransactionId={activeTransaction?.id ?? null}
@@ -2223,7 +2044,7 @@ export function AccountDetailPage() {
                         current_balance: item.current_balance,
                       }))}
                       loading={transactionsLoading}
-                      onActivate={activateTransaction}
+                      onActivate={isSystemAccount ? undefined : activateTransaction}
                       onToggleSelect={toggleCheckedTransaction}
                       onToggleSelectAll={toggleCheckedAllVisible}
                       buttonRefs={queueButtonRefs}
@@ -2472,603 +2293,58 @@ export function AccountDetailPage() {
             </DialogContent>
           </Dialog>
 
-          <Dialog
-            open={settingsEditOpen}
-            onOpenChange={(next) => {
-              if (!next && settingsBusy) return
-              setSettingsEditOpen(next)
-              if (!next) setSettingsError(null)
-            }}
-          >
+          <Dialog open={settingsEditOpen} onOpenChange={setSettingsEditOpen}>
             <DialogContent
               showClose={false}
-              className="flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[640px] flex-col gap-0 overflow-hidden p-0"
+              className="flex max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-[384px] flex-col gap-0 overflow-hidden rounded-3xl border bg-card p-0 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_36px_-16px_rgba(0,0,0,0.22)]"
               overlayClassName={WORKSPACE_FORM_OVERLAY_CLASS}
             >
-              <DialogHeader className="shrink-0 space-y-1.5 px-5 pb-1.5 pt-5 pr-14 text-left">
-                <DialogTitle className="text-[14px] font-medium tracking-[-0.02em] text-zinc-950">
-                  Card setup
-                </DialogTitle>
-                <DialogDescription className="text-[13px] text-zinc-500">
-                  Update identity and billing rules. Balance is not changed here.
-                </DialogDescription>
-                <DialogClose asChild>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    aria-label="Close"
-                    disabled={settingsBusy}
-                    className="absolute right-4 top-4 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900"
-                  >
-                    <HugeiconsIcon icon={Cancel01Icon} size={16} strokeWidth={1.7} aria-hidden />
-                  </Button>
-                </DialogClose>
-              </DialogHeader>
-
-              <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 pb-4 pt-0">
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <div className="flex flex-col gap-2 sm:col-span-2">
-                    <Label
-                      htmlFor="account-detail-card-name"
-                      className={workspaceFormLabelClassName}
-                    >
-                      Card name
-                    </Label>
-                    <Input
-                      id="account-detail-card-name"
-                      value={metadataAccountName}
-                      onChange={(event) => setMetadataAccountName(event.target.value)}
-                      placeholder="e.g. HSBC Pulse"
-                      required
-                      autoComplete="off"
-                      className={cardSetupControlClassName}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <Label className={workspaceFormLabelClassName}>Mode</Label>
-                    <Popover open={cardModeMenuOpen} onOpenChange={setCardModeMenuOpen}>
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          id="account-detail-card-mode"
-                          aria-label="Mode"
-                          aria-expanded={cardModeMenuOpen}
-                          className={cn(
-                            'flex w-full items-center',
-                            cardSetupSelectTriggerClassName
-                          )}
-                        >
-                          <span className="min-w-0 flex-1 truncate">
-                            {CARD_MODE_OPTIONS.find((option) => option.value === cardMode)?.label ??
-                              'Select mode'}
-                          </span>
-                          <HugeiconsIcon
-                            icon={ArrowDown01Icon}
-                            size={13}
-                            strokeWidth={1.7}
-                            className="shrink-0 text-zinc-400"
-                            aria-hidden
-                          />
-                        </button>
-                      </PopoverTrigger>
-                      <VestrySelectionMenuContent
-                        align="start"
-                        side="bottom"
-                        sideOffset={6}
-                        className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                      >
-                        {CARD_MODE_OPTIONS.map((option) => (
-                          <VestrySelectionMenuOption
-                            key={option.value}
-                            label={option.label}
-                            selected={option.value === cardMode}
-                            onSelect={() => {
-                              setCardMode(option.value)
-                              if (option.value === 'credit_card') setMetadataRole('liability')
-                              setCardModeMenuOpen(false)
-                            }}
-                          />
-                        ))}
-                      </VestrySelectionMenuContent>
-                    </Popover>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <Label className={workspaceFormLabelClassName}>Currency</Label>
-                    <CurrencyPicker
-                      id="account-detail-currency"
-                      ariaLabel="Currency"
-                      variant="settings"
-                      currencyCodes={CURRENCIES}
-                      userCurrencyCodes={userCurrencyCodes}
-                      value={metadataCurrencyCode}
-                      onValueChange={setMetadataCurrencyCode}
-                      triggerClassName={cn(
-                        cardSetupSelectTriggerClassName,
-                        'w-full min-w-0 gap-2 px-2.5 font-normal'
-                      )}
-                    />
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <Label className={workspaceFormLabelClassName}>Account role</Label>
-                    <Popover
-                      open={accountRoleMenuOpen}
-                      onOpenChange={(open) => {
-                        if (cardMode === 'credit_card') return
-                        setAccountRoleMenuOpen(open)
-                      }}
-                    >
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          id="account-detail-role"
-                          aria-label="Account role"
-                          aria-expanded={accountRoleMenuOpen}
-                          disabled={cardMode === 'credit_card'}
-                          className={cn(
-                            'flex w-full items-center',
-                            cardSetupSelectTriggerClassName,
-                            cardMode === 'credit_card' && 'cursor-not-allowed opacity-60'
-                          )}
-                        >
-                          <span className="min-w-0 flex-1 truncate">
-                            {ACCOUNT_ROLE_OPTIONS.find(
-                              (option) =>
-                                option.value ===
-                                (cardMode === 'credit_card' ? 'liability' : metadataRole)
-                            )?.label ?? 'Select role'}
-                          </span>
-                          <HugeiconsIcon
-                            icon={ArrowDown01Icon}
-                            size={13}
-                            strokeWidth={1.7}
-                            className="shrink-0 text-zinc-400"
-                            aria-hidden
-                          />
-                        </button>
-                      </PopoverTrigger>
-                      <VestrySelectionMenuContent
-                        align="start"
-                        side="bottom"
-                        sideOffset={6}
-                        className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                      >
-                        {ACCOUNT_ROLE_OPTIONS.map((option) => (
-                          <VestrySelectionMenuOption
-                            key={option.value}
-                            label={option.label}
-                            selected={
-                              option.value ===
-                              (cardMode === 'credit_card' ? 'liability' : metadataRole)
-                            }
-                            onSelect={() => {
-                              setMetadataRole(option.value)
-                              setAccountRoleMenuOpen(false)
-                            }}
-                          />
-                        ))}
-                      </VestrySelectionMenuContent>
-                    </Popover>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <Label className={workspaceFormLabelClassName}>Card brand</Label>
-                    <Popover open={cardBrandMenuOpen} onOpenChange={setCardBrandMenuOpen}>
-                      <PopoverTrigger asChild>
-                        <button
-                          type="button"
-                          id="account-detail-card-network"
-                          aria-label="Card brand"
-                          aria-expanded={cardBrandMenuOpen}
-                          className={cn(
-                            'flex w-full items-center gap-2',
-                            cardSetupSelectTriggerClassName
-                          )}
-                        >
-                          <span className="flex w-6 shrink-0 items-center justify-center">
-                            <CardBrandMark network={metadataCardNetwork} />
-                          </span>
-                          <span className="min-w-0 flex-1 truncate">
-                            {CARD_NETWORK_OPTIONS.find(
-                              (option) => option.value === metadataCardNetwork
-                            )?.label ?? 'Card brand'}
-                          </span>
-                          <HugeiconsIcon
-                            icon={ArrowDown01Icon}
-                            size={13}
-                            strokeWidth={1.7}
-                            className="shrink-0 text-zinc-400"
-                            aria-hidden
-                          />
-                        </button>
-                      </PopoverTrigger>
-                      <VestrySelectionMenuContent
-                        align="start"
-                        side="bottom"
-                        sideOffset={6}
-                        className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                      >
-                        {CARD_NETWORK_OPTIONS.map((option) => (
-                          <VestrySelectionMenuOption
-                            key={option.value}
-                            label={
-                              <span className="flex min-w-0 items-center gap-2">
-                                <span className="flex w-6 shrink-0 items-center justify-center">
-                                  <CardBrandMark network={option.value} muted />
-                                </span>
-                                <span className="truncate">{option.label}</span>
-                              </span>
-                            }
-                            selected={option.value === metadataCardNetwork}
-                            onSelect={() => {
-                              setMetadataCardNetwork(option.value)
-                              setCardBrandMenuOpen(false)
-                            }}
-                          />
-                        ))}
-                      </VestrySelectionMenuContent>
-                    </Popover>
-                  </div>
-
-                  <div className="flex flex-col gap-2">
-                    <Label
-                      htmlFor="account-detail-card-last4"
-                      className={workspaceFormLabelClassName}
-                    >
-                      Last 4 digits
-                    </Label>
-                    <Input
-                      id="account-detail-card-last4"
-                      value={metadataCardLast4}
-                      onChange={(event) =>
-                        setMetadataCardLast4(event.target.value.replace(/\D/g, '').slice(0, 4))
-                      }
-                      placeholder="1234"
-                      inputMode="numeric"
-                      maxLength={4}
-                      autoComplete="off"
-                      className={cardSetupControlClassName}
-                    />
-                  </div>
-                </div>
-
-                {cardMode === 'credit_card' ? (
-                  <TooltipProvider delayDuration={150}>
-                    <div className="flex flex-col gap-2">
-                      <h3 className="text-sm font-medium text-zinc-950">Billing profile</h3>
-                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                        <div className="flex flex-col gap-2">
-                          <CardSetupFieldLabel htmlFor="account-detail-credit-limit">
-                            Credit limit
-                          </CardSetupFieldLabel>
-                          <Input
-                            id="account-detail-credit-limit"
-                            value={metadataCreditLimit}
-                            onChange={(e) => setMetadataCreditLimit(e.target.value)}
-                            placeholder="e.g. 50000"
-                            inputMode="decimal"
-                            min="0"
-                            step={currencyInputStep(metadataCurrencyCode || account.currency_code)}
-                            autoComplete="off"
-                            className={cn(cardSetupControlClassName, 'tabular-nums')}
-                          />
-                        </div>
-                        <div className="flex flex-col gap-2">
-                          <CardSetupFieldLabel
-                            htmlFor="account-detail-statement-day"
-                            tip="Applies to future cycles only."
-                          >
-                            Statement day
-                          </CardSetupFieldLabel>
-                          <Input
-                            id="account-detail-statement-day"
-                            type="number"
-                            min={1}
-                            max={31}
-                            value={metadataStatementDay}
-                            onChange={(e) => setMetadataStatementDay(e.target.value)}
-                            placeholder="1-31"
-                            autoComplete="off"
-                            className={cardSetupControlClassName}
-                          />
-                        </div>
-                        <div className="flex flex-col gap-2">
-                          <CardSetupFieldLabel
-                            htmlFor="account-detail-payment-due-day"
-                            tip="Next matching calendar day after close."
-                          >
-                            Payment due day
-                          </CardSetupFieldLabel>
-                          <Input
-                            id="account-detail-payment-due-day"
-                            type="number"
-                            min={1}
-                            max={31}
-                            value={metadataPaymentDueDay}
-                            onChange={(e) => setMetadataPaymentDueDay(e.target.value)}
-                            placeholder="1-31"
-                            autoComplete="off"
-                            className={cardSetupControlClassName}
-                          />
-                        </div>
-                        <div className="flex flex-col gap-2">
-                          <CardSetupFieldLabel tip="Preference only — no bank transfer.">
-                            Payment plan preference
-                          </CardSetupFieldLabel>
-                          <Popover open={autopayMenuOpen} onOpenChange={setAutopayMenuOpen}>
-                            <PopoverTrigger asChild>
-                              <button
-                                type="button"
-                                id="account-detail-autopay"
-                                aria-label="Payment plan preference"
-                                aria-expanded={autopayMenuOpen}
-                                className={cn(
-                                  'flex w-full items-center',
-                                  cardSetupSelectTriggerClassName
-                                )}
-                              >
-                                <span className="min-w-0 flex-1 truncate">
-                                  {AUTOPAY_MODE_OPTIONS.find(
-                                    (option) => option.value === metadataAutopayMode
-                                  )?.label ?? 'Autopay'}
-                                </span>
-                                <HugeiconsIcon
-                                  icon={ArrowDown01Icon}
-                                  size={13}
-                                  strokeWidth={1.7}
-                                  className="shrink-0 text-zinc-400"
-                                  aria-hidden
-                                />
-                              </button>
-                            </PopoverTrigger>
-                            <VestrySelectionMenuContent
-                              align="start"
-                              side="bottom"
-                              sideOffset={6}
-                              className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                            >
-                              {AUTOPAY_MODE_OPTIONS.map((option) => (
-                                <VestrySelectionMenuOption
-                                  key={option.value}
-                                  label={option.label}
-                                  selected={option.value === metadataAutopayMode}
-                                  onSelect={() => {
-                                    setMetadataAutopayMode(option.value)
-                                    setAutopayMenuOpen(false)
-                                  }}
-                                />
-                              ))}
-                            </VestrySelectionMenuContent>
-                          </Popover>
-                        </div>
-                        <div className="flex flex-col gap-2">
-                          <CardSetupFieldLabel tip="Falls back to full statement balance.">
-                            Minimum payment rule
-                          </CardSetupFieldLabel>
-                          <Popover
-                            open={minPaymentRuleMenuOpen}
-                            onOpenChange={setMinPaymentRuleMenuOpen}
-                          >
-                            <PopoverTrigger asChild>
-                              <button
-                                type="button"
-                                id="account-detail-minimum-rule"
-                                aria-label="Minimum payment rule"
-                                aria-expanded={minPaymentRuleMenuOpen}
-                                className={cn(
-                                  'flex w-full items-center',
-                                  cardSetupSelectTriggerClassName
-                                )}
-                              >
-                                <span className="min-w-0 flex-1 truncate">
-                                  {MINIMUM_PAYMENT_RULE_OPTIONS.find(
-                                    (option) => option.value === metadataMinimumPaymentRule
-                                  )?.label ?? 'Minimum payment rule'}
-                                </span>
-                                <HugeiconsIcon
-                                  icon={ArrowDown01Icon}
-                                  size={13}
-                                  strokeWidth={1.7}
-                                  className="shrink-0 text-zinc-400"
-                                  aria-hidden
-                                />
-                              </button>
-                            </PopoverTrigger>
-                            <VestrySelectionMenuContent
-                              align="start"
-                              side="bottom"
-                              sideOffset={6}
-                              className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                            >
-                              {MINIMUM_PAYMENT_RULE_OPTIONS.map((option) => (
-                                <VestrySelectionMenuOption
-                                  key={option.value}
-                                  label={option.label}
-                                  selected={option.value === metadataMinimumPaymentRule}
-                                  onSelect={() => {
-                                    setMetadataMinimumPaymentRule(option.value)
-                                    setMinPaymentRuleMenuOpen(false)
-                                  }}
-                                />
-                              ))}
-                            </VestrySelectionMenuContent>
-                          </Popover>
-                        </div>
-                        <div className="flex flex-col gap-2">
-                          <CardSetupFieldLabel tip="Default source for repayments.">
-                            Default funding account
-                          </CardSetupFieldLabel>
-                          <Popover
-                            open={fundingAccountMenuOpen}
-                            onOpenChange={setFundingAccountMenuOpen}
-                          >
-                            <PopoverTrigger asChild>
-                              <button
-                                type="button"
-                                id="account-detail-default-funding"
-                                aria-label="Default funding account"
-                                aria-expanded={fundingAccountMenuOpen}
-                                className={cn(
-                                  'flex w-full items-center gap-2',
-                                  cardSetupSelectTriggerClassName
-                                )}
-                              >
-                                {selectedFundingAccount ? (
-                                  <AccountNetworkMark
-                                    account={selectedFundingAccount}
-                                    iconSize={15}
-                                    className="size-4"
-                                  />
-                                ) : (
-                                  <HugeiconsIcon
-                                    icon={WalletCardsIcon}
-                                    size={15}
-                                    strokeWidth={1.7}
-                                    className="shrink-0 text-zinc-400"
-                                    aria-hidden
-                                  />
-                                )}
-                                <span className="min-w-0 flex-1 truncate">
-                                  {selectedFundingAccount?.name ?? 'No default'}
-                                </span>
-                                <HugeiconsIcon
-                                  icon={ArrowDown01Icon}
-                                  size={13}
-                                  strokeWidth={1.7}
-                                  className="shrink-0 text-zinc-400"
-                                  aria-hidden
-                                />
-                              </button>
-                            </PopoverTrigger>
-                            <VestrySelectionMenuContent
-                              align="start"
-                              side="bottom"
-                              sideOffset={6}
-                              className="w-[var(--radix-popover-trigger-width)] pt-1 pb-1"
-                            >
-                              <div className="relative flex max-h-72 flex-col">
-                                <div className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide">
-                                  <VestrySelectionMenuOption
-                                    className="mx-0 w-full"
-                                    icon={
-                                      <HugeiconsIcon
-                                        icon={WalletCardsIcon}
-                                        size={15}
-                                        strokeWidth={1.7}
-                                        className="text-zinc-300"
-                                        aria-hidden
-                                      />
-                                    }
-                                    label="No default"
-                                    selected={metadataDefaultFundingAccountId === 'none'}
-                                    onSelect={() => {
-                                      setMetadataDefaultFundingAccountId('none')
-                                      setFundingAccountMenuOpen(false)
-                                    }}
-                                  />
-                                  {fundingAccounts.map((candidate) => (
-                                    <AccountVestrySelectionOption
-                                      key={candidate.id}
-                                      account={candidate}
-                                      className="mx-0 w-full"
-                                      selected={candidate.id === metadataDefaultFundingAccountId}
-                                      value={candidate.currency_code}
-                                      onSelect={() => {
-                                        setMetadataDefaultFundingAccountId(candidate.id)
-                                        setFundingAccountMenuOpen(false)
-                                      }}
-                                    />
-                                  ))}
-                                </div>
-                              </div>
-                            </VestrySelectionMenuContent>
-                          </Popover>
-                        </div>
-                        {metadataMinimumPaymentRule === 'fixed_amount' ? (
-                          <div className="flex flex-col gap-2 sm:col-span-2">
-                            <Label
-                              htmlFor="account-detail-minimum-fixed-amount"
-                              className={workspaceFormLabelClassName}
-                            >
-                              Fixed minimum amount
-                            </Label>
-                            <Input
-                              id="account-detail-minimum-fixed-amount"
-                              value={metadataMinimumPaymentFixedAmount}
-                              onChange={(e) => setMetadataMinimumPaymentFixedAmount(e.target.value)}
-                              placeholder="e.g. 500"
-                              inputMode="decimal"
-                              min={currencyInputStep(metadataCurrencyCode || account.currency_code)}
-                              step={currencyInputStep(
-                                metadataCurrencyCode || account.currency_code
-                              )}
-                              required={metadataMinimumPaymentRule === 'fixed_amount'}
-                              autoComplete="off"
-                              className={cn(cardSetupControlClassName, 'tabular-nums')}
-                            />
-                          </div>
-                        ) : null}
-                      </div>
-                    </div>
-                  </TooltipProvider>
-                ) : null}
-
-                {settingsError ? (
-                  <div className="text-sm font-normal text-red-600">{settingsError}</div>
-                ) : null}
-              </div>
-
-              <DialogFooter className="shrink-0 flex-row items-center justify-between gap-2 px-5 py-3 sm:space-x-0">
-                <div className="flex items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => void submitAccountArchive()}
-                    disabled={settingsBusy || archiveBusy}
-                  >
-                    <HugeiconsIcon icon={Archive03Icon} size={14} strokeWidth={1.7} aria-hidden />
-                    {archiveBusy ? 'Archiving…' : 'Archive account'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="text-red-600 hover:text-red-700"
-                    onClick={() => {
-                      setSettingsEditOpen(false)
-                      setDeleteError(null)
-                      setDeleteOpen(true)
-                    }}
-                    disabled={settingsBusy || archiveBusy}
-                  >
-                    <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
-                    Delete account
-                  </Button>
-                </div>
-                <div className="flex items-center gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setSettingsEditOpen(false)}
-                    disabled={settingsBusy}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
-                    size="sm"
-                    onClick={submitAccountSettings}
-                    disabled={settingsBusy}
-                  >
-                    {settingsBusy ? 'Saving...' : 'Save setup'}
-                  </Button>
-                </div>
-              </DialogFooter>
+              <DialogTitle className="sr-only">Card setup</DialogTitle>
+              <DialogDescription className="sr-only">
+                Update this account using the same steps as creating a card.
+              </DialogDescription>
+              <CreateAccountMorphingForm
+                key={account.id}
+                accounts={accounts}
+                initialData={{
+                  name: account.name,
+                  accountType:
+                    account.type === 'credit_card'
+                      ? 'credit_card'
+                      : account.type === 'liability'
+                        ? 'liability'
+                        : 'asset',
+                  currencyCode: account.currency_code,
+                  openingBalance:
+                    account.type === 'credit_card'
+                      ? Math.max(-account.current_balance, 0)
+                      : account.current_balance,
+                  includeNetWorth: account.include_net_worth,
+                  notes: account.notes ?? undefined,
+                  cardNetwork: isCardNetworkOption(account.card_network)
+                    ? account.card_network
+                    : 'generic',
+                  cardLast4: account.card_last4,
+                  creditCard:
+                    account.type === 'credit_card' && account.credit_card
+                      ? {
+                          issuer: account.credit_card.issuer ?? undefined,
+                          credit_limit: account.credit_card.credit_limit ?? undefined,
+                          statement_day: account.credit_card.statement_day ?? undefined,
+                          payment_due_day: account.credit_card.payment_due_day ?? undefined,
+                          autopay_mode: account.credit_card.autopay_mode ?? 'off',
+                          minimum_payment_rule:
+                            account.credit_card.minimum_payment_rule ?? 'issuer_default',
+                          minimum_payment_fixed_amount:
+                            account.credit_card.minimum_payment_fixed_amount ?? undefined,
+                          default_funding_account_id:
+                            creditCard?.default_funding_account_id ?? undefined,
+                        }
+                      : undefined,
+                }}
+                onCancel={() => setSettingsEditOpen(false)}
+                onSubmit={submitAccountSettings}
+              />
             </DialogContent>
           </Dialog>
 

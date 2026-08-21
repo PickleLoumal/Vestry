@@ -541,16 +541,22 @@ def _formula_constant_check(
     *,
     source_record: Mapping[str, Any] | None,
 ) -> PostHocVerificationCheck:
-    provenance = str(
-        item.metadata.get("formula_constant_provenance") or ""
-    ).strip()
-    if not provenance:
+    if item.quantity is None or item.quantity.semantic_role != "formula_constant":
         return _check(
             "FORMULA_CONSTANT_NOT_APPLICABLE",
             "not_applicable",
             "This evidence is not a typed formula constant.",
         )
-    if source_record is None or item.quantity is None:
+    provenance = str(
+        item.metadata.get("formula_constant_provenance") or ""
+    ).strip()
+    if not provenance:
+        return _check(
+            "FORMULA_CONSTANT_PROOF_MISSING",
+            "unverifiable",
+            "The typed formula constant has no canonical provenance.",
+        )
+    if source_record is None:
         return _check(
             "FORMULA_CONSTANT_PROOF_MISSING",
             "unverifiable",
@@ -635,9 +641,7 @@ def _matches_canonical(raw_value: Any, item: EvidenceItem) -> bool:
         return expected == item.display_value.strip().casefold()
     try:
         raw_decimal = _decimal_from_raw(raw_value)
-        expected = item.quantity.decimal_value
-        quantum = Decimal(1).scaleb(expected.as_tuple().exponent)
-        return raw_decimal == expected or raw_decimal.quantize(quantum) == expected
+        return raw_decimal == item.quantity.decimal_value
     except (InvalidOperation, TypeError, ValueError):
         return False
 

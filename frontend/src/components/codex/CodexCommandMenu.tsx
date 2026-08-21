@@ -34,7 +34,7 @@ export const CodexCommandMenu = forwardRef<HTMLDivElement, CodexCommandMenuProps
         role="listbox"
         tabIndex={-1}
         className={cn(
-          'flex w-full flex-col overflow-hidden rounded-2xl border border-zinc-200/90 bg-white/90 p-1 text-sm text-zinc-900 backdrop-blur-sm',
+          'flex w-full flex-col overflow-hidden rounded-[20px] border border-transparent bg-white/90 p-1 text-sm text-zinc-900 shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)] backdrop-blur-sm',
           className
         )}
         style={menuStyle}
@@ -111,9 +111,9 @@ export const CodexCommandMenuItem = forwardRef<HTMLButtonElement, CodexCommandMe
         disabled={disabled}
         onMouseDown={preventComposerBlur}
         className={cn(
-          'flex min-h-7 w-full shrink-0 cursor-default flex-col overflow-hidden rounded-lg px-2 py-1.5 text-left text-[13px] font-normal leading-4 text-zinc-700 opacity-75 outline-none',
-          'hover:bg-zinc-100 hover:text-zinc-900 hover:opacity-100 focus-visible:bg-zinc-100 focus-visible:text-zinc-900 focus-visible:opacity-100',
-          selected && 'bg-zinc-100 text-zinc-900 opacity-100',
+          'flex min-h-7 w-full shrink-0 cursor-default flex-col overflow-hidden rounded-2xl px-2 py-1.5 text-left text-[13px] font-normal leading-4 text-zinc-700 opacity-75 outline-none',
+          'hover:bg-zinc-100/90 hover:text-zinc-900 hover:opacity-100 focus-visible:bg-zinc-100/90 focus-visible:text-zinc-900 focus-visible:opacity-100',
+          selected && 'bg-zinc-100/90 text-zinc-900 opacity-100',
           disabled && 'pointer-events-none opacity-25',
           className
         )}

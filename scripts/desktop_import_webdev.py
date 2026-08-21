@@ -16,9 +16,9 @@ Quit the Vestry desktop app first: the script refuses to touch an embedded
 PostgreSQL instance it did not start itself (the sidecar owns it while the
 app is running, and a live backend would fight the restore).
 
-``CREATE EXTENSION pgcrypto`` lines are stripped from the dumps — the
-embedded pgembed PostgreSQL 17 does not ship pgcrypto, and gen_random_uuid()
-is core since PG13 so nothing in the schema actually needs it.
+Dumps keep ``CREATE EXTENSION pgcrypto``. The embedded desktop PostgreSQL
+tree ships pgcrypto the same way it ships pg_trgm, and the assistant-phase
+hard cut uses ``public.digest`` for archive checksums.
 """
 
 from __future__ import annotations
@@ -96,7 +96,7 @@ def check_docker_container(name: str) -> None:
 
 
 def dump_database(container: str, database: str, out_path: Path) -> None:
-    """docker exec pg_dump -> plain SQL file with pgcrypto lines stripped."""
+    """docker exec pg_dump -> plain SQL file."""
     with out_path.open("w", encoding="utf-8") as out:
         process = subprocess.Popen(
             [
@@ -116,9 +116,6 @@ def dump_database(container: str, database: str, out_path: Path) -> None:
         )
         assert process.stdout is not None
         for line in process.stdout:
-            # Embedded PG has no pgcrypto; gen_random_uuid() is core in PG17.
-            if "EXTENSION" in line and "pgcrypto" in line:
-                continue
             out.write(line)
         stderr = process.communicate()[1]
         if process.returncode != 0:

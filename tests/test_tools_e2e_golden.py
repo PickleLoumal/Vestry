@@ -26,7 +26,6 @@ from vestry.agents.quant.engines.scoring import (
 )
 from vestry.agents.quant.engines.valuation import ValuationEngine
 
-
 # ---------------------------------------------------------------------------
 # Valuation engine: payment / DSCR cross-checked vs numpy-financial
 # ---------------------------------------------------------------------------
@@ -80,13 +79,13 @@ def test_valuation_prepay_vs_invest_prefers_invest_when_market_beats_mortgage() 
 
 
 # ---------------------------------------------------------------------------
-# Cashflow: deterministic fallback runway (no Cashflower dependency)
+# Cashflow: deterministic runway (no Cashflower dependency)
 # ---------------------------------------------------------------------------
 
 
-def test_cashflow_fallback_negative_net_runway_is_liquid_over_burn() -> None:
+def test_cashflow_negative_net_runway_is_liquid_over_burn() -> None:
     engine = CashFlowEngine()
-    proj = engine._project_runway_fallback(
+    proj = engine.project_runway(
         liquid_assets=120_000.0,
         monthly_income=4_000.0,
         monthly_expense=7_000.0,
@@ -96,9 +95,9 @@ def test_cashflow_fallback_negative_net_runway_is_liquid_over_burn() -> None:
     assert proj.status in ("WARNING", "SAFE", "CRITICAL", "BANKRUPT")
 
 
-def test_cashflow_fallback_uses_explicit_monthly_burn() -> None:
+def test_cashflow_uses_explicit_monthly_burn() -> None:
     engine = CashFlowEngine()
-    proj = engine._project_runway_fallback(
+    proj = engine.project_runway(
         liquid_assets=50_000.0,
         monthly_income=2_000.0,
         monthly_expense=10_000.0,
@@ -236,6 +235,8 @@ async def test_valuation_prepay_impl_end_to_end_evidence() -> None:
     agent = SimpleNamespace(valuation_engine=ValuationEngine(), sql_repo=_Repo())
     raw = await qt.valuation_prepay_vs_invest_impl(
         agent,
+        as_of="2026-08-14",
+        reporting_currency="HKD",
         prepay_amount=150_000.0,
         mortgage_rate=5.0,
         expected_return=0.09,

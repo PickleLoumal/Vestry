@@ -11,6 +11,7 @@ from vestry.agents.quant.engine_evidence import (
     extract_market_history_evidence,
 )
 from vestry.agents.quant.engines.market_data import MarketDataEngine
+from vestry.orchestrator.tools.evidence import _attach_evidence
 from vestry.orchestrator.tools.handlers.market import build_market_handlers
 
 
@@ -87,6 +88,7 @@ async def test_market_handler_returns_evidence_from_combined_result(
     output = await handlers["market_quote_history"](
         {"tickers": ["BTC-USD"], "period": "3mo"}
     )
+    output = _attach_evidence("market_quote_history", output)
 
     assert output["evidence"]
     assert output["summary_text"].startswith("Latest quote")

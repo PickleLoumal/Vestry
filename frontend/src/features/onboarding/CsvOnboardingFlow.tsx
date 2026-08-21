@@ -1,0 +1,1354 @@
+import {
+  CheckmarkCircle02Icon,
+  InformationCircleIcon,
+  PencilEdit02Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+
+import { VestryLogo } from '@/components/brand/VestryLogo'
+import { CurrencyPicker } from '@/components/common/CurrencyPicker'
+import { MoneyParts } from '@/components/common/MoneyParts'
+import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
+import { Button } from '@/components/ui/Button'
+import { VestrySelection } from '@/components/ui/vestry-selection-menu'
+import { cn } from '@/lib/utils'
+import {
+  CreateAccountMorphingFormSurface,
+  type CreateAccountMorphingSubmitData,
+} from '@/pages/AccountsPage/CreateAccountMorphingForm'
+import currencyCodes from '@/shared/currency-codes.json'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
+
+import { CsvFileDropzone } from '../csv-import/CsvFileDropzone'
+import { CsvImportAccountsConfirm } from '../csv-import/CsvImportAccountsConfirm'
+import { CsvImportCategoriesConfirm } from '../csv-import/CsvImportCategoriesConfirm'
+import type {
+  CsvImportAccountConfirmation,
+  CsvImportCategoryStrategy,
+  CsvImportCategoryStrategyNode,
+  CsvImportCategoryTreeNode,
+  CsvImportSession,
+} from '../csv-import/types'
+
+export type CsvOnboardingSource = 'csv' | 'manual'
+
+export type CsvOnboardingStep =
+  | 'profile-setup'
+  | 'source'
+  | 'upload'
+  | 'accounts'
+  | 'manual-account'
+  | 'financial-picture'
+  | 'profile'
+  | 'categories'
+  | 'review'
+  | 'complete'
+
+export type CsvOnboardingPrefill = {
+  preferredName?: string
+  ageBand?: string
+  employmentStatus?: string
+  fileName?: string
+  dateRange?: string
+  reportingCurrency?: string
+  averageMonthlyIncome?: string
+  averageMonthlyExpenses?: string
+  incomeStability?: 'stable' | 'somewhat_variable' | 'highly_variable'
+  accountImportSession?: CsvImportSession
+  accountSummaries?: CsvOnboardingAccountSummary[]
+  categories?: string[]
+}
+
+export type CsvOnboardingAccountSummary = {
+  name: string
+  accountType: CreateAccountMorphingSubmitData['accountType']
+  currencyCode: string
+  balance?: number
+  creditLimit?: number
+  cardLast4?: string | null
+}
+
+export type CsvOnboardingValues = {
+  source: CsvOnboardingSource
+  preferredName: string
+  profilePhoto: File | null
+  accounts: CreateAccountMorphingSubmitData[]
+  reportingCurrency: string
+  averageMonthlyIncome: string
+  averageMonthlyExpenses: string
+  incomeStability: string
+  ageBand: string
+  employmentStatus: string
+  categories: string[]
+}
+
+export type CsvOnboardingFlowProps = {
+  initialSource?: CsvOnboardingSource
+  initialStep?: CsvOnboardingStep
+  initialFile?: File
+  includeProfileSetup?: boolean
+  accountEmail?: string
+  prefill?: CsvOnboardingPrefill
+  manualAccountPrefill?: Partial<CreateAccountMorphingSubmitData>
+  onAnalyzeCsv?: (file: File) => Promise<CsvOnboardingPrefill>
+  onConfirmCsvAccounts?: (accounts: CsvImportAccountConfirmation[]) => void | Promise<void>
+  onConfirmCsvCategories?: (payload: CsvOnboardingCategoryConfirmation) => void | Promise<void>
+  onComplete?: (values: CsvOnboardingValues) => void | Promise<void>
+}
+
+export type CsvOnboardingCategoryConfirmation = {
+  source: 'csv' | 'strategy'
+  strategyId: string | null
+  tree: CsvImportCategoryTreeNode[]
+}
+
+const CURRENCY_CODES = currencyCodes as string[]
+
+const BASE_STEPS: CsvOnboardingStep[] = [
+  'source',
+  'manual-account',
+  'categories',
+  'financial-picture',
+  'profile',
+  'review',
+]
+
+const CSV_STEPS: CsvOnboardingStep[] = [
+  'source',
+  'upload',
+  'accounts',
+  'categories',
+  'financial-picture',
+  'profile',
+  'review',
+]
+
+const expenseCategory = (
+  name: string,
+  children: CsvImportCategoryStrategyNode[] = []
+): CsvImportCategoryStrategyNode => ({ name, category_type: 'expense', children })
+
+const incomeCategory = (
+  name: string,
+  children: CsvImportCategoryStrategyNode[] = []
+): CsvImportCategoryStrategyNode => ({ name, category_type: 'income', children })
+
+const ONBOARDING_CATEGORY_TEMPLATES: CsvImportCategoryStrategy[] = [
+  {
+    id: 'essentials',
+    name: 'Essentials',
+    description: 'A compact setup for everyday income and spending.',
+    tree: [
+      expenseCategory('Housing'),
+      expenseCategory('Food'),
+      expenseCategory('Transport'),
+      expenseCategory('Health'),
+      expenseCategory('Lifestyle'),
+      expenseCategory('Family'),
+      expenseCategory('Travel'),
+      incomeCategory('Income', [
+        incomeCategory('Employment income'),
+        incomeCategory('Business income'),
+        incomeCategory('Investment income'),
+      ]),
+    ],
+  },
+  {
+    id: 'detailed-lifestyle',
+    name: 'Detailed lifestyle',
+    description: 'More detail for day-to-day spending and income.',
+    tree: [
+      expenseCategory('Housing', [
+        expenseCategory('Rent or mortgage'),
+        expenseCategory('Utilities'),
+        expenseCategory('Home maintenance'),
+      ]),
+      expenseCategory('Food', [expenseCategory('Groceries'), expenseCategory('Dining out')]),
+      expenseCategory('Transport', [
+        expenseCategory('Public transport'),
+        expenseCategory('Ride hailing'),
+        expenseCategory('Fuel and parking'),
+      ]),
+      expenseCategory('Health', [expenseCategory('Medical'), expenseCategory('Insurance')]),
+      expenseCategory('Lifestyle', [
+        expenseCategory('Shopping'),
+        expenseCategory('Entertainment'),
+        expenseCategory('Subscriptions'),
+      ]),
+      expenseCategory('Family'),
+      expenseCategory('Travel'),
+      incomeCategory('Income', [
+        incomeCategory('Employment income'),
+        incomeCategory('Business income'),
+        incomeCategory('Investment income'),
+      ]),
+    ],
+  },
+]
+
+const AGE_RANGE_OPTIONS = ['18–24', '25–34', '35–44', '45–54', '55–64', '65+'] as const
+
+const ACCOUNT_ORDINALS = [
+  'first',
+  'second',
+  'third',
+  'fourth',
+  'fifth',
+  'sixth',
+  'seventh',
+  'eighth',
+  'ninth',
+  'tenth',
+] as const
+
+function accountOrdinal(accountIndex: number) {
+  const accountNumber = accountIndex + 1
+  if (ACCOUNT_ORDINALS[accountIndex]) return ACCOUNT_ORDINALS[accountIndex]
+  let suffix = 'th'
+  const lastTwoDigits = accountNumber % 100
+  if (lastTwoDigits < 11 || lastTwoDigits > 13) {
+    if (accountNumber % 10 === 1) suffix = 'st'
+    if (accountNumber % 10 === 2) suffix = 'nd'
+    if (accountNumber % 10 === 3) suffix = 'rd'
+  }
+  return `${accountNumber}${suffix}`
+}
+
+function initialValues(
+  source: CsvOnboardingSource | undefined,
+  prefill: CsvOnboardingPrefill | undefined,
+  includeProfileSetup: boolean
+): CsvOnboardingValues {
+  return {
+    source: source ?? 'manual',
+    preferredName: prefill?.preferredName ?? '',
+    profilePhoto: null,
+    accounts: [],
+    reportingCurrency: prefill?.reportingCurrency ?? '',
+    averageMonthlyIncome: prefill?.averageMonthlyIncome ?? '',
+    averageMonthlyExpenses: prefill?.averageMonthlyExpenses ?? '',
+    incomeStability: prefill?.incomeStability ?? '',
+    ageBand: prefill?.ageBand ?? (includeProfileSetup ? '25–34' : ''),
+    employmentStatus: prefill?.employmentStatus ?? '',
+    categories: prefill?.categories ?? [],
+  }
+}
+
+function FieldLabel({ children, htmlFor }: { children: string; htmlFor?: string }) {
+  return (
+    <label htmlFor={htmlFor} className="mb-2 block text-[13px] font-medium text-zinc-800">
+      {children}
+    </label>
+  )
+}
+
+const fieldClassName =
+  'h-10 w-full rounded-[10px] border border-zinc-200 bg-white px-3 text-[13px] text-zinc-950 outline-none transition-[border-color,box-shadow] placeholder:text-zinc-400 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-200'
+
+function formatGroupedAmountInput(rawValue: string): string {
+  const sanitized = rawValue.replaceAll(',', '').replace(/[^\d.]/g, '')
+  if (!sanitized) return ''
+
+  const [rawInteger = '', ...fractionParts] = sanitized.split('.')
+  const integer = rawInteger.replace(/^0+(?=\d)/, '') || '0'
+  const groupedInteger = integer.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  if (!sanitized.includes('.')) return groupedInteger
+
+  return `${groupedInteger}.${fractionParts.join('').slice(0, 2)}`
+}
+
+function categoryNames(nodes: CsvImportCategoryTreeNode[]): string[] {
+  return nodes.flatMap((node) => [node.name, ...categoryNames(node.children ?? [])])
+}
+
+function SelectField({
+  id,
+  label,
+  value,
+  placeholder,
+  options,
+  onChange,
+}: {
+  id: string
+  label: string
+  value: string
+  placeholder: string
+  options: readonly { value: string; label: string }[]
+  onChange: (value: string) => void
+}) {
+  return (
+    <div>
+      <FieldLabel>{label}</FieldLabel>
+      <VestrySelection
+        id={id}
+        value={value}
+        ariaLabel={label}
+        placeholder={placeholder}
+        options={[...options]}
+        onValueChange={onChange}
+        triggerClassName="h-10 rounded-[10px] px-3 text-[13px]"
+        contentClassName="min-w-[var(--radix-popover-trigger-width)]"
+      />
+    </div>
+  )
+}
+
+function AgeRangeSlider({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const selectedIndex = Math.max(
+    0,
+    AGE_RANGE_OPTIONS.indexOf(value as (typeof AGE_RANGE_OPTIONS)[number])
+  )
+  const position = selectedIndex / (AGE_RANGE_OPTIONS.length - 1)
+  const handlePosition = 4 + 92 * position
+
+  return (
+    <div
+      className="relative h-10 overflow-hidden rounded-[12px] bg-[#F5F5F7]"
+      style={{ touchAction: 'none' }}
+    >
+      <div
+        className="pointer-events-none absolute inset-y-0 left-0 rounded-r-[12px] bg-[#E4E4E7]"
+        style={{ width: `${Math.min(100, handlePosition + 4)}%` }}
+        aria-hidden
+      />
+      <label
+        htmlFor="age-band-setup"
+        className="pointer-events-none absolute inset-y-0 left-0 z-20 flex w-[31%] items-center px-4 text-[13px] font-normal tracking-[-0.01em] text-zinc-950"
+      >
+        Age range
+      </label>
+      <span
+        className="pointer-events-none absolute top-1/2 z-20 h-[18px] w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-zinc-400"
+        style={{ left: `${handlePosition}%` }}
+        aria-hidden
+      />
+      <input
+        id="age-band-setup"
+        type="range"
+        min={0}
+        max={AGE_RANGE_OPTIONS.length - 1}
+        step={1}
+        value={selectedIndex}
+        aria-valuetext={AGE_RANGE_OPTIONS[selectedIndex]}
+        onChange={(event) => onChange(AGE_RANGE_OPTIONS[Number(event.target.value)])}
+        className="absolute inset-0 z-30 cursor-ew-resize opacity-0 outline-none"
+      />
+      <output
+        htmlFor="age-band-setup"
+        className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-[18%] items-center justify-center text-[13px] font-normal tracking-[-0.01em] tabular-nums text-zinc-950"
+      >
+        {AGE_RANGE_OPTIONS[selectedIndex]}
+      </output>
+    </div>
+  )
+}
+
+function StepHeading({ eyebrow, title, copy }: { eyebrow?: string; title: string; copy?: string }) {
+  return (
+    <div className="mb-6">
+      {eyebrow ? (
+        <p className="mb-1.5 text-[11px] font-normal tracking-[-0.01em] text-zinc-400">{eyebrow}</p>
+      ) : null}
+      <h1 className="text-balance text-xl font-medium leading-7 tracking-[-0.03em] text-zinc-950">
+        {title}
+      </h1>
+      {copy ? <p className="mt-2 text-[13px] leading-5 text-zinc-500">{copy}</p> : null}
+    </div>
+  )
+}
+
+// biome-ignore lint/complexity/noExcessiveCognitiveComplexity: This component owns a finite, explicit onboarding state machine whose branches map one-to-one to screens.
+export function CsvOnboardingFlow({
+  initialSource,
+  initialStep = 'source',
+  initialFile,
+  includeProfileSetup = false,
+  accountEmail,
+  prefill: initialPrefill,
+  manualAccountPrefill,
+  onAnalyzeCsv,
+  onConfirmCsvAccounts,
+  onConfirmCsvCategories,
+  onComplete,
+}: CsvOnboardingFlowProps) {
+  const reduceMotion = useReducedMotion()
+  const [source, setSource] = useState<CsvOnboardingSource | undefined>(initialSource)
+  const [sourceChoice, setSourceChoice] = useState<CsvOnboardingSource | undefined>(initialSource)
+  const [step, setStep] = useState<CsvOnboardingStep>(initialStep)
+  const [prefill, setPrefill] = useState<CsvOnboardingPrefill | undefined>(initialPrefill)
+  const [file, setFile] = useState<File | null>(initialFile ?? null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [manualAccountFormKey, setManualAccountFormKey] = useState(0)
+  const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null)
+  const profilePhotoInputRef = useRef<HTMLInputElement>(null)
+  const [values, setValues] = useState<CsvOnboardingValues>(() =>
+    initialValues(initialSource, initialPrefill, includeProfileSetup)
+  )
+  const reportingCurrencyUnit = values.reportingCurrency || null
+
+  const sourceSteps = source === 'csv' ? CSV_STEPS : BASE_STEPS
+  const steps: CsvOnboardingStep[] = includeProfileSetup
+    ? ['profile-setup', ...sourceSteps.filter((candidate) => candidate !== 'profile')]
+    : sourceSteps
+  const currentIndex = Math.max(0, steps.indexOf(step))
+  const progress = step === 'complete' ? 100 : ((currentIndex + 1) / steps.length) * 100
+
+  const setValue = <Key extends keyof CsvOnboardingValues>(
+    key: Key,
+    value: CsvOnboardingValues[Key]
+  ) => setValues((current) => ({ ...current, [key]: value }))
+
+  useEffect(
+    () => () => {
+      if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl)
+    },
+    [avatarPreviewUrl]
+  )
+
+  const goTo = (next: CsvOnboardingStep) => {
+    setError(null)
+    setStep(next)
+  }
+
+  const goBack = () => {
+    if (currentIndex <= 0) return
+    goTo(steps[currentIndex - 1])
+  }
+
+  const goForward = () => {
+    if (currentIndex >= steps.length - 1) return
+    goTo(steps[currentIndex + 1])
+  }
+
+  const chooseSource = (nextSource: CsvOnboardingSource) => {
+    setSourceChoice(nextSource)
+  }
+
+  const continueFromSource = () => {
+    if (!sourceChoice) return
+    setSource(sourceChoice)
+    setValues((current) => ({ ...current, source: sourceChoice }))
+    goTo(sourceChoice === 'csv' ? 'upload' : 'manual-account')
+  }
+
+  const saveManualAccount = (account: CreateAccountMorphingSubmitData) => {
+    setValues((current) => ({
+      ...current,
+      accounts: [...current.accounts, account],
+      reportingCurrency: current.reportingCurrency || account.currencyCode,
+    }))
+  }
+
+  const confirmManualAccount = (account: CreateAccountMorphingSubmitData) => {
+    saveManualAccount(account)
+    goForward()
+  }
+
+  const confirmManualAccountAndAddAnother = (account: CreateAccountMorphingSubmitData) => {
+    saveManualAccount(account)
+    setManualAccountFormKey((current) => current + 1)
+  }
+
+  const analyzeCsv = async (event: FormEvent) => {
+    event.preventDefault()
+    if (!file) {
+      setError('Choose a CSV file to continue.')
+      return
+    }
+
+    setBusy(true)
+    setError(null)
+    try {
+      const result = onAnalyzeCsv ? await onAnalyzeCsv(file) : { ...prefill, fileName: file.name }
+      setPrefill(result)
+      setValues((current) => ({
+        ...current,
+        reportingCurrency: result.reportingCurrency ?? current.reportingCurrency,
+        averageMonthlyIncome: result.averageMonthlyIncome ?? current.averageMonthlyIncome,
+        averageMonthlyExpenses: result.averageMonthlyExpenses ?? current.averageMonthlyExpenses,
+        incomeStability: result.incomeStability ?? current.incomeStability,
+        categories: result.categories ?? current.categories,
+      }))
+      goTo('accounts')
+    } catch {
+      setError('We could not read that file. Check the CSV and try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const finish = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      await onComplete?.(values)
+      goTo('complete')
+    } catch {
+      setError('Your details could not be saved. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const confirmCsvAccounts = async (accounts: CsvImportAccountConfirmation[]) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await onConfirmCsvAccounts?.(accounts)
+      goForward()
+    } catch {
+      setError('The account matches could not be confirmed. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const confirmCategories = async (payload: CsvOnboardingCategoryConfirmation) => {
+    setBusy(true)
+    setError(null)
+    try {
+      await onConfirmCsvCategories?.(payload)
+      setValues((current) => ({
+        ...current,
+        categories: categoryNames(payload.tree),
+      }))
+      goForward()
+    } catch {
+      setError('The category setup could not be confirmed. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <main className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#FBFBFC] pt-20 text-zinc-950">
+      <header className="fixed inset-x-0 top-0 z-30 flex h-20 items-center justify-between gap-6 bg-[#FBFBFC] px-6 sm:px-10">
+        <VestryLogo className="size-8" shape="rounded" />
+        <div className="flex min-w-0 items-center gap-5">
+          {step !== 'profile-setup' && step !== 'source' && step !== 'complete' ? (
+            <button
+              type="button"
+              onClick={() => goTo('source')}
+              className="shrink-0 text-xs font-medium text-zinc-400 outline-none transition-colors hover:text-zinc-700 focus-visible:text-zinc-700"
+            >
+              Start over
+            </button>
+          ) : null}
+          {accountEmail ? (
+            <p className="max-w-56 truncate text-[13px] tracking-[-0.01em] text-zinc-500">
+              {accountEmail}
+            </p>
+          ) : null}
+        </div>
+      </header>
+
+      {step !== 'complete' ? (
+        <div className="fixed top-0 left-0 z-40 h-px w-full bg-zinc-100">
+          <motion.div
+            className="h-full bg-zinc-950"
+            animate={{ width: `${progress}%` }}
+            transition={{ duration: reduceMotion ? 0 : 0.35, ease: [0.22, 1, 0.36, 1] }}
+          />
+        </div>
+      ) : null}
+
+      <div
+        className="relative z-10 flex flex-1 items-center justify-center px-6 py-12 sm:py-16"
+      >
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.section
+            key={step}
+            initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: -8 }}
+            transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+            className={cn(
+              'w-full',
+              step === 'accounts'
+                ? 'max-w-3xl'
+                : step === 'review'
+                  ? 'max-w-xl'
+                  : 'max-w-sm'
+            )}
+          >
+            {step === 'profile-setup' ? (
+              <form
+                className="mx-auto w-full max-w-[320px]"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  if (values.preferredName.trim()) goForward()
+                }}
+              >
+                <header className="text-center">
+                  <h1 className="text-2xl font-medium tracking-[-0.035em] text-zinc-950">
+                    Welcome to Vestry
+                  </h1>
+                  <p className="mt-2 text-[15px] leading-6 text-zinc-500">
+                    First things first, tell us a bit about yourself.
+                  </p>
+                </header>
+
+                <div className="mt-8 flex flex-col items-center">
+                  <input
+                    ref={profilePhotoInputRef}
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    className="sr-only"
+                    aria-label="Choose profile photo"
+                    onChange={(event) => {
+                      const nextPhoto = event.currentTarget.files?.[0]
+                      if (!nextPhoto) return
+                      if (avatarPreviewUrl) URL.revokeObjectURL(avatarPreviewUrl)
+                      setValue('profilePhoto', nextPhoto)
+                      setAvatarPreviewUrl(URL.createObjectURL(nextPhoto))
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label="Add a profile photo"
+                    onClick={() => profilePhotoInputRef.current?.click()}
+                    className="group relative flex size-24 items-center justify-center overflow-hidden rounded-full border border-zinc-200 bg-white text-2xl font-medium text-zinc-400 shadow-[0_1px_2px_rgba(0,0,0,0.05),0_8px_24px_rgba(0,0,0,0.06)] outline-none transition-shadow hover:shadow-[0_1px_2px_rgba(0,0,0,0.06),0_12px_30px_rgba(0,0,0,0.09)] focus-visible:ring-2 focus-visible:ring-zinc-300"
+                  >
+                    {avatarPreviewUrl ? (
+                      <img
+                        src={avatarPreviewUrl}
+                        alt="Profile preview"
+                        className="size-full object-cover"
+                      />
+                    ) : (
+                      <span aria-hidden>
+                        {values.preferredName.trim().slice(0, 1).toUpperCase() ||
+                          accountEmail?.slice(0, 1).toUpperCase() ||
+                          'V'}
+                      </span>
+                    )}
+                    <HugeiconsIcon
+                      icon={PencilEdit02Icon}
+                      size={20}
+                      strokeWidth={1.7}
+                      className="absolute text-white opacity-0 drop-shadow-sm transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                      aria-hidden
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => profilePhotoInputRef.current?.click()}
+                    className="mt-3 text-[13px] font-medium text-zinc-600 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:underline"
+                  >
+                    Add a photo
+                  </button>
+                </div>
+
+                <div className="mt-7">
+                  <FieldLabel htmlFor="preferred-name-setup">What should we call you?</FieldLabel>
+                  <input
+                    id="preferred-name-setup"
+                    autoComplete="given-name"
+                    value={values.preferredName}
+                    onChange={(event) => setValue('preferredName', event.target.value)}
+                    placeholder="Preferred name"
+                    className={fieldClassName}
+                  />
+                  <div className="mt-5">
+                    <AgeRangeSlider
+                      value={values.ageBand}
+                      onChange={(value) => setValue('ageBand', value)}
+                    />
+                  </div>
+                  <div className="mt-4">
+                    <SelectField
+                      id="employment-status-setup"
+                      label="Employment"
+                      value={values.employmentStatus}
+                      placeholder="Select employment"
+                      options={[
+                        { value: 'employed', label: 'Employed' },
+                        { value: 'self_employed', label: 'Self-employed' },
+                        { value: 'student', label: 'Student' },
+                        { value: 'retired', label: 'Retired' },
+                        { value: 'not_working', label: 'Not currently working' },
+                      ]}
+                      onChange={(value) => setValue('employmentStatus', value)}
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    disabled={!values.preferredName.trim()}
+                    className="mt-4 w-full"
+                  >
+                    Continue
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            {step === 'source' ? (
+              <div>
+                <StepHeading
+                  title="Do you already keep your ledger in a CSV file?"
+                  copy="If you have one, we’ll prefill your setup. If not, you can start from blank."
+                />
+                <div className="grid grid-cols-2 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => chooseSource('csv')}
+                    aria-pressed={sourceChoice === 'csv'}
+                    className={cn(
+                      'group flex min-h-44 flex-col justify-between rounded-[18px] border p-4 text-left outline-none transition-[border-color,background-color,transform] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-zinc-200',
+                      sourceChoice === 'csv'
+                        ? 'border-transparent bg-zinc-100/80 hover:bg-zinc-100'
+                        : 'border-zinc-300 bg-white hover:bg-zinc-50/60'
+                    )}
+                  >
+                    <span
+                      className="flex size-4 items-center justify-center rounded-full border border-zinc-400"
+                      aria-hidden
+                    >
+                      {sourceChoice === 'csv' ? (
+                        <span className="size-2.5 rounded-full bg-zinc-950" />
+                      ) : null}
+                    </span>
+                    <span className="block text-[14px] font-medium text-zinc-950">
+                      Upload a file
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => chooseSource('manual')}
+                    aria-pressed={sourceChoice === 'manual'}
+                    className={cn(
+                      'group flex min-h-44 flex-col justify-between rounded-[18px] border p-4 text-left outline-none transition-[border-color,background-color,transform] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-zinc-200',
+                      sourceChoice === 'manual'
+                        ? 'border-transparent bg-zinc-100/80 hover:bg-zinc-100'
+                        : 'border-zinc-300 bg-white hover:bg-zinc-50/60'
+                    )}
+                  >
+                    <span
+                      className="flex size-4 items-center justify-center rounded-full border border-zinc-400"
+                      aria-hidden
+                    >
+                      {sourceChoice === 'manual' ? (
+                        <span className="size-2.5 rounded-full bg-zinc-950" />
+                      ) : null}
+                    </span>
+                    <span className="block text-[14px] font-medium text-zinc-950">
+                      Start from blank
+                    </span>
+                  </button>
+                </div>
+                <StepActions
+                  onBack={includeProfileSetup ? goBack : undefined}
+                  onContinue={continueFromSource}
+                  continueDisabled={!sourceChoice}
+                />
+              </div>
+            ) : null}
+
+            {step === 'upload' ? (
+              <form onSubmit={analyzeCsv}>
+                <StepHeading title="Upload your file" />
+                <div className="[&>div>div>button]:min-h-40 [&>div>div>button]:py-10 [&>div>div>button>svg]:mb-4 [&>div>div>button>span+span]:mt-2">
+                  <CsvFileDropzone
+                    file={file}
+                    disabled={busy}
+                    onFileChange={(nextFile) => {
+                      setError(null)
+                      setFile(nextFile)
+                    }}
+                  />
+                </div>
+                {error ? (
+                  <p role="alert" className="mt-3 text-[13px] text-red-600">
+                    {error}
+                  </p>
+                ) : null}
+                <div className="mt-6 flex items-center justify-between">
+                  <Button type="button" variant="ghost" className="-ml-2" onClick={goBack}>
+                    <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.7} aria-hidden />
+                    Back
+                  </Button>
+                  <Button type="submit" disabled={busy || !file}>
+                    Continue
+                  </Button>
+                </div>
+              </form>
+            ) : null}
+
+            {step === 'accounts' ? (
+              prefill?.accountImportSession ? (
+                <CsvImportAccountsConfirm
+                  session={prefill.accountImportSession}
+                  pending={busy}
+                  error={error}
+                  appearance="onboarding"
+                  onBack={goBack}
+                  onConfirm={(accounts) => void confirmCsvAccounts(accounts)}
+                />
+              ) : (
+                <div className="m-auto w-full max-w-sm">
+                  <StepHeading
+                    eyebrow="Accounts"
+                    title="No accounts detected"
+                    copy="Continue now and add accounts from your workspace later."
+                  />
+                  <StepActions onBack={goBack} onContinue={goForward} />
+                </div>
+              )
+            ) : null}
+
+            {step === 'manual-account' ? (
+              <div className="w-full">
+                <div className="mx-auto w-full max-w-[22rem]">
+                  <h1 className="mb-1 text-xl font-medium tracking-[-0.02em] text-zinc-950">
+                    Add your {accountOrdinal(values.accounts.length)} account
+                  </h1>
+                </div>
+                <CreateAccountMorphingFormSurface
+                  key={manualAccountFormKey}
+                  accounts={[]}
+                  initialData={values.accounts.length === 0 ? manualAccountPrefill : undefined}
+                  reportingCurrency={values.reportingCurrency || null}
+                  timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}
+                  onCancel={goBack}
+                  onSubmitAndAddAnother={confirmManualAccountAndAddAnother}
+                  navigationVariant="onboarding"
+                  onSubmit={confirmManualAccount}
+                />
+              </div>
+            ) : null}
+
+            {step === 'financial-picture' ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  goForward()
+                }}
+              >
+                <StepHeading
+                  title="Establish your monthly cash flow"
+                  copy={
+                    source === 'csv'
+                      ? `Calculated from ${prefill?.dateRange ?? 'your file'}. Update the figures where needed.`
+                      : 'Enter your average monthly income and spending in your reporting currency.'
+                  }
+                />
+                <div className="grid gap-4">
+                  <div>
+                    <FieldLabel>Reporting currency</FieldLabel>
+                    <CurrencyPicker
+                      id="reporting-currency"
+                      variant="settings"
+                      value={values.reportingCurrency}
+                      currencyCodes={CURRENCY_CODES}
+                      userCurrencyCodes={prefill?.accountImportSession?.currencies ?? []}
+                      ariaLabel="Reporting currency"
+                      triggerClassName="h-10 w-full rounded-[10px] px-3 text-[13px]"
+                      contentClassName="w-[min(24rem,calc(100vw-2rem))]"
+                      onValueChange={(value) => setValue('reportingCurrency', value)}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div>
+                      <FieldLabel htmlFor="monthly-income">Average monthly income</FieldLabel>
+                      <div className="relative">
+                        {reportingCurrencyUnit ? (
+                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] font-medium tracking-[-0.01em] text-zinc-400">
+                            {reportingCurrencyUnit}
+                          </span>
+                        ) : null}
+                        <input
+                          id="monthly-income"
+                          inputMode="decimal"
+                          value={values.averageMonthlyIncome}
+                          onChange={(event) =>
+                            setValue(
+                              'averageMonthlyIncome',
+                              formatGroupedAmountInput(event.target.value)
+                            )
+                          }
+                          placeholder="0"
+                          className={cn(fieldClassName, reportingCurrencyUnit && 'pr-14')}
+                        />
+                      </div>
+                    </div>
+                    <div>
+                      <FieldLabel htmlFor="monthly-expenses">Average monthly spending</FieldLabel>
+                      <div className="relative">
+                        {reportingCurrencyUnit ? (
+                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] font-medium tracking-[-0.01em] text-zinc-400">
+                            {reportingCurrencyUnit}
+                          </span>
+                        ) : null}
+                        <input
+                          id="monthly-expenses"
+                          inputMode="decimal"
+                          value={values.averageMonthlyExpenses}
+                          onChange={(event) =>
+                            setValue(
+                              'averageMonthlyExpenses',
+                              formatGroupedAmountInput(event.target.value)
+                            )
+                          }
+                          placeholder="0"
+                          className={cn(fieldClassName, reportingCurrencyUnit && 'pr-14')}
+                        />
+                      </div>
+                    </div>
+                  </div>
+                  <fieldset>
+                    <legend className="mb-2 text-[13px] font-medium text-zinc-800">
+                      Income stability
+                    </legend>
+                    <div className="overflow-hidden rounded-[10px] border border-zinc-200 bg-white">
+                      {[
+                        { value: 'stable', label: 'Stable' },
+                        { value: 'somewhat_variable', label: 'Somewhat variable' },
+                        { value: 'highly_variable', label: 'Highly variable' },
+                      ].map((option, index) => {
+                        const selected = values.incomeStability === option.value
+                        return (
+                          <label
+                            key={option.value}
+                            className={cn(
+                              'flex h-10 cursor-pointer items-center justify-between px-3 text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50',
+                              index > 0 && 'border-t border-zinc-100',
+                              selected && 'bg-zinc-50 text-zinc-950'
+                            )}
+                          >
+                            {option.label}
+                            <input
+                              type="radio"
+                              name="income-stability"
+                              value={option.value}
+                              checked={selected}
+                              onChange={(event) => setValue('incomeStability', event.target.value)}
+                              className="peer sr-only"
+                            />
+                            <span
+                              className="flex size-4 items-center justify-center rounded-full border border-zinc-300 peer-checked:border-zinc-800"
+                              aria-hidden
+                            >
+                              {selected ? (
+                                <span className="size-2 rounded-full bg-zinc-950" />
+                              ) : null}
+                            </span>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  </fieldset>
+                </div>
+                <StepActions onBack={goBack} continueType="submit" />
+              </form>
+            ) : null}
+
+            {step === 'profile' ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  goForward()
+                }}
+              >
+                <StepHeading eyebrow="About you" title="A little context" />
+                <div className="grid gap-4">
+                  {!includeProfileSetup ? (
+                    <div>
+                      <FieldLabel htmlFor="preferred-name">What should we call you?</FieldLabel>
+                      <input
+                        id="preferred-name"
+                        autoComplete="given-name"
+                        value={values.preferredName}
+                        onChange={(event) => setValue('preferredName', event.target.value)}
+                        placeholder="Preferred name"
+                        className={fieldClassName}
+                      />
+                    </div>
+                  ) : null}
+                  {!includeProfileSetup ? (
+                    <SelectField
+                      id="age-band"
+                      label="Age range"
+                      value={values.ageBand}
+                      placeholder="Select age range"
+                      options={AGE_RANGE_OPTIONS.map((value) => ({ value, label: value }))}
+                      onChange={(value) => setValue('ageBand', value)}
+                    />
+                  ) : null}
+                  {!includeProfileSetup ? (
+                    <SelectField
+                      id="employment-status"
+                      label="Employment"
+                      value={values.employmentStatus}
+                      placeholder="Select employment"
+                      options={[
+                        { value: 'employed', label: 'Employed' },
+                        { value: 'self_employed', label: 'Self-employed' },
+                        { value: 'student', label: 'Student' },
+                        { value: 'retired', label: 'Retired' },
+                        { value: 'not_working', label: 'Not currently working' },
+                      ]}
+                      onChange={(value) => setValue('employmentStatus', value)}
+                    />
+                  ) : null}
+                </div>
+                <StepActions onBack={goBack} continueType="submit" />
+              </form>
+            ) : null}
+
+            {step === 'categories' ? (
+              <CsvImportCategoriesConfirm
+                session={
+                  prefill?.accountImportSession ?? {
+                    id: 'onboarding-category-templates',
+                    category_matches: [],
+                  }
+                }
+                pending={busy}
+                error={error}
+                appearance="onboarding"
+                strategiesOverride={ONBOARDING_CATEGORY_TEMPLATES}
+                strategyContext={source === 'manual' ? 'blank' : 'csv'}
+                strategyActionLabel={
+                  prefill?.accountImportSession?.category_matches?.length
+                    ? 'Confirm categories'
+                    : 'Use template'
+                }
+                onBack={goBack}
+                onConfirm={(payload) => void confirmCategories(payload)}
+              />
+            ) : null}
+
+            {step === 'review' ? (
+              <div>
+                <div
+                  data-testid="financial-profile-card"
+                  className="overflow-hidden rounded-[28px] border border-zinc-200 bg-white shadow-[0_20px_60px_rgba(24,24,27,0.10)]"
+                >
+                  <FinancialProfileCard
+                    values={values}
+                    accountEmail={accountEmail}
+                    avatarPreviewUrl={avatarPreviewUrl}
+                    csvAccountSummaries={prefill?.accountSummaries}
+                    csvAccountMatches={prefill?.accountImportSession?.account_matches}
+                  />
+                </div>
+                {source === 'manual' ? (
+                  <p className="vestry-type-small mt-4 flex items-start gap-2 text-zinc-500">
+                    <HugeiconsIcon
+                      icon={InformationCircleIcon}
+                      size={15}
+                      strokeWidth={1.7}
+                      className="mt-0.5 shrink-0 text-zinc-400"
+                      aria-hidden
+                    />
+                    <span>You can connect or add accounts after setup.</span>
+                  </p>
+                ) : null}
+                {error ? (
+                  <p role="alert" className="vestry-type-small mt-3 text-red-600">
+                    {error}
+                  </p>
+                ) : null}
+                <StepActions
+                  onBack={goBack}
+                  onContinue={finish}
+                  busy={busy}
+                  continueLabel="Finish"
+                />
+              </div>
+            ) : null}
+
+            {step === 'complete' ? (
+              <div className="text-center">
+                <HugeiconsIcon
+                  icon={CheckmarkCircle02Icon}
+                  size={28}
+                  strokeWidth={1.5}
+                  className="mx-auto text-zinc-950"
+                  aria-hidden
+                />
+                <h1 className="mt-5 text-xl font-medium tracking-[-0.03em] text-zinc-950">
+                  You’re all set
+                </h1>
+                <p className="mt-2 text-[13px] text-zinc-500">Your Vestry workspace is ready.</p>
+              </div>
+            ) : null}
+          </motion.section>
+        </AnimatePresence>
+      </div>
+    </main>
+  )
+}
+
+function StepActions({
+  onBack,
+  onContinue,
+  continueType = 'button',
+  continueLabel = 'Continue',
+  busy = false,
+  continueDisabled = false,
+}: {
+  onBack?: () => void
+  onContinue?: () => void
+  continueType?: 'button' | 'submit'
+  continueLabel?: string
+  busy?: boolean
+  continueDisabled?: boolean
+}) {
+  return (
+    <div className="mt-6 flex items-center justify-between">
+      {onBack ? (
+        <Button type="button" variant="ghost" className="-ml-2" onClick={onBack}>
+          <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.7} aria-hidden />
+          Back
+        </Button>
+      ) : (
+        <span />
+      )}
+      <Button
+        type={continueType}
+        disabled={busy || continueDisabled}
+        onClick={continueType === 'button' ? onContinue : undefined}
+      >
+        {busy ? 'Saving…' : continueLabel}
+      </Button>
+    </div>
+  )
+}
+
+function MetricCell({ label, value }: { label: string; value: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="vestry-type-small text-zinc-400">{label}</dt>
+      <dd className="mt-1 min-w-0 text-zinc-950">{value}</dd>
+    </div>
+  )
+}
+
+function parseReviewAmount(value: string): number {
+  const parsed = Number(value.replaceAll(',', '').trim())
+  return Number.isFinite(parsed) ? parsed : 0
+}
+
+function resolveReviewAccounts(
+  values: CsvOnboardingValues,
+  currency: string,
+  csvAccountSummaries?: CsvOnboardingAccountSummary[],
+  csvAccountMatches?: CsvImportSession['account_matches']
+): CsvOnboardingAccountSummary[] {
+  if (values.source === 'manual') {
+    return values.accounts.map((account) => ({
+      name: account.name,
+      accountType: account.accountType,
+      currencyCode: account.currencyCode,
+      balance: account.openingBalance,
+      creditLimit: account.creditCard?.credit_limit ?? undefined,
+      cardLast4: account.cardLast4,
+    }))
+  }
+  if (csvAccountSummaries?.length) return csvAccountSummaries
+  return (csvAccountMatches ?? []).map((account) => ({
+    name: account.entity_name || account.source_value,
+    accountType: 'asset',
+    currencyCode: account.currency || currency,
+  }))
+}
+
+function liabilityPressureLabel(liabilityBalance: number, utilization: number | null): string {
+  if (liabilityBalance <= 0) return 'None reported'
+  if (utilization === null) return 'Reported balance'
+  if (utilization < 0.3) return 'Low'
+  if (utilization < 0.5) return 'Elevated'
+  if (utilization < 0.8) return 'High'
+  return 'Critical'
+}
+
+function buildFinancialReviewMetrics(
+  values: CsvOnboardingValues,
+  accounts: CsvOnboardingAccountSummary[],
+  currency: string
+) {
+  const reportingAccounts = accounts.filter((account) => account.currencyCode === currency)
+  const assetBalance = reportingAccounts.reduce(
+    (total, account) =>
+      account.accountType === 'asset' ? total + Math.max(0, account.balance ?? 0) : total,
+    0
+  )
+  const liabilityBalance = reportingAccounts.reduce(
+    (total, account) =>
+      account.accountType === 'liability' ? total + Math.abs(account.balance ?? 0) : total,
+    0
+  )
+  const creditLimit = reportingAccounts.reduce(
+    (total, account) => total + Math.max(0, account.creditLimit ?? 0),
+    0
+  )
+  const income = parseReviewAmount(values.averageMonthlyIncome)
+  const spending = parseReviewAmount(values.averageMonthlyExpenses)
+  const surplus = income - spending
+  const utilization = creditLimit > 0 ? liabilityBalance / creditLimit : null
+
+  return {
+    surplus,
+    savingsRate: income > 0 ? `${((surplus / income) * 100).toFixed(1)}%` : '—',
+    cashCoverage: spending > 0 ? `${(assetBalance / spending).toFixed(1)} months` : '—',
+    netCash: assetBalance - liabilityBalance,
+    liabilityPressure: liabilityPressureLabel(liabilityBalance, utilization),
+    utilization: utilization === null ? 'Not available' : `${(utilization * 100).toFixed(1)}%`,
+  }
+}
+
+export type FinancialProfileCardProps = {
+  values: CsvOnboardingValues
+  accountEmail?: string
+  avatarPreviewUrl?: string | null
+  csvAccountSummaries?: CsvOnboardingAccountSummary[]
+  csvAccountMatches?: CsvImportSession['account_matches']
+}
+
+export function FinancialProfileCard({
+  values,
+  accountEmail,
+  avatarPreviewUrl = null,
+  csvAccountSummaries,
+  csvAccountMatches,
+}: FinancialProfileCardProps) {
+  const currency = values.reportingCurrency || 'HKD'
+  const accounts = resolveReviewAccounts(values, currency, csvAccountSummaries, csvAccountMatches)
+  const metrics = buildFinancialReviewMetrics(values, accounts, currency)
+  const displayName = values.preferredName.trim() || accountEmail?.split('@')[0] || 'Your profile'
+
+  return (
+    <article className="vestry-compact-typography font-sans">
+      <div className="p-3">
+        <div
+          data-testid="financial-profile-cover"
+          className="relative h-52 overflow-hidden rounded-[20px] bg-[url('/onboarding/financial-profile-background-teal.png')] bg-cover bg-center"
+        >
+          <div className="absolute inset-0 bg-white/70" aria-hidden />
+        </div>
+      </div>
+
+      <section className="relative px-6 pt-12 pb-0 sm:px-7">
+        <div
+          data-testid="financial-profile-avatar"
+          className="absolute -top-[52px] left-6 flex size-20 items-center justify-center overflow-hidden rounded-full border-4 border-white bg-zinc-100 text-xl font-medium text-zinc-500 sm:left-7"
+        >
+          {avatarPreviewUrl ? (
+            <img src={avatarPreviewUrl} alt="" className="size-full object-cover" />
+          ) : (
+            <span aria-hidden>{displayName.slice(0, 1).toUpperCase()}</span>
+          )}
+        </div>
+
+        <div className="min-w-0">
+          <h1 className="vestry-type-display truncate text-zinc-950 [--vestry-type-display-line-height:26px] [--vestry-type-display-size:22px] [--vestry-type-display-weight:600]">
+            {displayName}
+          </h1>
+          <p className="vestry-type-normal mt-1 truncate text-zinc-400">
+            {readableValue(values.employmentStatus)}
+          </p>
+          {accountEmail ? (
+            <p className="vestry-type-normal mt-1 truncate text-zinc-400">{accountEmail}</p>
+          ) : null}
+        </div>
+      </section>
+
+      <dl
+        aria-label="Financial metrics"
+        className="grid grid-cols-2 gap-x-8 gap-y-6 px-6 py-6 sm:grid-cols-3 sm:px-7"
+      >
+        <MetricCell
+          label="Monthly surplus"
+          value={
+            <span className="vestry-type-normal text-zinc-950">
+              <MoneyParts
+                amount={metrics.surplus}
+                currency={currency}
+                options={currencyMoneyOptions(currency)}
+              />
+            </span>
+          }
+        />
+        <MetricCell
+          label="Savings rate"
+          value={<span className="vestry-type-normal">{metrics.savingsRate}</span>}
+        />
+        <MetricCell
+          label="Cash coverage"
+          value={<span className="vestry-type-normal">{metrics.cashCoverage}</span>}
+        />
+        <MetricCell
+          label="Net cash"
+          value={
+            <span className="vestry-type-normal text-zinc-950">
+              <MoneyParts
+                amount={metrics.netCash}
+                currency={currency}
+                options={currencyMoneyOptions(currency)}
+              />
+            </span>
+          }
+        />
+        <MetricCell
+          label="Liability pressure"
+          value={<span className="vestry-type-normal">{metrics.liabilityPressure}</span>}
+        />
+        <MetricCell
+          label="Credit utilization"
+          value={<span className="vestry-type-normal">{metrics.utilization}</span>}
+        />
+      </dl>
+
+      <section className="px-6 py-6 sm:px-7" aria-labelledby="review-accounts-title">
+        <div className="mb-3 flex items-center justify-between gap-4">
+          <h2 id="review-accounts-title" className="vestry-type-title text-zinc-900">
+            Accounts
+          </h2>
+          <span className="vestry-type-small text-zinc-400">{accounts.length}</span>
+        </div>
+        <ul>
+          {accounts.map((account, index) => (
+            <li
+              key={`${account.name}-${account.cardLast4 ?? index}`}
+              className="flex items-center justify-between gap-4 py-3"
+            >
+              <div className="min-w-0">
+                <p className="vestry-type-normal flex min-w-0 items-baseline gap-2 text-zinc-900">
+                  <span className="truncate font-medium">{account.name}</span>
+                  {account.cardLast4 ? (
+                    <span className="vestry-type-small shrink-0 text-zinc-400">
+                      •••• {account.cardLast4}
+                    </span>
+                  ) : null}
+                </p>
+              </div>
+              <span className="vestry-type-normal shrink-0 whitespace-nowrap text-zinc-900 tabular-nums">
+                {account.balance === undefined ? (
+                  'Balance unavailable'
+                ) : (
+                  <MoneyParts
+                    amount={Math.abs(account.balance)}
+                    currency={account.currencyCode}
+                    options={currencyMoneyOptions(account.currencyCode)}
+                  />
+                )}
+              </span>
+            </li>
+          ))}
+          {accounts.length === 0 ? (
+            <li className="vestry-type-small py-3 text-zinc-400">No accounts added</li>
+          ) : null}
+        </ul>
+      </section>
+    </article>
+  )
+}
+
+function readableValue(value: string): string {
+  if (!value) return '—'
+  return value.replaceAll('_', ' ').replace(/^./, (character) => character.toUpperCase())
+}

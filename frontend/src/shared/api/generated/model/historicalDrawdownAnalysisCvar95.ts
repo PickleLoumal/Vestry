@@ -7,6 +7,6 @@
  */
 
 /**
- * 95% CVaR (Conditional Value at Risk)
+ * 95% Conditional Value at Risk
  */
 export type HistoricalDrawdownAnalysisCvar95 = number | null

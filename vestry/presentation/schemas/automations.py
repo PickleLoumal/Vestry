@@ -24,6 +24,10 @@ from vestry.automation.models import (
     AutomationRunTrigger,
     AutomationStatus,
 )
+from vestry.automation.publication import (
+    AUTOMATION_PUBLICATION_SUMMARY_MAX_CHARS,
+    AUTOMATION_PUBLICATION_TITLE_MAX_CHARS,
+)
 from vestry.automation.schedules import InvalidScheduleError, compute_next_run_at
 from vestry.automation.triggers import (
     InvalidTriggerError,
@@ -291,14 +295,21 @@ class AutomationAttemptResponse(BaseModel):
 class AutomationRunResultResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True, extra="forbid")
 
-    schema_version: Literal[1]
-    title: str = Field(min_length=1, max_length=120)
-    summary: str = Field(min_length=1, max_length=2_000)
+    schema_version: Literal[2]
+    title: str | None = Field(
+        min_length=1,
+        max_length=AUTOMATION_PUBLICATION_TITLE_MAX_CHARS,
+    )
+    summary: str | None = Field(
+        min_length=1,
+        max_length=AUTOMATION_PUBLICATION_SUMMARY_MAX_CHARS,
+    )
+    publication_availability: Literal["available", "unavailable"]
+    publication_verification_status: Literal["passed", "flagged", "unavailable"]
     full_text: str = Field(min_length=1)
     document_id: str = Field(min_length=1)
     document_digest: str = Field(min_length=64, max_length=64)
-    source: Literal["answer_document_extract"]
-    verified: Literal[True]
+    source: Literal["verified_answer_output"]
 
 
 class AutomationRunResponse(BaseModel):

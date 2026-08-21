@@ -16,7 +16,8 @@ import {
   isChatSessionAttentionEvent,
   isChatTerminalAttentionStatus,
 } from '@/features/chat/sessionListLifecycle'
-import { parseAttributedAnswer } from '@/shared/api/attribution'
+import { recordWebSocketProtocolError } from '@/lib/performanceMetrics'
+import { materializedEvidenceFromToolOutput, parseAttributedAnswer } from '@/shared/api/attribution'
 import {
   type PostHocVerificationRecord,
   parsePostHocVerificationRecord,
@@ -44,15 +45,25 @@ import {
   toolPermissionFromRuntimeResolved,
   verificationSidecarToActivityStep,
 } from './chatStreamUtils'
-import type { ChatMention } from './mentions/types'
+import { type ChatMention, chatMentionFromPath } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
-import type { ChatMessage, MessageFeedback, RunTimelineItem, ThinkingTimelineEvent } from './types'
+import type {
+  AnswerRevealOrigin,
+  ChatMessage,
+  ContextWindowUsage,
+  MessageFeedback,
+  RunTimelineItem,
+  ThinkingTimelineEvent,
+  ToolActivityDetails,
+} from './types'
 
 export type TranscriptHydrationSource = 'pending' | 'events'
 
 /** Immutable, view-facing slice exposed through `useSyncExternalStore`. */
 export interface ChatSessionSnapshot {
   messages: ChatMessage[]
+  /** Last provider-observed usage for this session's active context window. */
+  contextWindowUsage: ContextWindowUsage | null
   isProcessing: boolean
   /** True once the canonical event transcript is rebuilt or confirmed empty. */
   historyReady: boolean
@@ -67,6 +78,7 @@ export interface ChatSessionSnapshot {
 
 export const EMPTY_SESSION_SNAPSHOT: ChatSessionSnapshot = {
   messages: [],
+  contextWindowUsage: null,
   isProcessing: false,
   historyReady: false,
   hydrationSource: 'pending',
@@ -119,6 +131,7 @@ export interface ChatSessionStateMessage {
 export type ChatTranscriptFrame =
   | { kind: 'canonical'; notification: CanonicalChatNotification; globalSeq: number }
   | { kind: 'sidecar'; envelope: RuntimeEnvelope }
+  | { kind: 'protocol-failure'; runId: string | null; message: string; globalSeq: number }
 
 export interface ChatTranscriptReplica {
   historyReady: boolean
@@ -131,6 +144,8 @@ interface SessionRuntime {
   nextMessageId: number
   replaying: boolean
   replayFrames: ChatTranscriptFrame[]
+  replayFrameKeys: Set<string>
+  seenFrameKeys: Set<string>
   journal: ChatTranscriptFrame[]
   replaySeq: number
   sessionState: ChatSessionStateMessage | null
@@ -140,12 +155,27 @@ interface SessionRuntime {
   protocolFailedRunIds: Set<string>
 }
 
+const transcriptFrameGlobalSeq = (frame: ChatTranscriptFrame): number =>
+  frame.kind === 'sidecar' ? frame.envelope.globalSeq : frame.globalSeq
+
+const transcriptFrameKey = (frame: ChatTranscriptFrame): string => {
+  if (frame.kind === 'sidecar') return `sidecar:${frame.envelope.globalSeq}`
+  if (frame.kind === 'protocol-failure') return `protocol-failure:${frame.globalSeq}`
+  return `canonical:${frame.globalSeq}`
+}
+
+const canonicalNotificationRunId = (notification: CanonicalChatNotification): string =>
+  notification.type === 'turn/started' || notification.type === 'turn/completed'
+    ? notification.turn.id
+    : notification.turnId
+
 type ChatSidecarEvent = Extract<
   RuntimeStreamEvent,
   {
     event:
       | 'work_update'
       | 'work_activity'
+      | 'context_window_usage'
       | 'retrieval'
       | 'tool_permission_request'
       | 'tool_permission_resolved'
@@ -173,13 +203,11 @@ export interface StartLocalTurnInput {
 }
 
 const DEFAULT_MAX_SESSIONS = 4
-// Parsing a growing Markdown tail at ~50fps competes with scrolling and the
-// thinking timeline. The first delta still paints immediately; later deltas
-// are coalesced to ~16fps, then flushed synchronously at run boundaries.
-// Reasoning and assistant-message deltas each upsert a timeline item carrying
-// the full accumulated text, so an unthrottled sink re-renders the whole
-// transcript once per token. Coalesced to ~16fps and flushed at run boundaries.
-const RUN_TIMELINE_THROTTLE_MS = 64
+// The empty item start never consumes this budget: the first meaningful delta
+// paints immediately. Later accumulated snapshots coalesce to ~31fps, then
+// flush synchronously at lifecycle boundaries so Markdown work stays bounded
+// without making fast provider streams appear as one terminal replacement.
+const RUN_TIMELINE_THROTTLE_MS = 32
 
 const cloneThreadItem = (item: ChatThreadItem): ChatThreadItem => {
   switch (item.type) {
@@ -193,6 +221,11 @@ const cloneThreadItem = (item: ChatThreadItem): ChatThreadItem => {
       return { ...item }
   }
 }
+
+const canonicalToolDetailStatus = (
+  status: 'inProgress' | 'completed' | 'failed' | 'declined'
+): ToolActivityDetails['status'] =>
+  status === 'inProgress' ? 'inProgress' : status === 'completed' ? 'success' : 'error'
 
 /**
  * A thinking item carries the full accumulated reasoning text and merges by
@@ -257,6 +290,8 @@ export class ChatTranscriptStore {
         nextMessageId: 1,
         replaying: false,
         replayFrames: [],
+        replayFrameKeys: new Set(),
+        seenFrameKeys: new Set(),
         journal: [],
         replaySeq: 0,
         sessionState: null,
@@ -503,11 +538,8 @@ export class ChatTranscriptStore {
       .join('\n')
     const mentions: ChatMention[] = message.item.content
       .filter((item): item is Extract<typeof item, { type: 'mention' }> => item.type === 'mention')
-      .map((item) => ({
-        type: 'account',
-        id: item.path.startsWith('account://') ? item.path.slice('account://'.length) : item.path,
-        label_snapshot: item.name,
-      }))
+      .map((item) => chatMentionFromPath(item.name, item.path))
+      .filter((mention): mention is ChatMention => mention !== null)
     if (!text && mentions.length === 0) return false
 
     const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
@@ -576,6 +608,7 @@ export class ChatTranscriptStore {
     }
     runtime.replaying = true
     runtime.replayFrames = []
+    runtime.replayFrameKeys.clear()
     runtime.seenThreadItemIds.clear()
     this.patch(sessionId, { historyReady: false, hydrationSource: 'pending' })
     this.emit()
@@ -591,8 +624,12 @@ export class ChatTranscriptStore {
       return
     }
     runtime.replaying = false
-    const frames = runtime.replayFrames
+    const frames = runtime.replayFrames.sort(
+      (left, right) => transcriptFrameGlobalSeq(left) - transcriptFrameGlobalSeq(right)
+    )
     runtime.replayFrames = []
+    runtime.replayFrameKeys.clear()
+    runtime.seenFrameKeys = new Set(frames.map(transcriptFrameKey))
     runtime.journal = frames.map((frame) => structuredClone(frame))
     runtime.replaySeq = seq
     const replayAttentionSeq = frames.reduce((latest, frame) => {
@@ -601,7 +638,8 @@ export class ChatTranscriptStore {
           ? Math.max(latest, frame.envelope.globalSeq)
           : latest
       }
-      return frame.notification.type === 'turn/completed' &&
+      return frame.kind === 'canonical' &&
+        frame.notification.type === 'turn/completed' &&
         isChatTerminalAttentionStatus(frame.notification.turn.status)
         ? Math.max(latest, frame.globalSeq)
         : latest
@@ -610,8 +648,10 @@ export class ChatTranscriptStore {
     runtime.activeRun = null
     runtime.nextMessageId = 1
     runtime.seenThreadItemIds.clear()
+    runtime.protocolFailedRunIds.clear()
     this.patch(sessionId, {
       messages: [],
+      contextWindowUsage: null,
       historyReady: false,
       hydrationSource: 'events',
       isProcessing: false,
@@ -621,21 +661,39 @@ export class ChatTranscriptStore {
     })
     for (const frame of frames) {
       if (frame.kind === 'canonical') {
-        this.applyCanonicalSilent(sessionId, runtime, frame.notification)
+        if (runtime.protocolFailedRunIds.has(canonicalNotificationRunId(frame.notification))) {
+          continue
+        }
+        this.applyCanonicalSilent(sessionId, runtime, frame.notification, 'immediate')
+      } else if (frame.kind === 'sidecar') {
+        if (runtime.protocolFailedRunIds.has(frame.envelope.event.run_id)) continue
+        this.projectSidecarEnvelope(sessionId, runtime, frame.envelope, 'immediate')
       } else {
-        this.projectSidecarEnvelope(sessionId, runtime, frame.envelope)
+        this.applyProtocolFailureSilent(sessionId, runtime, frame.runId, frame.message)
       }
     }
 
-    // Replay is historical state, not evidence that a turn is still running.
-    // Only a live notification delivered after this snapshot/subscription
-    // boundary may make the session active again.
+    // `turn/started` in replay reconstructs the existing strategist row, while
+    // session state is the authority on whether that same turn is still live.
+    // Preserve the reconstructed runtime when the identities agree; clearing
+    // it here would make applyPendingSessionState append a duplicate Working
+    // row for the very same turn. A replay-only tail that is not authoritative
+    // must be settled so its clock cannot keep running forever.
     flushTurnThrottles(runtime.activeRun)
-    runtime.activeRun = null
+    const authoritativeActiveTurnId = runtime.pendingSessionState?.activeTurnId ?? null
+    if (runtime.activeRun?.runId !== authoritativeActiveTurnId) {
+      if (runtime.activeRun) {
+        this.dispatchSilent(
+          sessionId,
+          chatPageActions.markStreamComplete(runtime.activeRun.loadingMessageId)
+        )
+      }
+      runtime.activeRun = null
+    }
     this.patch(sessionId, {
       historyReady: true,
-      isProcessing: false,
-      activeRunId: null,
+      isProcessing: runtime.activeRun !== null,
+      activeRunId: runtime.activeRun?.runId ?? null,
     })
     this.applyPendingSessionState(sessionId)
     this.emit()
@@ -648,14 +706,18 @@ export class ChatTranscriptStore {
     runtime.activeRun = null
     runtime.replaying = false
     runtime.replayFrames = []
+    runtime.replayFrameKeys.clear()
+    runtime.seenFrameKeys.clear()
     runtime.journal = []
     runtime.replaySeq = 0
     runtime.sessionState = null
     runtime.seenThreadItemIds.clear()
     runtime.pendingSessionState = null
+    runtime.protocolFailedRunIds.clear()
     runtime.nextMessageId = 1
     this.patch(sessionId, {
       messages: [],
+      contextWindowUsage: null,
       isProcessing: false,
       historyReady: true,
       hydrationSource: 'events',
@@ -735,7 +797,7 @@ export class ChatTranscriptStore {
     emit = true
   ): void {
     const runtime = this.ensure(sessionId)
-    if (pending.activeTurnId) {
+    if (pending.activeTurnId && !runtime.protocolFailedRunIds.has(pending.activeTurnId)) {
       this.ensureCanonicalTurn(sessionId, runtime, pending.activeTurnId)
     } else {
       flushTurnThrottles(runtime.activeRun)
@@ -754,10 +816,18 @@ export class ChatTranscriptStore {
   ): void {
     const runtime = this.ensure(sessionId)
     if (runtime.replaying) {
-      runtime.replayFrames.push({ kind: 'canonical', notification, globalSeq })
+      const frame = { kind: 'canonical' as const, notification, globalSeq }
+      const frameKey = transcriptFrameKey(frame)
+      if (runtime.replayFrameKeys.has(frameKey)) return
+      runtime.replayFrameKeys.add(frameKey)
+      runtime.replayFrames.push(frame)
       return
     }
+    const frameKey = `canonical:${globalSeq}`
+    if (runtime.seenFrameKeys.has(frameKey)) return
+    runtime.seenFrameKeys.add(frameKey)
     runtime.replaySeq = Math.max(runtime.replaySeq, globalSeq)
+    if (runtime.protocolFailedRunIds.has(canonicalNotificationRunId(notification))) return
     runtime.journal.push({
       kind: 'canonical',
       notification: structuredClone(notification),
@@ -789,23 +859,40 @@ export class ChatTranscriptStore {
 
   importReplica(sessionId: string, replica: ChatTranscriptReplica): void {
     if (!replica.historyReady) return
+    const runtime = this.ensure(sessionId)
+    const snapshot = this.getSnapshot(sessionId)
+    const alreadyRepresented = replica.frames.every((frame) =>
+      runtime.seenFrameKeys.has(transcriptFrameKey(frame))
+    )
+    if (snapshot.historyReady && alreadyRepresented) {
+      if (replica.sessionState) {
+        this.applySessionState(sessionId, structuredClone(replica.sessionState))
+      }
+      return
+    }
     this.beginReplay(sessionId)
     for (const frame of replica.frames) {
       if (frame.kind === 'canonical') {
         this.ingestCanonical(sessionId, structuredClone(frame.notification), frame.globalSeq)
-      } else {
+      } else if (frame.kind === 'sidecar') {
         this.ingestSidecarEnvelope(sessionId, structuredClone(frame.envelope))
+      } else {
+        this.reportProtocolViolation(sessionId, frame.runId, frame.message, frame.globalSeq)
       }
     }
-    this.completeReplay(sessionId, replica.replaySeq)
+    // Match the server WebSocket ordering: authoritative session state belongs
+    // inside the replay transaction so completeReplay can reconcile the
+    // replay-built active row instead of clearing and recreating it.
     if (replica.sessionState)
       this.applySessionState(sessionId, structuredClone(replica.sessionState))
+    this.completeReplay(sessionId, replica.replaySeq)
   }
 
   private applyCanonicalSilent(
     sessionId: string,
     runtime: SessionRuntime,
-    notification: CanonicalChatNotification
+    notification: CanonicalChatNotification,
+    answerRevealOrigin: AnswerRevealOrigin = 'live'
   ): void {
     switch (notification.type) {
       case 'turn/started':
@@ -844,40 +931,70 @@ export class ChatTranscriptStore {
         }
         return
       }
-      case 'item/started':
-        this.ensureCanonicalTurn(sessionId, runtime, notification.turnId)
-        runtime.activeRun?.canonicalItems.set(
-          notification.item.id,
-          cloneThreadItem(notification.item)
-        )
+      case 'item/started': {
+        const run = this.ensureCanonicalTurn(sessionId, runtime, notification.turnId)
+        const startedItem = run.canonicalItems.get(notification.item.id)
+        // The provider assigns an assistant item's semantic phase when the
+        // canonical item starts. Repeated lifecycle frames must never reset a
+        // streamed item or change the surface that owns it.
+        if (notification.item.type === 'agentMessage' && startedItem) {
+          if (
+            startedItem.type !== 'agentMessage' ||
+            startedItem.phase !== notification.item.phase
+          ) {
+            recordWebSocketProtocolError()
+          }
+          return
+        }
+        run.canonicalItems.set(notification.item.id, cloneThreadItem(notification.item))
         if (notification.item.type === 'userMessage') {
           this.applyThreadItemSilent(sessionId, runtime, notification)
         } else {
-          this.projectCanonicalItem(sessionId, runtime, notification.item, null)
+          this.projectCanonicalItem(sessionId, runtime, notification.item, null, answerRevealOrigin)
         }
         return
-      case 'item/completed':
-        this.ensureCanonicalTurn(sessionId, runtime, notification.turnId)
-        runtime.activeRun?.canonicalItems.set(
-          notification.item.id,
-          cloneThreadItem(notification.item)
-        )
+      }
+      case 'item/completed': {
+        const run = this.ensureCanonicalTurn(sessionId, runtime, notification.turnId)
+        const startedItem = run.canonicalItems.get(notification.item.id)
+        if (notification.item.type === 'agentMessage') {
+          // Completion is an update to the item established at item/started,
+          // not another opportunity to infer or reclassify its phase. Ignore
+          // incomplete or contradictory lifecycle pairs at the projection
+          // boundary so they cannot erase an already-visible answer.
+          if (
+            startedItem?.type !== 'agentMessage' ||
+            startedItem.phase !== notification.item.phase
+          ) {
+            recordWebSocketProtocolError()
+            return
+          }
+        }
+        run.canonicalItems.set(notification.item.id, cloneThreadItem(notification.item))
         if (notification.item.type !== 'userMessage') {
+          const projectedItem =
+            notification.item.type === 'agentMessage' &&
+            startedItem?.type === 'agentMessage' &&
+            startedItem.text.length > 0
+              ? { ...notification.item, text: startedItem.text }
+              : notification.item
           this.projectCanonicalItem(
             sessionId,
             runtime,
-            notification.item,
-            notification.completedAtMs
+            projectedItem,
+            notification.completedAtMs,
+            answerRevealOrigin
           )
         }
         return
+      }
       case 'error':
         this.ensureCanonicalTurn(sessionId, runtime, notification.turnId)
         this.projectCanonicalError(sessionId, runtime, notification)
         return
       default:
         this.ensureCanonicalTurn(sessionId, runtime, notification.turnId)
-        this.projectCanonicalDelta(sessionId, runtime, notification)
+        this.projectCanonicalDelta(sessionId, runtime, notification, answerRevealOrigin)
     }
   }
 
@@ -959,7 +1076,8 @@ export class ChatTranscriptStore {
     sessionId: string,
     runtime: SessionRuntime,
     item: Exclude<ChatThreadItem, { type: 'userMessage' }>,
-    completedAtMs: number | null
+    completedAtMs: number | null,
+    answerRevealOrigin: AnswerRevealOrigin
   ): void {
     const run = runtime.activeRun
     if (!run) return
@@ -975,58 +1093,122 @@ export class ChatTranscriptStore {
         })
         return
       }
-      case 'agentMessage':
+      case 'agentMessage': {
+        const isEmptyStart = completedAtMs === null && item.text.length === 0
         if (item.phase === 'commentary') {
-          run.timelineThrottle.add({
-            kind: 'commentary',
-            itemId: item.id,
-            phase: 'commentary',
-            text: item.text,
-            completedAtMs,
-          })
-        } else {
-          run.timelineThrottle.add({
-            kind: 'final_answer',
-            itemId: item.id,
-            text: item.text,
-            status: completedAtMs === null ? 'streaming' : 'completed',
-          })
+          if (!isEmptyStart && item.status !== 'retracted') {
+            run.timelineThrottle.add({
+              kind: 'commentary',
+              itemId: item.id,
+              phase: 'commentary',
+              text: item.text,
+              completedAtMs,
+            })
+          }
+          return
+        }
+        if (item.status === 'retracted') {
+          // The reducer owns the single canonical answer identity and ignores
+          // retractions for older attempts.
           this.dispatchSilent(
             sessionId,
-            chatPageActions.setCanonicalAssistantText(run.loadingMessageId, item.text)
+            chatPageActions.retractCanonicalAssistantItem(run.loadingMessageId, item.id)
           )
+          return
         }
+        this.dispatchSilent(
+          sessionId,
+          chatPageActions.setCanonicalAssistantItem(
+            run.loadingMessageId,
+            item.id,
+            item.text,
+            answerRevealOrigin
+          )
+        )
         return
+      }
       case 'commandExecution':
-        this.upsertCanonicalTool(sessionId, run, item.id, item.command, item.status, {
-          cwd: item.cwd,
-          output: item.aggregatedOutput,
-          exit_code: item.exitCode,
-          duration_ms: item.durationMs,
-        })
+        this.upsertCanonicalTool(
+          sessionId,
+          run,
+          item.id,
+          item.id,
+          item.command,
+          {
+            cwd: item.cwd,
+            output: item.aggregatedOutput,
+            exit_code: item.exitCode,
+            duration_ms: item.durationMs,
+          },
+          {
+            status: canonicalToolDetailStatus(item.status),
+            arguments: { command: item.command, cwd: item.cwd },
+            output: item.aggregatedOutput,
+            durationMs: item.durationMs,
+          }
+        )
         return
       case 'fileChange':
-        this.upsertCanonicalTool(sessionId, run, item.id, 'Apply file changes', item.status, {
-          changes: item.changes,
-        })
+        this.upsertCanonicalTool(
+          sessionId,
+          run,
+          item.id,
+          item.id,
+          'Apply file changes',
+          { changes: item.changes },
+          {
+            status: canonicalToolDetailStatus(item.status),
+            output: item.changes,
+          }
+        )
         return
       case 'mcpToolCall':
-        this.upsertCanonicalTool(sessionId, run, item.id, item.tool, item.status, {
-          server: item.server,
-          arguments: item.arguments,
-          result: item.result,
-          error: item.error,
-          duration_ms: item.durationMs,
-        })
+        this.upsertCanonicalTool(
+          sessionId,
+          run,
+          item.id,
+          item.callId ?? item.id,
+          item.tool,
+          {
+            server: item.server,
+            arguments: item.arguments,
+            result: item.result,
+            error: item.error,
+            duration_ms: item.durationMs,
+          },
+          {
+            status: canonicalToolDetailStatus(item.status),
+            arguments: item.arguments,
+            output: item.result,
+            error: item.error,
+            durationMs: item.durationMs,
+          }
+        )
         return
       case 'dynamicToolCall':
-        this.upsertCanonicalTool(sessionId, run, item.id, item.tool, item.status, {
-          namespace: item.namespace,
-          arguments: item.arguments,
-          content_items: item.contentItems,
-          success: item.success,
-          duration_ms: item.durationMs,
-        })
+        this.upsertCanonicalTool(
+          sessionId,
+          run,
+          item.id,
+          item.callId ?? item.id,
+          item.tool,
+          {
+            namespace: item.namespace,
+            arguments: item.arguments,
+            content_items: item.contentItems,
+            success: item.success,
+            duration_ms: item.durationMs,
+          },
+          {
+            status:
+              item.status === 'completed' && item.success === false
+                ? 'error'
+                : canonicalToolDetailStatus(item.status),
+            arguments: item.arguments,
+            output: item.contentItems,
+            durationMs: item.durationMs,
+          }
+        )
     }
   }
 
@@ -1034,34 +1216,37 @@ export class ChatTranscriptStore {
     _sessionId: string,
     run: ActiveTurn,
     itemId: string,
+    callId: string,
     toolName: string,
-    status: string,
-    metadata: Record<string, unknown>
+    metadata: Record<string, unknown>,
+    details: ToolActivityDetails
   ): void {
-    const terminal = status !== 'inProgress'
+    const terminal = details.status !== 'inProgress'
     run.timelineThrottle.add({
       kind: 'tool',
-      callId: itemId,
+      callId,
       toolName,
       itemId,
       step: {
         type: 'log',
         agent: 'orchestrator',
         action: terminal
-          ? status === 'completed'
+          ? details.status === 'success'
             ? `Completed ${toolName}`
             : `Failed ${toolName}`
           : `Running ${toolName}`,
         timestamp: Date.now(),
-        metadata: { ...metadata, status },
+        metadata: { ...metadata, status: details.status },
       },
+      details,
     })
   }
 
   private projectCanonicalDelta(
     sessionId: string,
     runtime: SessionRuntime,
-    notification: ChatItemDeltaMessage
+    notification: ChatItemDeltaMessage,
+    answerRevealOrigin: AnswerRevealOrigin
   ): void {
     const run = runtime.activeRun
     const previous = run?.canonicalItems.get(notification.itemId)
@@ -1070,34 +1255,34 @@ export class ChatTranscriptStore {
       case 'item/agentMessage/delta':
         if (previous.type !== 'agentMessage') return
         previous.text += notification.delta ?? ''
-        this.projectCanonicalItem(sessionId, runtime, previous, null)
+        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
         return
       case 'item/reasoning/summaryPartAdded':
         if (previous.type !== 'reasoning') return
         previous.summary[notification.summaryIndex ?? previous.summary.length] ??= ''
-        this.projectCanonicalItem(sessionId, runtime, previous, null)
+        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
         return
       case 'item/reasoning/summaryTextDelta':
         if (previous.type !== 'reasoning') return
         previous.summary[notification.summaryIndex ?? 0] =
           (previous.summary[notification.summaryIndex ?? 0] ?? '') + (notification.delta ?? '')
-        this.projectCanonicalItem(sessionId, runtime, previous, null)
+        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
         return
       case 'item/reasoning/textDelta':
         if (previous.type !== 'reasoning') return
         previous.content[notification.contentIndex ?? 0] =
           (previous.content[notification.contentIndex ?? 0] ?? '') + (notification.delta ?? '')
-        this.projectCanonicalItem(sessionId, runtime, previous, null)
+        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
         return
       case 'item/commandExecution/outputDelta':
         if (previous.type !== 'commandExecution') return
         previous.aggregatedOutput = `${previous.aggregatedOutput ?? ''}${notification.delta ?? ''}`
-        this.projectCanonicalItem(sessionId, runtime, previous, null)
+        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
         return
       case 'item/fileChange/patchUpdated':
         if (previous.type !== 'fileChange') return
         previous.changes = notification.changes ?? []
-        this.projectCanonicalItem(sessionId, runtime, previous, null)
+        this.projectCanonicalItem(sessionId, runtime, previous, null, answerRevealOrigin)
     }
   }
 
@@ -1122,11 +1307,13 @@ export class ChatTranscriptStore {
   private projectSidecarEnvelope(
     sessionId: string,
     runtime: SessionRuntime,
-    envelope: RuntimeEnvelope
+    envelope: RuntimeEnvelope,
+    answerRevealOrigin: AnswerRevealOrigin = 'live'
   ): void {
     switch (envelope.event.event) {
       case 'work_update':
       case 'work_activity':
+      case 'context_window_usage':
       case 'retrieval':
       case 'tool_permission_request':
       case 'tool_permission_resolved':
@@ -1134,7 +1321,13 @@ export class ChatTranscriptStore {
       case 'verification':
       case 'answer_document':
       case 'artifact':
-        this.projectSidecarEvent(sessionId, runtime, envelope.event, envelope.globalSeq)
+        this.projectSidecarEvent(
+          sessionId,
+          runtime,
+          envelope.event,
+          envelope.globalSeq,
+          answerRevealOrigin
+        )
         return
       default:
         return
@@ -1143,26 +1336,57 @@ export class ChatTranscriptStore {
 
   // ── Live ingest ──────────────────────────────────────────────────────────
 
-  reportProtocolViolation(sessionId: string, runId: string | null, message: string): void {
+  reportProtocolViolation(
+    sessionId: string,
+    runId: string | null,
+    message: string,
+    globalSeq: number
+  ): void {
     const runtime = this.ensure(sessionId)
-    if (runId && runtime.protocolFailedRunIds.has(runId)) return
-    if (runId) runtime.protocolFailedRunIds.add(runId)
+    const frame = { kind: 'protocol-failure' as const, runId, message, globalSeq }
+    const frameKey = transcriptFrameKey(frame)
+    if (runtime.replaying) {
+      if (runtime.replayFrameKeys.has(frameKey)) return
+      runtime.replayFrameKeys.add(frameKey)
+      runtime.replayFrames.push(frame)
+      return
+    }
+    if (runtime.seenFrameKeys.has(frameKey)) return
+    runtime.seenFrameKeys.add(frameKey)
+    runtime.replaySeq = Math.max(runtime.replaySeq, globalSeq)
+    runtime.journal.push(frame)
+    this.applyProtocolFailureSilent(sessionId, runtime, runId, message)
+    this.emit()
+  }
+
+  private applyProtocolFailureSilent(
+    sessionId: string,
+    runtime: SessionRuntime,
+    runId: string | null,
+    message: string
+  ): void {
     const activeRun = runtime.activeRun
-    if (activeRun && (!runId || activeRun.runId === null || activeRun.runId === runId)) {
+    const failedRunId = runId ?? activeRun?.runId ?? null
+    if (failedRunId && runtime.protocolFailedRunIds.has(failedRunId)) return
+    if (failedRunId) runtime.protocolFailedRunIds.add(failedRunId)
+    if (
+      activeRun &&
+      (!failedRunId || activeRun.runId === null || activeRun.runId === failedRunId)
+    ) {
       flushTurnThrottles(activeRun)
-      this.dispatch(
+      this.dispatchSilent(
         sessionId,
         chatPageActions.commitAssistantError(
           activeRun.loadingMessageId,
           `Protocol violation: ${message}`
         )
       )
-      this.finalizeTurn(sessionId, 'failed')
+      this.finalizeTurn(sessionId, 'failed', false)
       return
     }
 
     const messageId = this.allocateMessageId(sessionId)
-    this.dispatch(
+    this.dispatchSilent(
       sessionId,
       chatPageActions.appendLoadingMessage({
         ...buildLoadingMessage(messageId, Date.now()),
@@ -1177,10 +1401,17 @@ export class ChatTranscriptStore {
   ingestSidecarEnvelope(sessionId: string, envelope: RuntimeEnvelope): void {
     const runtime = this.ensure(sessionId)
     if (runtime.replaying) {
-      runtime.replayFrames.push({ kind: 'sidecar', envelope })
+      const frame = { kind: 'sidecar' as const, envelope }
+      const frameKey = transcriptFrameKey(frame)
+      if (runtime.replayFrameKeys.has(frameKey)) return
+      runtime.replayFrameKeys.add(frameKey)
+      runtime.replayFrames.push(frame)
       return
     }
 
+    const frameKey = `sidecar:${envelope.globalSeq}`
+    if (runtime.seenFrameKeys.has(frameKey)) return
+    runtime.seenFrameKeys.add(frameKey)
     runtime.replaySeq = Math.max(runtime.replaySeq, envelope.globalSeq)
     runtime.journal.push({ kind: 'sidecar', envelope: structuredClone(envelope) })
 
@@ -1202,7 +1433,8 @@ export class ChatTranscriptStore {
     sessionId: string,
     runtime: SessionRuntime,
     event: ChatSidecarEvent,
-    globalSeq?: number
+    globalSeq?: number,
+    answerRevealOrigin: AnswerRevealOrigin = 'live'
   ): void {
     const run = runtime.activeRun
     if (!run || run.runId !== event.run_id) {
@@ -1216,6 +1448,17 @@ export class ChatTranscriptStore {
     const now = Date.now()
     const context = { timestamp: now, elapsedMs: now - run.thinkingStartTime }
     switch (event.event) {
+      case 'context_window_usage':
+        this.patch(sessionId, {
+          contextWindowUsage: {
+            activeContextTokens: event.active_context_tokens,
+            modelContextWindow: event.model_context_window,
+            providerModel: event.provider_model,
+            source: event.source,
+          },
+        })
+        this.emit()
+        return
       case 'work_update':
         run.timelineThrottle.add({
           kind: 'work_update',
@@ -1234,6 +1477,7 @@ export class ChatTranscriptStore {
           status: event.status,
           durationMs: event.duration_ms,
           metadata: { ...event.metadata },
+          details: event.details,
         })
         return
       case 'retrieval':
@@ -1265,13 +1509,56 @@ export class ChatTranscriptStore {
         return
       }
       case 'tool_result': {
-        if (event.status !== 'success') return
-        const proposalGroup = proposalGroupFromToolOutput(event.tool_name, event.output)
-        if (!proposalGroup) return
-        this.dispatch(
-          sessionId,
-          chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
-        )
+        const display = normalizeToolDisplay(event.display)
+        const liveEvidence = materializedEvidenceFromToolOutput(event.output)
+        if (liveEvidence.length > 0) {
+          this.dispatch(
+            sessionId,
+            chatPageActions.upsertLiveEvidence(run.loadingMessageId, liveEvidence)
+          )
+        }
+        run.timelineThrottle.add({
+          kind: 'tool',
+          callId: event.call_id,
+          toolName: event.tool_name,
+          itemId: event.item_id,
+          outputIndex: event.output_index,
+          providerTurn: event.provider_turn,
+          step: {
+            type: 'log',
+            agent: 'orchestrator',
+            action: `${event.status === 'success' ? 'Completed' : 'Failed'} ${event.tool_name}`,
+            timestamp: now,
+            metadata: {
+              tool: event.tool_name,
+              call_id: event.call_id,
+              status: event.status,
+              summary: event.summary,
+              duration_ms: event.duration_ms,
+              outcome: event.outcome,
+              ...(display ? { display } : {}),
+            },
+          },
+          display,
+          ...(event.execution_group ? { executionGroup: event.execution_group } : {}),
+          details: {
+            status: event.status,
+            summary: event.summary,
+            output: event.output,
+            artifacts: event.artifacts,
+            durationMs: event.duration_ms,
+            outcome: event.outcome,
+          },
+        })
+        if (event.status === 'success') {
+          const proposalGroup = proposalGroupFromToolOutput(event.tool_name, event.output)
+          if (proposalGroup) {
+            this.dispatch(
+              sessionId,
+              chatPageActions.upsertProposalGroup(run.loadingMessageId, proposalGroup)
+            )
+          }
+        }
         return
       }
       case 'verification': {
@@ -1287,6 +1574,19 @@ export class ChatTranscriptStore {
         return
       }
       case 'answer_document': {
+        const itemId = event.final_response_identity.item_id
+        const startedItem = run.canonicalItems.get(itemId)
+        const currentMessage = this.getSnapshot(sessionId).messages.find(
+          (message) => message.id === run.loadingMessageId
+        )
+        if (
+          (startedItem &&
+            (startedItem.type !== 'agentMessage' || startedItem.phase !== 'final_answer')) ||
+          (currentMessage?.answerItemId !== undefined && currentMessage.answerItemId !== itemId)
+        ) {
+          recordWebSocketProtocolError()
+          return
+        }
         const answer = parseAttributedAnswer({
           document: event.document,
           attribution: event.attribution,
@@ -1295,6 +1595,8 @@ export class ChatTranscriptStore {
           sessionId,
           chatPageActions.setAttributedAnswer(
             run.loadingMessageId,
+            itemId,
+            answerRevealOrigin,
             answer.document,
             answer.attribution
           )
@@ -1322,7 +1624,11 @@ export class ChatTranscriptStore {
     return { loadingMessageId }
   }
 
-  private finalizeTurn(sessionId: string, outcome: 'completed' | 'interrupted' | 'failed'): void {
+  private finalizeTurn(
+    sessionId: string,
+    outcome: 'completed' | 'interrupted' | 'failed',
+    emit = true
+  ): void {
     const runtime = this.runtimes.get(sessionId)
     const run = runtime?.activeRun
     if (!runtime || !run) {
@@ -1341,9 +1647,9 @@ export class ChatTranscriptStore {
         )
       }
     }
-    this.dispatch(sessionId, chatPageActions.markStreamComplete(run.loadingMessageId))
+    this.dispatchSilent(sessionId, chatPageActions.markStreamComplete(run.loadingMessageId))
     runtime.activeRun = null
     this.patch(sessionId, { isProcessing: false, activeRunId: null, lastRunOutcome: outcome })
-    this.emit()
+    if (emit) this.emit()
   }
 }

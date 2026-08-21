@@ -124,7 +124,7 @@ def _tool_registry_fixture() -> ToolRegistry:
                 input_schema={"type": "object", "properties": {}},
                 handler=write_handler,
                 description_builder="Write fixture tool.",
-                semantics=ToolSemanticsSpec(is_read_only=lambda _ctx: False),
+                catalog=ToolCatalogSpec(permission_class="write"),
                 display=ToolDisplaySpec(
                     user_facing_name="Sample Write",
                     group="proposal",
@@ -322,8 +322,9 @@ def test_agents_tools_catalog_lists_registry_and_execution_state() -> None:
     assert items["sample_unavailable"]["is_executable"] is False
     assert "unavailable" in items["sample_unavailable"]["disabled_reason"]
     assert items["sample_broken_admission"]["is_executable"] is False
-    assert "could not be evaluated" in (
-        items["sample_broken_admission"]["disabled_reason"]
+    assert (
+        "could not be evaluated"
+        in (items["sample_broken_admission"]["disabled_reason"])
     )
     assert items["web_search"]["is_native"] is True
     assert items["web_search"]["is_executable"] is False
@@ -356,6 +357,7 @@ def test_agents_tool_openapi_exposes_only_canonical_evidence_contract() -> None:
     assert "run_id" in execute_response
     assert "call_id" in execute_response
     assert "evidence" in execute_response
+    assert "proof" in execute_response
     assert "facts" not in execute_response
 
 
@@ -400,6 +402,11 @@ def test_agents_tools_execute_runs_read_only_handler(monkeypatch) -> None:
     assert evidence["item"]["label"] == "Sample value"
     assert "evidence" not in body["output"]
     assert body["attribution_token"]
+    assert body["proof"] == {
+        "status": "available",
+        "attempts": 1,
+        "last_error_type": None,
+    }
     assert body["display"]["user_facing_name"] == "Sample Read"
     assert len(snapshots) == 1
     assert snapshots[0].run_id == body["run_id"]
@@ -471,6 +478,11 @@ def test_agents_tools_execute_keeps_result_available_without_proof_store(
     assert len(body["evidence"]) == 1
     assert body["output"]["value"] == 42
     assert body["output"]["output_validated"] is True
+    assert body["proof"] == {
+        "status": "missing",
+        "attempts": 1,
+        "last_error_type": "ProofStoreUnavailable",
+    }
 
 
 def test_agents_tools_execute_allows_no_evidence_result_without_proof_store(
@@ -493,6 +505,11 @@ def test_agents_tools_execute_allows_no_evidence_result_without_proof_store(
     assert body["output"] == {
         "summary": "Structural result",
         "items": [],
+    }
+    assert body["proof"] == {
+        "status": "not_required",
+        "attempts": 0,
+        "last_error_type": None,
     }
 
 
@@ -539,6 +556,7 @@ def test_agents_tools_execute_allows_legal_empty_evidence_without_proof_store(
     assert body["status"] == "success"
     assert body["evidence"] == []
     assert body["output"]["summary"] == "No rows"
+    assert body["proof"]["status"] == "not_required"
 
 
 def test_agents_tools_execute_keeps_result_when_proof_cannot_be_saved(
@@ -569,6 +587,8 @@ def test_agents_tools_execute_keeps_result_when_proof_cannot_be_saved(
     assert len(body["evidence"]) == 1
     assert body["output"]["value"] == 42
     assert body["output"]["output_validated"] is True
+    assert body["proof"]["status"] == "missing"
+    assert body["proof"]["last_error_type"] == "ValueError"
 
 
 def test_agents_tools_execute_requires_admin_user() -> None:
@@ -646,8 +666,8 @@ def test_agents_tools_execute_rejects_legacy_fact_payloads(monkeypatch) -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "error"
-    assert body["summary"].startswith(
-        "Tool 'legacy_read' produced invalid structured output."
+    assert body["summary"] == (
+        "legacy_read produced an invalid result. Continue without this tool result."
     )
     assert body["output"]["error_code"] == "tool_output_contract_invalid"
     assert body["output"]["error_stage"] == "evidence_validation"

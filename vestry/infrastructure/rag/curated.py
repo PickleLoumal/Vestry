@@ -282,7 +282,9 @@ class CuratedMemoryService:
                     """
                     SELECT memory_type, source_session_id
                     FROM rag_memory_curated
-                    WHERE id = $1 AND user_id = $2
+                    WHERE id = $1
+                      AND user_id = $2
+                      AND superseded_by IS NULL
                     FOR UPDATE
                     """,
                     old_id,
@@ -290,7 +292,8 @@ class CuratedMemoryService:
                 )
                 if old_row is None:
                     raise LookupError(
-                        f"curated memory {old_id} not found for user {user_id!r}"
+                        f"active curated memory {old_id} not found for user "
+                        f"{user_id!r}"
                     )
 
                 memory_type = old_row["memory_type"]
@@ -364,7 +367,9 @@ class CuratedMemoryService:
             """
             SELECT memory_type, source_session_id
             FROM rag_memory_curated
-            WHERE id = $1 AND user_id = $2
+            WHERE id = $1
+              AND user_id = $2
+              AND superseded_by IS NULL
             FOR UPDATE
             """,
             old_id,
@@ -372,7 +377,7 @@ class CuratedMemoryService:
         )
         if old_row is None:
             raise LookupError(
-                f"curated memory {old_id} not found for user {user_id!r}"
+                f"active curated memory {old_id} not found for user {user_id!r}"
             )
 
         memory_type = old_row["memory_type"]

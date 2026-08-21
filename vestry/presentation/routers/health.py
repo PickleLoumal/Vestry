@@ -10,7 +10,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, FastAPI, Request, Response
 
 from vestry.ledger import health_check_ledger_db
 from vestry.ledger.currencies import supported_currency_codes
@@ -22,12 +22,13 @@ _OPENAPI_METHODS = frozenset(
 )
 
 
-def _api_route_hash(request: Request) -> str:
-    cached = getattr(request.app.state, "api_route_hash", None)
+def api_route_hash(app: FastAPI) -> str:
+    """Validate the complete API schema and cache its desktop route identity."""
+    cached = getattr(app.state, "api_route_hash", None)
     if isinstance(cached, str) and cached:
         return cached
     routes: list[str] = []
-    for path, path_item in request.app.openapi().get("paths", {}).items():
+    for path, path_item in app.openapi().get("paths", {}).items():
         if not isinstance(path_item, dict):
             continue
         for method, operation in path_item.items():
@@ -41,7 +42,7 @@ def _api_route_hash(request: Request) -> str:
                 )
             )
     digest = hashlib.sha256("\n".join(sorted(routes)).encode()).hexdigest()
-    request.app.state.api_route_hash = digest
+    app.state.api_route_hash = digest
     return digest
 
 
@@ -69,7 +70,7 @@ async def health(request: Request) -> dict[str, Any]:
         "vestry_sidecar": True,
         "desktop_sidecar_protocol": DESKTOP_SIDECAR_PROTOCOL,
         "desktop_build_id": os.environ.get("VESTRY_DESKTOP_BUILD_ID"),
-        "api_route_hash": _api_route_hash(request),
+        "api_route_hash": api_route_hash(request.app),
     }
 
 
@@ -94,5 +95,5 @@ async def readiness(request: Request, response: Response) -> dict[str, Any]:
         "vestry_sidecar": True,
         "desktop_sidecar_protocol": DESKTOP_SIDECAR_PROTOCOL,
         "desktop_build_id": os.environ.get("VESTRY_DESKTOP_BUILD_ID"),
-        "api_route_hash": _api_route_hash(request),
+        "api_route_hash": api_route_hash(request.app),
     }

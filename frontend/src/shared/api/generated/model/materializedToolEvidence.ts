@@ -12,6 +12,8 @@ import type { EvidenceItem } from './evidenceItem'
  * One model-visible handle paired with its canonical evidence record.
  */
 export interface MaterializedToolEvidence {
+  /** @pattern ^v[1-9][0-9]*$ */
+  model_ref: string
   handle: EvidenceHandle
   item: EvidenceItem
 }

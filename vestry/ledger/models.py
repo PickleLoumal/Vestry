@@ -25,7 +25,7 @@ from sqlalchemy import (
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, UUID
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -506,6 +506,8 @@ class CreditCardStatementPaymentModel(Base):
         index=True,
     )
     amount: Mapped[Decimal] = mapped_column(Numeric(24, 4), nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,
@@ -1127,6 +1129,10 @@ class AccountReconciliationModel(Base):
         index=True,
     )
     idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    request_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    transaction_date: Mapped[date] = mapped_column(Date, nullable=False)
+    request_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    request_payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
     status: Mapped[str] = mapped_column(
         String(32),
         nullable=False,
@@ -1938,6 +1944,10 @@ class GoalFundingBindingModel(Base):
             "currency ~ '^[A-Z]{3}$'",
             name="ck_goal_funding_bindings_currency_valid",
         ),
+        CheckConstraint(
+            "funding_mode = 'existing' OR include_account_balance = false",
+            name="ck_goal_funding_bindings_balance_inclusion_valid",
+        ),
         ForeignKeyConstraint(
             ["goal_id", "ledger_id"],
             ["goals.id", "goals.ledger_id"],
@@ -1967,6 +1977,12 @@ class GoalFundingBindingModel(Base):
     )
     funding_mode: Mapped[str] = mapped_column(String(32), nullable=False)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
+    include_account_balance: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default="true",
+    )
     revision_number: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )
@@ -1993,7 +2009,8 @@ class GoalFundingBindingEventModel(Base):
     __tablename__ = "goal_funding_binding_events"
     __table_args__ = (
         CheckConstraint(
-            "event_type IN ('bound', 'unbound', 'rebound', 'archived')",
+            "event_type IN ('bound', 'unbound', 'rebound', 'archived', "
+            "'balance_inclusion_changed')",
             name="ck_goal_funding_binding_events_type_valid",
         ),
         CheckConstraint(
@@ -2045,7 +2062,7 @@ class GoalCommandReceiptModel(Base):
         CheckConstraint(
             "command_kind IN ('create', 'definition_revision', "
             "'lifecycle_transition', 'funding_bind', 'funding_rebind', "
-            "'funding_unbind', 'funded_archive')",
+            "'funding_unbind', 'funding_balance_inclusion', 'funded_archive')",
             name="ck_goal_command_receipts_kind_valid",
         ),
         CheckConstraint(
@@ -2203,7 +2220,7 @@ class GoalAssessmentSnapshotModel(Base):
 
 
 class GoalFundingSourceModel(Base):
-    """Outstanding virtual-Goal balance attributed to one real source account."""
+    """Outstanding Goal-attributed balance grouped by its real source account."""
 
     __tablename__ = "goal_funding_sources"
     __table_args__ = (
@@ -2263,6 +2280,67 @@ class GoalFundingSourceModel(Base):
         nullable=False,
         server_default=func.now(),
         onupdate=func.now(),
+    )
+
+
+class GoalFundingOccurrenceBindingModel(Base):
+    """Immutable semantic binding between one Goal funding event and a transaction."""
+
+    __tablename__ = "goal_funding_occurrence_bindings"
+    __table_args__ = (
+        CheckConstraint(
+            "movement_kind IN ('contribution', 'release', 'migration', 'return')",
+            name="ck_goal_funding_occurrences_kind_valid",
+        ),
+        CheckConstraint(
+            "binding_revision > 0 AND btrim(occurrence_key) <> ''",
+            name="ck_goal_funding_occurrences_identity_valid",
+        ),
+        ForeignKeyConstraint(
+            ["goal_id", "ledger_id"],
+            ["goals.id", "goals.ledger_id"],
+            name="fk_goal_funding_occurrences_goal_ledger",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["ledger_id", "transaction_id"],
+            ["transactions.ledger_id", "transactions.id"],
+            name="fk_goal_funding_occurrences_transaction_ledger",
+            ondelete="RESTRICT",
+        ),
+        UniqueConstraint(
+            "goal_id",
+            "occurrence_key",
+            name="uq_goal_funding_occurrences_goal_key",
+        ),
+        UniqueConstraint(
+            "transaction_id",
+            name="uq_goal_funding_occurrences_transaction",
+        ),
+        Index(
+            "ix_goal_funding_occurrences_goal_created",
+            "goal_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    goal_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    occurrence_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    movement_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    binding_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    transaction_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
 
@@ -2449,4 +2527,148 @@ class LandingAccessRequestModel(Base):
         DateTime(timezone=True),
         nullable=False,
         server_default=func.now(),
+    )
+
+
+# --- Authenticated beta feedback and notification outbox ---------------------
+
+
+class BetaFeedbackModel(Base):
+    """User-authored feedback stored by Vestry's hosted API."""
+
+    __tablename__ = "beta_feedback"
+    __table_args__ = (
+        UniqueConstraint(
+            "owner_user_id",
+            "idempotency_key",
+            name="uq_beta_feedback_owner_idempotency",
+        ),
+        CheckConstraint(
+            "category IN ('bug', 'idea', 'question', 'ai_response', 'other')",
+            name="ck_beta_feedback_category",
+        ),
+        CheckConstraint(
+            "source IN ('help_menu', 'settings', 'thumbs_down')",
+            name="ck_beta_feedback_source",
+        ),
+        CheckConstraint(
+            "reasons <@ ARRAY['incorrect', 'unclear', 'missing_context', "
+            "'tool_data_problem', 'other']::varchar[] AND cardinality(reasons) <= 5",
+            name="ck_beta_feedback_reasons",
+        ),
+        CheckConstraint(
+            "status IN ('new', 'acknowledged', 'investigating', 'resolved', 'closed')",
+            name="ck_beta_feedback_status",
+        ),
+        Index("ix_beta_feedback_owner_created", "owner_user_id", "created_at"),
+        Index("ix_beta_feedback_status_created", "status", "created_at"),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    short_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    category: Mapped[str] = mapped_column(String(32), nullable=False)
+    source: Mapped[str] = mapped_column(String(32), nullable=False)
+    reasons: Mapped[list[str]] = mapped_column(
+        ARRAY(String(32)), nullable=False, default=list, server_default=text("'{}'")
+    )
+    context: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
+    message: Mapped[str] = mapped_column(Text, nullable=False)
+    allow_contact: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    diagnostics_included: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    status: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="new", server_default="new"
+    )
+    app_version: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    build_sha: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    platform: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    architecture: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    locale: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    installation_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    delete_after: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
+class BetaFeedbackDiagnosticsModel(Base):
+    """Explicitly consented, allowlisted diagnostics for one feedback item."""
+
+    __tablename__ = "beta_feedback_diagnostics"
+    __table_args__ = (
+        CheckConstraint("schema_version = 1", name="ck_beta_feedback_diagnostics_version"),
+    )
+
+    feedback_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("beta_feedback.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    schema_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class BetaFeedbackNotificationOutboxModel(Base):
+    """Durable Slack-delivery state written in the feedback transaction."""
+
+    __tablename__ = "beta_feedback_notification_outbox"
+    __table_args__ = (
+        CheckConstraint(
+            "state IN ('pending', 'processing', 'delivered', 'failed')",
+            name="ck_beta_feedback_outbox_state",
+        ),
+        CheckConstraint("attempts >= 0", name="ck_beta_feedback_outbox_attempts"),
+        Index(
+            "ix_beta_feedback_outbox_due",
+            "state",
+            "next_attempt_at",
+            postgresql_where=text(
+                "attempts < 8 AND state IN ('pending', 'processing')"
+            ),
+        ),
+    )
+
+    feedback_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("beta_feedback.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    state: Mapped[str] = mapped_column(
+        String(32), nullable=False, default="pending", server_default="pending"
+    )
+    attempts: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    next_attempt_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
     )

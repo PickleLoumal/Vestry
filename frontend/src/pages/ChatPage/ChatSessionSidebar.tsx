@@ -72,6 +72,8 @@ const formatRelativeTime = (dateString: string | undefined): string => {
 const TITLE_STATUS_POLL_INTERVAL_MS = 2000
 const MAX_VISIBLE_SESSIONS_PER_GROUP = 5
 const SCROLL_HOVER_RELEASE_DELAY_MS = 120
+const SESSION_HOVER_INTENT_DELAY_MS = 450
+const SESSION_HOVER_SWITCH_GRACE_MS = 90
 
 function parseSessionDate(dateString: string | undefined): Date | null {
   if (!dateString) return null
@@ -528,6 +530,7 @@ interface ChatSessionSidebarProps {
   onNewSession: () => void
   onSessionDeleted?: (sessionId: string) => void
   onSessionArchived?: (sessionId: string) => void
+  onSessionTitleChange?: (sessionId: string, title: string) => void
   onAutomationSelect?: (automationId: string) => void
   refreshTrigger?: number // Increment to force refresh
   searchQuery?: string
@@ -545,22 +548,13 @@ interface ChatSessionSidebarProps {
   runningSessionIds?: ReadonlySet<string>
 }
 
-const EMPTY_RUNNING_SESSION_IDS: ReadonlySet<string> = new Set()
-
-function sameStringSet(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
-  if (left.size !== right.size) return false
-  for (const value of left) {
-    if (!right.has(value)) return false
-  }
-  return true
-}
-
 export function ChatSessionSidebar({
   currentSessionId,
   onSessionSelect,
   onNewSession,
   onSessionDeleted,
   onSessionArchived,
+  onSessionTitleChange,
   onAutomationSelect,
   refreshTrigger = 0,
   searchQuery = '',
@@ -584,17 +578,30 @@ export function ChatSessionSidebar({
   const [renameDraft, setRenameDraft] = useState('')
   const renameInputRef = useRef<HTMLInputElement>(null)
   const [hoveredSessionId, setHoveredSessionId] = useState<string | null>(null)
+  const hoverIntentTimerRef = useRef<number | null>(null)
+  const hoverIntentSessionIdRef = useRef<string | null>(null)
+  const hoverSwitchGraceTimerRef = useRef<number | null>(null)
+  const hoverPreviewEngagedRef = useRef(false)
   const scrollHoverSuppressedRef = useRef(false)
   const scrollHoverReleaseTimerRef = useRef<number | null>(null)
   const sessionMutationVersionRef = useRef(0)
   const [webContextMenu, setWebContextMenu] = useState<SessionContextMenuState | null>(null)
   const [nativeContextSessionId, setNativeContextSessionId] = useState<string | null>(null)
   const [collapsedGroupKeys, setCollapsedGroupKeys] = useState<Set<string>>(() => new Set())
-  const [storeRunningSessionIds, setStoreRunningSessionIds] =
-    useState<ReadonlySet<string>>(EMPTY_RUNNING_SESSION_IDS)
+  const [storeRevision, setStoreRevision] = useState(0)
 
   const dismissHoverForScroll = useCallback(() => {
     scrollHoverSuppressedRef.current = true
+    hoverPreviewEngagedRef.current = false
+    hoverIntentSessionIdRef.current = null
+    if (hoverIntentTimerRef.current !== null) {
+      window.clearTimeout(hoverIntentTimerRef.current)
+      hoverIntentTimerRef.current = null
+    }
+    if (hoverSwitchGraceTimerRef.current !== null) {
+      window.clearTimeout(hoverSwitchGraceTimerRef.current)
+      hoverSwitchGraceTimerRef.current = null
+    }
     setHoveredSessionId(null)
     if (scrollHoverReleaseTimerRef.current !== null) {
       window.clearTimeout(scrollHoverReleaseTimerRef.current)
@@ -610,37 +617,39 @@ export function ChatSessionSidebar({
       if (scrollHoverReleaseTimerRef.current !== null) {
         window.clearTimeout(scrollHoverReleaseTimerRef.current)
       }
+      if (hoverIntentTimerRef.current !== null) {
+        window.clearTimeout(hoverIntentTimerRef.current)
+      }
+      if (hoverSwitchGraceTimerRef.current !== null) {
+        window.clearTimeout(hoverSwitchGraceTimerRef.current)
+      }
     },
     []
   )
 
   useEffect(() => {
-    if (!transcriptStore) {
-      setStoreRunningSessionIds(EMPTY_RUNNING_SESSION_IDS)
-      return
-    }
-
-    const syncRunningSessions = () => {
-      const next = new Set(
-        sessions
-          .filter((session) => transcriptStore.getSnapshot(session.id).isProcessing)
-          .map((session) => session.id)
-      )
-      setStoreRunningSessionIds((current) => (sameStringSet(current, next) ? current : next))
-    }
-
-    syncRunningSessions()
-    return transcriptStore.subscribe(syncRunningSessions)
-  }, [sessions, transcriptStore])
+    if (!transcriptStore) return
+    return transcriptStore.subscribe(() => setStoreRevision((revision) => revision + 1))
+  }, [transcriptStore])
 
   const runningSessionIds = useMemo(() => {
     if (runningSessionIdsOverride) return runningSessionIdsOverride
-    const next = new Set(storeRunningSessionIds)
+    const next = new Set<string>()
     for (const session of sessions) {
-      if (session.isProcessing) next.add(session.id)
+      const resident = transcriptStore?.getSnapshot(session.id)
+      const isRunning = resident?.historyReady ? resident.isProcessing : session.isProcessing
+      if (isRunning) next.add(session.id)
     }
     return next
-  }, [runningSessionIdsOverride, sessions, storeRunningSessionIds])
+  }, [runningSessionIdsOverride, sessions, storeRevision, transcriptStore])
+
+  useEffect(() => {
+    if (!onSessionTitleChange) return
+    for (const session of sessions) {
+      const title = session.customTitle?.trim()
+      if (title) onSessionTitleChange(session.id, title)
+    }
+  }, [onSessionTitleChange, sessions])
 
   useEffect(() => {
     let cancelled = false
@@ -939,6 +948,57 @@ export function ChatSessionSidebar({
     ? 'group-hover:pr-[68px] group-focus-within:pr-[68px]'
     : 'group-hover:pr-[84px] group-focus-within:pr-[84px]'
 
+  const beginSessionHover = (sessionId: string) => {
+    if (!embedded || scrollHoverSuppressedRef.current) return
+
+    if (hoverSwitchGraceTimerRef.current !== null) {
+      window.clearTimeout(hoverSwitchGraceTimerRef.current)
+      hoverSwitchGraceTimerRef.current = null
+    }
+
+    if (hoverPreviewEngagedRef.current) {
+      if (hoverIntentTimerRef.current !== null) {
+        window.clearTimeout(hoverIntentTimerRef.current)
+        hoverIntentTimerRef.current = null
+      }
+      hoverIntentSessionIdRef.current = null
+      setHoveredSessionId(sessionId)
+      return
+    }
+
+    if (hoverIntentSessionIdRef.current === sessionId) return
+    if (hoverIntentTimerRef.current !== null) {
+      window.clearTimeout(hoverIntentTimerRef.current)
+    }
+    hoverIntentSessionIdRef.current = sessionId
+    hoverIntentTimerRef.current = window.setTimeout(() => {
+      hoverIntentTimerRef.current = null
+      hoverIntentSessionIdRef.current = null
+      if (scrollHoverSuppressedRef.current) return
+      hoverPreviewEngagedRef.current = true
+      setHoveredSessionId(sessionId)
+    }, SESSION_HOVER_INTENT_DELAY_MS)
+  }
+
+  const endSessionHover = (sessionId: string) => {
+    if (!embedded) return
+    if (hoverIntentSessionIdRef.current === sessionId) {
+      hoverIntentSessionIdRef.current = null
+      if (hoverIntentTimerRef.current !== null) {
+        window.clearTimeout(hoverIntentTimerRef.current)
+        hoverIntentTimerRef.current = null
+      }
+    }
+    setHoveredSessionId((current) => (current === sessionId ? null : current))
+    if (hoverSwitchGraceTimerRef.current !== null) {
+      window.clearTimeout(hoverSwitchGraceTimerRef.current)
+    }
+    hoverSwitchGraceTimerRef.current = window.setTimeout(() => {
+      hoverPreviewEngagedRef.current = false
+      hoverSwitchGraceTimerRef.current = null
+    }, SESSION_HOVER_SWITCH_GRACE_MS)
+  }
+
   const renderSessionRow = (session: SessionInfo, pinnedRow = false) => {
     const isEditing = editingSessionId === session.id
     const isActive = session.id === currentSessionId
@@ -951,17 +1011,9 @@ export function ChatSessionSidebar({
       <div
         className="group relative flex h-8 items-stretch"
         onContextMenu={(event) => openSessionContextMenu(event, session, isRunning)}
-        onPointerEnter={() => {
-          if (embedded && !scrollHoverSuppressedRef.current) setHoveredSessionId(session.id)
-        }}
-        onPointerMove={() => {
-          if (embedded && !scrollHoverSuppressedRef.current && hoveredSessionId !== session.id) {
-            setHoveredSessionId(session.id)
-          }
-        }}
-        onPointerLeave={() => {
-          if (embedded) setHoveredSessionId((current) => (current === session.id ? null : current))
-        }}
+        onPointerEnter={() => beginSessionHover(session.id)}
+        onPointerMove={() => beginSessionHover(session.id)}
+        onPointerLeave={() => endSessionHover(session.id)}
       >
         <div
           aria-hidden

@@ -1,11 +1,30 @@
 import { useTransactionsList } from '@/components/transactions/api'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OverviewRecentActivity } from './OverviewRecentActivity'
 
 vi.mock('@/components/transactions/api', () => ({
   useTransactionsList: vi.fn(),
+  useDeleteTransaction: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}))
+
+vi.mock('@/features/categories/hooks', () => ({
+  useCategories: () => ({ data: { items: [] } }),
+}))
+
+vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
+  // biome-ignore lint/style/useNamingConvention: mock key matches the component export.
+  TransactionEditorDialog: ({
+    open,
+    transaction,
+  }: {
+    open: boolean
+    transaction?: { description?: string } | null
+  }) =>
+    open ? (
+      <div role="dialog" aria-label={`Edit ${transaction?.description ?? 'transaction'}`} />
+    ) : null,
 }))
 
 const useTransactionsListMock = vi.mocked(useTransactionsList)
@@ -22,7 +41,11 @@ describe('OverviewRecentActivity', () => {
   it('follows the page-level period bounds when they change', () => {
     const rendered = render(
       <MemoryRouter>
-        <OverviewRecentActivity startDate="2026-07-01" endDate="2026-07-22" />
+        <OverviewRecentActivity
+          startDate="2026-07-01"
+          endDate="2026-07-22"
+          timezone="Asia/Hong_Kong"
+        />
       </MemoryRouter>
     )
 
@@ -35,7 +58,11 @@ describe('OverviewRecentActivity', () => {
 
     rendered.rerender(
       <MemoryRouter>
-        <OverviewRecentActivity startDate="2026-04-22" endDate="2026-07-22" />
+        <OverviewRecentActivity
+          startDate="2026-04-22"
+          endDate="2026-07-22"
+          timezone="Asia/Hong_Kong"
+        />
       </MemoryRouter>
     )
 
@@ -59,18 +86,27 @@ describe('OverviewRecentActivity', () => {
 
     render(
       <MemoryRouter>
-        <OverviewRecentActivity startDate="2026-07-01" endDate="2026-07-22" />
+        <OverviewRecentActivity
+          startDate="2026-07-01"
+          endDate="2026-07-22"
+          timezone="Asia/Hong_Kong"
+        />
       </MemoryRouter>
     )
 
-    const table = screen.getByRole('table', { name: 'Transaction activity' })
-    expect(table.closest('.p-4')).toBeTruthy()
+    const loading = screen.getByLabelText('Loading recent activity')
+    expect(loading.closest('.p-4')).toBeTruthy()
   })
 
   it('can still render without an outer card shell when explicitly embedded', () => {
     render(
       <MemoryRouter>
-        <OverviewRecentActivity embedded startDate="2026-07-01" endDate="2026-07-22" />
+        <OverviewRecentActivity
+          embedded
+          startDate="2026-07-01"
+          endDate="2026-07-22"
+          timezone="Asia/Hong_Kong"
+        />
       </MemoryRouter>
     )
 
@@ -78,5 +114,79 @@ describe('OverviewRecentActivity', () => {
     expect(region).not.toHaveClass('border-t')
     expect(region.querySelector('[class*="shadow"]')).toBeNull()
     expect(screen.getByText('No recent activity.')).toBeInTheDocument()
+  })
+
+  it('groups recent transactions into the shared statement timeline', () => {
+    useTransactionsListMock.mockReturnValue({
+      data: {
+        transactions: [
+          {
+            id: 'uber-home',
+            type: 'expense',
+            amount: 362.58,
+            currency: 'HKD',
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            amount_base: 362.58,
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            reporting_currency: 'HKD',
+            description: 'Uber 机场回家',
+            date: '2026-08-13',
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            source_account: 'Visa',
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            destination_account: '',
+          },
+          {
+            id: 'icloud',
+            type: 'expense',
+            amount: 78.98,
+            currency: 'HKD',
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            amount_base: 78.98,
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            reporting_currency: 'HKD',
+            description: 'iCloud+',
+            date: '2026-08-12',
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            source_account: 'Visa',
+            // biome-ignore lint/style/useNamingConvention: mirrors transaction API wire shape.
+            destination_account: '',
+          },
+        ],
+        total: 2,
+        page: 1,
+        limit: 5,
+      },
+      isLoading: false,
+      isError: false,
+    } as ReturnType<typeof useTransactionsList>)
+
+    render(
+      <MemoryRouter>
+        <OverviewRecentActivity
+          startDate="2026-08-01"
+          endDate="2026-08-13"
+          timezone="Asia/Hong_Kong"
+        />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByLabelText('Recent transaction timeline')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'August 13' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'August 12' })).toBeInTheDocument()
+    expect(screen.getByText('Uber 机场回家')).toBeInTheDocument()
+    expect(screen.getByText('iCloud+')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).not.toBeInTheDocument()
+
+    const firstDay = screen.getByRole('heading', { name: 'August 13' }).closest('section')
+    expect(firstDay).not.toBeNull()
+    expect(screen.getByRole('heading', { name: 'August 13' }).parentElement).toHaveTextContent(
+      /^August 13$/
+    )
+    expect(firstDay?.querySelector('.divide-y')).toBeNull()
+    expect(screen.getAllByLabelText('−362.58 HKD')).toHaveLength(1)
+
+    fireEvent.click(screen.getByRole('button', { name: /Uber 机场回家/ }))
+    expect(screen.getByRole('dialog', { name: 'Edit Uber 机场回家' })).toBeInTheDocument()
   })
 })

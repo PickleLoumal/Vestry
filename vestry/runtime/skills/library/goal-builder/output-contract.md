@@ -1,5 +1,10 @@
 # Output contract
 
+For every tool-backed quantity shown to the user, copy the evidence cell's canonical
+display value and reference rather than reconstructing, rounding, or reformatting the
+number independently. Proposal command decimals still use the canonical decimal-string
+fields defined below.
+
 ## Clarification
 
 Use `ask_user_question`, normally one atomic decision per question. Put the ledger-grounded recommendation first and append `(Recommended)`. Do not add an Other option.

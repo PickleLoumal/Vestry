@@ -5,7 +5,6 @@ from __future__ import annotations
 from typing import Any
 
 from vestry.ledger.repositories.ledger import LedgerRepository
-from vestry.orchestrator.tools.evidence import _attach_evidence
 
 
 def _travel_tools():
@@ -32,11 +31,11 @@ def build_travel_handlers() -> dict[str, Any]:
         result = await _travel_tools().travel_budget_builder_impl(
             **(await with_reporting_currency(arguments))
         )
-        return _attach_evidence("travel_budget_builder", result)
+        return result
 
     async def travel_scenario_compare(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _travel_tools().travel_scenario_compare_impl(**arguments)
-        return _attach_evidence("travel_scenario_compare", result)
+        return result
 
     async def travel_budget_affordability_table(
         arguments: dict[str, Any],
@@ -44,13 +43,13 @@ def build_travel_handlers() -> dict[str, Any]:
         result = await _travel_tools().travel_budget_affordability_table_impl(
             **(await with_reporting_currency(arguments))
         )
-        return _attach_evidence("travel_budget_affordability_table", result)
+        return result
 
     async def travel_recovery_plan(arguments: dict[str, Any]) -> dict[str, Any]:
         result = await _travel_tools().travel_recovery_plan_impl(
             **(await with_reporting_currency(arguments))
         )
-        return _attach_evidence("travel_recovery_plan", result)
+        return result
 
     return {
         "travel_budget_builder": travel_budget_builder,

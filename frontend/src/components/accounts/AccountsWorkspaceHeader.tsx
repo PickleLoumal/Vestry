@@ -30,6 +30,7 @@ interface BreadcrumbItem {
   to?: string
   onClick?: () => void
   icon?: HeaderIcon
+  iconNode?: ReactNode
 }
 
 interface AccountsWorkspaceHeaderProps {
@@ -120,15 +121,18 @@ export function AccountsWorkspaceHeader({
 
             const content = (
               <>
-                {isFirst && firstIcon && !item.onClick ? (
-                  <HugeiconsIcon
-                    icon={firstIcon}
-                    size={15}
-                    strokeWidth={1.6}
-                    className="shrink-0"
-                    aria-hidden
-                  />
-                ) : null}
+                {!item.onClick
+                  ? (item.iconNode ??
+                    (isFirst && firstIcon ? (
+                      <HugeiconsIcon
+                        icon={firstIcon}
+                        size={15}
+                        strokeWidth={1.6}
+                        className="shrink-0"
+                        aria-hidden
+                      />
+                    ) : null))
+                  : null}
                 <span className="truncate">{item.label}</span>
               </>
             )

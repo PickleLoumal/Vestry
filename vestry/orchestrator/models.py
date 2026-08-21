@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, Field
@@ -42,6 +43,13 @@ class QuantDirectives(BaseModel):
         ge=1,
         le=60,
         description="Time window in months to look back for historical data.",
+    )
+
+    as_of: date | None = Field(
+        default=None,
+        description=(
+            "User-local position date anchoring every ledger read in this analysis."
+        ),
     )
 
     simulation_params: dict | None = Field(

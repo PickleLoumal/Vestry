@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
@@ -55,11 +56,194 @@ class ResponseToolOutput:
     output: str
 
 
+WebSearchActionKind = Literal["search", "open_page", "find_in_page", "other"]
+WebSearchActivityStatus = Literal["started", "completed", "failed"]
+
+
 @dataclass(frozen=True, slots=True)
-class ResponseSource:
+class ResponseWebSearchSource:
     url: str
     title: str | None = None
-    source_type: str = "web"
+
+
+@dataclass(frozen=True, slots=True)
+class ResponseWebSearchAction:
+    """Provider-neutral description of one native web-search action."""
+
+    kind: WebSearchActionKind
+    query: str | None = None
+    queries: tuple[str, ...] = ()
+    url: str | None = None
+    pattern: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ResponseWebSearchActivity:
+    """One identified provider-native search lifecycle item.
+
+    Adapters emit the same ``item_id`` for the initial and terminal snapshots.
+    Providers that expose citations only at response completion may emit a
+    terminal-only ``completed`` item through this same contract.
+    """
+
+    item_id: str
+    status: WebSearchActivityStatus
+    output_index: int | None = None
+    action: ResponseWebSearchAction | None = None
+    sources: tuple[ResponseWebSearchSource, ...] = ()
+    error: str | None = None
+
+
+def normalize_web_search_query(value: object) -> str | None:
+    """Return one trimmed provider query, or ``None`` for unusable values."""
+
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def merge_web_search_query(
+    query_map: dict[str, None],
+    value: object,
+) -> bool:
+    """Insert one normalized query into an ordered deduplication map."""
+
+    query = normalize_web_search_query(value)
+    if query is None or query in query_map:
+        return False
+    query_map[query] = None
+    return True
+
+
+def merge_web_search_source(
+    source_map: dict[str, ResponseWebSearchSource],
+    *,
+    url: object,
+    title: object = None,
+) -> bool:
+    """Insert one normalized web source into an ordered deduplication map."""
+
+    if not isinstance(url, str) or not url.strip():
+        return False
+    normalized_url = url.strip()
+    if normalized_url in source_map:
+        return False
+    source_map[normalized_url] = ResponseWebSearchSource(
+        url=normalized_url,
+        title=title.strip() if isinstance(title, str) and title.strip() else None,
+    )
+    return True
+
+
+def normalize_web_search_action(value: object) -> ResponseWebSearchAction | None:
+    """Normalize a standard Responses ``web_search_call.action`` object."""
+
+    if not isinstance(value, Mapping):
+        return None
+    raw_kind = value.get("type")
+    kind: WebSearchActionKind = (
+        raw_kind if raw_kind in {"search", "open_page", "find_in_page"} else "other"
+    )
+    query = value.get("query")
+    raw_queries = value.get("queries")
+    url = value.get("url")
+    pattern = value.get("pattern")
+    return ResponseWebSearchAction(
+        kind=kind,
+        query=normalize_web_search_query(query),
+        queries=tuple(
+            normalized
+            for item in raw_queries
+            if (normalized := normalize_web_search_query(item)) is not None
+        )
+        if isinstance(raw_queries, Sequence)
+        and not isinstance(raw_queries, str | bytes)
+        else (),
+        url=url.strip() if isinstance(url, str) and url.strip() else None,
+        pattern=(
+            pattern.strip() if isinstance(pattern, str) and pattern.strip() else None
+        ),
+    )
+
+
+def normalize_web_search_sources(
+    value: object,
+) -> tuple[ResponseWebSearchSource, ...]:
+    """Normalize and item-locally deduplicate standard Responses sources."""
+
+    if not isinstance(value, Mapping):
+        return ()
+    raw_sources = value.get("sources")
+    if not isinstance(raw_sources, Sequence) or isinstance(raw_sources, str | bytes):
+        return ()
+    sources: dict[str, ResponseWebSearchSource] = {}
+    for raw_source in raw_sources:
+        if not isinstance(raw_source, Mapping):
+            continue
+        url = raw_source.get("url")
+        if not isinstance(url, str) or not url.strip():
+            continue
+        title = raw_source.get("title")
+        merge_web_search_source(
+            sources,
+            url=url,
+            title=title,
+        )
+    return tuple(sources.values())
+
+
+def response_web_search_activity_from_item(
+    item: object,
+    *,
+    status: WebSearchActivityStatus,
+    output_index: int | None,
+) -> ResponseWebSearchActivity | None:
+    """Build one normalized lifecycle snapshot from a Responses output item."""
+
+    if not isinstance(item, Mapping) or item.get("type") != "web_search_call":
+        return None
+    item_id = item.get("id")
+    if not isinstance(item_id, str) or not item_id:
+        return None
+    item_status = item.get("status")
+    nonterminal_item_status = (
+        status == "completed"
+        and isinstance(item_status, str)
+        and item_status != "completed"
+    )
+    normalized_status: WebSearchActivityStatus = (
+        "failed"
+        if status == "failed"
+        or item_status in {"failed", "incomplete"}
+        or nonterminal_item_status
+        else status
+    )
+    action = item.get("action")
+    error = item.get("error")
+    if isinstance(error, Mapping):
+        error = error.get("message") or error.get("reason")
+    if not (isinstance(error, str) and error.strip()):
+        incomplete_details = item.get("incomplete_details")
+        if isinstance(incomplete_details, Mapping):
+            error = incomplete_details.get("message") or incomplete_details.get(
+                "reason"
+            )
+        elif isinstance(incomplete_details, str):
+            error = incomplete_details
+    if not (isinstance(error, str) and error.strip()):
+        reason = item.get("reason")
+        error = reason if isinstance(reason, str) else None
+    if (
+        not (isinstance(error, str) and error.strip())
+        and normalized_status == "failed"
+    ):
+        error = "Web search did not complete."
+    return ResponseWebSearchActivity(
+        item_id=item_id,
+        status=normalized_status,
+        output_index=output_index,
+        action=normalize_web_search_action(action),
+        sources=normalize_web_search_sources(action),
+        error=error.strip() if isinstance(error, str) and error.strip() else None,
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,7 +260,6 @@ class ResponseReasoningUpdate:
 class ResponseCompleted:
     response_id: str
     usage: dict[str, int]
-    sources: list[ResponseSource]
     # True only when ``usage`` came from an explicit provider response payload.
     # The safe default keeps legacy/test producers out of strict token
     # accounting instead of treating locally inferred zeroes as evidence.
@@ -88,6 +271,11 @@ class ResponseCompleted:
     continuation_state: dict[str, object] | None = None
     cost_usd_ticks: int | None = None
     finish_reason: str | None = None
+    # A terminal receipt can still represent an incomplete provider response.
+    # Consumers must not promote output from an incomplete receipt to a
+    # canonical answer or execute tool calls observed in that provider turn.
+    # Keep this last so older positional producers retain their field mapping.
+    terminal_status: Literal["completed", "incomplete"] = "completed"
 
 
 ResponseStreamEvent = (
@@ -99,5 +287,6 @@ ResponseStreamEvent = (
     | ResponseToolOutput
     | ResponseReasoningDelta
     | ResponseReasoningUpdate
+    | ResponseWebSearchActivity
     | ResponseCompleted
 )

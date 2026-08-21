@@ -15,6 +15,9 @@ from decimal import Decimal
 from typing import Any
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
+from vestry.application.services.bookkeeping_defaults_contract import (
+    validate_bookkeeping_defaults_result,
+)
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
@@ -379,7 +382,7 @@ class TransactionDefaultsSuggestionService:
         if normalized_type not in {"expense", "income", "transfer"}:
             raise ValueError("transaction_type must be expense, income, or transfer")
 
-        fallback = dict(
+        fallback = validate_bookkeeping_defaults_result(
             await self._deterministic.suggest(
                 query=query,
                 amount=amount,
@@ -392,6 +395,7 @@ class TransactionDefaultsSuggestionService:
         )
         if not fallback["suggested_tags"]:
             fallback["tag_confidence"] = "none"
+        fallback = validate_bookkeeping_defaults_result(fallback)
         if normalized_type == "transfer":
             return fallback
         if _deterministic_is_authoritative(fallback):
@@ -447,7 +451,7 @@ class TransactionDefaultsSuggestionService:
             raw = _parse_json_object(content)
             if raw is None:
                 return fallback
-            return (
+            selected = (
                 self._validated_result(
                     raw=raw,
                     fallback=fallback,
@@ -458,6 +462,7 @@ class TransactionDefaultsSuggestionService:
                 )
                 or fallback
             )
+            return validate_bookkeeping_defaults_result(selected)
         except Exception as exc:
             logger.warning(
                 "transaction_defaults_model_fallback",

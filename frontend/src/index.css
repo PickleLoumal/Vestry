@@ -49,6 +49,9 @@
   --vestry-type-small-size: 12px;
   --vestry-type-small-line-height: 18px;
   --vestry-type-small-weight: 400;
+  --vestry-type-detail-size: 13px;
+  --vestry-type-detail-line-height: 20px;
+  --vestry-type-detail-weight: 400;
   --vestry-type-normal-size: 14px;
   --vestry-type-normal-line-height: 1.5;
   --vestry-type-normal-weight: 400;
@@ -114,12 +117,15 @@
     height: max(env(titlebar-area-height, 40px), 40px);
   }
 
-  /* Sidebar toggle vertical alignment. AppLayout owns the horizontal inset so
-     fullscreen can remove the now-invisible traffic-light safe area. */
-  .electron-titlebar-toggle-pos {
+  /* Titlebar control vertical alignment. AppLayout owns the horizontal inset
+     so fullscreen can remove the now-invisible traffic-light safe area. */
+  .electron-titlebar-control-pos {
     top: calc((max(env(titlebar-area-height, 40px), 40px) - 32px) / 2);
-    -webkit-app-region: no-drag;
     pointer-events: auto;
+  }
+
+  .electron-titlebar-toggle-pos {
+    -webkit-app-region: no-drag;
   }
 
   .electron-no-drag,
@@ -652,6 +658,10 @@ input[type="number"] {
     .vestry-type-xs *,
     .vestry-type-small,
     .vestry-type-small *,
+    .vestry-type-detail,
+    .vestry-type-detail *,
+    .vestry-data-table,
+    .vestry-data-table *,
     .vestry-type-normal,
     .vestry-type-normal *,
     .vestry-type-title,
@@ -721,6 +731,69 @@ input[type="number"] {
   letter-spacing: 0;
 }
 
+.vestry-type-detail {
+  font-size: var(--vestry-type-detail-size);
+  font-weight: var(--vestry-type-detail-weight);
+  line-height: var(--vestry-type-detail-line-height);
+  letter-spacing: 0;
+}
+
+/* Dense user-facing data results. This is the single table surface shared by
+   Settings usage history and expandable tool results. */
+.vestry-data-table-shell {
+  min-width: 0;
+  overflow-x: auto;
+  border: 1px solid rgb(228 228 231 / 80%);
+  border-radius: 16px;
+  background: white;
+}
+
+.vestry-data-table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: var(--vestry-type-small-size);
+  font-weight: var(--vestry-type-small-weight);
+  line-height: var(--vestry-type-small-line-height);
+}
+
+.vestry-data-table thead {
+  color: rgb(161 161 170);
+}
+
+.vestry-data-table :where(th, td) {
+  padding: 10px 16px;
+  font-size: inherit;
+  font-weight: 400;
+  line-height: inherit;
+}
+
+.vestry-data-table tbody {
+  border-top: 1px solid rgb(244 244 245);
+}
+
+.vestry-data-table tbody tr + tr {
+  border-top: 1px solid rgb(244 244 245);
+}
+
+.vestry-data-table tbody tr {
+  transition: background-color 150ms ease;
+}
+
+.vestry-data-table tbody tr:hover {
+  background: rgb(250 250 250 / 70%);
+}
+
+.vestry-data-table tbody th {
+  color: rgb(82 82 91);
+  text-align: left;
+}
+
+.vestry-data-table tbody td {
+  color: rgb(63 63 70);
+}
+
 /* Quant's grey text is supporting information, never the default UI voice. */
 .vestry-compact-typography.vestry-quant-typography
   :is(.text-muted-foreground, .text-zinc-300, .text-zinc-400, .text-zinc-500, .text-zinc-600):not(
@@ -781,6 +854,27 @@ input[type="number"] {
   line-height: 2;
 }
 
+@keyframes vestry-markdown-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.vestry-markdown-fade-in {
+  animation: vestry-markdown-fade-in 150ms cubic-bezier(0.37, 0.55, 0.86, 0.88) forwards;
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-markdown-fade-in {
+    animation-duration: 0ms;
+  }
+}
+
 /* Working timeline chrome is secondary to both reasoning commentary and the final answer. */
 .vestry-chat-working
   :is(
@@ -796,6 +890,8 @@ input[type="number"] {
     [data-thinking-summary],
     [data-work-status-text],
     [data-work-status-text] *,
+    .vcw-tool-detail-panel,
+    .vcw-tool-detail-panel *,
     .font-mono,
     .font-mono *,
     code,
@@ -809,6 +905,398 @@ input[type="number"] {
   font-weight: var(--vestry-type-small-weight);
   line-height: var(--vestry-type-small-line-height);
   letter-spacing: 0;
+}
+
+/* Source-backed Codex commentary workflow. These classes style the existing
+   Vestry runtime timeline; they do not introduce a parallel demo surface. */
+.vestry-chat-working {
+  --vcw-body: color-mix(in oklab, var(--color-foreground) 60%, transparent);
+  --vcw-border: color-mix(in oklab, var(--color-foreground) 8%, transparent);
+  --vcw-hover: var(--color-foreground);
+  --conversation-item-gap: 16px;
+  --conversation-grouped-item-gap: 4px;
+  color: var(--vcw-body);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  font-size: 14px;
+  font-weight: 445;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+}
+
+.vestry-chat-working .vestry-type-normal,
+.vestry-chat-working [data-work-status-text] {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 445;
+  line-height: 20px;
+  letter-spacing: 0;
+}
+
+.vestry-chat-working [data-agent-message],
+.vestry-chat-working [data-agent-message] :where(p, li, blockquote) {
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 445;
+  line-height: 22px;
+  letter-spacing: 0;
+}
+
+.vestry-chat-working
+  [data-work-status-text]
+  :is(.text-zinc-300, .text-zinc-400, .text-zinc-500, .text-zinc-600, .text-zinc-700) {
+  color: var(--vcw-body);
+}
+
+.vcw-tool-name {
+  display: inline-block;
+  min-width: 0;
+  max-width: 100%;
+  color: inherit;
+  overflow: hidden;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 445;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  text-decoration-line: underline;
+  text-decoration-style: dotted;
+  text-decoration-thickness: 0.5px;
+  text-underline-offset: 2px;
+  vertical-align: bottom;
+  white-space: nowrap;
+}
+
+.vcw-active-worked-for,
+.vcw-turn-collapse {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: stretch;
+  color: color-mix(in oklab, var(--color-foreground) 75%, transparent);
+  font-size: var(--vestry-type-normal-size);
+  line-height: 20px;
+}
+
+.vcw-active-worked-for > span,
+.vcw-turn-collapse-toggle {
+  height: 20px;
+  min-height: 20px;
+  line-height: 20px;
+}
+
+.vcw-worked-divider,
+.vcw-turn-collapse-divider {
+  height: 1px;
+  margin-top: 8px;
+}
+
+.vcw-worked-divider {
+  border-top: 1px solid var(--vcw-border);
+}
+
+.vcw-completed-turn-header {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.vcw-turn-collapse-toggle {
+  display: inline-flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.vcw-turn-collapse-divider > div {
+  width: 100%;
+  border-top: 1px solid var(--vcw-border);
+}
+
+.vcw-turn-collapse-chevron {
+  display: flex;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  color: inherit;
+}
+
+.vcw-turn-collapse-chevron > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vcw-turn-expanded-content {
+  min-width: 0;
+  margin-top: 16px;
+}
+
+.vcw-turn-stack {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: var(--conversation-item-gap);
+}
+
+.vcw-activity-group {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  color: var(--vcw-body);
+  line-height: 1.5;
+}
+
+.vcw-group-header {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.vcw-group-header:hover {
+  color: var(--vcw-hover);
+}
+
+.vcw-group-header:focus-visible {
+  border-radius: 3px;
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgb(120 170 255 / 82%);
+}
+
+.vcw-group-summary-transition {
+  display: flex;
+  min-width: 0;
+  min-height: 16px;
+  max-width: 100%;
+  align-items: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vcw-group-summary-with-icon {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+}
+
+.vcw-activity-icon {
+  display: block;
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  color: var(--vcw-body);
+}
+
+.vcw-chevron {
+  display: flex;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  color: var(--vcw-body);
+  transition: transform 300ms cubic-bezier(0.19, 1, 0.22, 1), opacity 150ms ease;
+}
+
+.vcw-chevron > svg {
+  width: 14px;
+  height: 14px;
+}
+
+.vcw-chevron.is-expanded {
+  transform: rotate(90deg);
+}
+
+.vcw-disclosure {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.vcw-disclosure.is-open {
+  overflow: visible;
+}
+
+.vcw-tool-disclosure-header {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  align-self: flex-start;
+  gap: 4px;
+}
+
+.vcw-tool-row-header {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.vcw-tool-disclosure-header:hover,
+.vcw-tool-disclosure-header:focus-within {
+  color: var(--vcw-hover);
+}
+
+.vcw-tool-row-header:focus-visible {
+  border-radius: 3px;
+  outline: none;
+  box-shadow: inset 0 0 0 1px rgb(120 170 255 / 82%);
+}
+
+.vcw-tool-detail-panel {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 0 4px;
+  font-size: var(--vestry-type-detail-size);
+  line-height: var(--vestry-type-detail-line-height);
+}
+
+.vcw-activity-body-inner {
+  --edge-fade-distance: 1.5rem;
+  display: flex;
+  max-height: 224px;
+  min-width: 0;
+  flex-direction: column;
+  overflow-x: hidden;
+  overflow-y: auto;
+}
+
+.vcw-grouped-item {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+
+.vcw-grouped-item-spacer {
+  width: 100%;
+  height: var(--conversation-grouped-item-gap);
+  flex: 0 0 var(--conversation-grouped-item-gap);
+}
+
+.vcw-tool-header-contents {
+  display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+}
+
+.vcw-tool-header-contents > .vcw-activity-icon {
+  flex: 0 0 16px;
+}
+
+.vestry-chat-working .vcw-tool-result-surface {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--vcw-border);
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--color-foreground) 2%, transparent);
+  color: color-mix(in oklab, var(--color-foreground) 78%, transparent);
+  font-size: var(--vestry-type-detail-size);
+  line-height: var(--vestry-type-detail-line-height);
+}
+
+.vestry-chat-working .vcw-tool-result-table-surface {
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.vestry-chat-working .vcw-tool-result-table-surface > .vcw-tool-result-content {
+  padding: 0;
+}
+
+.vcw-tool-result-summary,
+.vcw-tool-result-content {
+  padding: 8px 10px;
+}
+
+.vcw-tool-result-summary + .vcw-tool-result-content,
+.vcw-tool-result-content + .vcw-tool-result-content {
+  border-top: 1px solid var(--vcw-border);
+}
+
+@property --top-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --bottom-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0;
+}
+
+@property --edge-fade-distance {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 1rem;
+}
+
+@keyframes vcw-edge-fade {
+  0%,
+  1% {
+    --top-fade: 0;
+    --bottom-fade: var(--edge-fade-distance);
+  }
+
+  99%,
+  to {
+    --top-fade: var(--edge-fade-distance);
+    --bottom-fade: 0;
+  }
+}
+
+.vertical-scroll-fade-mask {
+  -webkit-mask: linear-gradient(
+    to bottom in oklch,
+    oklch(60% 0 0 / 0),
+    oklch(85% 0 0) var(--top-fade) calc(100% - var(--bottom-fade)),
+    oklch(60% 0 0 / 0)
+  );
+  mask: linear-gradient(
+    to bottom in oklch,
+    oklch(60% 0 0 / 0),
+    oklch(85% 0 0) var(--top-fade) calc(100% - var(--bottom-fade)),
+    oklch(60% 0 0 / 0)
+  );
+}
+
+@supports (animation-timeline: --scroll-fade) {
+  .vertical-scroll-fade-mask:not([data-scroll-fade-managed]) {
+    animation-name: vcw-edge-fade;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self y);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vcw-chevron {
+    transition-duration: 0ms;
+  }
 }
 
 /* Jakubantalik/thinking-orbs demo compact pill — light theme, scoped to the imported example. */

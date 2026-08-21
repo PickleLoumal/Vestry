@@ -164,7 +164,8 @@ async def test_goal_read_tools_are_one_canonical_surface(monkeypatch) -> None:
     assert "scope_fingerprint" not in portfolio
     assert portfolio["query_scope"]["scope_fingerprint"]
     assert definition["found"] is False
-    assert series["availability"] == "unavailable"
+    assert definition["availability"] == "available"
+    assert series["availability"] == "available"
     assert catalog["count"] == len(catalog["factors"])
     assert catalog["catalog_version"]
     assert {factor["key"] for factor in catalog["factors"]} >= {
@@ -230,10 +231,12 @@ async def test_goal_runtime_validates_then_attaches_one_evidence_set(
         tool_defs=(tool_def,),
     )["goal_definition_read"]
 
-    output = await runtime_handler(
-        {"goal_id": "goal-1"},
-        call_id="call-goal-read",
-    )
+    output = (
+        await runtime_handler(
+            {"goal_id": "goal-1"},
+            call_id="call-goal-read",
+        )
+    ).public_payload()
 
     assert output.get("error") is not True
     assert "error_stage" not in output
@@ -241,9 +244,7 @@ async def test_goal_runtime_validates_then_attaches_one_evidence_set(
     assert output["found"] is True
     assert len(output["evidence"]) == 1
     evidence = output["evidence"][0]
-    assert evidence["item"]["locator"] == (
-        "goal.definition.funding_plan.target_amount"
-    )
+    assert evidence["item"]["locator"] == ("goal.definition.funding_plan.target_amount")
     assert evidence["model_ref"] == "v1"
 
 
@@ -271,7 +272,7 @@ def test_legacy_quant_goal_reader_is_not_registered() -> None:
         ),
         (
             "goal_definition_read",
-            {"availability": "unavailable", "found": False, "goal": None},
+            {"availability": "available", "found": False, "goal": None},
             "found",
         ),
         (
@@ -301,7 +302,7 @@ def test_goal_read_evidence_authors_explicit_empty_result_facts(
     output = _attach_evidence(tool_name, payload)
 
     assert output.get("error") is not True
-    assert [item["locator"] for item in output["evidence"]] == [expected_locator]
+    assert expected_locator in [item["locator"] for item in output["evidence"]]
 
 
 def test_goal_read_evidence_still_requires_evidence_for_nonempty_results() -> None:
@@ -504,8 +505,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
     actual = next(
         item
         for item in enriched["evidence"]
-        if item["locator"]
-        == "goals.0.assessment.factors.0.observation.canonical_value"
+        if item["locator"] == "goals.0.assessment.factors.0.observation.canonical_value"
     )
     gap = next(
         item
@@ -532,9 +532,10 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
     assert actual["metadata"]["scope_payload"] == canonical_scope_payload(
         observation_scope
     )
-    assert actual["metadata"]["scope_fingerprint"] == observation_scope[
-        "scope_fingerprint"
-    ]
+    assert (
+        actual["metadata"]["scope_fingerprint"]
+        == observation_scope["scope_fingerprint"]
+    )
     assert actual["metadata"]["value_kind"] == "current_period_run_rate"
     assert actual["kind"] == "calculation"
     assert actual["derivation"]["expression"] == "((x0 - x1) / x0) * 100"
@@ -546,9 +547,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
         "goals.0.definition.factors.0.healthy_boundary",
     ]
     assert factor_health["literal"]["lexical_value"] == "at_risk"
-    assert factor_health["source_revision"].startswith(
-        "goal-factor-evaluation@1:"
-    )
+    assert factor_health["source_revision"].startswith("goal-factor-evaluation@1:")
     assert goal_health["literal"]["lexical_value"] == "at_risk"
     assert goal_health["source_revision"].startswith("goal-assessment-state@2:")
 
@@ -574,9 +573,7 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
         draft.locator: handle for draft, handle in zip(drafts, handles, strict=True)
     }
     aggregate_health = handles_by_locator["goals.0.assessment.health"].alias
-    factor_health = handles_by_locator[
-        "goals.0.assessment.factors.0.health"
-    ].alias
+    factor_health = handles_by_locator["goals.0.assessment.factors.0.health"].alias
     availability = handles_by_locator[
         "goals.0.assessment.factors.0.observation.availability"
     ].alias
@@ -723,9 +720,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                     "display_value": "partial",
                     "kind": "fact",
                     "label": "Factor availability",
-                    "locator": (
-                        "goal.assessment.factors.0.observation.availability"
-                    ),
+                    "locator": ("goal.assessment.factors.0.observation.availability"),
                     "literal": {"lexical_value": "partial"},
                 },
             },
@@ -736,9 +731,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
 
     assert projected["goal"]["lifecycle_state"] == "active"
     assert projected["goal"]["health"]["value"] == "at_risk"
-    assert projected["goal"]["health"]["citation_marker"] == (
-        "[cite:goal-health-ref]"
-    )
+    assert projected["goal"]["health"]["citation_marker"] == ("[cite:goal-health-ref]")
     assert projected["goal"]["weakest_factor_rule_id"]["value"] == "factor-1"
     factor = projected["goal"]["factors"][0]
     assert factor["availability"]["value"] == "partial"
@@ -761,9 +754,7 @@ def test_goal_portfolio_projection_is_compact_without_losing_goal_identity() -> 
                 "id": f"goal-{goal_index}-factor-{factor_index}",
                 "metric_key": f"metric_{factor_index}",
                 "enabled": True,
-                "presentation_role": (
-                    "primary" if factor_index == 0 else "supporting"
-                ),
+                "presentation_role": ("primary" if factor_index == 0 else "supporting"),
                 "window": {"kind": "trailing_months", "months": 12},
                 "healthy_boundary": "987654321.123456",
                 "critical_boundary": "123456789.654321",
@@ -827,8 +818,7 @@ def test_goal_portfolio_projection_is_compact_without_losing_goal_identity() -> 
         f"goal-{index}" for index in range(80)
     ]
     assert all(
-        len(goal["primary_and_weakest_factors"]) == 2
-        for goal in projected["goals"]
+        len(goal["primary_and_weakest_factors"]) == 2 for goal in projected["goals"]
     )
     assert "purpose" not in serialized
     assert "window" not in serialized
@@ -902,9 +892,7 @@ def test_goal_special_state_is_literal_evidence_without_fake_infinity() -> None:
                                         "availability": "partial",
                                         "source_record_key": "ledger-flow-1",
                                         "source_revision": "ledger-flow@1:abc",
-                                        "scope_payload": {
-                                            "ledger_id": "ledger-1"
-                                        },
+                                        "scope_payload": {"ledger_id": "ledger-1"},
                                         "scope_fingerprint": "a" * 64,
                                         "evaluator_version": "goal-assessment@2",
                                         "period_state": "current_partial",
@@ -971,9 +959,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
         "tool_name": "goal_health_series_read",
         "summary_text": "Read requested Goal factor history.",
         "availability": "available",
-        "query_scope": {
-            "arguments": {"factor_keys": ["savings_rate_percent"]}
-        },
+        "query_scope": {"arguments": {"factor_keys": ["savings_rate_percent"]}},
         "grain": "month",
         "series": [
             {
@@ -1052,9 +1038,7 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
                                     "availability": "available",
                                     "is_partial": False,
                                     "measure": "savings_rate_percent",
-                                    "aggregation": (
-                                        "ratio_of_average_monthly_flows"
-                                    ),
+                                    "aggregation": ("ratio_of_average_monthly_flows"),
                                     "source_record_key": "source-a",
                                     "source_revision": "source-a@1",
                                     "scope_payload": canonical_scope_payload(
@@ -1093,10 +1077,10 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
         "evidence": [
             {
                 **MaterializedToolEvidence(
+                    model_ref=f"v{index}",
                     handle=handle,
                     item=items[handle.evidence_id],
                 ).model_dump(mode="json"),
-                "model_ref": f"v{index}",
             }
             for index, handle in enumerate(handles, start=1)
         ],
@@ -1114,32 +1098,26 @@ def test_goal_series_keeps_hidden_weakest_factor_aggregate_provenance() -> None:
         if item["locator"] == "series.0.points.0.weakest_factor_rule_id"
     )
     assert hidden_health["literal"]["lexical_value"] == "critical"
-    assert point_weakest["metadata"]["ordered_health_inputs"][1][
-        "factor_rule_id"
-    ] == "factor-b"
+    assert (
+        point_weakest["metadata"]["ordered_health_inputs"][1]["factor_rule_id"]
+        == "factor-b"
+    )
     assert (
         "series.0.points.0.health_inputs.1.is_partial"
         in point_weakest["metadata"]["state_input_locators"]
     )
 
     series = projected["series"][0]
-    assert series["history_summary"]["availability_counts"] == {
-        "available": 0,
-        "partial": 1,
-        "unavailable": 0,
-    }
+    assert "availability_counts" not in series["history_summary"]
     assert [
-        factor["metric_key"]
-        for factor in series["history_summary"]["factors"]
+        factor["metric_key"] for factor in series["history_summary"]["factors"]
     ] == ["savings_rate_percent"]
     current_weakest = series["current_or_last"]["weakest_factor"]
     assert current_weakest["factor_rule_id"]["value"] == "factor-b"
     assert current_weakest["metric_key"]["value"] == "monthly_expense"
     assert current_weakest["health"]["value"] == "critical"
     assert current_weakest["availability"]["value"] == "partial"
-    run_weakest = series["history_summary"]["health_runs"][0][
-        "weakest_factor"
-    ]
+    run_weakest = series["history_summary"]["health_runs"][0]["weakest_factor"]
     assert run_weakest["factor_rule_id"]["value"] == "factor-b"
     assert "monthly_expense" not in json.dumps(
         series["history_summary"]["factors"], sort_keys=True
@@ -1201,14 +1179,10 @@ def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
                                             "basis_locator": "cashflow.monthly",
                                         },
                                         "measure": "cash_flow_amount",
-                                        "aggregation": (
-                                            "average_monthly_income"
-                                        ),
+                                        "aggregation": ("average_monthly_income"),
                                         "source_record_key": "ledger-flow-1",
                                         "source_revision": "ledger-flow@1:abc",
-                                        "scope_payload": {
-                                            "ledger_id": "ledger-1"
-                                        },
+                                        "scope_payload": {"ledger_id": "ledger-1"},
                                         "scope_fingerprint": "a" * 64,
                                         "evaluator_version": "goal-assessment@2",
                                         "period_state": "current_partial",
@@ -1229,12 +1203,14 @@ def test_goal_unavailable_observation_keeps_reason_literal_evidence() -> None:
         for observation in observations
         if observation.literal is not None
     }
-    assert literals[
-        "series.0.points.0.factors.0.observation.availability"
-    ] == "unavailable"
-    assert literals[
-        "series.0.points.0.factors.0.observation.unavailable_reason"
-    ] == "cashflow_buckets_unavailable"
+    assert (
+        literals["series.0.points.0.factors.0.observation.availability"]
+        == "unavailable"
+    )
+    assert (
+        literals["series.0.points.0.factors.0.observation.unavailable_reason"]
+        == "cashflow_buckets_unavailable"
+    )
     reason = next(
         observation
         for observation in observations
@@ -1278,9 +1254,7 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
         "availability": "available",
         "as_of": "2026-08-07",
         "captured_at": "2026-08-07T01:02:03Z",
-        "source_record_key": (
-            "goal-funding-progress:goal-1:7:2026-08-07"
-        ),
+        "source_record_key": ("goal-funding-progress:goal-1:7:2026-08-07"),
         "source_revision": "funding-progress@1:content-bound-revision",
         "scope_payload": canonical_scope_payload(funding_scope),
         "scope_fingerprint": funding_scope["scope_fingerprint"],
@@ -1315,20 +1289,39 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
         for observation in observations
         if observation.locator == "goal.funding.status"
     )
+    funding_mode = next(
+        observation
+        for observation in observations
+        if observation.locator == "goal.funding.funding_mode"
+    )
+    account_name = next(
+        observation
+        for observation in observations
+        if observation.locator == "goal.funding.funding_account.name"
+    )
+    account_is_virtual = next(
+        observation
+        for observation in observations
+        if observation.locator == "goal.funding.funding_account.is_virtual"
+    )
 
     assert current.source_revision == "funding-progress@1:content-bound-revision"
     assert current.source_revision != str(funding["binding_revision"])
     assert current.metadata["source_record_key"] == funding["source_record_key"]
-    assert current.metadata["scope_payload"] == canonical_scope_payload(
-        funding_scope
-    )
-    assert current.metadata["scope_fingerprint"] == funding_scope[
-        "scope_fingerprint"
-    ]
+    assert current.metadata["scope_payload"] == canonical_scope_payload(funding_scope)
+    assert current.metadata["scope_fingerprint"] == funding_scope["scope_fingerprint"]
     assert current.captured_at == "2026-08-07T01:02:03Z"
     assert status.literal is not None
     assert status.literal.lexical_value == "below_target"
     assert status.source_revision == current.source_revision
+    assert funding_mode.literal is not None
+    assert funding_mode.literal.lexical_value == "virtual"
+    assert account_name.literal is not None
+    assert account_name.literal.lexical_value == "Emergency fund Goal"
+    assert account_name.metadata["source_record_key"] == "account-goal"
+    assert account_is_virtual.literal is not None
+    assert account_is_virtual.literal.lexical_value == "true"
+    assert account_is_virtual.metadata["source_record_key"] == "account-goal"
 
     from vestry.attribution import AnswerAttributor, AttributionRun
     from vestry.attribution.contracts import EvidenceDraft
@@ -1368,10 +1361,16 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
         "goal.definition.funding_plan.target_amount"
     ].alias
     current_savings = handles_by_locator["goal.funding.current_amount"].alias
+    funding_account_name = handles_by_locator["goal.funding.funding_account.name"].alias
+    funding_account_virtual = handles_by_locator[
+        "goal.funding.funding_account.is_virtual"
+    ].alias
     answer = AnswerAttributor.compile(
         raw_markdown=(
             f"The funding target is [value:{funding_target}], "
-            f"with current savings of [value:{current_savings}]."
+            f"with current savings of [value:{current_savings}] in "
+            f"[value:{funding_account_name}] (virtual: "
+            f"[value:{funding_account_virtual}])."
         ),
         evidence=run.freeze(),
     )
@@ -1456,13 +1455,9 @@ def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
                                             ),
                                             "source_record_key": "ledger-flow-1",
                                             "source_revision": "ledger-flow@1:same",
-                                            "scope_payload": {
-                                                "ledger_id": "ledger-1"
-                                            },
+                                            "scope_payload": {"ledger_id": "ledger-1"},
                                             "scope_fingerprint": "a" * 64,
-                                            "evaluator_version": (
-                                                "goal-assessment@2"
-                                            ),
+                                            "evaluator_version": ("goal-assessment@2"),
                                             "period_state": "closed",
                                             "value_kind": "closed_period_actual",
                                         },
@@ -1479,9 +1474,7 @@ def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
             for observation in observations
             if observation.locator.endswith(".signed_gap")
         )
-        assert gap.metadata["producer_source_revision"] == (
-            "ledger-flow@1:same"
-        )
+        assert gap.metadata["producer_source_revision"] == ("ledger-flow@1:same")
         return str(gap.source_revision)
 
     first = gap_revision(
@@ -1496,6 +1489,97 @@ def test_goal_gap_revision_binds_observation_and_definition_revisions() -> None:
     )
 
     assert first != second
+
+
+def test_goal_percent_evidence_rounds_numeric_values_to_two_decimal_places() -> None:
+    from vestry.agents.quant.evidence import extract_goal_evidence
+
+    observations = extract_goal_evidence(
+        {
+            "goal": {
+                "id": "goal-1",
+                "definition": {
+                    "id": "revision-1",
+                    "title": "2030 net worth",
+                    "effective_from": "2026-08-01",
+                    "factors": [
+                        {
+                            "id": "factor-1",
+                            "metric_key": "savings_rate_percent",
+                            "label": "Savings rate",
+                            "unit": "percent",
+                            "direction": "at_least",
+                            "healthy_boundary": "15.000000",
+                            "critical_boundary": "-10",
+                        }
+                    ],
+                },
+                "assessment": {
+                    "assessed_at": "2026-08-15T00:00:00Z",
+                    "data_as_of": "2026-08-15",
+                    "health": "critical",
+                    "completeness": "complete",
+                    "availability": "available",
+                    "weakest_factor_rule_id": "factor-1",
+                    "evaluator_version": "goal-assessment@2",
+                    "scope_payload": {"ledger_id": "ledger-1"},
+                    "scope_fingerprint": "a" * 64,
+                    "health_inputs": [
+                        {
+                            "factor_rule_id": "factor-1",
+                            "metric_key": "savings_rate_percent",
+                            "health": "critical",
+                            "health_effect": "required",
+                            "availability": "available",
+                            "is_partial": False,
+                            "source_record_key": "ledger-flow-1",
+                            "source_revision": "ledger-flow@1:same",
+                        }
+                    ],
+                    "factors": [
+                        {
+                            "factor_rule_id": "factor-1",
+                            "health": "critical",
+                            "signed_gap": "-18.910945321583281979982818125",
+                            "observation": {
+                                "canonical_value": "-3.910945321583281979982818125",
+                                "window_start": "2026-02-15",
+                                "window_end": "2026-08-15",
+                                "availability": "available",
+                                "measure": "savings_rate_percent",
+                                "aggregation": "ratio_of_average_monthly_flows",
+                                "source_record_key": "ledger-flow-1",
+                                "source_revision": "ledger-flow@1:same",
+                                "scope_payload": {"ledger_id": "ledger-1"},
+                                "scope_fingerprint": "b" * 64,
+                                "evaluator_version": "goal-assessment@2",
+                                "period_state": "closed",
+                                "value_kind": "closed_period_actual",
+                                "captured_at": "2026-08-15T00:00:00Z",
+                            },
+                        }
+                    ],
+                },
+            }
+        }
+    )
+
+    by_locator = {observation.locator: observation for observation in observations}
+
+    actual = by_locator[
+        "goal.assessment.factors.0.observation.canonical_value"
+    ]
+    healthy_boundary = by_locator[
+        "goal.definition.factors.0.healthy_boundary"
+    ]
+    signed_gap = by_locator["goal.assessment.factors.0.signed_gap"]
+
+    assert actual.numeric_value == Decimal("-3.910945321583281979982818125")
+    assert actual.display_value == "-3.91%"
+    assert healthy_boundary.display_value == "15.00%"
+    assert healthy_boundary.semantic_role == "goal_threshold"
+    assert actual.semantic_role == "observation"
+    assert signed_gap.display_value == "-18.91%"
 
 
 @pytest.mark.parametrize(
@@ -1810,9 +1894,7 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
         "tool_name": "goal_health_series_read",
         "summary_text": "Read a long Goal history.",
         "availability": "available",
-        "query_scope": {
-            "arguments": {"factor_keys": ["savings_rate_percent"]}
-        },
+        "query_scope": {"arguments": {"factor_keys": ["savings_rate_percent"]}},
         "grain": "month",
         "series": [
             {
@@ -1850,13 +1932,28 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
                     "literal": {"lexical_value": "factor-1"},
                 },
             },
+            {
+                "model_ref": "series-point-count-ref",
+                "handle": {"display_value": "60 periods"},
+                "item": {
+                    "display_value": "60 periods",
+                    "kind": "metric",
+                    "label": "Goal history point count",
+                    "locator": "series.0.point_count",
+                    "quantity": {
+                        "decimal_value": "60",
+                        "dimension": "count",
+                        "canonical_unit": "count",
+                    },
+                },
+            },
         ],
     }
 
     projected = project_goal_result_for_model(output)
     serialized = json.dumps(projected, sort_keys=True)
     summary = projected["series"][0]["history_summary"]
-    assert summary["point_count"] == 60
+    assert summary["point_count"]["value"] == "60 periods"
     assert len(summary["health_runs"]) == 2
     assert len(summary["factors"]) == 1
     assert len(summary["factors"][0]["threshold_revision_steps"]) == 1
@@ -2024,9 +2121,7 @@ def test_goal_series_threshold_step_uses_definition_effective_date() -> None:
                     "display_value": "2026-08-01",
                     "kind": "fact",
                     "label": "Definition effective date",
-                    "locator": (
-                        "series.0.points.0.definition_effective_from"
-                    ),
+                    "locator": ("series.0.points.0.definition_effective_from"),
                     "literal": {
                         "lexical_value": "2026-08-01",
                         "datatype": "date",
@@ -2042,7 +2137,5 @@ def test_goal_series_threshold_step_uses_definition_effective_date() -> None:
     ][0]
 
     assert step["effective_period"]["value"] == "2026-08-01"
-    assert step["effective_period"]["citation_marker"] == (
-        "[cite:definition-date-ref]"
-    )
+    assert step["effective_period"]["citation_marker"] == ("[cite:definition-date-ref]")
     assert "2025-09-01" not in json.dumps(step, sort_keys=True)

@@ -59,6 +59,7 @@ import {
 } from '@/shared/api'
 import {
   type AccountCreateRequest,
+  type AccountListResponse,
   type AccountResponse,
   type AccountUpdateRequest,
   customFetch,
@@ -201,12 +202,10 @@ export function AccountsPage() {
   } = useReportingCurrency()
 
   const { data: accountsRes } = useListAccountsAccountsGet()
-  const accounts: AccountResponse[] =
-    accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
+  const accounts = accountsRes?.data ?? []
   const archivedAccountsQuery = useQuery({
     queryKey: ['accounts', 'archived'],
-    queryFn: () =>
-      customFetch<{ data: AccountResponse[]; count: number }>('/accounts/?archived=true'),
+    queryFn: () => customFetch<AccountListResponse>('/accounts/?archived=true'),
     enabled: archivedOpen,
   })
   const archivedAccounts = archivedAccountsQuery.data?.data ?? []

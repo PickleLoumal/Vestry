@@ -70,11 +70,13 @@ export function buildPublicAppConfig(environment) {
     environment,
     'VITE_SUPABASE_PUBLISHABLE_KEY'
   )
+  const feedbackApiUrl = requiredValue(environment, 'VITE_FEEDBACK_API_URL')
   const rendererDsn = requiredValue(environment, 'VITE_SENTRY_DSN')
   const desktopDsn = requiredValue(environment, 'SENTRY_DESKTOP_DSN')
   const sidecarDsn = requiredValue(environment, 'SENTRY_SIDECAR_DSN')
 
   requireHttpsUrl(supabaseUrl, 'Desktop Supabase URL')
+  requireHttpsUrl(feedbackApiUrl, 'Vestry feedback API URL')
   const sentryHosts = [
     requireDeSentryDsn(rendererDsn, 'Renderer Sentry DSN').hostname,
     requireDeSentryDsn(desktopDsn, 'Desktop Sentry DSN').hostname,
@@ -93,7 +95,7 @@ export function buildPublicAppConfig(environment) {
       sidecarDsn,
       environment: releaseChannel === 'stable' ? 'production' : 'beta',
     },
-    feedback: { ...PUBLIC_POLICY.feedback },
+    feedback: { ...PUBLIC_POLICY.feedback, apiUrl: feedbackApiUrl },
     privacy: { ...PUBLIC_POLICY.privacy },
     license: { ...PUBLIC_POLICY.license },
     updates: {
