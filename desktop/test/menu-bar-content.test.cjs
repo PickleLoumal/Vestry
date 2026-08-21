@@ -6,7 +6,7 @@ const {
   formatRecentChatLabel,
   formatRecentTransactionLabel,
   normalizeMenuBarSnapshot,
-} = require('../src/menu-bar-content.ts')
+} = require('../dist/menu-bar-content.js')
 
 const availableBudget = {
   availability: 'available',
