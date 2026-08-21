@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen } from '@testing-library/react'
+import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -66,7 +66,7 @@ const BUSINESS_TAGS_PAYLOAD = {
   total_transactions_with_business_tag: 38,
 }
 
-const EMPTY_SUMMARY = { income: 0, expense: 0, balance: 0, entries: 0 }
+const EMPTY_SUMMARY = { income: 0, expense: 0, balance: 0, entries: 0, flow_buckets: [] }
 
 const EMPTY_LIST = { transactions: [], total: 0, page: 1, limit: 50 }
 
@@ -144,6 +144,46 @@ describe('TransactionList — date range and business tag filters', () => {
     vi.useRealTimers()
   })
 
+  it('uses one shared trend timeline across all summary cards', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    transactionApiMocks.useTransactionSummary.mockReturnValue({
+      data: {
+        income: 80,
+        expense: 125,
+        balance: -45,
+        entries: 3,
+        currency: 'HKD',
+        flow_buckets: [
+          { period: '2026-07-01', income: 0, expense: 25, entries: 1 },
+          { period: '2026-07-02', income: 80, expense: 100, entries: 2 },
+        ],
+      },
+      isPending: false,
+      isError: false,
+      error: undefined,
+    })
+
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+
+    expect(
+      screen.getByRole('img', { name: 'Expenses trend for selected period' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: 'Income trend for selected period' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: 'Balance trend for selected period' })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByRole('img', { name: 'Entries trend for selected period' })
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/vs prior/i)).not.toBeInTheDocument()
+  }, 10_000)
+
   it('uses the saved profile timezone for preset query boundaries', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-07-20T01:00:00Z'))
@@ -179,13 +219,19 @@ describe('TransactionList — date range and business tag filters', () => {
     expect(screen.getByRole('button', { name: '30d' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'MTD' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'YTD' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'MTD' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
+    expect(screen.getByRole('button', { name: 'MTD' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: /Custom date range:/ })).toBeInTheDocument()
+
+    const summary = screen.getByRole('region', { name: 'Transaction summary' })
+    expect(summary).toHaveClass('grid', 'xl:grid-cols-4')
+    expect(within(summary).getByText('Expenses')).toBeInTheDocument()
+    expect(within(summary).getByText('Income')).toBeInTheDocument()
+    expect(within(summary).getByText('Balance')).toBeInTheDocument()
+    expect(within(summary).getByText('Entries')).toBeInTheDocument()
+    expect(summary.querySelectorAll('[data-transaction-summary-card]')).toHaveLength(4)
+    expect(summary.querySelector('[data-transaction-summary-card="expense"]')).toHaveClass(
+      'rounded-[18px]'
     )
-    expect(
-      screen.getByRole('button', { name: /Custom date range:/ })
-    ).toBeInTheDocument()
 
     const filterTrigger = screen.getByRole('button', { name: /^Filter$/ })
     expect(filterTrigger).toHaveAttribute('aria-label', 'Filter')
@@ -252,10 +298,7 @@ describe('TransactionList — date range and business tag filters', () => {
     renderWithClient(<TransactionList />)
     const user = userEvent.setup()
 
-    expect(screen.getByRole('button', { name: /^Filter$/ })).toHaveAttribute(
-      'aria-label',
-      'Filter'
-    )
+    expect(screen.getByRole('button', { name: /^Filter$/ })).toHaveAttribute('aria-label', 'Filter')
     await user.click(screen.getByRole('button', { name: /^Filter$/ }))
     await user.click(screen.getByRole('button', { name: /^Tag/ }))
     expect(screen.getByRole('button', { name: '未分类' })).toBeInTheDocument()
@@ -474,7 +517,14 @@ describe('TransactionList — date range and business tag filters', () => {
       refetch: vi.fn(),
     })
     transactionApiMocks.useTransactionSummary.mockReturnValue({
-      data: { income: 0, expense: 49, balance: -49, entries: 1, currency: 'HKD' },
+      data: {
+        income: 0,
+        expense: 49,
+        balance: -49,
+        entries: 1,
+        currency: 'HKD',
+        flow_buckets: [],
+      },
       isPending: false,
       isError: false,
       error: undefined,

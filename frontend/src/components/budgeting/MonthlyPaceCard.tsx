@@ -501,7 +501,6 @@ export function MonthlyPaceCard({
                       options={PACE_MONEY_OPTS}
                     />
                   </span>
-                  <span className="text-[11px] font-normal text-zinc-400">budget</span>
                 </p>
               }
             />
@@ -650,7 +649,6 @@ export function MonthlyPaceCompactEmptyCard({
             </span>
             <span className="text-zinc-400">/</span>
             <span className="tabular-nums text-zinc-400">—</span>
-            <span className="text-zinc-400">budget</span>
           </p>
         </div>
 
@@ -742,7 +740,6 @@ export function MonthlyPaceCompactCard({
                 options={PACE_MONEY_OPTS}
               />
             </span>
-            <span className="text-zinc-400">budget</span>
           </p>
 
           <MonthlyPaceCompactBottomMeta

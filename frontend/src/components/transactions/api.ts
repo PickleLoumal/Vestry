@@ -8,6 +8,7 @@
 import { customFetch } from '@/shared/api/fetcher'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import type { TransactionDefaultsSuggestionResponse } from '@/shared/api/generated/model/transactionDefaultsSuggestionResponse'
+import type { TransactionSummaryResponse } from '@/shared/api/generated/model/transactionSummaryResponse'
 import { paymentOccurrenceKeys } from '@/shared/api/paymentOccurrences'
 import type { QuantDeepScanRequest, QuantReport } from '@/shared/api/types'
 import {
@@ -26,7 +27,6 @@ import type {
   TransactionDeleteResponse,
   TransactionListResponse,
   TransactionParseResponse,
-  TransactionSummaryResponse,
   TransactionType,
 } from './types'
 

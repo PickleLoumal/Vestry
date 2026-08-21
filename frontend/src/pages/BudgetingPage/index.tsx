@@ -480,28 +480,20 @@ export function BudgetingPage() {
                 </section>
               </>
             ) : planResult?.availability === 'unavailable' ? (
-              <>
-                <Alert>
-                  <AlertTitle>No budget plan for this month</AlertTitle>
-                  <AlertDescription>
-                    Enter a global monthly budget, then save it for this month or as a template.
-                  </AlertDescription>
-                </Alert>
-                <BudgetUtilizationHistory
-                  timezone={timezone}
-                  selectedMonth={selectedMonth}
-                  onSelectMonth={setSelectedMonth}
-                />
-              </>
+              <BudgetUtilizationHistory
+                timezone={timezone}
+                selectedMonth={selectedMonth}
+                onSelectMonth={setSelectedMonth}
+              />
             ) : null}
 
             <Dialog open={saveDialogOpen} onOpenChange={setSaveDialogOpen}>
               <DialogContent className="sm:rounded-[18px] rounded-[18px]">
                 <DialogHeader>
-                  <DialogTitle>Save budget changes</DialogTitle>
-                  <DialogDescription>
-                    Save this as a one-month exception or make it the default template from{' '}
-                    {formatMonthLabel(selectedMonth)} onward.
+                  <DialogTitle>Apply changes to</DialogTitle>
+                  <DialogDescription className="sr-only">
+                    Choose whether these budget changes apply only to this month or from this month
+                    onward.
                   </DialogDescription>
                 </DialogHeader>
                 <DialogFooter className="grid w-full grid-cols-1 gap-3 sm:grid-cols-3 sm:space-x-0">
@@ -521,7 +513,7 @@ export function BudgetingPage() {
                     }}
                     disabled={savePlan.isPending}
                   >
-                    Only this month
+                    This month
                   </Button>
                   <Button
                     type="button"
@@ -530,7 +522,7 @@ export function BudgetingPage() {
                     }}
                     disabled={savePlan.isPending}
                   >
-                    From this month onward
+                    This month onward
                   </Button>
                 </DialogFooter>
               </DialogContent>

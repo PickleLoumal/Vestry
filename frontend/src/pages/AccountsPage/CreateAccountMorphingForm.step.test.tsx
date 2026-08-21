@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 
+import { CreateAccountMorphingForm } from './CreateAccountMorphingForm'
 import { AccountForm } from './index'
 
 vi.mock('@/hooks/useReportingCurrency', () => ({
@@ -47,5 +48,39 @@ describe('CreateAccountMorphingForm step advance', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Enter the last 4 digits')
     expect(screen.getByText('Step 1 of 3: Card')).toBeInTheDocument()
+  })
+
+  it('uses the create-card flow with existing card data prefilled', async () => {
+    render(
+      <CreateAccountMorphingForm
+        accounts={[]}
+        initialData={{
+          name: 'HSBC Visa',
+          accountType: 'credit_card',
+          currencyCode: 'HKD',
+          openingBalance: 1500,
+          cardNetwork: 'visa',
+          cardLast4: '8888',
+          creditCard: {
+            credit_limit: 10000,
+            statement_day: 14,
+            payment_due_day: 8,
+            autopay_mode: 'minimum_due',
+            minimum_payment_rule: 'fixed_amount',
+            minimum_payment_fixed_amount: 500,
+          },
+        }}
+        onSubmit={vi.fn()}
+      />
+    )
+
+    expect(screen.getByLabelText('Card number')).toHaveValue('8888')
+    await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(screen.getByLabelText('Account name')).toHaveValue('HSBC Visa')
+    expect(screen.getByLabelText('Current owed')).toHaveValue(1500)
+    expect(screen.getByLabelText('Credit limit')).toHaveValue(10000)
+    expect(screen.getByLabelText('Statement day')).toHaveValue(14)
+    expect(screen.getByLabelText('Payment due day')).toHaveValue(8)
+    expect(screen.getByLabelText('Fixed minimum payment amount')).toHaveValue(500)
   })
 })

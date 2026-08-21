@@ -190,6 +190,9 @@ describe('TransactionsPage', () => {
 
     expect(pageRoot).not.toBeNull()
     expect(pageRoot).not.toHaveClass('vestry-compact-typography')
+    expect(main).toHaveClass('max-w-6xl')
+    expect(main).not.toHaveClass('max-w-4xl')
+    expect(transactionColumn).toHaveClass('max-w-6xl')
     expect(transactionColumn).toHaveClass('xl:h-full', 'xl:min-h-0')
     expect(transactionColumn?.querySelector('.xl\\:overflow-y-auto')).not.toBeNull()
     expect(screen.queryByTestId('chat-dock')).not.toBeInTheDocument()
@@ -249,7 +252,7 @@ describe('TransactionsPage', () => {
     expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-mode', 'create')
     expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-category-id', 'cat-ai')
     expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-tag', '')
-    expect(journalMain).toHaveClass('max-w-4xl')
+    expect(journalMain).toHaveClass('max-w-6xl')
 
     fireEvent.click(screen.getByRole('button', { name: 'Close form' }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()

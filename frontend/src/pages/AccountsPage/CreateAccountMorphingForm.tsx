@@ -113,13 +113,13 @@ export interface CreateAccountMorphingSubmitData {
 interface CreateAccountMorphingFormProps {
   accounts: AccountResponse[]
   onSubmit: (data: CreateAccountMorphingSubmitData) => void | Promise<void>
+  initialData?: Partial<CreateAccountMorphingSubmitData>
+  onCancel?: () => void
 }
 
 export interface CreateAccountMorphingFormSurfaceProps extends CreateAccountMorphingFormProps {
   reportingCurrency: string | null
   timezone: string
-  initialData?: Partial<CreateAccountMorphingSubmitData>
-  onCancel?: () => void
   onSubmitAndAddAnother?: (data: CreateAccountMorphingSubmitData) => void | Promise<void>
   navigationVariant?: 'dialog' | 'onboarding'
 }
@@ -319,18 +319,43 @@ export function CreateAccountMorphingFormSurface({
   const [openingBalance, setOpeningBalance] = useState(
     initialData?.openingBalance === undefined
       ? ''
-      : formatGroupedAmountInput(String(initialData.openingBalance))
+      : initialData.accountType === 'credit_card'
+        ? formatCurrencyAmountForWire(initialData.openingBalance, currencyCode)
+        : formatGroupedAmountInput(String(initialData.openingBalance))
   )
   const [notes, setNotes] = useState(initialData?.notes ?? '')
-  const [creditLimit, setCreditLimit] = useState('')
-  const [statementDay, setStatementDay] = useState('')
-  const [paymentDueDay, setPaymentDueDay] = useState('')
+  const [creditLimit, setCreditLimit] = useState(
+    initialData?.creditCard?.credit_limit == null
+      ? ''
+      : formatCurrencyAmountForWire(initialData.creditCard.credit_limit, currencyCode)
+  )
+  const [statementDay, setStatementDay] = useState(
+    initialData?.creditCard?.statement_day == null
+      ? ''
+      : String(initialData.creditCard.statement_day)
+  )
+  const [paymentDueDay, setPaymentDueDay] = useState(
+    initialData?.creditCard?.payment_due_day == null
+      ? ''
+      : String(initialData.creditCard.payment_due_day)
+  )
   const [autopayMode, setAutopayMode] = useState<
     'off' | 'minimum_due' | 'statement_balance' | 'full_balance'
-  >('off')
-  const [minimumPaymentRule, setMinimumPaymentRule] = useState<MinimumPaymentRule>('issuer_default')
-  const [minimumPaymentFixedAmount, setMinimumPaymentFixedAmount] = useState('')
-  const [defaultFundingAccountId, setDefaultFundingAccountId] = useState('none')
+  >(initialData?.creditCard?.autopay_mode ?? 'off')
+  const [minimumPaymentRule, setMinimumPaymentRule] = useState<MinimumPaymentRule>(
+    initialData?.creditCard?.minimum_payment_rule ?? 'issuer_default'
+  )
+  const [minimumPaymentFixedAmount, setMinimumPaymentFixedAmount] = useState(
+    initialData?.creditCard?.minimum_payment_fixed_amount == null
+      ? ''
+      : formatCurrencyAmountForWire(
+          initialData.creditCard.minimum_payment_fixed_amount,
+          currencyCode
+        )
+  )
+  const [defaultFundingAccountId, setDefaultFundingAccountId] = useState(
+    initialData?.creditCard?.default_funding_account_id ?? 'none'
+  )
 
   const [typeMenuOpen, setTypeMenuOpen] = useState(false)
   const [brandMenuOpen, setBrandMenuOpen] = useState(false)
@@ -472,6 +497,12 @@ export function CreateAccountMorphingFormSurface({
             currencyCode
           )
         }
+        if (
+          minimumPaymentRule === 'fixed_amount' &&
+          (parseMoney(minimumPaymentFixedAmount, currencyCode) ?? 0) <= 0
+        ) {
+          nextErrors.fixedMinimum = 'Fixed minimum payment amount must be greater than zero.'
+        }
       }
     }
     return nextErrors
@@ -523,7 +554,7 @@ export function CreateAccountMorphingFormSurface({
         currencyCode,
         openingBalance: normalizeOpeningBalanceForAccountType(accountKind, parsedOpeningBalance),
         openingBalanceAsOf: getLocalDateKey(new Date(), timezone),
-        includeNetWorth: true,
+        includeNetWorth: initialData?.includeNetWorth ?? true,
         notes: notes.trim() || undefined,
         cardNetwork,
         cardLast4: cardLast4 || null,
@@ -1028,7 +1059,9 @@ export function CreateAccountMorphingFormSurface({
             <p className="text-[13px] text-muted-foreground">Add another account after this one?</p>
           ) : (
             <p className="text-xs text-muted-foreground/70">
-              The account will be added to your ledger when you save.
+              {initialData
+                ? 'Your account changes will be saved to the ledger.'
+                : 'The account will be added to your ledger when you save.'}
             </p>
           )}
         </StepChild>

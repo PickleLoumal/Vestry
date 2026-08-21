@@ -1,12 +1,24 @@
+import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
+import {
+  OVERVIEW_KPI_GRID_CLASS_NAME,
+  OverviewKpiCard,
+  OverviewKpiValueRow,
+} from '@/components/ui/OverviewKpiCard'
 import { useCategories } from '@/features/categories/hooks'
 import type { CategoryRecord, CategoryType } from '@/features/categories/types'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
-import type { AccountResponse } from '@/shared/api/generated/model'
-import { FilterMailIcon, PlusSignIcon, TransactionIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+import {
+  FilterMailIcon,
+  MoneyReceive01Icon,
+  MoneySend01Icon,
+  PlusSignIcon,
+  TransactionIcon,
+  Wallet01Icon,
+} from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { memo, useEffect, useMemo, useState } from 'react'
 import { cn } from '../../lib/utils'
@@ -147,6 +159,12 @@ const DELTA_TONE = {
   neutral: 'text-zinc-400',
 } as const
 
+const SUMMARY_METRIC_ICONS: Record<MetricKind, IconSvgElement> = {
+  expense: MoneySend01Icon,
+  income: MoneyReceive01Icon,
+  balance: Wallet01Icon,
+}
+
 function relChangeRatio(current: number, prior: number): number | null {
   if (prior === 0) {
     if (current === 0) return 0
@@ -191,6 +209,8 @@ function SummaryRowWithDelta({
   showComparison,
   priorLoading,
   showDelta = true,
+  trend,
+  invertTrend = false,
 }: {
   label: string
   kind: MetricKind
@@ -202,58 +222,73 @@ function SummaryRowWithDelta({
   showComparison: boolean
   priorLoading: boolean
   showDelta?: boolean
+  trend?: number[]
+  invertTrend?: boolean
 }) {
   const delta = showDelta ? metricDeltaUi(kind, current, prior) : null
 
-  return (
-    <div className="flex flex-col gap-1.5">
-      <div className="text-[11px] font-medium text-zinc-400">{label}</div>
-      <NumberFlowGroup>
-        <div className="flex flex-col items-start gap-1">
-          <div
-            className={cn(
-              'vestry-type-money',
-              mainClassName,
-              summarySkeleton && 'animate-pulse text-zinc-300'
-            )}
-          >
-            <MoneyParts
-              amount={current}
-              currency={currency}
-              options={TRANSACTION_MONEY_OPTIONS}
-              sign={kind === 'balance' ? (current < 0 ? '−' : '+') : ''}
+  const change =
+    showDelta && showComparison && delta != null ? (
+      <div className="flex items-baseline gap-0.5 text-[11px]">
+        {priorLoading ? (
+          <span className="tabular-nums text-zinc-400">{'\u2026'}</span>
+        ) : delta.mode === 'dash' ? (
+          <span
+            aria-label="No comparison"
+            className="inline-block h-px w-2 self-center bg-zinc-300"
+          />
+        ) : (
+          <>
+            {delta.sign != null ? (
+              <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>{delta.sign}</span>
+            ) : null}
+            <NumberFlow
+              value={delta.absRatio}
+              locales="en-HK"
+              format={DELTA_PCT_FORMAT}
               animated={!summarySkeleton}
+              className={cn('tabular-nums', DELTA_TONE[delta.tone])}
             />
-          </div>
-          {showDelta && showComparison && delta != null && (
-            <div className="flex items-baseline gap-0.5 text-[11px]">
-              {priorLoading ? (
-                <span className="tabular-nums text-zinc-400">{'\u2026'}</span>
-              ) : delta.mode === 'dash' ? (
-                <span
-                  aria-label="No comparison"
-                  className="inline-block h-px w-2 self-center bg-zinc-300"
-                />
-              ) : (
-                <>
-                  {delta.sign != null && (
-                    <span className={cn('tabular-nums', DELTA_TONE[delta.tone])}>{delta.sign}</span>
-                  )}
-                  <NumberFlow
-                    value={delta.absRatio}
-                    locales="en-HK"
-                    format={DELTA_PCT_FORMAT}
-                    animated={!summarySkeleton}
-                    className={cn('tabular-nums', DELTA_TONE[delta.tone])}
-                  />
-                  <span className="ml-1 text-zinc-400">vs prior</span>
-                </>
-              )}
-            </div>
-          )}
-        </div>
-      </NumberFlowGroup>
-    </div>
+          </>
+        )}
+      </div>
+    ) : null
+
+  const value = (
+    <MoneyParts
+      amount={current}
+      currency={currency}
+      options={TRANSACTION_MONEY_OPTIONS}
+      sign={kind === 'balance' ? (current < 0 ? '−' : '+') : ''}
+      animated={!summarySkeleton}
+    />
+  )
+  const valueClassName = cn(mainClassName, summarySkeleton && 'animate-pulse text-zinc-300')
+
+  return (
+    <NumberFlowGroup>
+      {trend ? (
+        <FlowTrendKpiCard
+          title={label}
+          titleIcon={SUMMARY_METRIC_ICONS[kind]}
+          value={value}
+          change={change}
+          trend={trend}
+          invertTrend={invertTrend}
+          valueClassName={valueClassName}
+          data-transaction-summary-card={kind}
+        />
+      ) : (
+        <OverviewKpiCard
+          label={label}
+          titleIcon={SUMMARY_METRIC_ICONS[kind]}
+          data-transaction-summary-card={kind}
+        >
+          <OverviewKpiValueRow value={value} change={change} valueClassName={valueClassName} />
+          <div className="min-h-4" aria-hidden />
+        </OverviewKpiCard>
+      )}
+    </NumberFlowGroup>
   )
 }
 
@@ -269,12 +304,6 @@ function buildTagViewOptions(businessTags: string[]): { value: string; label: st
     ...businessTags.map((tag) => ({ value: tag, label: tag })),
     ...STATIC_TAG_VIEW_SUFFIX,
   ]
-}
-
-function extractAccounts(payload: unknown): AccountResponse[] {
-  if (!payload || typeof payload !== 'object' || !('data' in payload)) return []
-  const data = (payload as { data?: unknown }).data
-  return Array.isArray(data) ? (data as AccountResponse[]) : []
 }
 
 /**
@@ -344,7 +373,7 @@ export const TransactionList = memo(function TransactionList({
   const activeCategoryGroup =
     activeCategoryGroups.find((group) => group.parent.id === categoryGroupId) ?? null
   const accountsById = useMemo(
-    () => new Map(extractAccounts(accountsResponse).map((account) => [account.id, account])),
+    () => new Map((accountsResponse?.data ?? []).map((account) => [account.id, account])),
     [accountsResponse]
   )
 
@@ -432,7 +461,17 @@ export const TransactionList = memo(function TransactionList({
     setPage(1)
   }, [period, selectedTags, selectedCategoryIds])
 
-  const summary = summaryData ?? { income: 0, expense: 0, balance: 0, entries: 0 }
+  const summary = summaryData ?? {
+    income: 0,
+    expense: 0,
+    balance: 0,
+    entries: 0,
+    flow_buckets: [],
+  }
+  const incomeTrend = summary.flow_buckets.map((bucket) => bucket.income)
+  const expenseTrend = summary.flow_buckets.map((bucket) => bucket.expense)
+  const balanceTrend = summary.flow_buckets.map((bucket) => bucket.income - bucket.expense)
+  const entriesTrend = summary.flow_buckets.map((bucket) => bucket.entries)
   const summaryCurrency = reportingCurrency ?? ''
   const entryCount = summaryData?.entries ?? data?.total ?? 0
 
@@ -751,9 +790,9 @@ export const TransactionList = memo(function TransactionList({
           }}
         />
 
-        <div className="grid grid-cols-2 gap-x-8 gap-y-6 border-y border-zinc-100 py-5 lg:grid-cols-4">
+        <section aria-label="Transaction summary" className={OVERVIEW_KPI_GRID_CLASS_NAME}>
           <SummaryRowWithDelta
-            label="Expense"
+            label="Expenses"
             kind="expense"
             current={summary.expense}
             prior={priorExpense}
@@ -762,6 +801,8 @@ export const TransactionList = memo(function TransactionList({
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
             priorLoading={priorLoading}
+            trend={expenseTrend}
+            invertTrend
           />
           <SummaryRowWithDelta
             label="Income"
@@ -773,6 +814,7 @@ export const TransactionList = memo(function TransactionList({
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
             priorLoading={priorLoading}
+            trend={incomeTrend}
           />
           <SummaryRowWithDelta
             label="Balance"
@@ -780,22 +822,17 @@ export const TransactionList = memo(function TransactionList({
             current={summary.balance}
             prior={priorBalance}
             currency={summaryCurrency}
-            mainClassName={
-              summarySkeleton ? '' : summary.balance >= 0 ? 'text-zinc-900' : 'text-rose-600'
-            }
+            mainClassName="text-zinc-900"
             summarySkeleton={summarySkeleton}
             showComparison={showComparison}
             priorLoading={priorLoading}
             showDelta={false}
+            trend={balanceTrend}
           />
-          <div className="flex flex-col gap-1.5">
-            <div className="text-[11px] font-medium text-zinc-400">Entries</div>
-            <div
-              className={cn(
-                'vestry-type-money text-zinc-900',
-                summarySkeleton && 'animate-pulse text-zinc-300'
-              )}
-            >
+          <FlowTrendKpiCard
+            title="Entries"
+            titleIcon={TransactionIcon}
+            value={
               <NumberFlow
                 value={entryCount}
                 locales="en-HK"
@@ -803,9 +840,12 @@ export const TransactionList = memo(function TransactionList({
                 animated={!summarySkeleton}
                 className="tabular-nums"
               />
-            </div>
-          </div>
-        </div>
+            }
+            trend={entriesTrend}
+            valueClassName={cn('text-zinc-900', summarySkeleton && 'animate-pulse text-zinc-300')}
+            data-transaction-summary-card="entries"
+          />
+        </section>
       </div>
 
       {/* Content Area — fills remaining column so empty states can sit mid-pane */}

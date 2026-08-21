@@ -301,6 +301,17 @@ class TransactionListResponse(BaseModel):
     limit: int
 
 
+class TransactionSummaryFlowBucket(BaseModel):
+    """Reporting-currency income and expense totals for one trend bucket."""
+
+    model_config = ConfigDict(strict=True)
+
+    period: date_type
+    income: float
+    expense: float
+    entries: int
+
+
 class TransactionSummaryResponse(BaseModel):
     """Tag/date/category-filtered transaction summary for the journal header."""
 
@@ -311,6 +322,7 @@ class TransactionSummaryResponse(BaseModel):
     balance: float
     entries: int
     currency: str
+    flow_buckets: list[TransactionSummaryFlowBucket]
 
 
 class TransactionCategoryBreakdownItem(BaseModel):

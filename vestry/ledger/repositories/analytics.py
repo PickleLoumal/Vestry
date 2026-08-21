@@ -42,6 +42,10 @@ from vestry.ledger.models import (
 from vestry.ledger.reporting_context import load_reporting_currency
 from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.series_granularity import (
+    financial_flow_ranges,
+    resolve_series_granularity,
+)
 from vestry.ledger.services.account_balance import (
     compute_account_balance_series,
     compute_account_balances,
@@ -2268,7 +2272,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         include_descendants: bool = True,
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
-    ) -> dict[str, float | int | str]:
+    ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             base_currency = await self._reporting_currency(session, ledger_id)
@@ -2312,12 +2316,64 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ),
                 2,
             )
+
+            dated_rows = [
+                row
+                for row in flow_rows
+                if isinstance(row.get("transaction_date"), date)
+            ]
+            observed_dates = [row["transaction_date"] for row in dated_rows]
+            series_start = start_date or (
+                min(observed_dates) if observed_dates else None
+            )
+            series_end = end_date or (max(observed_dates) if observed_dates else None)
+            bucket_totals: dict[date, dict[str, Any]] = {}
+            bucket_by_month: dict[tuple[int, int], date] = {}
+            granularity = None
+            if series_start and series_end:
+                granularity = resolve_series_granularity(series_start, series_end)
+                for bucket_start, _bucket_end in financial_flow_ranges(
+                    series_start, series_end, granularity
+                ):
+                    bucket_totals[bucket_start] = {
+                        "income": Decimal("0"),
+                        "expense": Decimal("0"),
+                        "entries": set(),
+                    }
+                    bucket_by_month[(bucket_start.year, bucket_start.month)] = (
+                        bucket_start
+                    )
+
+            for row in dated_rows:
+                occurred_on = row["transaction_date"]
+                period = (
+                    occurred_on
+                    if granularity == "day"
+                    else bucket_by_month.get((occurred_on.year, occurred_on.month))
+                )
+                if period is None:
+                    continue
+                flow_type = row["type"]
+                if flow_type in {"income", "expense"}:
+                    bucket_totals[period][flow_type] += Decimal(str(row["amount_base"]))
+                    bucket_totals[period]["entries"].add(str(row["id"]))
+
+            flow_buckets = [
+                {
+                    "period": period,
+                    "income": round(float(totals["income"]), 2),
+                    "expense": round(float(totals["expense"]), 2),
+                    "entries": len(totals["entries"]),
+                }
+                for period, totals in sorted(bucket_totals.items())
+            ]
             return {
                 "income": income,
                 "expense": expense,
                 "balance": round(income - expense, 2),
                 "entries": int(entries or 0),
                 "currency": base_currency,
+                "flow_buckets": flow_buckets,
             }
 
     async def get_transaction_category_breakdown(

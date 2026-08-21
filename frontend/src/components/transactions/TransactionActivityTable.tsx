@@ -4,7 +4,6 @@ import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  Table,
   TableBody,
   TableCell,
   TableHead,
@@ -384,7 +383,7 @@ export function TransactionActivityTable({
   }, [selectedIds, visibleIds])
 
   return (
-    <Table
+    <table
       aria-label="Transaction activity"
       className={cn(
         'w-full table-fixed border-separate border-spacing-0 bg-white text-[13px]',
@@ -558,6 +557,6 @@ export function TransactionActivityTable({
           })}
         </TableBody>
       )}
-    </Table>
+    </table>
   )
 }

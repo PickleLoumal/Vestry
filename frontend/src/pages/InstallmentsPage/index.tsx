@@ -34,7 +34,6 @@ import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useListCategoriesCategoriesGet } from '@/shared/api/generated/endpoints/categories/categories'
 import type {
-  AccountResponse,
   CategoryResponse,
   InstallmentResponse,
   InstallmentUpdateRequest,
@@ -172,7 +171,7 @@ export function InstallmentsPage() {
   const updateInstallment = useUpdateInstallment()
   const runAutoPost = useRunInstallmentAutoPost()
 
-  const accounts = useMemo(() => extractArray<AccountResponse>(accountsRes), [accountsRes])
+  const accounts = accountsRes?.data ?? []
   const categories = useMemo(() => extractArray<CategoryResponse>(categoriesRes), [categoriesRes])
   const fxRates = layoutContext?.marketData?.fx_rates
 

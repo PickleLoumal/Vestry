@@ -116,14 +116,6 @@ export interface TransactionListResponse {
   limit: number
 }
 
-export interface TransactionSummaryResponse {
-  income: number
-  expense: number
-  balance: number
-  entries: number
-  currency?: string
-}
-
 export interface TransactionCategoryBreakdownItem {
   category: string
   category_id?: string | null

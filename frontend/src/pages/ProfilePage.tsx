@@ -201,8 +201,7 @@ export function ProfilePage() {
   const { currency: savedReportingCurrency, ledger: canonicalLedger } = useReportingCurrency()
   const { data: accountsRes } = useListAccountsAccountsGet()
   const updateLedger = useUpdateLedgerLedgersLedgerIdPatch()
-  const accounts: AccountResponse[] =
-    accountsRes && 'data' in accountsRes && Array.isArray(accountsRes.data) ? accountsRes.data : []
+  const accounts = accountsRes?.data ?? []
 
   useEffect(() => {
     setUsername(me?.username ?? '')

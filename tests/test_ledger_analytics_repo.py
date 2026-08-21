@@ -456,7 +456,7 @@ async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
                 "id": "income-1",
                 "type": "income",
                 "amount_base": 120.0,
-                "transaction_date": None,
+                "transaction_date": date(2026, 2, 1),
                 "category": "Salary",
                 "description": "Salary",
             },
@@ -464,7 +464,7 @@ async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
                 "id": "expense-1",
                 "type": "expense",
                 "amount_base": 45.5,
-                "transaction_date": None,
+                "transaction_date": date(2026, 2, 3),
                 "category": "Travel",
                 "description": "Hotel",
             },
@@ -491,6 +491,26 @@ async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
     assert summary["balance"] == 74.5
     assert summary["entries"] == 2
     assert summary["currency"] == "USD"
+    assert summary["flow_buckets"] == [
+        {
+            "period": date(2026, 2, 1),
+            "income": 120.0,
+            "expense": 0.0,
+            "entries": 1,
+        },
+        {
+            "period": date(2026, 2, 2),
+            "income": 0.0,
+            "expense": 0.0,
+            "entries": 0,
+        },
+        {
+            "period": date(2026, 2, 3),
+            "income": 0.0,
+            "expense": 45.5,
+            "entries": 1,
+        },
+    ]
     assert flow_rows_mock.await_args.kwargs["respect_ei_exclusion"] is True
 
 

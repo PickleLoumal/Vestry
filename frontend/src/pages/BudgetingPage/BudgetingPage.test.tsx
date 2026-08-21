@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -298,6 +298,10 @@ describe('BudgetingPage', () => {
     expect(screen.getByText('Global monthly budget')).toBeInTheDocument()
     expect(screen.getByLabelText('Global monthly budget (HKD)')).toHaveValue('20,000.00')
     expect(screen.getByLabelText('Global monthly budget (HKD)')).toHaveClass('text-left')
+    const spentStat = screen.getAllByText('Spent').find((element) => element.tagName === 'P')
+      ?.parentElement
+    expect(spentStat).not.toBeNull()
+    expect(within(spentStat as HTMLElement).queryByText(/^budget$/i)).not.toBeInTheDocument()
     expect(screen.getByLabelText('Monthly allocation for Food')).toHaveClass(
       'h-6',
       'w-32',
@@ -321,6 +325,28 @@ describe('BudgetingPage', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Budget stats for Food' }))
     expect(screen.getByText('Details').closest('.rounded-\\[14px\\]')).toBeInTheDocument()
+  })
+
+  it('does not render a redundant no-plan banner above budget history', async () => {
+    budgetPlanMocks.useBudgetPlan.mockReturnValue({
+      data: {
+        availability: 'unavailable',
+        unavailable_reason: 'no_plan',
+        issues: [],
+      },
+      isLoading: false,
+      isError: false,
+    })
+
+    await renderBudgetingPage()
+
+    expect(screen.queryByText('No budget plan for this month')).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'Enter a global monthly budget, then save it for this month or as a template.'
+      )
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('Budget history')).toBeInTheDocument()
   })
 
   it('links Set for you to a new chat with the monthly budget prefill', async () => {
@@ -455,7 +481,7 @@ describe('BudgetingPage', () => {
 
     expect(toastMocks.error).toHaveBeenCalledWith('Enter a valid positive global monthly budget.')
     expect(savePlanMutateAsync).not.toHaveBeenCalled()
-    expect(screen.queryByRole('button', { name: 'Only this month' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'This month' })).not.toBeInTheDocument()
   })
 
   it('saves the global category plan for only the selected month', async () => {
@@ -466,7 +492,10 @@ describe('BudgetingPage', () => {
       target: { value: '6000' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Only this month' }))
+    expect(screen.getByRole('heading', { name: 'Apply changes to' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'This month onward' })).toBeInTheDocument()
+    expect(screen.queryByText(/one-month exception/i)).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'This month' }))
 
     await waitFor(() => {
       expect(savePlanMutateAsync).toHaveBeenCalledWith({
@@ -496,7 +525,7 @@ describe('BudgetingPage', () => {
       target: { value: '3500' },
     })
     fireEvent.click(screen.getByRole('button', { name: 'Save budget' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Only this month' }))
+    fireEvent.click(screen.getByRole('button', { name: 'This month' }))
 
     await waitFor(() => {
       expect(savePlanMutateAsync).toHaveBeenCalledWith({
