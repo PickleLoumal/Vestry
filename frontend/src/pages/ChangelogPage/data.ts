@@ -4587,4 +4587,33 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.6',
+    'Aug 22, 2026',
+    ['Desktop', 'Reliability', 'Updates'],
+    'Reliable Desktop upgrades for existing workspaces',
+    'Vestry 0.2.6 is a focused Desktop hotfix for people upgrading an existing workspace from 0.2.5 or earlier. The packaged backend now carries the complete authoritative migration set used by local Chat, provider, and Automation storage initialization. Release verification compares those resources with source before signing, preventing a missing migration file from turning a safe database upgrade into a backend startup failure.',
+    [
+      group('Fixed', [
+        item(
+          'Existing workspaces start after updating',
+          'Desktop can run the pending assistant-phase hard cut when an older workspace has not yet recorded it. The required SQL is available inside the signed application, so backend initialization no longer exits with code 3 before Vestry opens.'
+        ),
+        item(
+          'All runtime migration dependencies ship together',
+          'Chat turn control, assistant phases, DeepSeek reasoning effort, Automation model mode, and Responses loop-state migrations are copied from one authoritative directory instead of a hand-maintained single-file allowlist.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Packaged migrations are checked byte for byte',
+          'The release gate compares the complete source and packaged migration directories before signing. Missing, stale, or unexpected SQL now fails the build instead of reaching an installed user.'
+        ),
+        item(
+          'Failed startup leaves financial data unchanged',
+          'The 0.2.5 failure occurred before the missing hard-cut SQL could execute and inside a database transaction. This forward hotfix keeps the existing database and immutable 0.2.5 release intact rather than applying a manual repair or downgrade.'
+        ),
+      ]),
+    ]
+  ),
 ]
