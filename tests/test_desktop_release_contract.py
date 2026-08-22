@@ -230,6 +230,46 @@ def test_packaged_backend_verifies_its_self_contained_currency_catalog() -> None
     assert 'if "HKD" not in supported_currency_codes()' in verifier
 
 
+def test_packaged_backend_carries_every_runtime_migration_resource() -> None:
+    prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
+        encoding="utf-8"
+    )
+    verifier = (ROOT / "desktop/scripts/verify-runtime-resources.sh").read_text(
+        encoding="utf-8"
+    )
+    runtime_migration_sources = list(
+        (ROOT / "vestry/infrastructure/rag").glob("*migration.py")
+    )
+    runtime_migrations = {
+        migration_name
+        for source in runtime_migration_sources
+        for migration_name in re.findall(
+            r'/\s*"([0-9][^"]+\.sql)"', source.read_text(encoding="utf-8")
+        )
+    }
+
+    assert runtime_migrations >= {
+        "20260808010000_chat_turn_control.sql",
+        "20260816030000_assistant_phase_hardcut_v2.sql",
+        "20260816040000_deepseek_reasoning_effort_cutover_v2.sql",
+        "20260816050000_automation_model_mode_hardcut_v2.sql",
+        "20260816060000_responses_loop_state_v10_hardcut_v2.sql",
+    }
+    for migration_name in runtime_migrations:
+        assert (ROOT / "supabase/migrations" / migration_name).is_file()
+
+    assert (
+        'rsync -a --delete "$REPO_ROOT/supabase/migrations/" '
+        '"$RESOURCES/backend/supabase/migrations/"'
+        in prepare
+    )
+    assert (
+        'diff -qr "$REPO_ROOT/supabase/migrations" '
+        '"$RESOURCES/backend/supabase/migrations"'
+        in verifier
+    )
+
+
 def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
     runtime_input = (

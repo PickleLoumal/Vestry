@@ -5,6 +5,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 DESKTOP_DIR="$(dirname "$SCRIPT_DIR")"
+REPO_ROOT="$(dirname "$DESKTOP_DIR")"
 RESOURCES="${VESTRY_DESKTOP_RESOURCES:-$DESKTOP_DIR/resources}"
 PG_BIN="$RESOURCES/pg/bin"
 PYTHON="$RESOURCES/python/bin/python3"
@@ -51,11 +52,10 @@ test -d "$RESOURCES/backend/vestry" || {
   echo "bundled Vestry backend is missing: $RESOURCES/backend/vestry" >&2
   exit 1
 }
-test -f \
-  "$RESOURCES/backend/supabase/migrations/20260808010000_chat_turn_control.sql" || {
-  echo "canonical chat hard-cut migration is missing from the desktop backend" >&2
+if ! diff -qr "$REPO_ROOT/supabase/migrations" "$RESOURCES/backend/supabase/migrations"; then
+  echo "packaged backend migrations differ from the authoritative source tree" >&2
   exit 1
-}
+fi
 test -f "$RESOURCES/.dylibs/libpq.5.dylib" || {
   echo "pgembed loader dependency is missing: $RESOURCES/.dylibs/libpq.5.dylib" >&2
   exit 1

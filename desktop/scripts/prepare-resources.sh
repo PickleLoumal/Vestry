@@ -53,7 +53,7 @@ done
 mkdir -p "$RESOURCES"
 
 # ---------------------------------------------------------------------------
-# 1. Backend source tree (vestry/, alembic/, canonical migration, metadata)
+# 1. Backend source tree (vestry/, alembic/, migrations, metadata)
 # ---------------------------------------------------------------------------
 echo "==> backend source"
 rm -rf "$RESOURCES/backend"
@@ -63,9 +63,7 @@ rsync -a \
   "$REPO_ROOT/vestry" "$RESOURCES/backend/"
 rsync -a --exclude '__pycache__' "$REPO_ROOT/alembic" "$RESOURCES/backend/"
 mkdir -p "$RESOURCES/backend/supabase/migrations"
-cp \
-  "$REPO_ROOT/supabase/migrations/20260808010000_chat_turn_control.sql" \
-  "$RESOURCES/backend/supabase/migrations/"
+rsync -a --delete "$REPO_ROOT/supabase/migrations/" "$RESOURCES/backend/supabase/migrations/"
 cp "$REPO_ROOT/alembic.ini" "$RESOURCES/backend/"
 cp "$REPO_ROOT/LICENSE" "$RESOURCES/backend/" 2>/dev/null || true
 cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/backend/" 2>/dev/null || true
