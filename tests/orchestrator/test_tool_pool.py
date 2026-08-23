@@ -844,6 +844,7 @@ def test_create_all_tools_uses_stable_search_and_dispatch_protocol() -> None:
     ask_tool = registry.get_tool_def("ask_user_question")
     assert ask_tool is not None
     assert ask_tool.catalog.exposure == "direct"
+    assert ask_tool.display.result_kind == "table"
     assert "shared finite-choice clarification gate" in (
         _ASK_USER_QUESTION_TOOL["description"]
     )
