@@ -140,16 +140,10 @@ export const quantKeys = {
 /** Shared Overview horizon so shell and page consumers reuse one deepscan request. */
 export const QUANT_OVERVIEW_CASH_FLOW_MONTHS = 60
 
-/** Canonical Overview read: actual positions, exact flows, and their comparisons. */
-export function useQuantOverviewPeriod(
-  startDate: string | undefined,
-  endDate: string | undefined,
-  enabled = true
-) {
-  return useQuery({
-    queryKey: quantKeys.overviewPeriod(startDate ?? null, endDate ?? null),
+function overviewPeriodQueryOptions(startDate: string, endDate: string) {
+  return {
+    queryKey: quantKeys.overviewPeriod(startDate, endDate),
     queryFn: () => {
-      if (!startDate || !endDate) throw new Error('Overview period requires both date bounds')
       const params = new URLSearchParams({
         start_date: startDate,
         end_date: endDate,
@@ -158,28 +152,45 @@ export function useQuantOverviewPeriod(
         method: 'GET',
       })
     },
-    enabled: enabled && Boolean(startDate && endDate),
     staleTime: 5 * 60_000,
+  }
+}
+
+/** Canonical Overview read: actual positions, exact flows, and their comparisons. */
+export function useQuantOverviewPeriod(
+  startDate: string | undefined,
+  endDate: string | undefined,
+  enabled = true
+) {
+  return useQuery({
+    ...(startDate && endDate
+      ? overviewPeriodQueryOptions(startDate, endDate)
+      : {
+          queryKey: quantKeys.overviewPeriod(null, null),
+          queryFn: () => Promise.reject(new Error('Overview period requires both date bounds')),
+        }),
+    enabled: enabled && Boolean(startDate && endDate),
+    placeholderData: keepPreviousData,
   })
 }
 
 /**
  * Fetch transactions with pagination and optional date filtering.
  */
-export function useTransactionsList(
-  params: {
-    page?: number
-    limit?: number
-    startDate?: string
-    endDate?: string
-    tag?: TransactionFilterParam
-    categoryId?: TransactionFilterParam
-    tagOperator?: TransactionFilterOperator
-    categoryOperator?: TransactionFilterOperator
-    includeDescendants?: boolean
-    enabled?: boolean
-  } = {}
-) {
+type TransactionsListQueryParams = {
+  page?: number
+  limit?: number
+  startDate?: string
+  endDate?: string
+  tag?: TransactionFilterParam
+  categoryId?: TransactionFilterParam
+  tagOperator?: TransactionFilterOperator
+  categoryOperator?: TransactionFilterOperator
+  includeDescendants?: boolean
+  enabled?: boolean
+}
+
+function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) {
   // Backend max limit is 500 (higher for date-filtered monthly views)
   const {
     page = 1,
@@ -191,12 +202,10 @@ export function useTransactionsList(
     tagOperator = 'any',
     categoryOperator = 'any',
     includeDescendants = true,
-    enabled = true,
   } = params
 
-  return useQuery({
+  return {
     queryKey: transactionKeys.list(params),
-    enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams({
         page: String(page),
@@ -217,8 +226,15 @@ export function useTransactionsList(
         method: 'GET',
       })
     },
-    placeholderData: keepPreviousData,
     staleTime: 30_000, // 30 seconds
+  }
+}
+
+export function useTransactionsList(params: TransactionsListQueryParams = {}) {
+  return useQuery({
+    ...transactionsListQueryOptions(params),
+    enabled: params.enabled ?? true,
+    placeholderData: keepPreviousData,
   })
 }
 
@@ -303,19 +319,20 @@ export function useTransactionSummary(
   })
 }
 
-export function useTransactionCategoryBreakdown(
-  params: {
-    startDate?: string
-    endDate?: string
-    tag?: string
-    enabled?: boolean
-  } = {}
-) {
-  const { startDate, endDate, tag, enabled = true } = params
+type TransactionCategoryBreakdownQueryParams = {
+  startDate?: string
+  endDate?: string
+  tag?: string
+  enabled?: boolean
+}
 
-  return useQuery({
+function transactionCategoryBreakdownQueryOptions(
+  params: TransactionCategoryBreakdownQueryParams = {}
+) {
+  const { startDate, endDate, tag } = params
+
+  return {
     queryKey: transactionKeys.categoryBreakdown({ startDate, endDate, tag }),
-    enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams()
       if (startDate) searchParams.set('start_date', startDate)
@@ -329,7 +346,40 @@ export function useTransactionCategoryBreakdown(
       )
     },
     staleTime: 30_000,
+  }
+}
+
+export function useTransactionCategoryBreakdown(
+  params: TransactionCategoryBreakdownQueryParams = {}
+) {
+  return useQuery({
+    ...transactionCategoryBreakdownQueryOptions(params),
+    enabled: params.enabled ?? true,
+    placeholderData: keepPreviousData,
   })
+}
+
+/** Warm every range-bound Overview surface so preset switches are cache-only. */
+export async function prefetchOverviewRangeData(
+  queryClient: QueryClient,
+  {
+    startDate,
+    endDate,
+    recentActivityLimit,
+  }: { startDate: string; endDate: string; recentActivityLimit: number }
+) {
+  const recentParams = {
+    page: 1,
+    limit: recentActivityLimit,
+    startDate,
+    endDate,
+  }
+
+  await Promise.all([
+    queryClient.prefetchQuery(overviewPeriodQueryOptions(startDate, endDate)),
+    queryClient.prefetchQuery(transactionCategoryBreakdownQueryOptions({ startDate, endDate })),
+    queryClient.prefetchQuery(transactionsListQueryOptions(recentParams)),
+  ])
 }
 
 export type UseQuantDeepscanOptions = {

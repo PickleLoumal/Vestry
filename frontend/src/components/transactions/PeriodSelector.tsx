@@ -6,7 +6,10 @@ import { HugeiconsIcon } from '@hugeicons/react'
 
 export type Period = '3m' | '6m' | '30d' | 'mtd' | 'last_month' | 'ytd' | 'custom'
 
-const PRESET_OPTIONS: readonly { value: Exclude<Period, 'custom'>; label: string }[] = [
+export const PERIOD_PRESET_OPTIONS: readonly {
+  value: Exclude<Period, 'custom'>
+  label: string
+}[] = [
   { value: '3m', label: '3M' },
   { value: '6m', label: '6M' },
   { value: '30d', label: '30d' },
@@ -128,7 +131,7 @@ export function PeriodSelector({
             {timezoneLabel}
           </TooltipContent>
         </Tooltip>
-        {PRESET_OPTIONS.map((option) => {
+        {PERIOD_PRESET_OPTIONS.map((option) => {
           const active = value === option.value
           return (
             <button

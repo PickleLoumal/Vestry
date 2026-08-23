@@ -5,12 +5,14 @@ import { useQuantOverviewPeriod } from '@/components/transactions/api'
 import { getPeriodDates } from '@/components/transactions/periodRange'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
-import { type CSSProperties, useMemo, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { type CSSProperties, useEffect, useMemo, useState } from 'react'
 import { OverviewAutomationPreview, OverviewExpertTeam } from './OverviewAutomationPreview'
 import { OverviewKpiRow } from './OverviewKpiRow'
-import { OverviewRecentActivity } from './OverviewRecentActivity'
+import { OVERVIEW_RECENT_ACTIVITY_LIMIT, OverviewRecentActivity } from './OverviewRecentActivity'
 import { OverviewSidebar } from './OverviewSidebar'
 import { OverviewSpendingPanel } from './OverviewWealthSpendPanel'
+import { prefetchOverviewPresetData } from './overviewPeriodPrefetch'
 
 const OVERVIEW_TYPOGRAPHY_STYLE = {
   '--vestry-type-display-weight': 500,
@@ -18,6 +20,7 @@ const OVERVIEW_TYPOGRAPHY_STYLE = {
 } as CSSProperties
 
 export function QuantPage() {
+  const queryClient = useQueryClient()
   const timezone = useProfileTimezone()
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
@@ -33,6 +36,40 @@ export function QuantPage() {
     startDate,
     endDate
   )
+  const overviewReady = Boolean(overviewPeriod)
+
+  useEffect(() => {
+    if (!overviewReady) return
+
+    let active = true
+    const prefetch = () => {
+      void prefetchOverviewPresetData(
+        queryClient,
+        timezone,
+        OVERVIEW_RECENT_ACTIVITY_LIMIT,
+        () => active
+      )
+    }
+
+    if (!window.requestIdleCallback) {
+      const timeout = window.setTimeout(prefetch, 250)
+      return () => {
+        active = false
+        window.clearTimeout(timeout)
+      }
+    }
+
+    const idleCallback = window.requestIdleCallback(
+      () => {
+        prefetch()
+      },
+      { timeout: 1_500 }
+    )
+    return () => {
+      active = false
+      window.cancelIdleCallback(idleCallback)
+    }
+  }, [overviewReady, queryClient, timezone])
 
   return (
     <div
@@ -54,9 +91,9 @@ export function QuantPage() {
         }
       />
 
-      <div className="scrollbar-hide min-h-0 flex-1 overflow-y-auto">
+      <div className="scrollbar-hide @container/overview min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container mx-auto flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none 2xl:w-[70%] [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container mx-auto flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 pb-8 select-none @min-[96rem]/overview:w-[70%] [&_input]:select-text [&_textarea]:select-text"
           aria-label="Overview"
         >
           <OverviewAutomationPreview

@@ -3,6 +3,10 @@ import type { Period } from '@/components/transactions/PeriodSelector'
 import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
 import { OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import {
+  VestrySelectionMenuLabel,
+  VestrySelectionMenuShell,
+} from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantOverviewMetricComparison } from '@/shared/api/generated/model/quantOverviewMetricComparison'
@@ -43,6 +47,9 @@ const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
 const KPI_TICK_PROJECTED_MARKER_FILL = '#8b7cf0'
 const KPI_TICK_DEFICIT_FILL = '#dc2626'
+const KPI_TICK_ACTUAL_START_FILL = '#5a9a88'
+const KPI_TICK_ACTUAL_MIDDLE_FILL = '#6dad95'
+const KPI_TICK_ACTUAL_END_FILL = '#77bba6'
 const KPI_TICK_WIDTH = 2
 const KPI_TICK_GAP = 2
 const KPI_TICK_HEIGHT = 8
@@ -261,9 +268,9 @@ function KpiMomRow({
 function tickFillColor(filledIndex: number, filledCount: number): string {
   if (filledCount <= 0) return KPI_TICK_EMPTY_FILL
   const t = filledIndex / Math.max(filledCount - 1, 1)
-  if (t < 0.35) return '#5a9a88'
-  if (t < 0.7) return '#6dad95'
-  return '#77bba6'
+  if (t < 0.35) return KPI_TICK_ACTUAL_START_FILL
+  if (t < 0.7) return KPI_TICK_ACTUAL_MIDDLE_FILL
+  return KPI_TICK_ACTUAL_END_FILL
 }
 
 /** Compact top-bar strip; dimensions intentionally remain independent from the Budget page card. */
@@ -523,9 +530,30 @@ function MonthlyPaceHoverDetails({
   line: NonNullable<ExpenseKpiBlock['expenseBudgetLine']>
 }) {
   const pace = line.pace
+  const projectedAmount = pace.projected_month_end_amount
+  const projectedPct =
+    projectedAmount != null && line.budget > 0 ? (projectedAmount / line.budget) * 100 : null
+  const paceRows = [
+    {
+      label: 'Actual',
+      color: pace.status === 'deficit' ? KPI_TICK_DEFICIT_FILL : KPI_TICK_ACTUAL_MIDDLE_FILL,
+      amount: line.spent,
+      percentage: pace.actual_pct,
+    },
+    {
+      label: 'Expected',
+      color: KPI_TICK_PACE_MARKER_FILL,
+      amount: pace.expected_amount,
+      percentage: pace.expected_pct,
+    },
+    {
+      label: 'Projected',
+      color: KPI_TICK_PROJECTED_MARKER_FILL,
+      amount: projectedAmount,
+      percentage: projectedPct,
+    },
+  ]
   const rows = [
-    { label: 'Used', value: `${pace.actual_pct.toFixed(1)}%` },
-    { label: 'Expected', value: `${pace.expected_pct.toFixed(1)}%` },
     { label: 'Position', value: paceAmountLabel(line), valueClassName: paceAmountClassName(pace) },
     {
       label: 'Daily budget',
@@ -537,9 +565,38 @@ function MonthlyPaceHoverDetails({
   ]
 
   return (
-    <div className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 hidden w-72 -translate-x-1/2 rounded-[18px] border border-zinc-200/35 bg-white p-4 text-[12px] shadow-[0_1px_2px_rgba(0,0,0,0.025),0_12px_28px_rgba(0,0,0,0.08)] ring-1 ring-black/[0.02] group-hover:block group-focus-within:block">
-      <div className="pb-2 text-[11px] font-normal text-zinc-400">Monthly pace</div>
-      <div className="flex flex-col gap-1">
+    <VestrySelectionMenuShell className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 hidden w-[20rem] -translate-x-1/2 px-3 pt-2.5 pb-3 text-[12px] group-hover:block group-focus-within:block">
+      <VestrySelectionMenuLabel>Monthly pace</VestrySelectionMenuLabel>
+
+      <div className="mt-1 flex flex-col gap-1.5 border-zinc-100 border-b pb-2.5">
+        {paceRows.map(({ label, color, amount, percentage }) => (
+          <div
+            key={label}
+            className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-3"
+          >
+            <span className="flex min-w-0 items-center gap-2 text-zinc-600">
+              <span
+                className="size-2 shrink-0 rounded-[2px]"
+                style={{ backgroundColor: color }}
+                aria-hidden
+              />
+              {label}
+            </span>
+            <span className="text-right tabular-nums text-zinc-900">
+              {amount == null ? (
+                '—'
+              ) : (
+                <MoneyParts amount={amount} currency={line.currency} options={KPI_MONEY_FMT} />
+              )}
+            </span>
+            <span className="w-11 text-right tabular-nums text-zinc-400">
+              {percentage == null ? '—' : `${percentage.toFixed(1)}%`}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-2.5 flex flex-col gap-1.5">
         {rows.map(({ label, value, valueClassName = 'text-zinc-900' }) => (
           <div key={label} className="flex items-center justify-between gap-4">
             <span className="text-zinc-500">{label}</span>
@@ -547,7 +604,7 @@ function MonthlyPaceHoverDetails({
           </div>
         ))}
       </div>
-    </div>
+    </VestrySelectionMenuShell>
   )
 }
 
@@ -896,6 +953,7 @@ export function OverviewKpiRow({
               }
               trend={c.trend}
               invertTrend={c.invertTrend}
+              revealSignature={`${c.route}:${period.start_date}:${period.end_date}`}
               className="transition-colors group-hover:bg-zinc-50/40"
             />
           </Link>

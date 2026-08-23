@@ -118,6 +118,10 @@ describe('buildExpenseKpiBlock', () => {
     expect(screen.getByRole('button', { name: 'Show monthly pace details' })).toHaveClass(
       'electron-no-drag'
     )
+    expect(screen.getByText('Actual')).toBeInTheDocument()
+    expect(screen.getByText('Expected')).toBeInTheDocument()
+    expect(screen.getByText('Projected')).toBeInTheDocument()
+    expect(screen.getByText('16.7%')).toBeInTheDocument()
   })
 
   it('renders the Budget scale projected position in purple', () => {
