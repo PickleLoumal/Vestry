@@ -1991,6 +1991,24 @@ class MemoryService:
                 yield conn
 
     @asynccontextmanager
+    async def _transaction_connection(
+        self,
+        *,
+        isolation: str | None = None,
+    ) -> AsyncGenerator[asyncpg.Connection, None]:
+        """Own one tenant-scoped transaction at the requested isolation."""
+
+        pool = await self._ready_pool()
+        async with pool.acquire() as conn, conn.transaction(isolation=isolation):
+            owner_user_id = get_ledger_owner_user_id()
+            if owner_user_id:
+                await conn.execute(
+                    "SELECT set_config('app.current_user_id', $1, true)",
+                    owner_user_id,
+                )
+            yield conn
+
+    @asynccontextmanager
     async def notification_connection(
         self,
     ) -> AsyncGenerator[asyncpg.Connection, None]:
@@ -4908,7 +4926,7 @@ class MemoryService:
             owner = user_id or self._default_user_id
             rows = await conn.fetch(
                 """
-                WITH combined_activity AS (
+                WITH RECURSIVE combined_activity AS (
                     SELECT session_id, created_at AS last_activity
                     FROM rag_conversations
                     WHERE user_id = $2
@@ -4928,20 +4946,69 @@ class MemoryService:
                     FROM combined_activity
                     GROUP BY session_id
                 ),
-                activity AS (
-                    SELECT totals.session_id, totals.last_activity_at
+                prompt_edit_lineage AS (
+                    SELECT
+                        totals.session_id AS root_session_id,
+                        totals.session_id
                     FROM activity_totals AS totals
+                    WHERE NOT EXISTS (
+                        SELECT 1
+                        FROM chat_thread_forks AS parent_fork
+                        WHERE parent_fork.user_id = $2
+                          AND parent_fork.thread_id = totals.session_id
+                          AND parent_fork.before_turn_id IS NOT NULL
+                    )
+                    UNION ALL
+                    SELECT
+                        lineage.root_session_id,
+                        child_fork.thread_id
+                    FROM prompt_edit_lineage AS lineage
+                    JOIN chat_thread_forks AS child_fork
+                      ON child_fork.user_id = $2
+                     AND child_fork.forked_from_id = lineage.session_id
+                     AND child_fork.before_turn_id IS NOT NULL
+                ),
+                lineage_leaf_activity AS (
+                    SELECT
+                        lineage.root_session_id,
+                        totals.session_id,
+                        totals.last_activity_at,
+                        list_meta.archived_at,
+                        ROW_NUMBER() OVER (
+                            PARTITION BY lineage.root_session_id
+                            ORDER BY totals.last_activity_at DESC,
+                                     totals.session_id DESC
+                        ) AS branch_rank
+                    FROM prompt_edit_lineage AS lineage
+                    JOIN activity_totals AS totals
+                      ON totals.session_id = lineage.session_id
                     LEFT JOIN rag_session_meta AS list_meta
                       ON list_meta.session_id = totals.session_id
                      AND list_meta.user_id = $2
                     WHERE (
-                        $3::boolean = TRUE AND list_meta.archived_at IS NOT NULL
-                    ) OR (
-                        $3::boolean = FALSE AND list_meta.archived_at IS NULL
+                        (
+                            $3::boolean = TRUE
+                            AND list_meta.archived_at IS NOT NULL
+                        ) OR (
+                            $3::boolean = FALSE
+                            AND list_meta.archived_at IS NULL
+                        )
                     )
+                    AND NOT EXISTS (
+                        SELECT 1
+                        FROM chat_thread_forks AS child_fork
+                        WHERE child_fork.user_id = $2
+                          AND child_fork.forked_from_id = totals.session_id
+                          AND child_fork.before_turn_id IS NOT NULL
+                    )
+                ),
+                activity AS (
+                    SELECT session_id, last_activity_at
+                    FROM lineage_leaf_activity
+                    WHERE branch_rank = 1
                     ORDER BY CASE
-                        WHEN $3::boolean THEN list_meta.archived_at
-                        ELSE totals.last_activity_at
+                        WHEN $3::boolean THEN archived_at
+                        ELSE last_activity_at
                     END DESC
                     LIMIT $1
                 ),

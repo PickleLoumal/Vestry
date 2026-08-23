@@ -47,6 +47,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+
 def approximate_token_count(text: str) -> int:
     """Port Codex's deterministic ``ceil(UTF-8 bytes / 4)`` estimate."""
 
@@ -1020,9 +1021,29 @@ class CanonicalChatTranscriptStore:
         )
 
     def attribution_snapshots_for_replay(self) -> tuple[AttributionRunSnapshot, ...]:
-        return _attribution_snapshots_for_replay(
+        snapshots = _attribution_snapshots_for_replay(
             self.records,
             policy=self.replay_policy,
+        )
+        session_ids = {
+            record.session_id for record in self.records if record.session_id
+        }
+        if len(session_ids) > 1:
+            raise ValueError("Canonical transcript records span multiple sessions")
+        if not session_ids:
+            return snapshots
+        (canonical_session_id,) = session_ids
+        # A prompt edit/regeneration is a source-preserving thread fork. Its
+        # canonical protocol records are copied into the child thread, while
+        # their immutable attribution payloads retain the source session id.
+        # Rebind only after the records have passed thread-owned replay
+        # validation; AttributionRun can then import them as child-local history
+        # without weakening the cross-session evidence boundary.
+        return tuple(
+            snapshot
+            if snapshot.session_id == canonical_session_id
+            else snapshot.model_copy(update={"session_id": canonical_session_id})
+            for snapshot in snapshots
         )
 
     def latest_context_checkpoint(self) -> ContextCheckpointItem | None:
