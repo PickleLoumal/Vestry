@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from vestry.orchestrator.tool_policy import PermissionDecision
 
 TOOL_OUTCOME_SCHEMA_VERSION = 1
-TOOL_INVOCATION_PIPELINE_REVISION = "1"
+TOOL_INVOCATION_PIPELINE_REVISION = "2"
 _DURABLE_OUTCOME_KIND = "vestry_tool_outcome"
 
 

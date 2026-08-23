@@ -1,4 +1,5 @@
 import json
+from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -15,6 +16,99 @@ from vestry.orchestrator.tool_result_store import (
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_search import apply_catalog_exposure_policy
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
+
+
+def _commit_result_payload(decision: str) -> dict[str, object]:
+    return {
+        "decision": decision,
+        "created_revision": False,
+        "evaluation_id": (
+            "00000000-0000-0000-0000-000000000902"
+            if decision != "blocked"
+            else None
+        ),
+        "committed_revision_id": None,
+        "conflicts": (
+            [
+                {
+                    "code": "stale_profile_revision",
+                    "message": "Read a new snapshot.",
+                }
+            ]
+            if decision == "blocked"
+            else []
+        ),
+        "profile": {
+            "title": "Dream financial profile",
+            "current_revision_id": "00000000-0000-0000-0000-000000000901",
+            "current_revision_no": 1,
+            "document_hash": "f" * 64,
+            "exists": True,
+        },
+    }
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("decision", ["no_change", "blocked"])
+async def test_dream_commit_terminalizes_only_completed_automation_decisions(
+    decision: str,
+) -> None:
+    from vestry.orchestrator.runtime_context import set_runtime_identity
+    from vestry.orchestrator.tool_runtime_context import (
+        reset_active_tool_runtime_state,
+        set_active_tool_runtime_state,
+    )
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+
+    consolidation = SimpleNamespace(
+        commit=AsyncMock(
+            return_value=SimpleNamespace(
+                to_dict=lambda: _commit_result_payload(decision)
+            )
+        )
+    )
+    automation_service = AsyncMock()
+    commit = make_dream_profile_tool_defs(
+        consolidation,
+        automation_service=automation_service,
+        user_id_resolver=lambda: "user-1",
+    )[1]
+    assert commit.custom_handler is not None
+    runtime_commit = build_runtime_tool_handlers(
+        custom_tool_handlers={commit.name: commit.custom_handler},
+        tool_defs=(commit,),
+        attribution_run=AttributionRun.open(
+            run_id=f"dream-{decision}-run",
+            session_id=f"dream-{decision}-session",
+        ),
+    )[commit.name]
+    state = ToolRuntimeState()
+    state_token = set_active_tool_runtime_state(state)
+    try:
+        with set_runtime_identity(
+            user_id="user-1",
+            session_id=f"dream-{decision}-session",
+            run_id=f"dream-{decision}-run",
+            automation_id="automation-1",
+            automation_attempt_id="attempt-1",
+        ):
+            outcome = await runtime_commit(
+                {"snapshot_id": "a" * 64, "operations": []},
+                call_id=f"dream-{decision}-call",
+            )
+    finally:
+        reset_active_tool_runtime_state(state_token)
+
+    assert outcome.succeeded is True
+    if decision == "no_change":
+        automation_service.stage_memory_update.assert_awaited_once()
+        assert state.automation_finalization is not None
+        assert state.automation_finalization.title == (
+            "Dream profile 当前无需更新"
+        )
+    else:
+        automation_service.stage_memory_update.assert_not_awaited()
+        assert state.automation_finalization is None
 
 
 @pytest.mark.asyncio
@@ -115,16 +209,17 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
     result = await by_name["dream_profile_commit"].custom_handler(
         {
             "snapshot_id": "a" * 64,
-            "base_revision_id": str(revision_id),
             "operations": [
                 {
                     "op": "replace_block",
                     "block_id": "block:abc:0",
-                    "expected_content_hash": "d" * 64,
                     "markdown": "## Current\nUpdated",
+                    "basis": {
+                        "kind": "snapshot_evidence",
+                        "refs": ["financial_position.liquid_assets"],
+                    },
                 }
             ],
-            "evidence_refs": ["0:financial_position.liquid_assets"],
         }
     )
 
@@ -134,6 +229,73 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
     assert "candidate_content_markdown" not in commit_schema["properties"]
     consolidation.commit.assert_awaited_once()
     assert consolidation.commit.await_args.kwargs["user_id"] == "user-1"
+
+    from vestry.orchestrator.runtime_context import set_runtime_identity
+    from vestry.orchestrator.tool_runtime_context import (
+        reset_active_tool_runtime_state,
+        set_active_tool_runtime_state,
+    )
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+
+    automation_service = AsyncMock()
+    automated_tools = make_dream_profile_tool_defs(
+        consolidation,
+        automation_service=automation_service,
+        user_id_resolver=lambda: "user-1",
+    )
+    automated_commit = automated_tools[1]
+    state = ToolRuntimeState()
+    state_token = set_active_tool_runtime_state(state)
+    try:
+        runtime_commit = build_runtime_tool_handlers(
+            custom_tool_handlers={
+                automated_commit.name: automated_commit.custom_handler,
+            },
+            tool_defs=(automated_commit,),
+            attribution_run=AttributionRun.open(
+                run_id="dream-automation-run",
+                session_id="dream-automation-session",
+            ),
+        )[automated_commit.name]
+        with set_runtime_identity(
+            user_id="user-1",
+            session_id="dream-automation-session",
+            run_id="dream-automation-run",
+            automation_id="automation-1",
+            automation_attempt_id="attempt-1",
+        ):
+            automated_outcome = await runtime_commit(
+                {
+                    "snapshot_id": "a" * 64,
+                    "operations": [
+                        {
+                            "op": "replace_block",
+                            "block_id": "block:abc:0",
+                            "markdown": "## Current\nUpdated",
+                            "basis": {
+                                "kind": "snapshot_evidence",
+                                "refs": ["financial_position.liquid_assets"],
+                            },
+                        }
+                    ],
+                },
+                call_id="dream-commit-automation",
+            )
+    finally:
+        reset_active_tool_runtime_state(state_token)
+
+    assert automated_outcome.succeeded is True
+    automation_service.stage_memory_update.assert_awaited_once_with(
+        chat_run_id="dream-automation-run",
+        bullets=(
+            "Dream profile consolidation committed an updated profile revision.",
+        ),
+    )
+    assert state.automation_finalization is not None
+    assert state.automation_finalization.title == "Dream profile 已完成更新"
+    assert "已创建新版本" in (
+        state.automation_finalization.body_markdown
+    )
 
     snapshot_tool = by_name["dream_profile_snapshot_read"]
     assert snapshot_tool.evidence.extractors
@@ -177,14 +339,13 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
     assert projected["projection"]["state"] == "complete"
     assert "value" not in projected["context"]["sections"]["financial_position"]
     assert "context_fingerprint" not in projected
-    assert by_name["dream_profile_snapshot_read"].catalog.contract_version == "3"
-    assert by_name["dream_profile_commit"].catalog.contract_version == "3"
+    assert by_name["dream_profile_snapshot_read"].catalog.contract_version == "5"
+    assert by_name["dream_profile_commit"].catalog.contract_version == "5"
     commit_issue_schema = by_name["dream_profile_commit"].results.output_schema[
         "$defs"
     ]["_DreamCommitIssueResult"]
     assert commit_issue_schema["properties"]["code"]["enum"] == [
         "snapshot_not_found",
-        "snapshot_profile_mismatch",
         "stale_profile_revision",
         "concurrent_revision",
     ]
@@ -193,6 +354,55 @@ async def test_profile_tools_expose_snapshot_and_structured_commit_only(
         for item in projected["evidence"]
     )
     assert len(json.dumps(projected, ensure_ascii=False)) <= 48_000
+
+    # The editable profile is the primary consolidation input. A dense evidence
+    # catalog may be truncated, but it must not consume the budget first and
+    # leave an otherwise-small profile block omitted.
+    dense_evidence = []
+    for index in range(250):
+        entry = deepcopy(materialized_snapshot["evidence"][0])
+        entry["model_ref"] = f"v{index + 1}"
+        entry["handle"]["alias"] = f"e_{index:020x}"
+        entry["handle"]["evidence_id"] = f"dense-evidence-{index}"
+        entry["item"]["evidence_id"] = f"dense-evidence-{index}"
+        entry["item"]["label"] = f"Dense metric {index}"
+        entry["item"]["locator"] = (
+            f"context.sections.financial_position.value.metric_{index}"
+        )
+        dense_evidence.append(entry)
+    dense_snapshot = {
+        **materialized_snapshot,
+        "profile": {
+            **materialized_snapshot["profile"],
+            "blocks": [
+                {
+                    "block_id": "block:editable:0",
+                    "content_hash": "d" * 64,
+                    "markdown": "## Current profile\n" + ("decision context " * 150),
+                }
+            ],
+        },
+        "evidence": dense_evidence,
+    }
+
+    dense_projection = snapshot_tool.results.model_projector(dense_snapshot)
+
+    assert dense_projection["profile"]["blocks"][0]["block_id"] == "block:editable:0"
+    assert dense_projection["profile"]["blocks"][0]["markdown"].startswith(
+        "## Current profile"
+    )
+    assert dense_projection["projection"]["omitted_block_ids"] == []
+    assert dense_projection["projection"]["omitted_evidence_count"] > 0
+    assert (
+        len(
+            json.dumps(
+                dense_projection,
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+        )
+        <= 48_000
+    )
     prepared = prepare_tool_result(
         call_id="dream-call",
         tool_name=snapshot_tool.name,

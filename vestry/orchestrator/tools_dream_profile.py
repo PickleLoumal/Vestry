@@ -1,4 +1,5 @@
 """Runtime-owned Dream snapshot and structured commit capabilities."""
+# ruff: noqa: RUF001
 
 from __future__ import annotations
 
@@ -6,7 +7,6 @@ import json
 from collections.abc import Callable
 from datetime import date
 from typing import Any, Literal, Protocol
-from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -14,10 +14,12 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from vestry.agents.dream.evidence import extract_dream_snapshot_evidence
 from vestry.application.services.dream_identity import resolve_runtime_dream_identity
 from vestry.attribution.scope import scope_fingerprint
+from vestry.automation.publication import AutomationFinalizationDraft
 from vestry.orchestrator.runtime_context import (
     get_runtime_automation_attempt_id,
     get_runtime_automation_id,
     get_runtime_automation_run_id,
+    get_runtime_run_id,
 )
 from vestry.orchestrator.tool_contract import (
     ResourceClaim,
@@ -50,13 +52,13 @@ class DreamConsolidationServiceLike(Protocol):
     async def commit(self, **kwargs: Any) -> Any: ...
 
 
-def _parse_optional_uuid(value: Any, *, field: str) -> UUID | None:
-    if value in {None, ""}:
-        return None
-    try:
-        return UUID(str(value))
-    except ValueError as exc:
-        raise ValueError(f"{field} must be a UUID or null") from exc
+class AutomationMemoryStagerLike(Protocol):
+    async def stage_memory_update(
+        self,
+        *,
+        chat_run_id: str,
+        bullets: tuple[str, ...],
+    ) -> Any: ...
 
 
 _OPERATION_SCHEMA = {
@@ -71,14 +73,42 @@ _OPERATION_SCHEMA = {
                 "remove_block",
             ],
         },
-        "block_id": {"type": "string", "nullable": True},
-        "expected_content_hash": {"type": "string", "nullable": True},
-        "after_block_id": {"type": "string", "nullable": True},
-        "markdown": {"type": "string", "nullable": True},
-        "title": {"type": "string", "nullable": True},
-        "expected_title_hash": {"type": "string", "nullable": True},
+        "block_id": {"type": ["string", "null"]},
+        "after_block_id": {"type": ["string", "null"]},
+        "markdown": {"type": ["string", "null"]},
+        "title": {"type": ["string", "null"]},
+        "basis": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["snapshot_evidence", "profile_maintenance"],
+                },
+                "refs": {
+                    "type": ["array", "null"],
+                    "items": {"type": "string"},
+                    "maxItems": 100,
+                },
+                "reason": {
+                    "anyOf": [
+                        {
+                            "type": "string",
+                            "enum": [
+                                "deduplicate",
+                                "remove_stale",
+                                "narrow_claim",
+                                "restructure",
+                            ],
+                        },
+                        {"type": "null"},
+                    ],
+                },
+            },
+            "required": ["kind"],
+            "additionalProperties": False,
+        },
     },
-    "required": ["op"],
+    "required": ["op", "basis"],
     "additionalProperties": False,
 }
 
@@ -172,7 +202,6 @@ class _DreamSnapshotResult(_DreamToolResult):
 class _DreamCommitIssueResult(_DreamToolResult):
     code: Literal[
         "snapshot_not_found",
-        "snapshot_profile_mismatch",
         "stale_profile_revision",
         "concurrent_revision",
     ]
@@ -205,6 +234,8 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
     raw_profile = output.get("profile")
     profile = dict(raw_profile) if isinstance(raw_profile, dict) else {}
     raw_blocks = profile.pop("blocks", [])
+    profile.pop("title_hash", None)
+    profile.pop("document_hash", None)
     blocks = raw_blocks if isinstance(raw_blocks, list) else []
     raw_context = output.get("context")
     context: dict[str, Any] = {}
@@ -249,8 +280,8 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
     projected["profile"] = profile
     projected["context"] = context
     compact_evidence = evidence_projection.get("evidence")
-    if isinstance(compact_evidence, list):
-        projected["evidence"] = [
+    model_evidence = (
+        [
             {
                 **item,
                 "dream_ref": _dream_evidence_ref(item.get("field")),
@@ -258,6 +289,9 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
             for item in compact_evidence
             if isinstance(item, dict)
         ]
+        if isinstance(compact_evidence, list)
+        else []
+    )
 
     projected_blocks: list[dict[str, Any]] = []
     omitted_block_ids: list[str] = []
@@ -271,7 +305,11 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
     for raw_block in blocks:
         if not isinstance(raw_block, dict):
             continue
-        candidate = dict(raw_block)
+        candidate = {
+            key: raw_block[key]
+            for key in ("block_id", "markdown")
+            if key in raw_block
+        }
         trial = {
             **projected,
             "profile": {**profile, "blocks": [*projected_blocks, candidate]},
@@ -283,7 +321,6 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
         omitted_block_ids.append(block_id)
         placeholder = {
             "block_id": block_id,
-            "content_hash": candidate.get("content_hash"),
             "markdown": "",
             "projection_state": "omitted",
         }
@@ -297,13 +334,15 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
     if omitted_block_ids:
         projection["state"] = "partial"
 
-    # A large evidence catalog can independently cross the provider limit.
-    # Keep the earliest deterministic facts and report exactly how much was
-    # omitted; the immutable source snapshot retains the full catalog.
-    evidence = projected.get("evidence")
+    # The profile document is the editable input and therefore owns the model
+    # budget before its supporting evidence catalog. Add the complete compact
+    # catalog only after every fitting profile block has been retained, then
+    # trim the deterministic tail. This prevents evidence that will be omitted
+    # anyway from crowding out an otherwise-small editable block.
+    projected["evidence"] = model_evidence
+    evidence = projected["evidence"]
     while (
         _json_chars(projected) > _DREAM_SNAPSHOT_MODEL_MAX_CHARS
-        and isinstance(evidence, list)
         and evidence
     ):
         evidence.pop()
@@ -336,11 +375,9 @@ def _project_dream_snapshot_for_model(output: Any) -> Any:
         projected["profile"] = {
             key: profile[key]
             for key in (
-                "title_hash",
                 "current_revision_id",
                 "current_revision_no",
                 "exists",
-                "document_hash",
             )
             if key in profile
         }
@@ -379,9 +416,49 @@ def _dream_evidence_ref(value: Any) -> str | None:
     return f"{section}.{path}" if section and path else None
 
 
+def _dream_automation_finalization(
+    result: _DreamCommitResult,
+) -> AutomationFinalizationDraft:
+    if result.decision == "update":
+        return AutomationFinalizationDraft(
+            title="Dream profile 已完成更新",
+            summary="本次整理已形成新的画像版本，后续 Dream 将以更新后的长期信息为准。",
+            body_markdown=(
+                "- 状态：已更新\n"
+                "- 变更摘要：\n"
+                "  - 已依据本次不可变快照完成画像整理并写入。\n"
+                "- Profile revision：已创建新版本。"
+            ),
+        )
+    return AutomationFinalizationDraft(
+        title="Dream profile 当前无需更新",
+        summary="本次整理未发现足以产生画像写入的变化，现有版本保持不变。",
+        body_markdown=(
+            "- 状态：无需更新\n"
+            "- 变更摘要：\n"
+            "  - 本次快照未产生需要写入的画像变更。\n"
+            "- Profile revision：未创建新版本。"
+        ),
+    )
+
+
+def _dream_automation_memory_bullets(
+    result: _DreamCommitResult,
+) -> tuple[str, ...]:
+    if result.decision == "update":
+        return (
+            "Dream profile consolidation committed an updated profile revision.",
+        )
+    return (
+        "Dream profile consolidation recorded a no-change evaluation and retained "
+        "the current profile revision.",
+    )
+
+
 def make_dream_profile_tool_defs(
     consolidation_service: DreamConsolidationServiceLike,
     *,
+    automation_service: AutomationMemoryStagerLike | None = None,
     user_id_resolver: Callable[[], str] = resolve_runtime_dream_identity,
 ) -> tuple[ToolDef, ToolDef]:
     """Build the complete Dream snapshot -> structured commit workflow."""
@@ -397,18 +474,34 @@ def make_dream_profile_tool_defs(
         result = await consolidation_service.commit(
             user_id=user_id_resolver(),
             snapshot_id=arguments.get("snapshot_id"),
-            base_revision_id=_parse_optional_uuid(
-                arguments.get("base_revision_id"),
-                field="base_revision_id",
-            ),
             operations=arguments.get("operations"),
-            evidence_refs=arguments.get("evidence_refs") or [],
             automation_id=get_runtime_automation_id(),
             automation_run_id=get_runtime_automation_run_id(),
             automation_attempt_id=get_runtime_automation_attempt_id(),
         )
         validated = _DreamCommitResult.model_validate(result.to_dict())
         return validated.model_dump(mode="json")
+
+    async def resolve_automation_completion(
+        output: dict[str, Any],
+    ) -> AutomationFinalizationDraft | None:
+        result = _DreamCommitResult.model_validate(output)
+        if result.decision == "blocked" or not get_runtime_automation_id():
+            return None
+        if automation_service is None:
+            raise RuntimeError(
+                "Dream Automation terminalization requires Automation storage"
+            )
+        chat_run_id = get_runtime_run_id()
+        if not chat_run_id:
+            raise RuntimeError(
+                "Dream Automation terminalization requires an active run"
+            )
+        await automation_service.stage_memory_update(
+            chat_run_id=chat_run_id,
+            bullets=_dream_automation_memory_bullets(result),
+        )
+        return _dream_automation_finalization(result)
 
     snapshot_read = ToolDef(
         name=DREAM_PROFILE_SNAPSHOT_READ_TOOL_NAME,
@@ -434,7 +527,7 @@ def make_dream_profile_tool_defs(
         evidence=_DREAM_SNAPSHOT_EVIDENCE,
         catalog=ToolCatalogSpec(
             namespace="dream_profile",
-            contract_version="3",
+            contract_version="5",
             permission_class="read",
             resource_claims=(ResourceClaim("dream_profile", "*", "read"),),
         ),
@@ -451,36 +544,18 @@ def make_dream_profile_tool_defs(
             "type": "object",
             "properties": {
                 "snapshot_id": {"type": "string"},
-                "base_revision_id": {"type": "string", "nullable": True},
                 "operations": {
                     "type": "array",
                     "items": _OPERATION_SCHEMA,
                     "maxItems": 50,
                 },
-                "evidence_refs": {
-                    "type": "array",
-                    "items": {
-                        "type": "string",
-                        "description": (
-                            "Scalar Dream context path. Updates must prefix every "
-                            "path with its zero-based operation index, for example "
-                            "0:financial_position.liquid_assets."
-                        ),
-                    },
-                    "maxItems": 100,
-                },
             },
-            "required": [
-                "snapshot_id",
-                "base_revision_id",
-                "operations",
-                "evidence_refs",
-            ],
+            "required": ["snapshot_id", "operations"],
             "additionalProperties": False,
         },
         handler=commit_handler,
         description_builder=(
-            "Load an issued Dream snapshot, validate its evidence bindings, and "
+            "Load an issued Dream snapshot, validate each edit's typed basis, and "
             "atomically apply structured edits when its Profile revision is still "
             "current. Returns update, no_change, or blocked; never accepts a whole "
             "replacement document."
@@ -490,10 +565,11 @@ def make_dream_profile_tool_defs(
             output_schema=_DreamCommitResult.model_json_schema(),
             validate_output=_DreamCommitResult.model_validate,
             persist_above_chars=None,
+            automation_completion_resolver=resolve_automation_completion,
         ),
         catalog=ToolCatalogSpec(
             namespace="dream_profile",
-            contract_version="3",
+            contract_version="5",
             permission_class="write",
             resource_claims=(ResourceClaim("dream_profile", "*", "write"),),
         ),

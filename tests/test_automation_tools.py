@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 from jsonschema import Draft202012Validator
 
+from vestry.attribution.run import AttributionRun
 from vestry.automation.models import Automation, AutomationStatus
 from vestry.automation.triggers import MAX_TRIGGER_WINDOW_SECONDS, schedule_trigger
 from vestry.ledger.business_date import actor_timezone_scope
@@ -26,6 +27,7 @@ from vestry.orchestrator.tool_runtime_context import (
     reset_active_tool_runtime_state,
     set_active_tool_runtime_state,
 )
+from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 
@@ -370,6 +372,14 @@ async def test_finalize_stages_memory_and_independent_publication_metadata() -> 
     _query, _manage, finalize = _defs(service)
     handler = finalize.custom_handler
     assert handler is not None
+    runtime_handler = build_runtime_tool_handlers(
+        custom_tool_handlers={finalize.name: handler},
+        tool_defs=(finalize,),
+        attribution_run=AttributionRun.open(
+            run_id="chat-run-1",
+            session_id="attempt-chat-1",
+        ),
+    )[finalize.name]
     state = ToolRuntimeState()
     state_token = set_active_tool_runtime_state(state)
 
@@ -381,40 +391,33 @@ async def test_finalize_stages_memory_and_independent_publication_metadata() -> 
             automation_id="automation-1",
             automation_attempt_id="attempt-1",
         ):
-            result = await handler(
+            first = await runtime_handler(
                 {
                     "title": "Cash runway improved",
                     "summary": "Lower discretionary spending extended the runway.",
                     "body_markdown": "The complete standalone report.",
                     "memory_bullets": ["Reconciled the cash-flow forecast."],
-                }
+                },
+                call_id="finalize-1",
             )
-            with pytest.raises(
-                ValueError,
-                match="Automation finalization was already submitted",
-            ):
-                await handler(
-                    {
-                        "title": "Cash runway improved",
-                        "summary": (
-                            "Lower discretionary spending extended the runway."
-                        ),
-                        "body_markdown": "The complete standalone report.",
-                        "memory_bullets": ["Duplicate finalization."],
-                    }
-                )
-            with pytest.raises(
-                ValueError,
-                match="Automation finalization was already submitted",
-            ):
-                await handler(
-                    {
-                        "title": "A conflicting headline",
-                        "summary": "This conflicting summary must not stage memory.",
-                        "body_markdown": "This conflicting report must not publish.",
-                        "memory_bullets": ["This update must not be staged."],
-                    }
-                )
+            duplicate = await runtime_handler(
+                {
+                    "title": "Cash runway improved",
+                    "summary": "Lower discretionary spending extended the runway.",
+                    "body_markdown": "The complete standalone report.",
+                    "memory_bullets": ["Duplicate finalization."],
+                },
+                call_id="finalize-2",
+            )
+            conflicting = await runtime_handler(
+                {
+                    "title": "A conflicting headline",
+                    "summary": "This conflicting summary must not stage memory.",
+                    "body_markdown": "This conflicting report must not publish.",
+                    "memory_bullets": ["This update must not be staged."],
+                },
+                call_id="finalize-3",
+            )
     finally:
         reset_active_tool_runtime_state(state_token)
 
@@ -422,6 +425,10 @@ async def test_finalize_stages_memory_and_independent_publication_metadata() -> 
         chat_run_id="chat-run-1",
         bullets=["Reconciled the cash-flow forecast."],
     )
+    assert first.succeeded is True
+    assert duplicate.succeeded is False
+    assert conflicting.succeeded is False
+    result = first.public_payload()
     assert state.automation_finalization is not None
     assert state.automation_finalization.title == "Cash runway improved"
     assert state.automation_finalization.summary == (

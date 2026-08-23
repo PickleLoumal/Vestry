@@ -240,7 +240,10 @@ def create_tool_registry(
             custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
             tool_defs.append(_remember_tool_def(handler=remember_handler))
     if dream_consolidation_service is not None:
-        profile_tools = make_dream_profile_tool_defs(dream_consolidation_service)
+        profile_tools = make_dream_profile_tool_defs(
+            dream_consolidation_service,
+            automation_service=automation_service,
+        )
         tool_defs.extend(profile_tools)
         for tool_def in profile_tools:
             if tool_def.custom_handler is not None:

@@ -6,7 +6,7 @@ from vestry.application.services.dream_profile_document import (
 )
 
 
-def test_structured_change_preserves_markdown_and_rejects_stale_hash() -> None:
+def test_structured_change_preserves_markdown_and_rejects_unknown_block() -> None:
     document = DreamProfileDocument.from_markdown(
         title="My Dream",
         content_markdown="## Position\nStable.\n\n## Goal\nOld target.",
@@ -18,7 +18,6 @@ def test_structured_change_preserves_markdown_and_rejects_stale_hash() -> None:
             {
                 "op": "replace_block",
                 "block_id": goal.block_id,
-                "expected_content_hash": goal.content_hash,
                 "markdown": "## Goal\nNew target.",
             }
         ]
@@ -28,13 +27,12 @@ def test_structured_change_preserves_markdown_and_rejects_stale_hash() -> None:
     assert change.content_markdown == "## Position\nStable.\n\n## Goal\nNew target."
     assert position.markdown in change.content_markdown
 
-    with pytest.raises(DreamDocumentOperationError, match="content hash"):
+    with pytest.raises(DreamDocumentOperationError, match="unknown block_id"):
         document.apply(
             [
                 {
                     "op": "remove_block",
-                    "block_id": goal.block_id,
-                    "expected_content_hash": "stale",
+                    "block_id": "block:unknown:0",
                 }
             ]
         )

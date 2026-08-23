@@ -58,7 +58,6 @@ from vestry.orchestrator.tool_contract import (
 )
 from vestry.orchestrator.tool_policy import PermissionDecision, ToolPermissionContext
 from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.runtime.skills.registry import get_skill_registry
 
 AUTOMATION_QUERY_TOOL_NAME = "automation_query"
@@ -142,6 +141,12 @@ def _project_finalization_receipt_for_model(output: Any) -> dict[str, Any]:
         },
         "memory_status": receipt.memory_status,
     }
+
+
+def _resolve_finalization_receipt(
+    output: dict[str, Any],
+) -> AutomationFinalizationDraft:
+    return AutomationFinalizationReceipt.model_validate(output).finalization
 
 
 def _bounded_int(
@@ -1055,9 +1060,6 @@ def make_automation_tool_defs(
         chat_run_id = get_runtime_run_id()
         if not runtime_automation_id or not chat_run_id:
             raise RuntimeError("Automation can only be finalized by an active attempt")
-        runtime_state = get_active_tool_runtime_state()
-        if runtime_state is None:
-            raise RuntimeError("Automation finalization requires active tool state")
         finalization = AutomationFinalizationDraft.model_validate(
             {
                 "title": arguments.get("title"),
@@ -1070,12 +1072,10 @@ def make_automation_tool_defs(
             not isinstance(item, str) for item in bullets
         ):
             raise ValueError("memory_bullets must be an array of strings")
-        runtime_state.assert_automation_finalization_can_be_submitted()
         attempt = await service.stage_memory_update(
             chat_run_id=chat_run_id,
             bullets=bullets,
         )
-        runtime_state.record_automation_finalization(finalization)
         return AutomationFinalizationReceipt(
             summary="Finalized this Automation report and memory update.",
             automation_id=runtime_automation_id,
@@ -1310,6 +1310,7 @@ def make_automation_tool_defs(
             output_schema=AutomationFinalizationReceipt.model_json_schema(),
             validate_output=AutomationFinalizationReceipt.model_validate,
             model_projector=_project_finalization_receipt_for_model,
+            automation_completion_resolver=_resolve_finalization_receipt,
         ),
         catalog=ToolCatalogSpec(
             namespace="automation",

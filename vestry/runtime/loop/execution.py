@@ -2773,7 +2773,21 @@ class AgentTurnExecutor:
                     automation_id=automation_id,
                     error=str(exc),
                 )
-            base_prompt += f"\n\n{AUTOMATION_PUBLICATION_SYSTEM_PROMPT.rstrip()}"
+            terminal_tool = execution_snapshot.automation_terminal_tool
+            if terminal_tool is None:
+                base_prompt += (
+                    f"\n\n{AUTOMATION_PUBLICATION_SYSTEM_PROMPT.rstrip()}"
+                )
+            else:
+                base_prompt += (
+                    "\n\n## Automation terminal tool protocol\n\n"
+                    f"`{terminal_tool.name}` owns this Automation's final "
+                    "publication. Complete its prerequisite work, then call it "
+                    "once. A terminal successful result is published by the "
+                    "runtime without another model turn or `automation_finalize` "
+                    "call. A non-terminal result remains available for recovery "
+                    "and does not end the attempt."
+                )
 
         return base_prompt
 

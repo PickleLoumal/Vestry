@@ -3779,6 +3779,16 @@ async def test_successful_proposal_uses_schema_free_text_closeout() -> None:
 
 @pytest.mark.asyncio
 async def test_automation_finalize_publishes_one_atomic_server_owned_answer() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+        ToolPermissionSpec,
+        ToolResultSpec,
+    )
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
     from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
@@ -3811,7 +3821,6 @@ async def test_automation_finalize_publishes_one_atomic_server_owned_answer() ->
         compaction_attempts += 1
         return None
 
-    @_runtime_tool_handler
     async def _finalize(_arguments: dict[str, object]) -> dict[str, object]:
         return {
             "schema_version": 1,
@@ -3826,11 +3835,52 @@ async def test_automation_finalize_publishes_one_atomic_server_owned_answer() ->
             },
         }
 
+    def _resolve_completion(output: dict[str, object]) -> object:
+        return output["finalization"]
+
+    def _validate_completion(output: object) -> object:
+        return output
+
+    finalize_def = ToolDef(
+        name="automation_finalize",
+        input_schema={"type": "object", "properties": {}},
+        handler=_finalize,
+        description_builder="Run automation_finalize.",
+        results=ToolResultSpec(
+            output_schema={"type": "object"},
+            validate_output=_validate_completion,
+            automation_completion_resolver=_resolve_completion,
+        ),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(
+                ResourceClaim("automation_finalization", "*", "write"),
+            ),
+        ),
+        permissions=ToolPermissionSpec(
+            check_permissions=lambda _context: "allow"
+        ),
+        display=ToolDisplaySpec(capability_kind="action"),
+    )
+    tool_snapshot = _tool_snapshot(
+        {"automation_finalize": _finalize},
+        tool_defs=(finalize_def,),
+    )
+    runtime_handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={"automation_finalize": _finalize},
+        tool_defs=tool_snapshot.tool_defs,
+        attribution_run=AttributionRun.open(
+            run_id="run-automation-finalize",
+            session_id="session-automation-finalize",
+        ),
+    )
+    tool_snapshot = tool_snapshot.with_runtime_handlers(runtime_handlers)
+
     events = [
         event
         async for event in ModelToolLoop(
             client=client,
-            tool_registry=_tool_snapshot({"automation_finalize": _finalize}),
+            tool_registry=tool_snapshot,
             tool_runtime_state=state,
         ).run(
             model="test-model",
@@ -5081,7 +5131,7 @@ async def test_permission_request_persists_resume_state() -> None:
         "provider_options": {"reasoning_effort": "high"},
         "current_route": "/accounts",
         "active_ledger_id": "ledger-1",
-        "native_web_search_enabled": True,
+        "web_search_enabled": True,
         "mentions": [
             {
                 "type": "account",

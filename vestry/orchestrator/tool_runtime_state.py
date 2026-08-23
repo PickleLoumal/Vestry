@@ -224,11 +224,29 @@ class ToolRuntimeState:
 
     @property
     def has_persisted_state(self) -> bool:
+        """Whether this turn has state needed by its durable frontier."""
+
         return bool(
             self.discovered_capabilities
             or self.permission_overrides
             or self.invoked_skills
             or self.automation_finalization is not None
+            or self._tool_result_refs
+            or self._content_replacements
+        )
+
+    @property
+    def has_session_state(self) -> bool:
+        """Whether a later, independent turn has reusable runtime state.
+
+        Automation finalization is deliberately excluded. It is a terminal
+        receipt for one provider/tool loop, not session continuation state.
+        """
+
+        return bool(
+            self.discovered_capabilities
+            or self.permission_overrides
+            or self.invoked_skills
             or self._tool_result_refs
             or self._content_replacements
         )
@@ -344,6 +362,15 @@ class ToolRuntimeState:
             )
         return payload
 
+    def to_session_dict(self) -> dict[str, Any] | None:
+        """Project only state that is valid for a later independent turn."""
+
+        if not self.has_session_state:
+            return None
+        payload = self.to_dict()
+        payload.pop("automation_finalization", None)
+        return payload
+
     @classmethod
     def from_dict(cls, payload: dict[str, Any] | None) -> ToolRuntimeState:
         invoked: list[dict[str, Any]] = []
@@ -399,36 +426,32 @@ class ToolRuntimeState:
 def merge_tool_runtime_state_payloads(
     payloads: Iterable[dict[str, Any] | None],
 ) -> dict[str, Any] | None:
+    """Merge reusable session state from completed interactions or digests.
+
+    Durable-intent restoration uses ``ToolRuntimeState.from_dict`` directly.
+    This history merge must never revive a completed turn's Automation
+    finalization in a new provider loop.
+    """
+
     discovered_capabilities: dict[str, DiscoveredCapability] = {}
     permission_overrides: dict[str, str] = {}
     merged_invoked: list[dict[str, Any]] = []
     replacement_records: dict[str, ContentReplacementRecord] = {}
     references_by_id: dict[str, ToolResultRef] = {}
     found_state = False
-    automation_finalization: AutomationFinalizationDraft | None = None
 
     for raw_state in payloads:
         if not isinstance(raw_state, dict) or not raw_state:
             continue
 
         next_state = ToolRuntimeState.from_dict(raw_state)
-        if next_state.is_empty:
+        if not next_state.has_session_state:
             continue
 
         found_state = True
         discovered_capabilities.update(next_state.discovered_capabilities)
         permission_overrides.update(next_state.permission_overrides)
         merged_invoked.extend(dict(x) for x in next_state.invoked_skills)
-        if next_state.automation_finalization is not None:
-            if (
-                automation_finalization is not None
-                and automation_finalization != next_state.automation_finalization
-            ):
-                raise ValueError(
-                    "Cannot merge conflicting Automation finalizations"
-                )
-            automation_finalization = next_state.automation_finalization
-
         for replacement in next_state.content_replacements:
             replacement_records.pop(replacement.call_id, None)
             replacement_records[replacement.call_id] = replacement
@@ -444,7 +467,6 @@ def merge_tool_runtime_state_payloads(
         discovered_capabilities=discovered_capabilities,
         permission_overrides=permission_overrides,
         invoked_skills=merged_invoked,
-        automation_finalization=automation_finalization,
     )
     referenced_ids: set[str] = set()
 

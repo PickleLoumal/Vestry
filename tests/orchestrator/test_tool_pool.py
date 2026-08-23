@@ -44,6 +44,25 @@ def _closed_input_schema() -> dict[str, object]:
     return {"type": "object", "properties": {}, "additionalProperties": False}
 
 
+def _validated_result(output: object) -> object:
+    return output
+
+
+def _terminal_result_spec(resolve_completion) -> ToolResultSpec:
+    return ToolResultSpec(
+        output_schema={"type": "object"},
+        validate_output=_validated_result,
+        automation_completion_resolver=resolve_completion,
+    )
+
+
+def _write_catalog() -> ToolCatalogSpec:
+    return ToolCatalogSpec(
+        permission_class="write",
+        resource_claims=(ResourceClaim("automation_terminal", "*", "write"),),
+    )
+
+
 def test_compile_snapshot_filters_enabled_names_and_keeps_handlers() -> None:
     registry = ToolRegistry(
         tool_defs=(
@@ -110,6 +129,82 @@ def test_automation_empty_enabled_tool_set_exposes_no_tools() -> None:
 
     assert pool.rendered_tools == ()
     assert dict(pool.handlers) == {"quant_get_balance": _balance_handler}
+
+
+def test_automation_terminal_tool_replaces_model_authored_finalizer() -> None:
+    async def resolve_completion(_output: dict[str, object]) -> object:
+        return None
+
+    terminal = ToolDef(
+        name="dream_profile_commit",
+        input_schema=_closed_input_schema(),
+        handler=_balance_handler,
+        description_builder="Commit the Dream profile.",
+        results=_terminal_result_spec(resolve_completion),
+        catalog=_write_catalog(),
+        display=_display("action"),
+    )
+    finalizer = ToolDef(
+        name="automation_finalize",
+        input_schema=_closed_input_schema(),
+        handler=_expenses_handler,
+        description_builder="Finalize a model-authored report.",
+        results=_terminal_result_spec(resolve_completion),
+        catalog=_write_catalog(),
+        display=_display("action"),
+    )
+
+    pool = compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=(terminal, finalizer)),
+        ToolPoolRequest(
+            mode="automation",
+            enabled_tool_names=frozenset(
+                {"dream_profile_commit", "automation_finalize"}
+            ),
+        ),
+    )
+
+    assert [tool["name"] for tool in pool.rendered_tools] == [
+        "dream_profile_commit"
+    ]
+    assert pool.request.enabled_tool_names == frozenset(
+        {"dream_profile_commit"}
+    )
+    assert pool.automation_terminal_tool is not None
+    assert pool.automation_terminal_tool.name == "dream_profile_commit"
+
+
+def test_automation_rejects_multiple_terminal_tools() -> None:
+    async def resolve_completion(_output: dict[str, object]) -> object:
+        return None
+
+    def terminal(name: str, handler) -> ToolDef:
+        return ToolDef(
+            name=name,
+            input_schema=_closed_input_schema(),
+            handler=handler,
+            description_builder=f"Run {name}.",
+            results=_terminal_result_spec(resolve_completion),
+            catalog=_write_catalog(),
+            display=_display("action"),
+        )
+
+    with pytest.raises(
+        ToolContractCompilationError,
+        match="cannot enable multiple terminal tools",
+    ):
+        compile_tool_execution_snapshot(
+            ToolRegistry(
+                tool_defs=(
+                    terminal("terminal_a", _balance_handler),
+                    terminal("terminal_b", _expenses_handler),
+                )
+            ),
+            ToolPoolRequest(
+                mode="automation",
+                enabled_tool_names=frozenset({"terminal_a", "terminal_b"}),
+            ),
+        )
 
 
 def test_automation_searchable_tool_stays_hidden_behind_search_protocol() -> None:

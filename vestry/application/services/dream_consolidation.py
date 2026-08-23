@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import math
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -17,6 +18,7 @@ import asyncpg
 from vestry.application.services.dream_profile_document import (
     DreamProfileDocument,
     DreamProfileDocumentChange,
+    DreamProfileOperation,
     canonical_json_hash,
     canonical_text_hash,
     normalize_dream_operations,
@@ -44,9 +46,14 @@ DreamEvaluationDecision = Literal["update", "no_change", "blocked"]
 DreamEvaluationStatus = Literal["planned", "recorded", "committed"]
 DreamCommitIssueCode = Literal[
     "snapshot_not_found",
-    "snapshot_profile_mismatch",
     "stale_profile_revision",
     "concurrent_revision",
+]
+DreamProfileMaintenanceReason = Literal[
+    "deduplicate",
+    "remove_stale",
+    "narrow_claim",
+    "restructure",
 ]
 
 _DREAM_EVALUATION_NAMESPACE = UUID("ab57fe96-04cf-46cc-8c86-44ed1ee263ce")
@@ -257,6 +264,29 @@ class DreamCommitIssue:
 
     def to_dict(self) -> dict[str, str]:
         return {"code": self.code, "message": self.message}
+
+
+@dataclass(frozen=True, slots=True)
+class DreamOperationBasis:
+    """One explicit reason why a snapshot-scoped profile edit is justified."""
+
+    kind: Literal["snapshot_evidence", "profile_maintenance"]
+    refs: tuple[str, ...] = ()
+    reason: DreamProfileMaintenanceReason | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        if self.kind == "snapshot_evidence":
+            return {"kind": self.kind, "refs": list(self.refs)}
+        return {"kind": self.kind, "reason": self.reason}
+
+
+@dataclass(frozen=True, slots=True)
+class DreamConsolidationOperation:
+    operation: DreamProfileOperation
+    basis: DreamOperationBasis
+
+    def to_dict(self) -> dict[str, Any]:
+        return {**self.operation.to_dict(), "basis": self.basis.to_dict()}
 
 
 @dataclass(frozen=True, slots=True)
@@ -598,9 +628,7 @@ class DreamConsolidationService:
         *,
         user_id: str,
         snapshot_id: str,
-        base_revision_id: UUID | None,
         operations: Any,
-        evidence_refs: list[str] | tuple[str, ...] = (),
         automation_id: str | None = None,
         automation_run_id: str | None = None,
         automation_attempt_id: str | None = None,
@@ -610,16 +638,11 @@ class DreamConsolidationService:
             character not in "0123456789abcdef" for character in normalized_snapshot_id
         ):
             raise ValueError("snapshot_id must be a SHA-256 hex digest")
-        normalized_refs = sorted(_bounded_strings(evidence_refs, field="evidence_refs"))
-        normalized_operations = normalize_dream_operations(operations)
+        normalized_operations = _normalize_consolidation_operations(operations)
         change_set_payload = {
-            "schema_version": 3,
+            "schema_version": 4,
             "snapshot_id": normalized_snapshot_id,
-            "base_revision_id": (
-                str(base_revision_id) if base_revision_id is not None else None
-            ),
             "operations": [operation.to_dict() for operation in normalized_operations],
-            "evidence_refs": normalized_refs,
         }
         change_set_hash = canonical_json_hash(change_set_payload)
         existing = await self._get_evaluation_by_change_set(
@@ -656,20 +679,7 @@ class DreamConsolidationService:
             expected_user_id=user_id,
             expected_snapshot_id=normalized_snapshot_id,
         )
-        if issued.profile.current_revision_id != base_revision_id:
-            return DreamCommitResult(
-                decision="blocked",
-                created_revision=False,
-                profile=latest_profile,
-                conflicts=(
-                    DreamCommitIssue(
-                        code="snapshot_profile_mismatch",
-                        message=(
-                            "base_revision_id does not belong to the issued snapshot"
-                        ),
-                    ),
-                ),
-            )
+        base_revision_id = issued.profile.current_revision_id
         if latest_profile.current_revision_id != base_revision_id:
             return DreamCommitResult(
                 decision="blocked",
@@ -687,17 +697,16 @@ class DreamConsolidationService:
             )
 
         change = issued.document.apply(
-            [operation.to_dict() for operation in normalized_operations]
+            [operation.operation.to_dict() for operation in normalized_operations]
         )
-        if normalized_refs:
-            _validate_evidence_refs(
-                normalized_refs,
-                context=issued.context,
-                operation_count=len(normalized_operations),
-                require_operation_binding=change.changed,
-            )
-        if change.changed and not normalized_refs:
-            raise ValueError("a Dream profile update requires evidence_refs")
+        _validate_operation_bases(normalized_operations, context=issued.context)
+        evidence_refs = sorted(
+            {
+                reference
+                for item in normalized_operations
+                for reference in item.basis.refs
+            }
+        )
 
         try:
             return await self._persist_change(
@@ -705,7 +714,8 @@ class DreamConsolidationService:
                 base_revision_id=base_revision_id,
                 current=issued,
                 change=change,
-                evidence_refs=normalized_refs,
+                commit_operations=normalized_operations,
+                evidence_refs=evidence_refs,
                 change_set_hash=change_set_hash,
                 automation_id=automation_id,
                 automation_run_id=automation_run_id,
@@ -735,6 +745,7 @@ class DreamConsolidationService:
         base_revision_id: UUID | None,
         current: DreamConsolidationSnapshot,
         change: DreamProfileDocumentChange,
+        commit_operations: tuple[DreamConsolidationOperation, ...],
         evidence_refs: list[str],
         change_set_hash: str,
         automation_id: str | None,
@@ -779,7 +790,7 @@ class DreamConsolidationService:
                 current.snapshot_id,
                 change_set_hash,
                 json.dumps(
-                    [operation.to_dict() for operation in change.operations],
+                    [operation.to_dict() for operation in commit_operations],
                     ensure_ascii=False,
                 ),
                 _clean_optional(automation_id),
@@ -929,6 +940,75 @@ def _bounded_strings(values: Any, *, field: str) -> list[str]:
     if any(len(value) > 500 for value in normalized):
         raise ValueError(f"{field} items must be at most 500 characters")
     return list(dict.fromkeys(normalized))
+
+
+def _normalize_consolidation_operations(
+    raw_operations: Any,
+) -> tuple[DreamConsolidationOperation, ...]:
+    if not isinstance(raw_operations, Sequence) or isinstance(
+        raw_operations, (str, bytes, bytearray)
+    ):
+        raise ValueError("operations must be an array")
+    document_inputs: list[dict[str, Any]] = []
+    raw_bases: list[Any] = []
+    for index, raw in enumerate(raw_operations):
+        if not isinstance(raw, Mapping):
+            raise ValueError(f"operations[{index}] must be an object")
+        document_inputs.append(
+            {str(key): value for key, value in raw.items() if key != "basis"}
+        )
+        raw_bases.append(raw.get("basis"))
+    document_operations = normalize_dream_operations(document_inputs)
+    normalized: list[DreamConsolidationOperation] = []
+    for index, (operation, raw_basis) in enumerate(
+        zip(document_operations, raw_bases, strict=True)
+    ):
+        if not isinstance(raw_basis, Mapping):
+            raise ValueError(f"operations[{index}].basis must be an object")
+        kind = str(raw_basis.get("kind") or "").strip()
+        unknown = set(raw_basis).difference(
+            {"kind", "refs"} if kind == "snapshot_evidence" else {"kind", "reason"}
+        )
+        if unknown:
+            fields = ", ".join(sorted(str(field) for field in unknown))
+            raise ValueError(
+                f"operations[{index}].basis has unsupported fields: {fields}"
+            )
+        if kind == "snapshot_evidence":
+            refs = tuple(
+                _bounded_strings(
+                    raw_basis.get("refs"),
+                    field=f"operations[{index}].basis.refs",
+                )
+            )
+            if not refs:
+                raise ValueError(
+                    f"operations[{index}].basis.refs requires at least one path"
+                )
+            basis = DreamOperationBasis(kind="snapshot_evidence", refs=refs)
+        elif kind == "profile_maintenance":
+            reason = str(raw_basis.get("reason") or "").strip()
+            if reason not in {
+                "deduplicate",
+                "remove_stale",
+                "narrow_claim",
+                "restructure",
+            }:
+                raise ValueError(
+                    f"operations[{index}].basis.reason is invalid"
+                )
+            basis = DreamOperationBasis(
+                kind="profile_maintenance",
+                reason=reason,  # type: ignore[arg-type]
+            )
+        else:
+            raise ValueError(f"operations[{index}].basis.kind is invalid")
+        normalized.append(
+            DreamConsolidationOperation(operation=operation, basis=basis)
+        )
+    if sum(len(operation.basis.refs) for operation in normalized) > 100:
+        raise ValueError("Dream operation bases may contain at most 100 evidence refs")
+    return tuple(normalized)
 
 
 def _clean_optional(value: str | None) -> str | None:
@@ -1086,63 +1166,44 @@ def _consolidation_snapshot_from_storage(
     return snapshot
 
 
-def _validate_evidence_refs(
-    evidence_refs: list[str],
+def _validate_operation_bases(
+    operations: tuple[DreamConsolidationOperation, ...],
     *,
     context: DreamContextSnapshot,
-    operation_count: int,
-    require_operation_binding: bool,
 ) -> None:
     sections = {section.key: section for section in context.sections}
     invalid: list[str] = []
-    bound_operation_indexes: set[int] = set()
-    for reference in evidence_refs:
-        raw_path = reference
-        prefix, separator, candidate_path = reference.partition(":")
-        if separator:
-            if not prefix.isdigit():
-                invalid.append(reference)
-                continue
-            operation_index = int(prefix)
-            if operation_index >= operation_count:
-                invalid.append(reference)
-                continue
-            bound_operation_indexes.add(operation_index)
-            raw_path = candidate_path
-        elif require_operation_binding:
-            invalid.append(reference)
+    for index, operation in enumerate(operations):
+        if operation.basis.kind == "profile_maintenance":
             continue
-
-        root, *path = raw_path.split(".")
-        section = sections.get(root)
-        if section is None or section.availability != "available" or not path:
-            invalid.append(reference)
-            continue
-        value = section.value
-        for token in path:
-            if isinstance(value, dict) and token in value:
-                value = value[token]
+        for reference in operation.basis.refs:
+            root, *path = reference.split(".")
+            section = sections.get(root)
+            if section is None or section.availability != "available" or not path:
+                invalid.append(f"operations[{index}]:{reference}")
                 continue
-            if isinstance(value, list) and token.isdigit() and int(token) < len(value):
-                value = value[int(token)]
-                continue
-            invalid.append(reference)
-            break
-        else:
-            if isinstance(value, (dict, list, tuple)) or value is None:
-                invalid.append(reference)
+            value = section.value
+            for token in path:
+                if isinstance(value, dict) and token in value:
+                    value = value[token]
+                    continue
+                if (
+                    isinstance(value, list)
+                    and token.isdigit()
+                    and int(token) < len(value)
+                ):
+                    value = value[int(token)]
+                    continue
+                invalid.append(f"operations[{index}]:{reference}")
+                break
+            else:
+                if isinstance(value, (dict, list, tuple)) or value is None:
+                    invalid.append(f"operations[{index}]:{reference}")
     if invalid:
         raise ValueError(
-            "evidence_refs must bind an operation to a scalar path in the current "
+            "snapshot evidence bases must reference scalar paths in the current "
             "Dream snapshot: " + ", ".join(sorted(invalid))
         )
-    if require_operation_binding:
-        missing = set(range(operation_count)) - bound_operation_indexes
-        if missing:
-            raise ValueError(
-                "every Dream operation requires an evidence_ref binding; missing "
-                + ", ".join(str(index) for index in sorted(missing))
-            )
 
 
 def _profile_from_evaluation(evaluation: DreamProfileEvaluation) -> DreamProfileBlock:

@@ -299,7 +299,7 @@ async def test_output_contract_failure_survives_evidence_only_projection() -> No
     assert projected["retryable"] is False
     assert projected["summary_text"] == output["summary"]
     assert len(store.completions) == 1
-    assert store.completions[0]["outcome"] == "output_rejected"
+    assert store.completions[0]["outcome"] == "error"
     persisted = ToolOutcome.from_durable_payload(store.completions[0]["output"])
     assert persisted == outcome
 
@@ -382,7 +382,7 @@ async def test_durable_success_waits_for_atomic_evidence_materialization() -> No
     assert outcome.kind is ToolOutcomeKind.OUTPUT_REJECTED
     assert run.evidence_count == 0
     assert len(store.completions) == 1
-    assert store.completions[0]["outcome"] == "output_rejected"
+    assert store.completions[0]["outcome"] == "error"
     assert ToolOutcome.from_durable_payload(store.completions[0]["output"]) == outcome
 
 

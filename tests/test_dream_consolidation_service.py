@@ -7,6 +7,8 @@ from vestry.application.services.dream_consolidation import (
     DreamConsolidationService,
     DreamContextSection,
     DreamContextSnapshot,
+    _normalize_consolidation_operations,
+    _validate_operation_bases,
 )
 from vestry.infrastructure.rag.dream_profile import (
     DreamProfileConflictError,
@@ -33,6 +35,59 @@ class _SequenceContextReader:
         snapshot = next(self._snapshots)
         assert user_id == snapshot.user_id
         return snapshot
+
+
+def test_profile_maintenance_basis_needs_no_financial_evidence() -> None:
+    operations = _normalize_consolidation_operations(
+        [
+            {
+                "op": "remove_block",
+                "block_id": "block:duplicate:0",
+                "basis": {
+                    "kind": "profile_maintenance",
+                    "reason": "deduplicate",
+                },
+            }
+        ]
+    )
+    context = DreamContextSnapshot(
+        user_id="user-1",
+        ledger_id="ledger-1",
+        as_of="2026-08-22",
+        timezone="Asia/Hong_Kong",
+        observed_at=datetime(2026, 8, 22, tzinfo=timezone.utc),
+        sections=(),
+    )
+
+    _validate_operation_bases(operations, context=context)
+
+    assert operations[0].basis.to_dict() == {
+        "kind": "profile_maintenance",
+        "reason": "deduplicate",
+    }
+
+
+def test_snapshot_evidence_basis_rejects_positional_and_container_refs() -> None:
+    context = _goal_context(
+        user_id="user-1",
+        observed_at=datetime(2026, 8, 22, tzinfo=timezone.utc),
+        captured_at="2026-08-22T00:00:00+00:00",
+    )
+    operations = _normalize_consolidation_operations(
+        [
+            {
+                "op": "set_title",
+                "title": "Dream",
+                "basis": {
+                    "kind": "snapshot_evidence",
+                    "refs": ["0:goals.items"],
+                },
+            }
+        ]
+    )
+
+    with pytest.raises(ValueError, match="scalar paths"):
+        _validate_operation_bases(operations, context=context)
 
 
 def _goal_context(
@@ -78,7 +133,7 @@ async def test_commit_uses_issued_snapshot_when_authoritative_context_changes(
 ) -> None:
     memory, _store, user_id = automation_db
     profiles = DreamProfileService(memory_service=memory)
-    initial = await profiles.write_document(
+    await profiles.write_document(
         user_id=user_id,
         title="My Dream",
         base_revision_id=None,
@@ -109,16 +164,17 @@ async def test_commit_uses_issued_snapshot_when_authoritative_context_changes(
     result = await service.commit(
         user_id=user_id,
         snapshot_id=snapshot.snapshot_id,
-        base_revision_id=initial.current_revision_id,
         operations=[
             {
                 "op": "replace_block",
                 "block_id": block.block_id,
-                "expected_content_hash": block.content_hash,
                 "markdown": "## Position\nCurrent.",
+                "basis": {
+                    "kind": "snapshot_evidence",
+                    "refs": ["goals.items.0.funding.current_amount"],
+                },
             }
         ],
-        evidence_refs=["0:goals.items.0.funding.current_amount"],
     )
 
     assert result.decision == "update"
@@ -168,16 +224,17 @@ async def test_commit_blocks_only_when_profile_revision_changed(
     result = await service.commit(
         user_id=user_id,
         snapshot_id=snapshot.snapshot_id,
-        base_revision_id=initial.current_revision_id,
         operations=[
             {
                 "op": "replace_block",
                 "block_id": block.block_id,
-                "expected_content_hash": block.content_hash,
                 "markdown": "## Position\nAutomation edit.",
+                "basis": {
+                    "kind": "snapshot_evidence",
+                    "refs": ["goals.items.0.funding.current_amount"],
+                },
             }
         ],
-        evidence_refs=["0:goals.items.0.funding.current_amount"],
     )
 
     assert result.decision == "blocked"
@@ -218,16 +275,17 @@ async def test_commit_returns_typed_conflict_for_transaction_race(
     result = await service.commit(
         user_id=user_id,
         snapshot_id=snapshot.snapshot_id,
-        base_revision_id=initial.current_revision_id,
         operations=[
             {
                 "op": "replace_block",
                 "block_id": block.block_id,
-                "expected_content_hash": block.content_hash,
                 "markdown": "## Position\nAutomation edit.",
+                "basis": {
+                    "kind": "snapshot_evidence",
+                    "refs": ["goals.items.0.funding.current_amount"],
+                },
             }
         ],
-        evidence_refs=["0:goals.items.0.funding.current_amount"],
     )
 
     assert result.decision == "blocked"
@@ -364,7 +422,6 @@ async def test_commit_rejects_snapshot_not_issued_for_owner(automation_db) -> No
     result = await service.commit(
         user_id=user_id,
         snapshot_id="a" * 64,
-        base_revision_id=None,
         operations=[],
     )
 
@@ -376,7 +433,7 @@ async def test_commit_rejects_snapshot_not_issued_for_owner(automation_db) -> No
 async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None:
     memory, _store, user_id = automation_db
     profiles = DreamProfileService(memory_service=memory)
-    initial = await profiles.write_document(
+    await profiles.write_document(
         user_id=user_id,
         title="My Dream",
         base_revision_id=None,
@@ -415,24 +472,23 @@ async def test_structured_commit_is_atomic_and_idempotent(automation_db) -> None
     no_change = await service.commit(
         user_id=user_id,
         snapshot_id=snapshot.snapshot_id,
-        base_revision_id=initial.current_revision_id,
         operations=[],
-        evidence_refs=["financial_position.liquid_assets"],
     )
     block = snapshot.document.blocks[0]
     arguments = {
         "user_id": user_id,
         "snapshot_id": snapshot.snapshot_id,
-        "base_revision_id": initial.current_revision_id,
         "operations": [
             {
                 "op": "replace_block",
                 "block_id": block.block_id,
-                "expected_content_hash": block.content_hash,
                 "markdown": "## Position\nCurrent.",
+                "basis": {
+                    "kind": "snapshot_evidence",
+                    "refs": ["financial_position.liquid_assets"],
+                },
             }
         ],
-        "evidence_refs": ["0:financial_position.liquid_assets"],
     }
 
     first = await service.commit(**arguments)

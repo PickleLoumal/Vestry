@@ -9,9 +9,11 @@ import pytest
 from vestry.attribution.run import AttributionRun
 from vestry.ledger.repositories.ledger import LedgerReportingContext
 from vestry.orchestrator.tool_contract import (
+    ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
+    ToolResultSpec,
 )
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
@@ -68,6 +70,48 @@ def _empty_tool_snapshot(*, automation_id: str | None = None):
             ToolPoolRequest(mode="automation", automation_id=automation_id)
             if automation_id is not None
             else None
+        ),
+    )
+
+
+def _terminal_tool_snapshot(*, automation_id: str):
+    async def handler(_arguments: dict[str, object]) -> dict[str, object]:
+        return {"decision": "no_change"}
+
+    async def resolve(_output: dict[str, object]) -> object:
+        return None
+
+    def validate(output: object) -> object:
+        return output
+
+    tool = ToolDef(
+        name="dream_profile_commit",
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        handler=handler,
+        description_builder="Commit the Dream profile.",
+        results=ToolResultSpec(
+            output_schema={"type": "object"},
+            validate_output=validate,
+            automation_completion_resolver=resolve,
+        ),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(
+                ResourceClaim("dream_profile", "*", "write"),
+            ),
+        ),
+        display=ToolDisplaySpec(capability_kind="action"),
+    )
+    return compile_tool_execution_snapshot(
+        ToolRegistry(tool_defs=(tool,)),
+        request=ToolPoolRequest(
+            mode="automation",
+            automation_id=automation_id,
+            enabled_tool_names=frozenset({tool.name}),
         ),
     )
 
@@ -198,6 +242,41 @@ async def test_automation_publication_protocol_survives_memory_read_failure(
     assert "## Automation publication protocol" in prompt
     assert "MUST call `automation_finalize` exactly once" in prompt
     assert "the final tool call of the attempt" in prompt
+
+
+@pytest.mark.asyncio
+async def test_terminal_tool_replaces_model_authored_publication_protocol(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Any,
+) -> None:
+    from vestry.runtime.loop import execution
+
+    automation_id = "00000000-0000-0000-0000-000000000125"
+    monkeypatch.setattr(
+        "vestry.config.get_settings",
+        lambda: SimpleNamespace(automation_root=tmp_path),
+    )
+    executor = execution.AgentTurnExecutor(
+        tool_registry=_terminal_tool_snapshot(automation_id=automation_id),
+        system_prompt_builder=lambda **_: "system",
+    )
+
+    prompt = await executor._build_system_prompt(
+        _execution_context(
+            query="Consolidate the Dream profile.",
+            extra_metadata={
+                "automation_id": automation_id,
+                "automation_name": "Dream profile consolidation",
+            },
+        ),
+        skill_preferences=UserSkillPreferences(),
+    )
+
+    assert "## Automation terminal tool protocol" in prompt
+    assert "`dream_profile_commit` owns" in prompt
+    assert "without another model turn" in prompt
+    assert "## Automation publication protocol" not in prompt
+    assert "MUST call `automation_finalize`" not in prompt
 
 
 @pytest.mark.asyncio
