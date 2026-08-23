@@ -300,10 +300,9 @@ async def _load_reporting_currency_context(
     ).find_existing_reporting_context()
 
 
-_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
+_MODEL_OPEN_WORLD_TOOL_NAMES = frozenset(
     {
         "web_search",
-        "x_search",
     }
 )
 _MENTION_SCOPED_ACCOUNT_TOOL_NAMES = frozenset({"quant_account_snapshot"})
@@ -591,15 +590,15 @@ def compile_tool_snapshot_for_turn(
     base_ctx = request_ctx or registry.request
     disabled_tool_names = set(base_ctx.disabled_tool_names)
     automation_web_search_enabled = base_ctx.automation_id is not None and bool(
-        base_ctx.enabled_tool_names.intersection(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
+        base_ctx.enabled_tool_names.intersection(_MODEL_OPEN_WORLD_TOOL_NAMES)
     )
     if (
-        request_metadata.get("native_web_search_enabled") is True
+        request_metadata.get("web_search_enabled") is True
         or automation_web_search_enabled
     ):
-        disabled_tool_names.difference_update(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
+        disabled_tool_names.difference_update(_MODEL_OPEN_WORLD_TOOL_NAMES)
     else:
-        disabled_tool_names.update(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
+        disabled_tool_names.update(_MODEL_OPEN_WORLD_TOOL_NAMES)
 
     request_ctx = ToolPoolRequest(
         provider=base_ctx.provider,
@@ -1710,6 +1709,8 @@ class AgentTurnExecutor:
                                 WebSearchActivitySource(
                                     url=source.url,
                                     title=source.title,
+                                    published_at=source.published_at,
+                                    source=source.source,
                                 )
                                 for source in event.sources
                             ),

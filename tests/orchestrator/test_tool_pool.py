@@ -636,14 +636,11 @@ def test_create_all_tools_exposes_core_and_defers_searchable_capabilities() -> N
     )
 
     tools = registry.provider_tools()
-    assert tools[:3] == [
-        {"type": "web_search"},
-        {"type": "x_search"},
-        {"type": "code_interpreter"},
-    ]
+    assert tools[0] == {"type": "code_interpreter"}
 
     function_tools = [tool for tool in tools if tool.get("type") == "function"]
     function_names = {tool["name"] for tool in function_tools}
+    assert "web_search" in function_names
     assert "quant_get_balance" in function_names
     assert "propose_transaction" in function_names
 
@@ -653,6 +650,10 @@ def test_create_all_tools_exposes_core_and_defers_searchable_capabilities() -> N
     assert balance_tool["strict"] is False
     assert balance_tool["parameters"]["type"] == "object"
     assert isinstance(balance_tool["description"], str)
+    web_search_tool = next(
+        tool for tool in function_tools if tool["name"] == "web_search"
+    )
+    assert web_search_tool["parameters"]["required"] == ["query"]
     # Searchable proposal capabilities are intentionally absent from the
     # provider's initial schema payload. The model resolves them through
     # tool_search/use_tool only when needed.
@@ -708,11 +709,11 @@ def test_compile_tool_snapshot_for_turn_disables_native_web_search_unless_enable
 
     disabled = compile_tool_snapshot_for_turn(
         registry,
-        request_metadata={"native_web_search_enabled": False},
+        request_metadata={"web_search_enabled": False},
     )
     enabled = compile_tool_snapshot_for_turn(
         registry,
-        request_metadata={"native_web_search_enabled": True},
+        request_metadata={"web_search_enabled": True},
     )
 
     assert disabled.provider_tools() == [
@@ -767,7 +768,7 @@ def test_compile_tool_snapshot_for_turn_keeps_deferred_tool_handlers() -> None:
 
     scoped = compile_tool_snapshot_for_turn(
         registry,
-        request_metadata={"native_web_search_enabled": True},
+        request_metadata={"web_search_enabled": True},
     )
 
     rendered_names = {tool["name"] for tool in scoped.provider_tools()}

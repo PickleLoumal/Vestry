@@ -1689,8 +1689,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
       triggers,
       execution_config: {
         options: { mode: form.modelMode },
-        web_search:
-          enabledToolNames.includes('web_search') || enabledToolNames.includes('x_search'),
+        web_search: enabledToolNames.includes('web_search'),
         skill_ids: form.skillIds,
         enabled_tool_names: enabledToolNames,
       },

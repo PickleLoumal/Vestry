@@ -41,7 +41,7 @@ _PROVIDER_METADATA_KEYS = frozenset(
         "provider_model",
     }
 )
-_AUTOMATION_NATIVE_WEB_TOOL_NAMES = ("web_search", "x_search")
+_AUTOMATION_WEB_TOOL_NAMES = ("web_search",)
 _ONBOARDING_INACTIVE_TOOL_SENTINEL = "__onboarding_inactive__"
 TURN_RESUME_SCHEMA_VERSION = 2
 
@@ -170,11 +170,11 @@ class TurnContextSnapshot:
     active_ledger_id: str | None = None
     mentions: tuple[dict[str, JsonValue], ...] = ()
     mentioned_account_ids: tuple[str, ...] = ()
-    native_web_search_enabled: bool = False
+    web_search_enabled: bool = False
     tool_runtime_state: dict[str, JsonValue] | None = None
     tool_permission_resume: dict[str, JsonValue] | None = None
     intent_resume: dict[str, JsonValue] | None = None
-    include_native_web_search_enabled: bool = False
+    include_web_search_enabled: bool = False
     include_provider_in_metadata: bool = False
     metadata_provider: str | None = None
     metadata_keys: frozenset[str] | None = None
@@ -267,10 +267,10 @@ class TurnContextSnapshot:
             active_ledger_id=_normalize_optional_str(active_ledger_id),
             mentions=sanitized_mentions,
             mentioned_account_ids=_mentioned_account_ids(sanitized_mentions),
-            native_web_search_enabled=bool(enable_web_search),
+            web_search_enabled=bool(enable_web_search),
             tool_runtime_state=_coerce_json_object(tool_runtime_state),
             extra_metadata=_coerce_json_object(extra_metadata) or {},
-            include_native_web_search_enabled=True,
+            include_web_search_enabled=True,
         )
 
     @classmethod
@@ -367,7 +367,7 @@ class TurnContextSnapshot:
             "active_ledger_id",
             "mentions",
             "mentioned_account_ids",
-            "native_web_search_enabled",
+            "web_search_enabled",
             "tool_runtime_state",
             "tool_permission_resume",
             "intent_resume",
@@ -404,15 +404,15 @@ class TurnContextSnapshot:
             active_ledger_id=_normalize_optional_str(metadata.get("active_ledger_id")),
             mentions=sanitized_mentions,
             mentioned_account_ids=mentioned_account_ids,
-            native_web_search_enabled=_normalize_bool(
-                metadata.get("native_web_search_enabled")
+            web_search_enabled=_normalize_bool(
+                metadata.get("web_search_enabled")
             ),
             tool_runtime_state=_coerce_json_object(metadata.get("tool_runtime_state")),
             tool_permission_resume=_coerce_json_object(
                 metadata.get("tool_permission_resume")
             ),
             intent_resume=_coerce_json_object(metadata.get("intent_resume")),
-            include_native_web_search_enabled="native_web_search_enabled" in metadata,
+            include_web_search_enabled="web_search_enabled" in metadata,
             include_provider_in_metadata=metadata_provider is not None,
             metadata_provider=metadata_provider,
             metadata_keys=frozenset(metadata.keys()),
@@ -460,8 +460,8 @@ class TurnContextSnapshot:
             metadata["mentioned_account_ids"] = list(self.mentioned_account_ids)
         self._set_if_present(metadata, "current_route", self.current_route)
         self._set_if_present(metadata, "active_ledger_id", self.active_ledger_id)
-        if self.include_native_web_search_enabled:
-            metadata["native_web_search_enabled"] = self.native_web_search_enabled
+        if self.include_web_search_enabled:
+            metadata["web_search_enabled"] = self.web_search_enabled
         if self.tool_runtime_state is not None:
             metadata["tool_runtime_state"] = thaw_json_value(self.tool_runtime_state)
         if self.tool_permission_resume is not None:
@@ -532,8 +532,8 @@ class TurnContextSnapshot:
             system_tool_names.append(AUTOMATION_FINALIZE_TOOL_NAME)
             if self.automation_skill_ids():
                 system_tool_names.append(SKILL_TOOL_NAME)
-            if self.native_web_search_enabled:
-                system_tool_names.extend(_AUTOMATION_NATIVE_WEB_TOOL_NAMES)
+            if self.web_search_enabled:
+                system_tool_names.extend(_AUTOMATION_WEB_TOOL_NAMES)
             enabled_tool_names = tuple(dict.fromkeys(system_tool_names))
         raw_grants = self.extra_metadata.get("automation_grants")
         grants = (

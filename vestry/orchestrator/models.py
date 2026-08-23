@@ -85,25 +85,7 @@ class QuantDirectives(BaseModel):
 
 
 class ScoutDirectives(BaseModel):
-    """
-    Directives for Scout Agent to gather external intelligence.
-
-    COST NOTE: Set `should_search=False` to skip search API calls entirely.
-
-    x.ai Integration:
-    - When `use_x_search=True`, will include X/Twitter search for real-time sentiment.
-    - `x_search_focus` can specify Twitter-specific search syntax (e.g., 'from:elonmusk $TSLA').
-    """
-
-    should_search: bool = Field(
-        default=False,
-        description="Whether to invoke external search engine API. False = no API cost.",
-    )
-
-    search_topic: str = Field(
-        default="",
-        description="Exact query string for the search engine. Only used if should_search=True.",
-    )
+    """Directives for Scout's market and macro data responsibilities."""
 
     target_tickers: list[str] = Field(
         default_factory=list,
@@ -113,39 +95,4 @@ class ScoutDirectives(BaseModel):
     fetch_macro: bool = Field(
         default=False,
         description="Whether to fetch macroeconomic data (CPI, GDP, interest rates).",
-    )
-
-    # Phase 2: X/Twitter Search Integration
-    use_x_search: bool = Field(
-        default=False,
-        description=(
-            "Whether to search X/Twitter for real-time market sentiment. "
-            "Requires xai_x_search_enabled in settings. Adds social signals to analysis."
-        ),
-    )
-
-    x_search_focus: str = Field(
-        default="",
-        description=(
-            "Optional X/Twitter-specific search focus. "
-            "Supports Twitter search syntax like '$AAPL earnings', 'from:elonmusk crypto', etc. "
-            "If empty, will derive focus from search_topic and target_tickers."
-        ),
-    )
-
-    # Phase 4: Agentic Mode
-    use_agentic_mode: bool = Field(
-        default=False,
-        description=(
-            "Enable full agentic multi-turn execution for complex research tasks. "
-            "Agent will autonomously decide which tools to use and how many turns. "
-            "Higher cost but deeper analysis."
-        ),
-    )
-
-    max_turns: int = Field(
-        default=5,
-        ge=1,
-        le=20,
-        description="Maximum agent turns when use_agentic_mode=True. More turns = deeper research.",
     )

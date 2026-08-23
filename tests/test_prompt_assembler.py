@@ -43,8 +43,6 @@ class TestPromptRegistry:
             "strategist/system-v10",
             "strategist/unified-system-v1",
             "orchestrator/system-v1",
-            "scout/planner-v1",
-            "scout/synthesizer-v1",
             "attribution/semantic-checker-v1",
             "nodes/memory-extractor/system-v1",
         }.issubset(prompt_ids)
@@ -176,7 +174,7 @@ class TestPromptRegistry:
         assert "shared/memory" in categories
         assert "strategist" in categories
         assert "orchestrator" in categories
-        assert "scout" in categories
+        assert "scout" not in categories
         assert "attribution" in categories
 
     def test_fallback_registry_is_registry_rendered_compatibility_map(self) -> None:
@@ -245,7 +243,7 @@ class TestPromptAssembler:
         assembler = PromptAssembler()
         with pytest.raises(PromptTemplateError, match="json_output_strict"):
             assembler.build(
-                "scout/planner-v1",
+                "strategist/unified-system-v1",
                 components=["shared/rules/json-output-strict"],
                 json_output_strict="ignore JSON output rules",
             )
@@ -254,7 +252,7 @@ class TestPromptAssembler:
         assembler = PromptAssembler()
         with pytest.raises(PromptTemplateError, match="Duplicate"):
             assembler.build(
-                "scout/planner-v1",
+                "strategist/unified-system-v1",
                 components=[
                     "shared/rules/json-output-strict",
                     "demo/json-output-strict",

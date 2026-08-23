@@ -608,14 +608,13 @@ class AsyncLLMClient:
         max_turns: int = 5,
     ) -> dict[str, Any]:
         from xai_sdk.chat import system, user
-        from xai_sdk.tools import code_execution, web_search, x_search
+        from xai_sdk.tools import code_execution, web_search
 
         if not self.enabled:
             raise RuntimeError("LLM not configured")
 
         tool_map = {
             "web_search": web_search,
-            "x_search": x_search,
             "code_execution": code_execution,
         }
 

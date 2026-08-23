@@ -2299,9 +2299,12 @@ class TurnCoordinator:
         raw_tool_runtime_state = result.tool_runtime_state
         interaction_metadata: dict[str, Any] = {}
         if isinstance(raw_tool_runtime_state, Mapping) and raw_tool_runtime_state:
-            interaction_metadata["tool_runtime_state"] = thaw_json_object(
-                raw_tool_runtime_state
+            runtime_state = ToolRuntimeState.from_dict(
+                thaw_json_object(raw_tool_runtime_state)
             )
+            session_state = runtime_state.to_session_dict()
+            if session_state is not None:
+                interaction_metadata["tool_runtime_state"] = session_state
         turn_context = TurnContextSnapshot.from_turn_request(request)
         if turn_context.user_id is not None:
             interaction_metadata["user_id"] = turn_context.user_id

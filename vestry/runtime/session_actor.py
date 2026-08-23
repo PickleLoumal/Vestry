@@ -2678,7 +2678,7 @@ class SessionActor:
                             else None
                         ),
                         enable_web_search=(
-                            metadata.get("native_web_search_enabled") is True
+                            metadata.get("web_search_enabled") is True
                         ),
                         mentions=mentions,
                         run_id=checkpoint.run_id,

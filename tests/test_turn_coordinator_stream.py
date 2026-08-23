@@ -370,7 +370,7 @@ async def test_turn_coordinator_preserves_request_metadata() -> None:
     assert metadata["active_ledger_id"] == "demo"
     assert metadata["session_id"] == "sess-context"
     assert metadata["actor"] == "dev-token"
-    assert metadata["native_web_search_enabled"] is True
+    assert metadata["web_search_enabled"] is True
     assert thaw_json_value(metadata["mentions"]) == [
         {**mentions[0], "is_system": False}
     ]

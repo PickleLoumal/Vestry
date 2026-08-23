@@ -110,12 +110,6 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
             "qwen3.6-27b-thinking",
         ),
         ModelSlot.CSV_IMPORT: ("glm", "glm-4.7-flash", True, "glm-4.7-flash"),
-        ModelSlot.SCOUT: (
-            "deepseek",
-            "deepseek-v4-flash",
-            True,
-            "deepseek-v4-flash-effort-high",
-        ),
     }
     for slot, (provider, model, enabled, mode) in expected.items():
         binding = resolve(slot, prefs=prefs)
@@ -304,20 +298,14 @@ def test_invalid_transaction_parse_setting_falls_back_to_catalog(
     assert binding.source == "catalog"
 
 
-def test_legacy_glm_model_applies_to_csv_import_and_scout(
+def test_legacy_glm_model_applies_to_csv_import(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(monkeypatch, glm_model="glm-5.1")
 
     csv_binding = resolve(ModelSlot.CSV_IMPORT, prefs=UserModelPreferences())
-    scout_binding = resolve(ModelSlot.SCOUT, prefs=UserModelPreferences())
 
     assert (csv_binding.provider, csv_binding.model, csv_binding.source) == (
-        "glm",
-        "glm-5.1",
-        "settings",
-    )
-    assert (scout_binding.provider, scout_binding.model, scout_binding.source) == (
         "glm",
         "glm-5.1",
         "settings",
@@ -375,28 +363,20 @@ def test_enable_only_environment_settings_report_settings_source(
     assert binding.source == "settings"
 
 
-def test_dedicated_csv_and_scout_settings_supersede_legacy_glm_model(
+def test_dedicated_csv_settings_supersede_legacy_glm_model(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(
         monkeypatch,
         glm_model="glm-5.1",
         csv_import_model="Qwen3.6-27B",
-        scout_provider="deepseek",
-        scout_model="deepseek-v4-pro",
     )
 
     csv_binding = resolve(ModelSlot.CSV_IMPORT, prefs=UserModelPreferences())
-    scout_binding = resolve(ModelSlot.SCOUT, prefs=UserModelPreferences())
 
     assert (csv_binding.provider, csv_binding.model, csv_binding.source) == (
         "qwen",
         "Qwen3.6-27B",
-        "settings",
-    )
-    assert (scout_binding.provider, scout_binding.model, scout_binding.source) == (
-        "deepseek",
-        "deepseek-v4-pro",
         "settings",
     )
 
@@ -592,7 +572,6 @@ def test_empty_preferences_response_has_no_override_sources() -> None:
         "skill_discovery",
         "session_title",
         "csv_import",
-        "scout",
     }
 
 

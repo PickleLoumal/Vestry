@@ -213,6 +213,8 @@ export const WebSearchActivitySourceSchema = z
   .object({
     url: NonBlankStringSchema,
     title: NonBlankStringSchema.nullable().optional().default(null),
+    published_at: NonBlankStringSchema.nullable().optional().default(null),
+    source: NonBlankStringSchema.nullable().optional().default(null),
   })
   .strict()
 

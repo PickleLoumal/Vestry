@@ -2925,32 +2925,6 @@ def _tool_result_fetch_def() -> ToolDef:
 def _native_tool_defs() -> tuple[ToolDef, ...]:
     return (
         ToolDef(
-            name="web_search",
-            input_schema={},
-            handler=NativeToolAdapter(name="web_search"),
-            description_builder="Search the web for up-to-date information.",
-            semantics=ToolSemanticsSpec(is_open_world=lambda _request: True),
-            display=ToolDisplaySpec(
-                user_facing_name="Web Search",
-                group="native",
-                capability_kind="search",
-                collapse_kind="search",
-            ),
-        ),
-        ToolDef(
-            name="x_search",
-            input_schema={},
-            handler=NativeToolAdapter(name="x_search"),
-            description_builder="Search X for live or recent content.",
-            semantics=ToolSemanticsSpec(is_open_world=lambda _request: True),
-            display=ToolDisplaySpec(
-                user_facing_name="X Search",
-                group="native",
-                capability_kind="search",
-                collapse_kind="search",
-            ),
-        ),
-        ToolDef(
             name="code_interpreter",
             input_schema={},
             handler=NativeToolAdapter(name="code_interpreter"),

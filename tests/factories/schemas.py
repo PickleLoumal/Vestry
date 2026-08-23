@@ -38,10 +38,8 @@ from vestry.agents.quant.models import (
 )
 from vestry.agents.scout.models import (
     IntelligencePayload,
-    ScoutIntent,
     Signal,
     MarketDataSnapshot,
-    SearchResult
 )
 
 # --- Helper Functions ---
@@ -144,10 +142,6 @@ class QuantReportFactory(ModelFactory[QuantReport]):
     __model__ = QuantReport
     metrics = Use(AgentQuantMetricsFactory.build)
 
-# Scout Agent
-class ScoutIntentFactory(ModelFactory[ScoutIntent]):
-    __model__ = ScoutIntent
-
 class SignalFactory(ModelFactory[Signal]):
     __model__ = Signal
     type = Use(random_signal_type)
@@ -156,10 +150,6 @@ class SignalFactory(ModelFactory[Signal]):
 class MarketDataSnapshotFactory(ModelFactory[MarketDataSnapshot]):
     __model__ = MarketDataSnapshot
 
-class SearchResultFactory(ModelFactory[SearchResult]):
-    __model__ = SearchResult
-
 class IntelligencePayloadFactory(ModelFactory[IntelligencePayload]):
     __model__ = IntelligencePayload
-    intent = Use(ScoutIntentFactory.build)
     signals = Use(lambda: SignalFactory.batch(2))

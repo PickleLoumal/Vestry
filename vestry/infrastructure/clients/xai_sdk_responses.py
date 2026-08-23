@@ -421,16 +421,13 @@ class XAISDKResponsesClient:
             return []
 
         from xai_sdk.chat import tool as function_tool
-        from xai_sdk.tools import code_execution, web_search, x_search
+        from xai_sdk.tools import code_execution, web_search
 
         sdk_tools: list[Any] = []
         for raw_tool in tools:
             tool_type = raw_tool.get("type")
             if tool_type == "web_search":
                 sdk_tools.append(web_search())
-                continue
-            if tool_type == "x_search":
-                sdk_tools.append(x_search())
                 continue
             if tool_type in {"code_interpreter", "code_execution"}:
                 sdk_tools.append(code_execution())

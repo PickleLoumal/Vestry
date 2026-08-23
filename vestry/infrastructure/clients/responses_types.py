@@ -64,6 +64,8 @@ WebSearchActivityStatus = Literal["started", "completed", "failed"]
 class ResponseWebSearchSource:
     url: str
     title: str | None = None
+    published_at: str | None = None
+    source: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +99,17 @@ class ResponseWebSearchActivity:
 def normalize_web_search_query(value: object) -> str | None:
     """Return one trimmed provider query, or ``None`` for unusable values."""
 
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    if not isinstance(value, str):
+        return None
+    public_lines = [
+        line.strip()
+        for line in value.splitlines()
+        if line.strip()
+        and line.partition("=")[0].strip().lower()
+        not in {"ws_call_id", "web_search_call_id"}
+    ]
+    normalized = "\n".join(public_lines).strip()
+    return normalized or None
 
 
 def merge_web_search_query(
@@ -118,18 +130,36 @@ def merge_web_search_source(
     *,
     url: object,
     title: object = None,
+    published_at: object = None,
+    source: object = None,
 ) -> bool:
     """Insert one normalized web source into an ordered deduplication map."""
 
     if not isinstance(url, str) or not url.strip():
         return False
     normalized_url = url.strip()
-    if normalized_url in source_map:
-        return False
-    source_map[normalized_url] = ResponseWebSearchSource(
-        url=normalized_url,
-        title=title.strip() if isinstance(title, str) and title.strip() else None,
+    existing = source_map.get(normalized_url)
+    normalized_title = (
+        title.strip() if isinstance(title, str) and title.strip() else None
     )
+    normalized_published_at = (
+        published_at.strip()
+        if isinstance(published_at, str) and published_at.strip()
+        else None
+    )
+    normalized_source = (
+        source.strip() if isinstance(source, str) and source.strip() else None
+    )
+    merged = ResponseWebSearchSource(
+        url=normalized_url,
+        title=normalized_title or (existing.title if existing is not None else None),
+        published_at=normalized_published_at
+        or (existing.published_at if existing is not None else None),
+        source=normalized_source or (existing.source if existing is not None else None),
+    )
+    if existing == merged:
+        return False
+    source_map[normalized_url] = merged
     return True
 
 
@@ -186,6 +216,12 @@ def normalize_web_search_sources(
             sources,
             url=url,
             title=title,
+            published_at=(
+                raw_source.get("published_at")
+                or raw_source.get("published_date")
+                or raw_source.get("date")
+            ),
+            source=raw_source.get("source") or raw_source.get("site_name"),
         )
     return tuple(sources.values())
 

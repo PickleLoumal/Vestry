@@ -76,20 +76,6 @@ prompts:
     source: orchestrator/system-v1.md
     runtime_entrypoint: vestry.prompts.orchestrator.system.ORCHESTRATOR_SYSTEM_PROMPT
     status: active
-  - id: scout/planner-v1
-    purpose: Scout search-planning and intent-classification prompt.
-    owner: scout
-    agent: scout
-    source: agents/scout/planner-v1.md
-    runtime_entrypoint: vestry.prompts.scout.planner.SCOUT_PLANNER
-    status: active
-  - id: scout/synthesizer-v1
-    purpose: Scout intelligence synthesis prompt.
-    owner: scout
-    agent: scout
-    source: agents/scout/synthesizer-v1.md
-    runtime_entrypoint: vestry.prompts.scout.synthesizer.SCOUT_SYNTHESIZER
-    status: active
   - id: attribution/semantic-checker-v1
     purpose: Asynchronous claim-to-evidence semantic checking prompt.
     owner: attribution

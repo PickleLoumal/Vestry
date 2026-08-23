@@ -379,41 +379,13 @@ class Settings(BaseSettings):
             "explicit legacy GLM_MODEL remains authoritative."
         ),
     )
-    scout_provider: Literal["glm", "deepseek", "qwen"] | None = Field(
-        default=None,
-        validation_alias=AliasChoices("scout_provider", "SCOUT_PROVIDER"),
-        description=(
-            "Dedicated provider override for Scout synthesis. When unset, "
-            "an explicit legacy GLM_MODEL remains authoritative."
-        ),
-    )
-    scout_model: str | None = Field(
-        default=None,
-        validation_alias=AliasChoices("scout_model", "SCOUT_MODEL"),
-        description=(
-            "Dedicated model override for Scout synthesis. When unset, an "
-            "explicit legacy GLM_MODEL remains authoritative."
-        ),
-    )
     xai_reasoning_model: str = Field(
         default="grok-4.3-latest",
         description="x.ai reasoning model for Responses-native deep analysis",
     )
-    xai_search_enabled: bool = Field(
-        default=True,
-        description="Enable x.ai agent search (requires xai_api_key)",
-    )
-    xai_x_search_enabled: bool = Field(
-        default=False,
-        description="Enable X/Twitter search for real-time sentiment",
-    )
     xai_inline_citations_enabled: bool = Field(
         default=True,
         description="Enable inline citations in agent responses",
-    )
-    xai_agentic_mode: bool = Field(
-        default=False,
-        description="Enable full agentic multi-turn execution mode",
     )
     dev_bearer_fallback_enabled: bool = Field(
         default=False,
