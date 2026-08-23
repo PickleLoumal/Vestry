@@ -1,0 +1,178 @@
+---
+title: Privacy policy
+description: How Vestry handles personal data, sensitive financial information, connected services, diagnostics, support, and privacy rights for invited users.
+---
+
+This Privacy Policy explains how Vestry handles your personal data and the rights available to you. It applies to the invited-access version of Vestry Desktop, including its features, account verification, connected services, software updates, and user support.
+
+Vestry follows the principles of on-device processing and data minimization. Your financial data is stored on your local device by default. Data is transmitted only when you choose to use a connected feature, and only to the extent necessary to complete that request. Vestry does not sell your personal data, use your financial data for targeted advertising, or use it to train general-purpose foundation models.
+
+## Personal data and sensitive personal information
+
+Vestry treats any information relating to an identified or identifiable person as personal data. Financial records—including bank account details, asset values, transaction histories, and income and spending patterns—may constitute **sensitive personal information** under applicable law. Vestry applies strict on-device isolation and access protections to this information.
+
+Vestry Desktop distinguishes between two categories of data based on where and how they are processed.
+
+### On-device data, including sensitive financial information
+
+Your core workspace runs directly on your Mac. Routine data processing and analysis take place locally and are not sent to Vestry servers. The following information is stored on your device by default:
+
+- **Financial and asset records:** accounts, balances, transactions, transfers, categories, tags, budgets, goals, subscriptions, installments, and credit-card statements.
+- **Files and interaction records:** imported CSV statements, uploaded supporting documents, conversation history, tool-call records, pending Proposals, Evidence chains, verification records, and workflow memory, including Memory and Dream.
+- **Configuration and backups:** profile information, timezone, reporting currency, runtime logs, encrypted third-party API keys, and exported local backup files.
+
+**Financial-institution credentials:** Vestry does not access, obtain, or store your bank or financial-institution login ID, login password, one-time verification code, or transaction password. You create local accounts and records yourself or import them from files.
+
+### Account-verification data
+
+Vestry processes the information required to confirm invited access and provide account verification, including your registered email address and account identifier, as described below.
+
+## Account verification and invited access
+
+Vestry Desktop's core financial features run locally. During invited access, Vestry uses account verification to confirm eligibility and maintain data isolation.
+
+- **Authentication:** Vestry uses Supabase Auth to process your registered email address, account identifier, invitation status, login credentials, and authentication security logs. Network requests include standard technical information such as your IP address, request time, and app version. The service is hosted on infrastructure in the AWS `us-west-2` region in Oregon, United States. Vestry does not obtain or store your login password in plaintext.
+- **Access requests:** If you previously submitted an early-access request through an official Vestry channel, Vestry retains the email address and referral source you provided for eligibility review and abuse prevention.
+
+This information is necessary to use the invited-account system. If you do not provide it, Vestry cannot complete login verification. This does not affect your control over local files already stored on your device.
+
+Your local data remains subject to the security of your Mac login credentials, disk encryption, system updates, and backup practices. Vestry recommends enabling FileVault and protecting encrypted backups and their passphrases.
+
+## Third-party services and cloud processing
+
+When you choose to use a feature that requires cloud support, Vestry transmits only the data necessary to complete the current operation. The transmitted context is limited to what the individual task requires and is subject to **immediate processing and zero data retention**.
+
+### Model inference and analysis
+
+When you use AI conversation, financial analysis, transaction classification, or scenario modeling, Vestry sends your instruction, the relevant context from the current conversation, selected ledger excerpts, tool results, and file excerpts to the selected model provider.
+
+- Current providers include xAI, Google Gemini, Z.ai / Zhipu GLM, DeepSeek, and Qwen.
+- The models and configurations available to you are those shown in the current in-app catalog.
+- **Zero data retention:** Data sent to a third-party large-language-model provider is used only for immediate inference for the individual request and is released after processing. Vestry restricts third-party providers from using user financial data for model training or any form of persistent retention.
+
+### Vector embeddings and semantic retrieval
+
+When you use semantic search or intelligent memory retrieval, Vestry sends selected text excerpts to Voyage AI, or the embedding provider configured at that time, to generate vector indexes or perform similarity searches.
+
+### Market data and external research
+
+- **Web research:** A search sends the query and necessary context to a model or search service that supports web retrieval.
+- **Market data and exchange rates:** A market-data request sends the minimum required parameters—such as the asset symbol, market identifier, quote currency, and date range—to sources such as Yahoo Finance.
+
+If you do not want a particular financial record to leave your device, do not include it in the conversation context, or disable the relevant external service in Settings.
+
+## Bring-your-own-key management
+
+You can configure your own API keys for xAI, Google Gemini, Z.ai / GLM, DeepSeek, Qwen, and Voyage AI in Vestry.
+
+- **Encrypted local storage:** API keys are encrypted through local macOS mechanisms and stored in your workspace. After configuration, Vestry displays only the saved status and does not reveal the complete key in plaintext.
+- **Independent provider relationship:** Requests made with your own key are sent directly from your device to the relevant provider and are governed by your agreement with that provider, including its terms of service and privacy policy. Deleting a key from Vestry does not automatically delete logs that the provider may already hold; manage those records through the provider's console.
+
+Vestry does not authorize any third party to use your personal data to train Vestry's own general-purpose models.
+
+## Automations and control over financial-data changes
+
+When you create a scheduled Automation or enable background assistance:
+
+- **Permission scope:** Each Automation runs only within the permissions you expressly grant. You can pause, modify, or delete it from the management interface at any time.
+- **Human oversight:** AI analysis and Automation execution do not directly change your financial data. Any operation that would write to the ledger first creates a structured Proposal containing the supporting Citations and the proposed changes. The change is written to the underlying ledger only after you review and approve it, or expressly override it.
+
+## Product analytics and crash diagnostics
+
+Product analytics and crash diagnostics are disabled by default. You can enable, disable, or change these permissions at any time in **Settings → Privacy and diagnostics**.
+
+### Product analytics
+
+If enabled, Vestry sends de-identified events to Sentry, hosted in the European Union in Germany, to understand product reliability and usage.
+
+- **Information collected:** feature access, workflow completion status, coarse timing, error codes, app version, system architecture, and language or region. AI activity records only the provider name, model identifier, token count, and estimated cost, without prompt or response text.
+- **Information not collected:** screenshots, prompts, AI responses, conversation text, account names, counterparties, financial amounts, uploaded-document content, or API keys.
+- **Device identifier:** Vestry uses a randomly generated device identifier for deduplication. It is not linked to your account or identity and can be reset in Settings at any time.
+
+### Crash diagnostics
+
+If enabled, Vestry sends scrubbed technical diagnostic information to Sentry in Germany when the software experiences a serious error.
+
+- **Information collected:** crash type, error code, operating-system version, hardware architecture, runtime stage, and a filtered stack trace.
+- **Data scrubbing:** Vestry automatically filters and removes screenshots, memory dumps, absolute local file paths, local-variable values, source-code context, and network-request bodies.
+
+## Support and communications
+
+When you contact or request support from the Vestry team:
+
+- **Purpose:** Vestry uses only the information you voluntarily provide to help resolve the issue. Feedback is voluntary and is not a condition of retaining invited access.
+- **Protecting your information:** Do not send passwords, verification codes, private API keys, payment-card numbers, or unredacted financial records through a communication channel. If an investigation requires data, Vestry will explain the necessary scope and use redacted material.
+- **Public disclosure:** Vestry will not publish your name, financial screenshots, or quoted comments without your express consent.
+
+## Software updates
+
+Vestry Desktop distributes Apple-signed and notarized releases through GitHub Releases.
+
+- When the app checks for an update or downloads an installer, GitHub records standard network-request information such as the IP address, request time, and app version.
+- An update is downloaded and installed only after you confirm it. The update process does not alter your ownership or control of existing local data.
+
+## Recipients and international data transfers
+
+The following parties may process data for the stated purpose:
+
+| Recipient or provider | Purpose | Storage or processing region |
+| --- | --- | --- |
+| **Supabase** | Account authentication and login security | Oregon, United States (AWS `us-west-2`) |
+| **xAI, Google, Zhipu, DeepSeek, and Qwen** | Cloud model inference and analysis at your direction | As specified by the selected provider's terms and jurisdiction |
+| **Voyage AI** | Text embeddings and retrieval at your direction | As specified by the selected provider's terms and jurisdiction |
+| **Yahoo Finance and market-data or search services** | Requested market data or web information | Determined by the location of the source that fulfills the request |
+| **Sentry** | Opt-in de-identified analytics and scrubbed crash diagnostics | European Union (Germany) |
+| **Support and communication services** | Support or feedback that you initiate | Determined by the infrastructure of the selected communication service |
+| **GitHub Releases (CDN)** | Checking and downloading signed macOS updates | Determined by the GitHub distribution node that serves the request |
+
+Vestry interacts with these providers only to the extent required to provide the requested feature. Vestry does not sell or rent your personal data to third parties.
+
+## Retention, deletion, and temporary files
+
+Vestry retains data only for as long as necessary to fulfill the purpose for which it was collected.
+
+- **Core on-device data:** Remains on your Mac until you delete records, restore a backup, or uninstall the app. Vestry's automatically managed migration snapshots retain only the five most recent copies in rotation. You control the retention and destruction of exported encrypted backups.
+- **Local temporary files:** Temporary caches and intermediate files created while importing CSV data, parsing statements, or generating charts are removed automatically when the task completes or the app exits.
+- **API keys:** Remain encrypted locally until you remove them in Settings or clear the app's stored data.
+- **Account-verification data:** Remains while your invited account is active. After receiving a request to close the account, Vestry deletes the data in accordance with applicable requirements and within the backup-rotation period.
+- **Diagnostic data:** Scrubbed Sentry events are retained for **30 days** from creation and then deleted automatically.
+- **Support records:** Communications and follow-up records are generally retained for no more than **12 months** after the issue is resolved.
+
+## Your privacy rights and choices
+
+Subject to applicable data-protection law, you may have the following rights in relation to your personal data:
+
+1. **Access, correction, and deletion:** You can view, modify, or delete local financial records, conversation history, workflow memory, and imported documents from the app at any time.
+2. **Permissions and connections:** You can replace or remove API keys, disable Automations, reset the device identifier, or disable product analytics and crash diagnostics in Settings at any time.
+3. **Data export:** You can export all financial data as an encrypted backup protected by a passphrase you choose.
+4. **Withdrawal of consent:** You may withdraw a previous consent at any time. Withdrawal does not affect processing that was lawful before the withdrawal.
+5. **Data-subject requests and regulatory complaints:** To request access to, correction of, or deletion of cloud account information, or to exercise another applicable right, submit a privacy rights request through the support channel provided with your invitation. Vestry will verify your identity and respond within seven business days. If you are dissatisfied with the response, you may submit a complaint to the data-protection authority in your jurisdiction.
+
+Closing your cloud account does not automatically delete data stored on your local device or private backup media. You are responsible for removing those local files.
+
+## Security safeguards
+
+Vestry uses technical and organizational safeguards to protect personal data.
+
+- **On-device processing and isolation:** The core workspace runs locally, with data retained in the device's protected environment. Third-party API keys use a write-only interface and encrypted local isolation.
+- **Encryption in transit and at rest:** All network communication leaving the device uses TLS 1.3 or later. Exported local backups use industry-standard encryption.
+- **Signing and notarization:** The macOS client is signed and notarized by Apple to reduce the risk of malicious modification.
+- **Data scrubbing and filtering:** Telemetry is filtered on the client before transmission to prevent sensitive financial data from being included.
+
+## Children's personal data
+
+Vestry is designed and provided for adults with full legal capacity. Vestry does not knowingly collect or process personal data from children under 14, or from persons treated as minors under applicable law. If Vestry learns that it collected a child's personal data without prior, verifiable consent from a parent or guardian, Vestry will investigate and delete the information as soon as practicable.
+
+## AI output, Automation configuration, and professional-advice disclaimer
+
+- **AI output and configuration responsibility:** Vestry uses artificial intelligence and large-language-model technology to assist with information processing. Model output may be incomplete, inaccurate, or outdated. You are responsible for the rules and permissions assigned to Automations and for exercising independent judgment over any financial, investment, or business decision based on system output.
+- **No legally significant automated decision-making:** Vestry Intelligence provides financial insight and analytical assistance. It does not make automated decisions that have legal effect, determine creditworthiness, or independently produce material financial consequences for you.
+- **No professional advice:** Vestry is a personal financial recordkeeping and decision-support tool. **It does not provide licensed investment advice, audit services, tax planning, or legal advice.** Independently verify material financial decisions against source records and, where appropriate, advice from a qualified professional.
+
+## Changes to this policy and contact details
+
+Vestry may revise this Privacy Policy to reflect product changes or legal requirements. If a change is material, Vestry will provide prominent notice through the app, by email, or through another appropriate channel.
+
+For questions, comments, or complaints about this Privacy Policy or Vestry's handling of personal data, use the support channel provided with your invitation.
+
+Vestry generally acknowledges and provides a substantive response within **seven business days**.
