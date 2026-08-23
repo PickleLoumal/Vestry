@@ -297,6 +297,12 @@ class MemoryService:
 
             if await migrate_responses_loop_state_v10(self):
                 logger.info("responses_loop_state_v10_hardcut_completed")
+            from vestry.infrastructure.rag.goal_automation_capability_migration import (
+                migrate_goal_automation_capabilities,
+            )
+
+            if await migrate_goal_automation_capabilities(self):
+                logger.info("goal_automation_capability_hardcut_completed")
         logger.info("memory_service_initialized", dsn=self._dsn.split("@")[-1])
 
     async def _create_table_if_needed(self, conn: asyncpg.Connection) -> None:
