@@ -682,7 +682,9 @@ describe('StructuredStrategistRow', () => {
     )
 
     expect(screen.queryByTestId('tool-permission-call-1')).not.toBeInTheDocument()
-    expect(screen.getByTestId('tool-activity-row')).toHaveTextContent('Waiting for authorization')
+    expect(screen.getByTestId('tool-activity-row')).toHaveTextContent(
+      'Authorizing Delete transaction'
+    )
   })
 
   it('renders a proposal card only at its proposal_ref block', () => {

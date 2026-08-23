@@ -527,6 +527,9 @@ async def test_bookkeeping_suggest_defaults_tool_handler(
         proposal_service=proposal_service,
     )
     assert "bookkeeping_suggest_defaults" in registry.handlers
+    tool_def = registry.get_tool_def("bookkeeping_suggest_defaults")
+    assert tool_def is not None
+    assert tool_def.display.result_kind == "table"
 
     async def fake_suggest(_self, **kwargs: object):
         _ = kwargs
