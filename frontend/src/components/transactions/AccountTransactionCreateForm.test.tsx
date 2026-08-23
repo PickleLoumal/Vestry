@@ -464,6 +464,40 @@ describe('AccountTransactionCreateForm', () => {
     })
   })
 
+  it('allows metadata-only edits for a posted subscription while locking accounting fields', async () => {
+    const user = userEvent.setup()
+    renderForm({
+      transaction: {
+        ...EDIT_TRANSACTION,
+        subscription_id: 'subscription-1',
+        subscription_name: 'Spotify Premium',
+      },
+    })
+
+    expect(screen.getByRole('textbox', { name: 'Amount' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Type: Expense' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Account: HSBC Checking' })).toBeDisabled()
+    expect(screen.getByRole('textbox', { name: 'Description' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Category: Dining / Coffee' })).toBeEnabled()
+
+    await user.clear(screen.getByRole('textbox', { name: 'Description' }))
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Spotify Premium')
+    await user.click(screen.getByRole('button', { name: 'Category: Dining / Coffee' }))
+    await user.type(screen.getByPlaceholderText('Search categories…'), 'coffee')
+    await user.click(screen.getByRole('button', { name: 'Work / Coffee' }))
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(transactionApiMocks.updateMutateAsync).toHaveBeenCalledTimes(1))
+    expect(transactionApiMocks.updateMutateAsync).toHaveBeenCalledWith({
+      id: 'tx-edit',
+      description: 'Spotify Premium',
+      category_id: 'cat-work-coffee',
+      tags: ['audit', 'Daily Expenses'],
+      exclude_from_budget: false,
+      exclude_from_ei: true,
+    })
+  })
+
   it('edits transfers in the shared send and receive money panel', async () => {
     const user = userEvent.setup()
     renderForm({ transaction: EDIT_TRANSFER_TRANSACTION })

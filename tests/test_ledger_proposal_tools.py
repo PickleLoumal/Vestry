@@ -2680,6 +2680,7 @@ async def test_propose_subscription_change_update_details_include_display_names(
                     "patch": {
                         "account_id": new_account,
                         "category_id": new_category,
+                        "currency": "HKD",
                     },
                 }
             ],
@@ -2695,6 +2696,12 @@ async def test_propose_subscription_change_update_details_include_display_names(
     assert details["before"]["category_display"] == "订阅 / App"
     assert details["after"]["account_display"] == "信用卡"
     assert details["after"]["category_display"] == "旅行"
+    assert "currency" not in details["before"]
+    assert "currency" not in details["after"]
+    patch = result["proposal_group"]["items"][0]["current_revision"]["payload"][
+        "patch"
+    ]
+    assert "currency" not in patch
 
 
 @pytest.mark.asyncio

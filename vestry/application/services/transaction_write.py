@@ -70,6 +70,14 @@ DOMAIN_MANAGED_SOURCE_TYPES = {
     "subscription",
 }
 
+POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS = {
+    "description",
+    "category_id",
+    "tags",
+    "exclude_from_budget",
+    "exclude_from_ei",
+}
+
 
 def _source_identity_from_payload(
     payload: dict[str, Any],
@@ -372,7 +380,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         previous = await session.get(JournalEntryModel, current.journal_entry_id)
         if previous is None:
             raise RuntimeError("current transaction journal is missing")
-        self._assert_transaction_user_mutable(current)
+        self._assert_transaction_user_revisable(current, payload)
 
         merged_payload = {
             **(await self._payload_from_existing_row(session, current)),
@@ -1261,6 +1269,29 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 "This transaction is managed by a domain workflow and cannot be "
                 "edited or deleted directly"
             )
+
+    def _assert_transaction_user_revisable(
+        self,
+        transaction: CurrentTransactionModel,
+        payload: dict[str, Any],
+    ) -> None:
+        source_type = str(transaction.source_type or "").lower()
+        entry_kind = str(transaction.entry_kind or "").lower()
+        if entry_kind == "reconciliation":
+            self._assert_transaction_user_mutable(transaction)
+            return
+        if source_type == "subscription":
+            accounting_fields = sorted(
+                set(payload) - POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS
+            )
+            if accounting_fields:
+                raise ValueError(
+                    "This transaction is managed by a domain workflow; posted "
+                    "subscription accounting fields cannot be edited directly"
+                )
+            return
+        if source_type in DOMAIN_MANAGED_SOURCE_TYPES:
+            self._assert_transaction_user_mutable(transaction)
 
     async def _assert_not_installment_contract_source(
         self,

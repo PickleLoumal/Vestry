@@ -236,4 +236,25 @@ describe('ToolPermissionCard.subscription', () => {
       'It does not delete historical transactions or journal entries.'
     )
   })
+
+  it('does not render unchanged subscription fields as diffs', () => {
+    const group = buildSubscriptionChangeProposalGroup()
+    const updateItem = group.items[1]
+    updateItem.current_revision.details = {
+      ...updateItem.current_revision.details,
+      before: { amount: 18, currency: 'HKD' },
+      after: { amount: 36, currency: 'HKD' },
+    }
+    updateItem.current_revision.payload = {
+      ...updateItem.current_revision.payload,
+      patch: { amount: 36, currency: 'HKD' },
+    }
+    group.items = [updateItem]
+
+    render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct />)
+
+    expect(screen.getByText('18 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('36 HKD')).toBeInTheDocument()
+    expect(screen.queryByText('Currency')).not.toBeInTheDocument()
+  })
 })

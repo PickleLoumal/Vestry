@@ -344,15 +344,18 @@ const buildSubscriptionChangedRows = (item: ProposalItemView): SubscriptionDiffR
   return keys
     .map((key) => {
       const beforeValue = subscriptionFieldDisplayValue(key, before, currency)
+      const afterValue = subscriptionFieldDisplayValue(key, after, currency)
       return {
         key,
         label: SUBSCRIPTION_DIFF_FIELD_LABEL[key] ?? humanizeKey(key),
         // An explicit change from an empty field reads "None" (struck), not a dash.
         before: beforeValue && beforeValue !== '—' ? beforeValue : 'None',
-        after: subscriptionFieldDisplayValue(key, after, currency),
+        after: afterValue,
       }
     })
-    .filter((row) => row.after !== null || row.before !== 'None')
+    .filter(
+      (row) => (row.after !== null || row.before !== 'None') && row.before !== (row.after ?? 'None')
+    )
 }
 
 /** Human relative label for a due date (e.g. "Today", "In 5 days", "2 weeks ago"). */

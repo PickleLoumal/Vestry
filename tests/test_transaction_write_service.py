@@ -417,6 +417,28 @@ def test_domain_owned_transactions_require_their_workflow(
         )
 
 
+def test_posted_subscription_allows_only_metadata_revision() -> None:
+    transaction = SimpleNamespace(source_type="subscription", entry_kind="expense")
+    module = LedgerTransactionModule()
+
+    module._assert_transaction_user_revisable(
+        transaction,
+        {
+            "description": "Spotify Premium",
+            "category_id": str(uuid4()),
+            "tags": ["Fixed Expenses"],
+            "exclude_from_budget": False,
+            "exclude_from_ei": False,
+        },
+    )
+
+    with pytest.raises(ValueError, match="accounting fields"):
+        module._assert_transaction_user_revisable(
+            transaction,
+            {"amount": Decimal("20.00")},
+        )
+
+
 def test_source_claim_uniqueness_is_account_scoped() -> None:
     index = next(
         item

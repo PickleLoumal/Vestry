@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -1708,6 +1708,39 @@ def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
     if not patch:
         raise ValueError("patch must be non-empty")
     return patch
+
+
+def _subscription_metadata_value_changed(
+    key: str,
+    current: Any,
+    proposed: Any,
+) -> bool:
+    if key == "amount":
+        if current is None or proposed is None:
+            return current is not proposed
+        return Decimal(str(current)) != Decimal(str(proposed))
+    if key == "currency":
+        return str(current or "").strip().upper() != str(proposed or "").strip().upper()
+    if key == "tags":
+        current_tags = normalize_transaction_tags_for_write(list(current or []))
+        proposed_tags = normalize_transaction_tags_for_write(list(proposed or []))
+        return current_tags != proposed_tags
+    if key in {"name", "account_id", "category_id", "source_url"}:
+        current_text = str(current).strip() if current is not None else None
+        proposed_text = str(proposed).strip() if proposed is not None else None
+        return current_text != proposed_text
+    return current != proposed
+
+
+def _subscription_changed_metadata_patch(
+    current: Mapping[str, Any],
+    patch: Mapping[str, Any],
+) -> dict[str, Any]:
+    return {
+        key: value
+        for key, value in patch.items()
+        if _subscription_metadata_value_changed(key, current.get(key), value)
+    }
 
 
 def _subscription_json_safe_value(value: Any) -> Any:
@@ -4167,7 +4200,7 @@ def create_ledger_proposal_tools(
             action: str,
             subscription_id: str,
             patch: dict[str, Any] | None = None,
-        ) -> dict[str, Any]:
+        ) -> tuple[dict[str, Any], dict[str, Any] | None]:
             current = await LedgerSubscriptionRepository().get_by_id(
                 subscription_id, as_of=as_of
             )
@@ -4177,7 +4210,11 @@ def create_ledger_proposal_tools(
             # Resolve account/category UUIDs to names so the approval card renders
             # human-readable values (mirrors transaction/installment proposals). Only
             # touch the ledger when there is actually a reference to resolve.
-            patch_dict = patch or {}
+            patch_dict = (
+                _subscription_changed_metadata_patch(current, patch or {})
+                if action == "update"
+                else {}
+            )
             needs_rows = bool(
                 str(current.get("account_id") or "").strip()
                 or str(current.get("category_id") or "").strip()
@@ -4238,7 +4275,7 @@ def create_ledger_proposal_tools(
                     "Approval deletes only the subscription plan. It does not delete "
                     "historical transactions or journal entries."
                 )
-            return details
+            return details, patch_dict if action == "update" else None
 
         action = str(change.get("action") or "").strip()
         if action not in {"create", "update", "pause", "resume", "delete"}:
@@ -4284,13 +4321,22 @@ def create_ledger_proposal_tools(
                     "subscription_search, not a name"
                 )
             summary = f"{action.title()} subscription {subscription_id}"
-            details = await _existing_subscription_details(
+            details, changed_patch = await _existing_subscription_details(
                 action=action,
                 subscription_id=subscription_id,
                 patch=payload.get("patch")
                 if isinstance(payload.get("patch"), dict)
                 else None,
             )
+            if action == "update":
+                if changed_patch:
+                    payload["patch"] = changed_patch
+                else:
+                    payload.pop("patch", None)
+                if "patch" not in payload and not isinstance(
+                    payload.get("schedule_change"), dict
+                ):
+                    raise ValueError("subscription update contains no changes")
             payload.update(
                 {
                     "expected_version": int(details["current_subscription"]["version"]),
