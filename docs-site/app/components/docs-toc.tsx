@@ -1,12 +1,76 @@
 "use client";
 
 import { TOCItem } from "fumadocs-core/toc";
-import { useItems } from "fumadocs-ui/components/toc";
+import {
+  TOCProvider,
+  type TOCProviderProps,
+  useItems,
+} from "fumadocs-ui/components/toc";
 import type {
   TOCPopoverProps,
   TOCProps,
 } from "fumadocs-ui/layouts/docs/page/slots/toc";
-import { useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+
+function hasMountedHeadings(toc: TOCProviderProps["toc"]) {
+  return toc.every((item) => {
+    const id = decodeURIComponent(item.url.slice(1));
+    return document.getElementById(id) !== null;
+  });
+}
+
+/**
+ * Fumadocs only looks up heading elements when its TOC data changes. During a
+ * direct page load, that effect can run before the streamed MDX headings have
+ * mounted, leaving the IntersectionObserver with no elements until another
+ * document is opened. Refresh the TOC identity once the headings exist so the
+ * observer binds on both direct loads and client-side navigation.
+ */
+export function DocsTocProvider({ toc, ...props }: TOCProviderProps) {
+  const [observedToc, setObservedToc] = useState(() => ({
+    source: toc,
+    value: toc,
+  }));
+  const mountedToc = observedToc.source === toc ? observedToc.value : toc;
+
+  useEffect(() => {
+    if (toc.length === 0) return;
+
+    let animationFrame = 0;
+    let hasScheduledRefresh = false;
+
+    const refreshObserver = () => {
+      if (hasScheduledRefresh) return;
+      hasScheduledRefresh = true;
+      animationFrame = window.requestAnimationFrame(() => {
+        setObservedToc({ source: toc, value: [...toc] });
+      });
+    };
+
+    const mutationObserver = new MutationObserver(() => {
+      if (hasMountedHeadings(toc)) {
+        mutationObserver.disconnect();
+        refreshObserver();
+      }
+    });
+
+    if (hasMountedHeadings(toc)) {
+      refreshObserver();
+    } else {
+      mutationObserver.observe(document.body, {
+        childList: true,
+        subtree: true,
+      });
+    }
+
+    return () => {
+      mutationObserver.disconnect();
+      window.cancelAnimationFrame(animationFrame);
+    };
+  }, [toc]);
+
+  return <TOCProvider toc={mountedToc} {...props} />;
+}
 
 function DocsTocLinks({ onNavigate }: { onNavigate?: () => void }) {
   const items = useItems();

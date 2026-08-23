@@ -7,13 +7,16 @@ import {
   DocsPage,
   DocsTitle,
 } from "fumadocs-ui/layouts/docs/page";
-import { TOCProvider } from "fumadocs-ui/layouts/docs/page/slots/toc";
 import { DocsFooter } from "@/components/docs-footer";
 import { DocsMobileHeader } from "@/components/docs-mobile-header";
 import { DocsPageActions } from "@/components/docs-page-actions";
 import { DocsSidebarResizer } from "@/components/docs-sidebar-resizer";
 import { docsSidebarComponents } from "@/components/docs-sidebar-tree";
-import { DocsToc, DocsTocPopover } from "@/components/docs-toc";
+import {
+  DocsToc,
+  DocsTocPopover,
+  DocsTocProvider,
+} from "@/components/docs-toc";
 import { getMDXComponents } from "@/components/mdx";
 import { baseOptions } from "@/lib/layout.shared";
 import { getPageImagePath } from "@/lib/shared";
@@ -82,7 +85,7 @@ const clientLoader = browserCollections.docs.createClientLoader({
         footer={{ enabled: false }}
         slots={{
           toc: {
-            provider: TOCProvider,
+            provider: DocsTocProvider,
             main: DocsToc,
             popover: DocsTocPopover,
           },
