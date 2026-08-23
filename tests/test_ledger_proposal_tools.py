@@ -218,7 +218,10 @@ def test_subscription_tools_register_search_and_change_contract() -> None:
         "type": "string",
         "maxLength": 2000,
     }
-    assert change_properties["patch"]["properties"]["category_id"]["nullable"] is True
+    assert change_properties["patch"]["properties"]["category_id"]["type"] == [
+        "string",
+        "null",
+    ]
     assert "quarterly" in str(change_properties["schedule"])
     assert "next_billing_date" not in change_properties
     assert "default" not in change_properties["currency"]
@@ -629,12 +632,18 @@ def test_goal_funds_proposal_tool_registers_contribution_and_release_contract() 
     )
 
     tool = next(tool for tool in tools if tool["name"] == "propose_goal_funds_transfer")
-    properties = tool["parameters"]["properties"]
-
+    transfer_variants = tool["parameters"]["anyOf"]
     assert "propose_goal_funds_transfer" in handlers
-    assert properties["action"]["enum"] == ["contribute", "release"]
-    assert {"goal_id", "amount", "source_account_id", "destination_account_id"} <= set(
-        properties
+    assert {
+        action
+        for variant in transfer_variants
+        for action in variant["properties"]["action"]["enum"]
+    } == {"contribute", "release"}
+    all_properties = {
+        name for variant in transfer_variants for name in variant["properties"]
+    }
+    assert {"goal_id", "amount", "source_account_id", "destination_account_id"} <= (
+        all_properties
     )
     assert "contribute_goal_funds" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS
     assert "release_goal_funds" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS

@@ -94,8 +94,7 @@ REMEMBER_TOOL_SCHEMA: dict[str, Any] = {
             ),
         },
         "supersedes_id": {
-            "type": "string",
-            "nullable": True,
+            "type": ["string", "null"],
             "description": (
                 "uuid of an existing curated memory this replaces. When "
                 "set, the call rewrites the entry instead of creating a "

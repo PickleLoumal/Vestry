@@ -3347,14 +3347,12 @@ def create_ledger_proposal_tools(
                                     "properties": {
                                         "name": {"type": "string"},
                                         "source_url": {
-                                            "type": "string",
-                                            "nullable": True,
+                                            "type": ["string", "null"],
                                         },
                                         "amount": {"type": "number"},
                                         "currency": {"type": "string"},
                                         "category_id": {
-                                            "type": "string",
-                                            "nullable": True,
+                                            "type": ["string", "null"],
                                         },
                                         "account_id": {"type": "string"},
                                         "tags": {
