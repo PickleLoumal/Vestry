@@ -11,8 +11,8 @@ function buildStats(): SubscriptionChargeStats {
         date: '2026-06-01',
         amount: 475,
         currency: 'HKD',
-        drift: 0,
-        driftPct: 0,
+        drift: 25,
+        driftPct: 0.05,
         transaction: {
           id: 'tx_1',
           type: 'expense',
@@ -31,6 +31,7 @@ function buildStats(): SubscriptionChargeStats {
     ],
     lastCharge: null,
     paidYearToDate: 475,
+    paidYearCount: 1,
     paidLifetime: 475,
     driftLevel: 'none',
     daysSinceLastCharge: 0,
@@ -51,20 +52,37 @@ describe('SubscriptionPreviewDialog', () => {
           as_of: '2026-06-01',
         })}
         stats={buildStats()}
-        isLoadingCharges={false}
         accountName="HSBC Visa"
         onOpenChange={vi.fn()}
         onOpenDetail={onOpenDetail}
       />
     )
 
-    expect(screen.getByRole('dialog', { name: 'Anytime Fitness preview' })).toBeInTheDocument()
-    expect(screen.getAllByText('HK$475').length).toBeGreaterThan(0)
-    expect(screen.getByText('Monthly')).toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Anytime Fitness' })).toHaveClass('font-sans')
+    expect(screen.getByRole('dialog', { name: 'Anytime Fitness' })).not.toHaveClass(
+      'vestry-compact-typography',
+      'vestry-quant-typography'
+    )
+    const moneyValues = screen.getAllByLabelText('475 HKD')
+    expect(moneyValues).toHaveLength(3)
+    expect(moneyValues.every((value) => value.classList.contains('normal-nums'))).toBe(true)
+    expect(moneyValues.some((value) => value.classList.contains('tabular-nums'))).toBe(false)
+    expect(
+      moneyValues.some((value) => value.parentElement?.classList.contains('vestry-type-money'))
+    ).toBe(true)
+    expect(screen.queryByText('HK$475')).not.toBeInTheDocument()
+    expect(screen.getByText(/Monthly/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+    expect(screen.getByText('Auto-post')).toBeInTheDocument()
+    expect(screen.queryByText('JUL')).not.toBeInTheDocument()
     expect(screen.getByText('Next charge')).toBeInTheDocument()
     expect(screen.getByText('Account')).toBeInTheDocument()
     expect(screen.getByText('Tags')).toBeInTheDocument()
-    expect(screen.getByText('Recent transactions')).toBeInTheDocument()
+    expect(screen.getByLabelText('1 recurring charge this year')).toHaveClass(
+      'bg-emerald-50',
+      'text-emerald-700'
+    )
+    expect(screen.queryByText('Recent transactions')).not.toBeInTheDocument()
     expect(screen.getAllByText(/HSBC Visa/).length).toBeGreaterThan(0)
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Anytime Fitness details' }))

@@ -77,7 +77,7 @@ export function SubscriptionCard({
         <SubscriptionBrandMark
           name={sub.name}
           sourceUrl={sub.source_url}
-          iconKey={sub.icon_key}
+          iconSource={sub.icon_source}
           iconUrl={sub.icon_url}
           size="md"
           dimmed={!sub.active}

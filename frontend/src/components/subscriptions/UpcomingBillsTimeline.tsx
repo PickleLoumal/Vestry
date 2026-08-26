@@ -237,7 +237,7 @@ export function UpcomingBillsTimeline({
                               <SubscriptionBrandMark
                                 name={bill.subscription.name}
                                 sourceUrl={bill.subscription.source_url}
-                                iconKey={bill.subscription.icon_key}
+                                iconSource={bill.subscription.icon_source}
                                 iconUrl={bill.subscription.icon_url}
                                 size="sm"
                               />

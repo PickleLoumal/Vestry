@@ -3,7 +3,11 @@ interface BrandDefinition {
   aliases: string[]
   dashboardIconSlug?: string
   iconUrl?: string
+  appStoreUrl?: string
+  presentation?: SubscriptionIconPresentation
 }
+
+export type SubscriptionIconPresentation = 'logo' | 'native-app-icon'
 
 const BRAND_DEFINITIONS: BrandDefinition[] = [
   {
@@ -33,6 +37,7 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
     domain: 'openai.com',
     aliases: ['codex', 'openai codex'],
     iconUrl: 'https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/codex-color.svg',
+    presentation: 'native-app-icon',
   },
   {
     domain: 'openai.com',
@@ -127,12 +132,17 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
   { domain: 'vercel.com', aliases: ['vercel'], dashboardIconSlug: 'vercel' },
   { domain: 'supabase.com', aliases: ['supabase'], dashboardIconSlug: 'supabase' },
   { domain: 'netflix.com', aliases: ['netflix'], dashboardIconSlug: 'netflix' },
-  { domain: 'spotify.com', aliases: ['spotify', 'spotify premium'], dashboardIconSlug: 'spotify' },
+  {
+    domain: 'spotify.com',
+    aliases: ['spotify', 'spotify premium'],
+    appStoreUrl: 'https://apps.apple.com/us/app/spotify-music-and-podcasts/id324684580',
+  },
   { domain: 'hulu.com', aliases: ['hulu'], dashboardIconSlug: 'hulu' },
   {
     domain: 'disneyplus.com',
     aliases: ['disney plus', 'disney+', 'disney'],
     dashboardIconSlug: 'disney-plus',
+    presentation: 'native-app-icon',
   },
   { domain: 'hbomax.com', aliases: ['hbo max', 'hbomax', 'hbo'], dashboardIconSlug: 'hbo' },
   { domain: 'max.com', aliases: ['max'], dashboardIconSlug: 'max' },
@@ -285,6 +295,41 @@ export function getSubscriptionBrandDomain(name: string, sourceUrl?: string | nu
   return getBrandByName(name)?.domain ?? null
 }
 
+export function getSubscriptionAppStoreSourceUrl(
+  name: string,
+  sourceUrl?: string | null
+): string | null {
+  if (getAppStoreAppId(sourceUrl)) return sourceUrl?.trim() ?? null
+
+  const namedBrand = getBrandByName(name)
+  if (namedBrand?.appStoreUrl) return namedBrand.appStoreUrl
+
+  const directBrand = getBrandByDomain(getDomainFromText(sourceUrl || ''))
+  return directBrand?.appStoreUrl ?? null
+}
+
+export function resolveSubscriptionIconPresentation({
+  name,
+  sourceUrl,
+  iconSource,
+}: {
+  name: string
+  sourceUrl?: string | null
+  iconSource?: string | null
+}): SubscriptionIconPresentation {
+  if (iconSource === 'app_store' || getAppStoreAppId(sourceUrl)) return 'native-app-icon'
+
+  const namedBrand = getBrandByName(name)
+  if (namedBrand?.appStoreUrl || namedBrand?.presentation === 'native-app-icon') {
+    return 'native-app-icon'
+  }
+
+  const directBrand = getBrandByDomain(getDomainFromText(sourceUrl || ''))
+  return directBrand?.appStoreUrl || directBrand?.presentation === 'native-app-icon'
+    ? 'native-app-icon'
+    : 'logo'
+}
+
 function getDashboardIconUrl(slug: string): string {
   return `${DASHBOARD_ICON_BASE_URL}/${encodeURIComponent(slug)}.svg`
 }
@@ -306,6 +351,7 @@ export function getSubscriptionBrandIconUrl(
 
   const directDomain = getDomainFromText(sourceUrl || '')
   const directBrand = getBrandByDomain(directDomain)
+  if (namedBrand?.appStoreUrl || (!namedBrand && directBrand?.appStoreUrl)) return null
   const brandIconUrl = namedBrand
     ? getBrandIconUrl(namedBrand)
     : directBrand

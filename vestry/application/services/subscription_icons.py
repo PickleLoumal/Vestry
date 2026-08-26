@@ -10,6 +10,11 @@ from vestry.application.services.app_store import (
     lookup_app_store_metadata,
 )
 
+_CANONICAL_APP_STORE_URLS = {
+    "spotify": "https://apps.apple.com/us/app/spotify-music-and-podcasts/id324684580",
+    "spotify premium": "https://apps.apple.com/us/app/spotify-music-and-podcasts/id324684580",
+}
+
 
 @dataclass(frozen=True)
 class SubscriptionIconIdentity:
@@ -36,14 +41,21 @@ def extract_domain(value: str | None) -> str | None:
 async def resolve_subscription_icon(
     name: str, source_url: str | None = None
 ) -> SubscriptionIconIdentity:
-    del name
+    normalized_name = " ".join(name.lower().split())
+    app_store_url = (
+        source_url
+        if source_url and extract_app_store_id(source_url)
+        else _CANONICAL_APP_STORE_URLS.get(normalized_name)
+    )
 
-    if source_url and extract_app_store_id(source_url):
+    if app_store_url:
+        metadata = None
         try:
-            metadata = await lookup_app_store_metadata(source_url)
+            metadata = await lookup_app_store_metadata(app_store_url)
         except Exception:
-            return SubscriptionIconIdentity(icon_source="monogram")
-        if metadata.artwork_url:
+            if source_url and extract_app_store_id(source_url):
+                return SubscriptionIconIdentity(icon_source="monogram")
+        if metadata is not None and metadata.artwork_url:
             return SubscriptionIconIdentity(
                 icon_source="app_store",
                 icon_key=metadata.app_id,

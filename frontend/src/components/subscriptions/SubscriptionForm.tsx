@@ -358,7 +358,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
               <SubscriptionBrandMark
                 name={name || 'Subscription'}
                 sourceUrl={sourceUrl}
-                iconKey={previewUsesStoredIcon ? editing.icon_key : undefined}
+                iconSource={previewUsesStoredIcon ? editing.icon_source : undefined}
                 iconUrl={previewUsesStoredIcon ? editing.icon_url : undefined}
                 size="lg"
               />

@@ -59,6 +59,7 @@ describe('computeSubscriptionStats', () => {
       date: '2026-07-03',
     })
     expect(stats.paidYearToDate).toBe(100)
+    expect(stats.paidYearCount).toBe(1)
     expect(stats.paidLifetime).toBe(100)
     expect(stats.driftLevel).toBe('none')
   })
@@ -81,6 +82,7 @@ describe('computeSubscriptionStats', () => {
 
     expect(stats.charges).toHaveLength(0)
     expect(stats.paidYearToDate).toBe(0)
+    expect(stats.paidYearCount).toBe(0)
     expect(stats.paidLifetime).toBe(0)
   })
 })

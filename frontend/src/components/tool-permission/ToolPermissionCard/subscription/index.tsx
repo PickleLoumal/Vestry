@@ -106,6 +106,22 @@ const subscriptionStoredIconUrl = (item: ProposalItemView): string | null => {
   return null
 }
 
+const subscriptionStoredIconSource = (item: ProposalItemView): string | null => {
+  const details = asRecord(item.current_revision.details)
+  const current = asRecord(details.current_subscription)
+  const candidates = [
+    current.icon_source,
+    item.current_revision.payload.icon_source,
+    details.icon_source,
+  ]
+  for (const candidate of candidates) {
+    if (typeof candidate === 'string' && candidate.trim().length > 0) {
+      return candidate.trim()
+    }
+  }
+  return null
+}
+
 const SUBSCRIPTION_DIFF_FIELD_LABEL: Record<string, string> = {
   name: 'Name',
   amount: 'Amount',
@@ -451,6 +467,7 @@ export const renderSubscriptionCard = (
   const name = displayModel.name
   const sourceUrl = subscriptionSourceUrl(item)
   const storedIconUrl = subscriptionStoredIconUrl(item)
+  const storedIconSource = subscriptionStoredIconSource(item)
   const isDelete = item.action_type === 'delete_subscription'
   const editable = editableFields.length > 0
   const hero = displayModel.hero
@@ -526,6 +543,7 @@ export const renderSubscriptionCard = (
         <SubscriptionBrandMark
           name={name}
           sourceUrl={sourceUrl}
+          iconSource={storedIconSource}
           iconUrl={storedIconUrl}
           size="lg"
           dimmed={isDelete}

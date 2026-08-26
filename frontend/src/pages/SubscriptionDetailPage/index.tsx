@@ -329,7 +329,7 @@ export function SubscriptionDetailPage() {
                       <SubscriptionBrandMark
                         name={subscription.name}
                         sourceUrl={subscription.source_url}
-                        iconKey={subscription.icon_key}
+                        iconSource={subscription.icon_source}
                         iconUrl={subscription.icon_url}
                         size="lg"
                         dimmed={!subscription.active}

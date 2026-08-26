@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/table'
 import { cn } from '@/lib/utils'
 import type { AccountOption, MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useState } from 'react'
 import { SubscriptionAmountStack } from './SubscriptionAmountStack'
@@ -136,20 +137,27 @@ export function SubscriptionsTable({
                       <SubscriptionBrandMark
                         name={sub.name}
                         sourceUrl={sub.source_url}
-                        iconKey={sub.icon_key}
+                        iconSource={sub.icon_source}
                         iconUrl={sub.icon_url}
                         size="sm"
                         dimmed={!sub.active}
                       />
                       <div className="flex min-w-0 flex-col">
-                        <span className="truncate text-[13px] font-normal leading-snug text-zinc-900">
-                          {sub.name}
+                        <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-normal leading-snug text-zinc-900">
+                          <span className="truncate">{sub.name}</span>
+                          {sub.auto_post && sub.active ? (
+                            <HugeiconsIcon
+                              icon={RepeatIcon}
+                              size={12}
+                              strokeWidth={1.8}
+                              className="size-3 shrink-0 text-emerald-600"
+                              aria-label="Auto-post enabled"
+                            />
+                          ) : null}
                         </span>
-                        {(sub.auto_post || !sub.active) && (
-                          <span className="mt-0.5 text-[10px] text-zinc-400">
-                            {!sub.active ? 'paused' : 'auto-post'}
-                          </span>
-                        )}
+                        {!sub.active ? (
+                          <span className="mt-0.5 text-[10px] text-zinc-400">paused</span>
+                        ) : null}
                       </div>
                     </div>
                   </TableCell>
