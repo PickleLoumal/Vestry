@@ -4570,7 +4570,7 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
         item(
           'Desktop startup uses an install-bound secret',
-          'The Electron process and local sidecar exchange a per-install startup token through a protected cookie boundary. Headless release probes use an isolated data home and never touch the user\'s real Vestry application data.'
+          "The Electron process and local sidecar exchange a per-install startup token through a protected cookie boundary. Headless release probes use an isolated data home and never touch the user's real Vestry application data."
         ),
         item(
           'Embedded PostgreSQL requires pgcrypto',
@@ -4612,6 +4612,93 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         item(
           'Failed startup leaves financial data unchanged',
           'The 0.2.5 failure occurred before the missing hard-cut SQL could execute and inside a database transaction. This forward hotfix keeps the existing database and immutable 0.2.5 release intact rather than applying a manual repair or downgrade.'
+        ),
+      ]),
+    ]
+  ),
+  release(
+    '0.2.7',
+    'Aug 27, 2026',
+    ['Chat', 'Goals', 'Transactions', 'Subscriptions', 'Overview', 'Desktop', 'Privacy'],
+    'Faster financial workflows with clearer state and safer recovery',
+    'Vestry 0.2.7 makes everyday work feel more immediate without weakening the accounting and recovery boundaries behind it. Transaction suggestions arrive from deterministic workspace context before optional model enrichment; Goal funding stays bound to the balance attributed to that Goal; Chat preserves branch lineage, code, tool activity, and row actions across replay and interaction. Overview, subscriptions, transaction marks, and public privacy documentation now share a more coherent presentation, while Desktop reaches the usable workspace before durable background recovery and still retains canonical records, shutdown safety, and backup compatibility.',
+    [
+      group('Highlights', [
+        item(
+          'Quick suggestions are useful immediately',
+          'The transaction form returns deterministic account, category, tag, and title candidates from the current workspace without waiting for a model. Optional enrichment is capped at three seconds, stale requests are canceled, and automatic retries cannot turn a convenience into a blocked entry flow.'
+        ),
+        item(
+          'Goal funding respects ownership',
+          'Contribution and release quotes use only the account balance attributed to the active Goal. A stale quote is revalidated against the same ownership policy, so another Goal cannot accidentally lend its reserved funds to the current action.'
+        ),
+        item(
+          'Chat state survives branching and replay',
+          'Regenerating or editing from an earlier prompt creates a canonical branch with its own lineage, while validated evidence is rebound only within the permitted session. Replayed Markdown preserves inline code, backtick runs, fenced blocks, and code spans inside GFM tables.'
+        ),
+        item(
+          'Financial surfaces speak one visual language',
+          'Subscription previews, recurring status, native-app artwork, transaction category marks, Overview KPIs, and the Monthly budget hover card now use aligned money, percentage, spacing, progress, and icon presentation.'
+        ),
+        item(
+          'Desktop becomes usable before background recovery finishes',
+          'Required ledger and Chat storage still gate readiness, but durable Chat recovery and automation backlog work continue after the local application can open. Shutdown cancels that work cleanly, and snapshot compression remains compatible with existing backups.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Structured DeepSeek web search results',
+          'Current-information requests receive official result titles, dates, sources, URLs, and citations through the shared evidence path. Scout remains focused on market and macro analysis instead of maintaining a second general-search implementation.'
+        ),
+        item(
+          'Richer Monthly budget context',
+          'Hovering the toolbar budget scale now compares budget utilization with the current-month savings rate and shows Actual, Expected, and Projected positions on the existing dense scale without replacing its strip geometry.'
+        ),
+        item(
+          'Formal public privacy documentation',
+          'The invitation and privacy materials now describe the current product, provider-bound cloud features, optional telemetry, and user choices in a stable public route with direct-load documentation navigation.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Working activity uses one disclosure model',
+          'Permissions, tool outcomes, result tables, streaming Thinking, and completed tool groups share one structured activity system. Placeholder narration is removed while useful outcome data remains available on demand.'
+        ),
+        item(
+          'Subscription editing separates identity from accounting',
+          'Posted subscriptions can update safe presentation metadata such as category and identity while locked accounting fields remain protected. Canonically unchanged values are removed before proposal review.'
+        ),
+        item(
+          'Overview responds to usable workspace width',
+          'KPI trajectories, recent activity, period prefetching, and wide or narrow layout respond to the page container rather than the outer window, keeping the dashboard coherent beside navigation and auxiliary panels.'
+        ),
+        item(
+          'Tool schemas remain canonical until provider projection',
+          'Goal, Remember, subscription, bookkeeping, and question-result contracts preserve nullable unions and structured tables in the registry. Provider-specific schema restrictions are applied only at the Gemini boundary.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Dream completion reflects the durable profile result',
+          'Profile update and no-change commits are terminal typed outcomes rather than triggers for a second finalizer. Blocked recovery, issued evidence, and replay idempotency remain intact.'
+        ),
+        item(
+          'Profile saves reject late refreshes',
+          'Successful profile and avatar mutations advance the authentication epoch, keeping the saved timezone authoritative when an earlier refresh completes after the write.'
+        ),
+        item(
+          'Sidebar actions no longer cover session titles',
+          'Hover and keyboard focus reveal row actions over an active-aware gradient mask while preserving title geometry, the Automation marker, and accessible pin controls.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Retired Goal automation contracts are removed',
+          'Persisted definitions and pending snapshots migrate to the supported Goal portfolio capability during bootstrap and upgrade. Removed aliases stay unavailable instead of silently resolving to legacy behavior.'
+        ),
+        item(
+          'Cross-session evidence imports remain forbidden',
+          'Branch regeneration can carry validated evidence to its target session, but unvalidated evidence from another session is rejected rather than entering a new answer lineage.'
         ),
       ]),
     ]
