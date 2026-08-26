@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   getAppStoreAppId,
+  getSubscriptionAppStoreSourceUrl,
   getSubscriptionBrandDomain,
   getSubscriptionBrandIconUrl,
+  resolveSubscriptionIconPresentation,
 } from './brandIcons'
 
 describe('subscription brand icons', () => {
@@ -36,6 +38,33 @@ describe('subscription brand icons', () => {
     expect(getSubscriptionBrandIconUrl('ChatGPT', sourceUrl)).toBe(
       'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/chatgpt.svg'
     )
+  })
+
+  it('routes Spotify through its canonical App Store artwork', () => {
+    const spotifyAppStoreUrl =
+      'https://apps.apple.com/us/app/spotify-music-and-podcasts/id324684580'
+
+    expect(getSubscriptionAppStoreSourceUrl('Spotify Premium')).toBe(spotifyAppStoreUrl)
+    expect(getSubscriptionAppStoreSourceUrl('Music', 'https://spotify.com/account')).toBe(
+      spotifyAppStoreUrl
+    )
+    expect(getSubscriptionBrandIconUrl('Spotify Premium')).toBeNull()
+    expect(resolveSubscriptionIconPresentation({ name: 'Spotify Premium' })).toBe('native-app-icon')
+  })
+
+  it('uses explicit icon identity instead of inspecting image contents', () => {
+    expect(
+      resolveSubscriptionIconPresentation({
+        name: 'Custom app',
+        iconSource: 'app_store',
+      })
+    ).toBe('native-app-icon')
+    expect(
+      resolveSubscriptionIconPresentation({
+        name: 'Linear',
+        iconSource: 'favicon',
+      })
+    ).toBe('logo')
   })
 
   it('does not match brand aliases across unrelated words', () => {

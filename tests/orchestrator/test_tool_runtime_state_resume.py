@@ -134,7 +134,7 @@ def test_tool_runtime_state_does_not_persist_active_skills() -> None:
     assert restored["invoked_skills"] == [{"skill_id": "budget-reallocation"}]
 
 
-def test_runtime_state_merge_rejects_conflicting_automation_finalizations() -> None:
+def test_session_runtime_state_merge_drops_turn_terminal_finalizations() -> None:
     from vestry.automation.publication import AutomationFinalizationDraft
     from vestry.orchestrator.tool_runtime_state import (
         ToolRuntimeState,
@@ -156,14 +156,46 @@ def test_runtime_state_merge_rejects_conflicting_automation_finalizations() -> N
         )
     ).to_dict()
 
-    with pytest.raises(ValueError, match="conflicting Automation finalizations"):
-        merge_tool_runtime_state_payloads([first, second])
+    assert merge_tool_runtime_state_payloads([first, second]) is None
+
+
+def test_runtime_state_has_distinct_durable_and_session_projections() -> None:
+    from vestry.automation.publication import AutomationFinalizationDraft
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+
+    state = ToolRuntimeState(
+        invoked_skills=[{"skill_id": "dream-profile"}],
+        automation_finalization=AutomationFinalizationDraft(
+            title="Dream profile refreshed",
+            summary="The current Dream profile was evaluated.",
+            body_markdown="Dream profile evaluation complete.",
+        ),
+    )
+
+    assert "automation_finalization" in state.to_dict()
+    assert state.to_session_dict() == {
+        "discovered_capabilities": [],
+        "permission_overrides": {},
+        "invoked_skills": [{"skill_id": "dream-profile"}],
+        "content_replacements": [],
+        "tool_result_refs": [],
+    }
 
 
 @pytest.mark.asyncio
 async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest() -> (
     None
 ):
+    older_finalization = {
+        "title": "Older completed report",
+        "summary": "This terminal receipt belongs to the digested turn.",
+        "body_markdown": "Older report body.",
+    }
+    newer_finalization = {
+        "title": "Newer completed report",
+        "summary": "This terminal receipt belongs to the latest interaction.",
+        "body_markdown": "Newer report body.",
+    }
     digest_state = {
         "discovered_capabilities": [
             {
@@ -187,6 +219,7 @@ async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest()
             }
         ],
         "tool_result_refs": [_sample_result_ref()],
+        "automation_finalization": older_finalization,
     }
     recent_state = {
         "discovered_capabilities": [],
@@ -203,6 +236,7 @@ async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest()
             }
         ],
         "tool_result_refs": [],
+        "automation_finalization": newer_finalization,
     }
     memory = SimpleNamespace(
         retrieve_session_history=AsyncMock(
@@ -235,3 +269,4 @@ async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest()
     assert {
         reference["reference_id"] for reference in restored["tool_result_refs"]
     } == {"tr_123"}
+    assert "automation_finalization" not in restored

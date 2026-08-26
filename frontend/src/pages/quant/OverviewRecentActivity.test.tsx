@@ -32,7 +32,7 @@ const useTransactionsListMock = vi.mocked(useTransactionsList)
 describe('OverviewRecentActivity', () => {
   beforeEach(() => {
     useTransactionsListMock.mockReturnValue({
-      data: { transactions: [], total: 0, page: 1, limit: 5 },
+      data: { transactions: [], total: 0, page: 1, limit: 10 },
       isLoading: false,
       isError: false,
     } as ReturnType<typeof useTransactionsList>)
@@ -51,7 +51,7 @@ describe('OverviewRecentActivity', () => {
 
     expect(useTransactionsListMock).toHaveBeenLastCalledWith({
       page: 1,
-      limit: 5,
+      limit: 10,
       startDate: '2026-07-01',
       endDate: '2026-07-22',
     })
@@ -68,7 +68,7 @@ describe('OverviewRecentActivity', () => {
 
     expect(useTransactionsListMock).toHaveBeenLastCalledWith({
       page: 1,
-      limit: 5,
+      limit: 10,
       startDate: '2026-04-22',
       endDate: '2026-07-22',
     })
@@ -155,7 +155,7 @@ describe('OverviewRecentActivity', () => {
         ],
         total: 2,
         page: 1,
-        limit: 5,
+        limit: 10,
       },
       isLoading: false,
       isError: false,

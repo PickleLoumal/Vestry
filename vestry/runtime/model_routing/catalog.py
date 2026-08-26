@@ -35,7 +35,6 @@ class ModelSlot(StrEnum):
     MEMORY_EXTRACTOR = "memory_extractor"
     CSV_IMPORT = "csv_import"
     ONBOARDING = "onboarding"
-    SCOUT = "scout"
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,7 +226,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             default_provider="qwen",
             default_model="Qwen3.6-27B",
             allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="qwen3.6-27b-thinking",
+            default_mode="qwen3.6-27b",
         ),
         SlotDefinition(
             slot=ModelSlot.CSV_IMPORT,
@@ -243,18 +242,6 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             has_enable_flag=True,
             default_enabled=True,
             default_mode="glm-4.7-flash",
-        ),
-        SlotDefinition(
-            slot=ModelSlot.SCOUT,
-            group="Research",
-            title="Market research",
-            description=(
-                "Synthesizes web and market research when Scout tools run in chat."
-            ),
-            default_provider="deepseek",
-            default_model="deepseek-v4-flash",
-            allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="deepseek-v4-flash-effort-high",
         ),
     )
 
@@ -467,20 +454,6 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
                 and _is_explicit("csv_import_ai_enabled")
             ):
                 source = "settings"
-        elif definition.slot is ModelSlot.SCOUT:
-            provider_explicit = _is_explicit("scout_provider")
-            model_explicit = _is_explicit("scout_model")
-            dedicated = provider_explicit or model_explicit
-            legacy_glm = not dedicated and _is_explicit("glm_model")
-            provider, model, source = _pick(
-                settings.scout_provider if dedicated else "glm",
-                settings.scout_model if dedicated else settings.glm_model,
-                definition=definition,
-                configured=dedicated or legacy_glm,
-                provider_explicit=provider_explicit or legacy_glm,
-                model_explicit=model_explicit or legacy_glm,
-            )
-            enabled = True
         else:
             provider, model = (
                 definition.default_provider,

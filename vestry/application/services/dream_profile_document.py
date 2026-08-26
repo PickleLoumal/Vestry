@@ -45,21 +45,17 @@ class DreamProfileDocumentBlock:
 class DreamProfileOperation:
     op: DreamOperationKind
     block_id: str | None = None
-    expected_content_hash: str | None = None
     after_block_id: str | None = None
     markdown: str | None = None
     title: str | None = None
-    expected_title_hash: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {"op": self.op}
         for field in (
             "block_id",
-            "expected_content_hash",
             "after_block_id",
             "markdown",
             "title",
-            "expected_title_hash",
         ):
             value = getattr(self, field)
             if value is not None:
@@ -153,10 +149,6 @@ class DreamProfileDocument:
 
         for operation in operations:
             if operation.op == "set_title":
-                if operation.expected_title_hash != self.title_hash:
-                    raise DreamDocumentOperationError(
-                        "set_title expected_title_hash does not match the snapshot"
-                    )
                 next_title = operation.title or ""
                 title_changed = next_title != self.title
                 continue
@@ -173,11 +165,6 @@ class DreamProfileDocument:
 
             if operation.op in {"replace_block", "remove_block"}:
                 assert operation.block_id is not None
-                target = by_id[operation.block_id].block
-                if operation.expected_content_hash != target.content_hash:
-                    raise DreamDocumentOperationError(
-                        f"content hash does not match block: {operation.block_id}"
-                    )
                 if operation.op == "replace_block":
                     replacement_by_id[operation.block_id] = operation.markdown or ""
                 else:
@@ -255,11 +242,9 @@ def normalize_dream_operations(
     allowed_fields = {
         "op",
         "block_id",
-        "expected_content_hash",
         "after_block_id",
         "markdown",
         "title",
-        "expected_title_hash",
     }
     for index, raw in enumerate(raw_operations):
         if not isinstance(raw, Mapping):
@@ -279,15 +264,14 @@ def normalize_dream_operations(
         }:
             raise DreamDocumentOperationError(f"operations[{index}].op is invalid")
         fields_by_operation = {
-            "set_title": {"op", "title", "expected_title_hash"},
+            "set_title": {"op", "title"},
             "replace_block": {
                 "op",
                 "block_id",
-                "expected_content_hash",
                 "markdown",
             },
             "insert_block_after": {"op", "after_block_id", "markdown"},
-            "remove_block": {"op", "block_id", "expected_content_hash"},
+            "remove_block": {"op", "block_id"},
         }
         populated_fields = {
             key for key, value in raw.items() if value is not None and value != ""
@@ -300,9 +284,7 @@ def normalize_dream_operations(
             )
 
         block_id = _optional_string(raw.get("block_id"))
-        expected_hash = _optional_string(raw.get("expected_content_hash"))
         after_block_id = _optional_string(raw.get("after_block_id"))
-        expected_title_hash = _optional_string(raw.get("expected_title_hash"))
         markdown = _optional_markdown(raw.get("markdown"))
         title = _optional_string(raw.get("title"))
 
@@ -316,14 +298,10 @@ def normalize_dream_operations(
                 raise DreamDocumentOperationError(
                     f"set_title.title must be 1-{_MAX_TITLE_CHARS} characters"
                 )
-            if not expected_title_hash:
-                raise DreamDocumentOperationError(
-                    "set_title.expected_title_hash is required"
-                )
         elif op in {"replace_block", "remove_block"}:
-            if not block_id or not expected_hash:
+            if not block_id:
                 raise DreamDocumentOperationError(
-                    f"{op} requires block_id and expected_content_hash"
+                    f"{op} requires block_id"
                 )
             if block_id in mutated_blocks:
                 raise DreamDocumentOperationError(
@@ -339,11 +317,9 @@ def normalize_dream_operations(
             DreamProfileOperation(
                 op=op,  # type: ignore[arg-type]
                 block_id=block_id,
-                expected_content_hash=expected_hash,
                 after_block_id=after_block_id,
                 markdown=markdown,
                 title=title,
-                expected_title_hash=expected_title_hash,
             )
         )
     return tuple(operations)

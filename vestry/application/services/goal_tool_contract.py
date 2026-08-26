@@ -693,8 +693,8 @@ _PROPOSAL_ARGUMENT_MODELS: dict[str, type[BaseModel]] = {
 }
 
 
-def _provider_safe_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    """Inline Pydantic refs and normalize nullable fields for tool providers."""
+def _canonical_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """Inline Pydantic refs while preserving canonical JSON Schema unions."""
 
     definitions = dict(schema.get("$defs") or {})
 
@@ -732,17 +732,6 @@ def _provider_safe_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
             if key == "title" and isinstance(item, str):
                 continue
             normalized[key] = normalize(item, union_variant=union_variant)
-        variants = normalized.get("anyOf")
-        if isinstance(variants, list) and len(variants) == 2:
-            non_null = [
-                item
-                for item in variants
-                if not (isinstance(item, dict) and item.get("type") == "null")
-            ]
-            if len(non_null) == 1 and isinstance(non_null[0], dict):
-                normalized.pop("anyOf")
-                normalized.update(non_null[0])
-                normalized["nullable"] = True
         return normalized
 
     result = normalize(schema)
@@ -758,7 +747,7 @@ def goal_tool_input_schema(tool_name: str) -> dict[str, Any]:
         model = _ARGUMENT_MODELS[tool_name]
     except KeyError as exc:
         raise ValueError(f"Unsupported Goal read tool: {tool_name}") from exc
-    return _provider_safe_json_schema(model.model_json_schema(mode="validation"))
+    return _canonical_json_schema(model.model_json_schema(mode="validation"))
 
 
 def goal_proposal_input_schema(tool_name: str) -> dict[str, Any]:
@@ -766,7 +755,7 @@ def goal_proposal_input_schema(tool_name: str) -> dict[str, Any]:
         model = _PROPOSAL_ARGUMENT_MODELS[tool_name]
     except KeyError as exc:
         raise ValueError(f"Unsupported Goal proposal tool: {tool_name}") from exc
-    return _provider_safe_json_schema(model.model_json_schema(mode="validation"))
+    return _canonical_json_schema(model.model_json_schema(mode="validation"))
 
 
 def validate_goal_tool_arguments(

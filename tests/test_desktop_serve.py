@@ -17,6 +17,19 @@ from vestry.desktop.embedded_pg import PostgresRuntime, pick_port
 from vestry.desktop.spa import mount_spa
 
 
+def test_startup_stage_protocol_reports_elapsed_time(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(serve.time, "monotonic", lambda: 12.5)
+
+    serve._announce_startup_stage("migrations_complete", started_at=10.0)
+
+    assert capsys.readouterr().out.strip() == (
+        "VESTRY_DESKTOP_STAGE stage=migrations_complete elapsed_ms=2500"
+    )
+
+
 def test_serve_import_does_not_materialize_settings() -> None:
     """Importing the sidecar must not freeze Settings before env export.
 

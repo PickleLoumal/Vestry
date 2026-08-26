@@ -405,6 +405,8 @@ class WebSearchActivitySource(RuntimeModel):
 
     url: str = Field(min_length=1)
     title: str | None = Field(default=None, min_length=1)
+    published_at: str | None = Field(default=None, min_length=1)
+    source: str | None = Field(default=None, min_length=1)
 
 
 WebSearchActivitySourceTuple = Annotated[

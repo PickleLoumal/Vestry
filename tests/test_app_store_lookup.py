@@ -48,6 +48,49 @@ async def test_subscription_icon_resolver_uses_app_store_artwork(monkeypatch) ->
 
 
 @pytest.mark.anyio
+async def test_subscription_icon_resolver_uses_canonical_brand_app_store_artwork(
+    monkeypatch,
+) -> None:
+    requested_urls: list[str] = []
+
+    async def fake_lookup(source_url: str) -> AppStoreMetadata:
+        requested_urls.append(source_url)
+        return AppStoreMetadata(
+            app_id="324684580",
+            name="Spotify",
+            artwork_url="https://is1-ssl.mzstatic.com/image/thumb/spotify.jpg",
+            source_url=source_url,
+        )
+
+    monkeypatch.setattr(subscription_icons, "lookup_app_store_metadata", fake_lookup)
+
+    icon = await resolve_subscription_icon("Spotify Premium")
+
+    assert requested_urls == [
+        "https://apps.apple.com/us/app/spotify-music-and-podcasts/id324684580"
+    ]
+    assert icon.icon_source == "app_store"
+    assert icon.icon_key == "324684580"
+    assert icon.icon_url == "https://is1-ssl.mzstatic.com/image/thumb/spotify.jpg"
+
+
+@pytest.mark.anyio
+async def test_canonical_brand_lookup_failure_falls_back_to_monogram(
+    monkeypatch,
+) -> None:
+    async def failed_lookup(_source_url: str) -> AppStoreMetadata:
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(subscription_icons, "lookup_app_store_metadata", failed_lookup)
+
+    icon = await resolve_subscription_icon("Spotify Premium")
+
+    assert icon.icon_source == "monogram"
+    assert icon.icon_key is None
+    assert icon.icon_url is None
+
+
+@pytest.mark.anyio
 async def test_subscription_icon_resolver_falls_back_to_favicon_for_custom_url() -> (
     None
 ):

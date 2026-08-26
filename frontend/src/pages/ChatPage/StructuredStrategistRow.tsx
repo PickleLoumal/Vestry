@@ -324,6 +324,7 @@ const ThinkingSection = memo(function ThinkingSection({
       <ThinkingBlock
         steps={NO_THINKING_STEPS}
         runTimeline={runTimeline}
+        liveEvidence={msg.liveEvidence}
         messageScopeId={messageScopeId ?? `message-${msg.id}`}
         startTime={startTime}
         isComplete={turnComplete}
@@ -1083,7 +1084,9 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       const isActive = context?.isActive ?? false
       const timelineActive = context?.timelineActive ?? false
       switch (item.kind) {
-        case 'work_activity':
+        case 'work_activity': {
+          const webSearchSourceCount =
+            item.activityKey === 'web_search' ? (item.details?.sources.length ?? 0) : 0
           return (
             <ToolActivityRow
               step={{
@@ -1095,6 +1098,33 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
                   activity_key: item.activityKey,
                   status: item.status,
                   ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
+                  ...(item.activityKey === 'web_search'
+                    ? {
+                        display: {
+                          schema_version: 2,
+                          user_facing_name:
+                            webSearchSourceCount > 0
+                              ? `${webSearchSourceCount} ${webSearchSourceCount === 1 ? 'source' : 'sources'}`
+                              : 'the web',
+                          group: 'research',
+                          capability_kind: 'search',
+                          interaction_kind: 'none',
+                          activity_surface: 'work',
+                          result_surface: 'work',
+                          collapse_kind: 'search',
+                          result_kind: 'table',
+                          transparent_wrapper: false,
+                          render_grouped: false,
+                          hidden: false,
+                          state:
+                            item.status === 'started'
+                              ? 'running'
+                              : item.status === 'failed'
+                                ? 'error'
+                                : 'success',
+                        },
+                      }
+                    : {}),
                 },
               }}
               isActive={isActive && item.status === 'started'}
@@ -1102,6 +1132,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
               leadingVisual={context?.leadingVisual}
             />
           )
+        }
 
         case 'work_update':
           // Runtime-only progress is not a durable work row.
@@ -1171,23 +1202,49 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
 
         case 'permission': {
           const permission = latestPermission(item)
-          const action =
+          const matchingTool = runTimeline.find(
+            (candidate) => candidate.kind === 'tool' && candidate.callId === permission.callId
+          )
+          const toolDisplay = matchingTool?.kind === 'tool' ? matchingTool.display : null
+          const fallbackName = permission.toolName
+            .split(/[.@]/, 1)[0]
+            .replaceAll('_', ' ')
+            .replace(/^./, (letter) => letter.toUpperCase())
+          const displayState =
             permission.status === 'pending'
-              ? 'Waiting for authorization'
+              ? 'pending'
               : permission.status === 'denied'
-                ? 'Authorization declined'
-                : 'Tool authorized'
+                ? 'deny'
+                : permission.status === 'passthrough'
+                  ? 'passthrough'
+                  : 'allow'
           return (
             <ToolActivityRow
               isActive={isActive && permission.status === 'pending'}
+              leadingVisual={context?.leadingVisual}
               step={{
                 type: 'log',
                 agent: 'orchestrator',
-                action,
+                action: `${permission.status === 'pending' ? 'Authorizing' : 'Authorized'} ${toolDisplay?.user_facing_name ?? fallbackName}`,
                 metadata: {
                   tool: permission.toolName,
                   call_id: permission.callId,
                   status: permission.status,
+                  display: {
+                    schema_version: 2,
+                    user_facing_name: toolDisplay?.user_facing_name ?? fallbackName,
+                    group: toolDisplay?.group ?? 'runtime',
+                    capability_kind: toolDisplay?.capability_kind ?? 'action',
+                    interaction_kind: 'permission',
+                    activity_surface: 'work',
+                    result_surface: 'work',
+                    collapse_kind: toolDisplay?.collapse_kind ?? 'default',
+                    result_kind: 'approval',
+                    transparent_wrapper: false,
+                    render_grouped: false,
+                    hidden: false,
+                    state: displayState,
+                  },
                 },
               }}
             />
@@ -1225,7 +1282,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           )
       }
     },
-    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission]
+    [displayedProposalGroups, dockedToolPermissionCallId, latestPermission, runTimeline]
   )
 
   const terminalTimeline = useMemo(

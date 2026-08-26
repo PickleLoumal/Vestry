@@ -42,7 +42,8 @@ AUTOMATION_FINALIZATION_BODY_DESCRIPTION = (
     "do not repeat it after the tool call."
 )
 AUTOMATION_FINALIZE_TOOL_DESCRIPTION = (
-    "Required final submission for every Automation attempt. Call it exactly once, "
+    "Required final submission for model-authored Automation attempts that do not "
+    "declare a terminal result tool. Call it exactly once, "
     "after all research, calculations, tool calls, and evidence checks are complete, "
     "as the only and final tool call. Atomically submit the complete standalone "
     "deliverable, its independent Overview news headline and quick summary, and "

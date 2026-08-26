@@ -29,6 +29,8 @@ export interface SubscriptionChargeStats {
   lastCharge: LinkedCharge | null
   /** Sum of charges in the current calendar year. */
   paidYearToDate: number
+  /** Number of matched charges in the current calendar year. */
+  paidYearCount: number
   /** Sum of charges across the entire matched window. */
   paidLifetime: number
   /** Detected price drift on the most recent charge: 'none' | 'minor' (<5%) | 'major' (>=5%). */
@@ -119,9 +121,8 @@ export function computeSubscriptionStats(
 
   const todayKey = getLocalDateKey(now, timezone)
   const yearStartISO = `${todayKey.slice(0, 4)}-01-01`
-  const paidYearToDate = charges
-    .filter((c) => c.date >= yearStartISO)
-    .reduce((sum, c) => sum + c.amount, 0)
+  const paidYearCharges = charges.filter((c) => c.date >= yearStartISO)
+  const paidYearToDate = paidYearCharges.reduce((sum, c) => sum + c.amount, 0)
   const paidLifetime = charges.reduce((sum, c) => sum + c.amount, 0)
 
   const lastCharge = charges[0] ?? null
@@ -134,6 +135,7 @@ export function computeSubscriptionStats(
     charges,
     lastCharge,
     paidYearToDate,
+    paidYearCount: paidYearCharges.length,
     paidLifetime,
     driftLevel,
     daysSinceLastCharge,

@@ -23,6 +23,7 @@ from vestry.runtime.provider_tool_projection import (
 )
 
 _SEARCH_PROTOCOL_TOOL_NAMES = frozenset({"tool_search", "use_tool"})
+_MODEL_AUTHORED_AUTOMATION_FINALIZER = "automation_finalize"
 
 
 def _catalog_revision(tool_defs: tuple[ToolDef, ...]) -> str:
@@ -200,6 +201,20 @@ class ToolExecutionSnapshot:
     def catalog_revision(self) -> str:
         return self.registry.catalog_revision
 
+    @property
+    def automation_terminal_tool(self) -> ToolDef | None:
+        terminals = tuple(
+            tool_def
+            for tool_def in self.exposed_tool_defs
+            if tool_def.name != _MODEL_AUTHORED_AUTOMATION_FINALIZER
+            and tool_def.results.automation_completion_resolver is not None
+        )
+        if len(terminals) > 1:
+            raise ToolContractCompilationError(
+                "an Automation snapshot cannot expose multiple terminal tools"
+            )
+        return terminals[0] if terminals else None
+
     def get_tool_def(self, name: str) -> ToolDef | None:
         return self.registry.get(name)
 
@@ -358,6 +373,12 @@ def _validate_bounded_input_schema(
     path: str = "$",
 ) -> None:
     if isinstance(schema, Mapping):
+        if "nullable" in schema:
+            raise _contract_error(
+                tool_def,
+                f"provider-specific nullable at {path} must use a JSON Schema "
+                "null union",
+            )
         if schema.get("type") == "object":
             additional = schema.get("additionalProperties", None)
             is_bounded = additional is False or isinstance(additional, Mapping)
@@ -484,6 +505,17 @@ def _validate_execution_contract(tool_def: ToolDef) -> None:
             tool_def,
             "model_projector requires a validated output contract",
         )
+    if tool_def.results.automation_completion_resolver is not None:
+        if not has_output_validator:
+            raise _contract_error(
+                tool_def,
+                "automation completion requires a validated output contract",
+            )
+        if tool_def.is_read_only:
+            raise _contract_error(
+                tool_def,
+                "automation completion is reserved for write capabilities",
+            )
     if tool_def.evidence.requires_evidence and not tool_def.evidence.extractors:
         raise _contract_error(
             tool_def,
@@ -646,6 +678,38 @@ def compile_tool_execution_snapshot(
 
     for tool_def in registry.tool_defs:
         _validate_execution_contract(tool_def)
+
+    is_automation_request = (
+        resolved_request.mode == "automation"
+        or resolved_request.automation_id is not None
+    )
+    terminal_tools = (
+        tuple(
+            tool_def
+            for tool_def in registry.tool_defs
+            if tool_def.name != _MODEL_AUTHORED_AUTOMATION_FINALIZER
+            and tool_def.results.automation_completion_resolver is not None
+            and _is_tool_enabled(tool_def, resolved_request)
+        )
+        if is_automation_request
+        else ()
+    )
+    if len(terminal_tools) > 1:
+        refs = ", ".join(tool_def.tool_ref for tool_def in terminal_tools)
+        raise ToolContractCompilationError(
+            "an Automation request cannot enable multiple terminal tools: " + refs
+        )
+    if terminal_tools and _MODEL_AUTHORED_AUTOMATION_FINALIZER in (
+        resolved_request.enabled_tool_names
+    ):
+        resolved_request = replace(
+            resolved_request,
+            enabled_tool_names=frozenset(
+                name
+                for name in resolved_request.enabled_tool_names
+                if name != _MODEL_AUTHORED_AUTOMATION_FINALIZER
+            ),
+        )
 
     for tool_def in registry.tool_defs:
         if not _is_tool_enabled(tool_def, resolved_request):

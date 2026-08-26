@@ -158,8 +158,7 @@
     },
     "market_snapshot": {
       "extractors": [
-        "extract_market_evidence",
-        "extract_scout_evidence"
+        "extract_market_evidence"
       ],
       "source_override": "scout",
       "summary": "Live market snapshot"
@@ -354,7 +353,8 @@
     "subscription_search",
     "tool_result_fetch",
     "tool_search",
-    "use_tool"
+    "use_tool",
+    "web_search"
   ],
   "handler_keys": [
     "Skill",
@@ -425,7 +425,8 @@
     "travel_recovery_plan",
     "travel_scenario_compare",
     "valuation_debt_score",
-    "valuation_prepay_vs_invest"
+    "valuation_prepay_vs_invest",
+    "web_search"
   ],
   "tool_names": [
     "Skill",
@@ -499,8 +500,7 @@
     "use_tool",
     "valuation_debt_score",
     "valuation_prepay_vs_invest",
-    "web_search",
-    "x_search"
+    "web_search"
   ],
   "tools": [
     {
@@ -590,7 +590,7 @@
         "collapse_kind": "default",
         "group": "chat",
         "interaction_kind": "question",
-        "result_kind": "text",
+        "result_kind": "table",
         "result_surface": "interaction",
         "user_facing_name": "Clarification"
       },
@@ -738,7 +738,7 @@
         "collapse_kind": "default",
         "group": "proposal",
         "interaction_kind": "none",
-        "result_kind": "text",
+        "result_kind": "table",
         "result_surface": "work",
         "user_facing_name": "Transaction Match"
       },
@@ -1371,14 +1371,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:efbee31c06bc98c23e9825db156792f0fee3a65cf97ae86f0a30af3ecfcfcbf9",
-        "tool_ref": "goal_health_series_read@1"
+        "schema_digest": "sha256:85ff2c402717bc0832c02bd6604f996c446b85451f95e9cc3fc1af1610795501",
+        "tool_ref": "goal_health_series_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1423,15 +1423,21 @@
               "type": "string"
             },
             "factor_keys": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 12,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "default": null,
               "description": "Optional unique exact catalog keys; omit for all factors.",
-              "items": {
-                "type": "string"
-              },
-              "maxItems": 12,
-              "minItems": 1,
-              "nullable": true,
-              "type": "array",
               "uniqueItems": true
             },
             "goal_ids": {
@@ -2451,8 +2457,7 @@
       "evidence": {
         "default_summary": "Live market snapshot",
         "extractors": [
-          "extract_market_evidence",
-          "extract_scout_evidence"
+          "extract_market_evidence"
         ],
         "source_override": "scout"
       },
@@ -3997,14 +4002,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:192f42d9a420ea5e4e7bef3c550bcaddf8474d27ce0d9b0fde3a93ede81b3207",
-        "tool_ref": "propose_goal_archive@1"
+        "schema_digest": "sha256:a249e38e44b2ed1c0669e3cf71e64b76fa76f344a53a9349fb362d3c84f2bb08",
+        "tool_ref": "propose_goal_archive@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4048,11 +4053,17 @@
                     "additionalProperties": false,
                     "properties": {
                       "executed_fx_rate": {
-                        "default": null,
-                        "gt": 0,
-                        "nullable": true,
-                        "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                        "type": "string"
+                        "anyOf": [
+                          {
+                            "gt": 0,
+                            "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "default": null
                       },
                       "settled_amount": {
                         "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
@@ -4089,11 +4100,17 @@
               "type": "string"
             },
             "memo": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "default": null,
-              "description": "Optional short explanation shown on the proposal card.",
-              "maxLength": 2000,
-              "nullable": true,
-              "type": "string"
+              "description": "Optional short explanation shown on the proposal card."
             },
             "replacement_account_ids": {
               "additionalProperties": {
@@ -4115,14 +4132,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:6f9cc2c5045c7220daae3a1c37636e2e2a6fc4eb716aa9804608b10d9ac59909",
-        "tool_ref": "propose_goal_definition_change@1"
+        "schema_digest": "sha256:bd7726e6d9a2684ded24700bba44751898362539877a52ff21e775fb6bbc8ce5",
+        "tool_ref": "propose_goal_definition_change@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4243,11 +4260,17 @@
                                 "type": "string"
                               },
                               "months": {
-                                "default": null,
-                                "maximum": 24,
-                                "minimum": 1,
-                                "nullable": true,
-                                "type": "integer"
+                                "anyOf": [
+                                  {
+                                    "maximum": 24,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null
                               }
                             },
                             "required": [
@@ -4269,30 +4292,42 @@
                       "type": "array"
                     },
                     "funding_plan": {
-                      "additionalProperties": false,
-                      "default": null,
-                      "description": "Revisioned funding intent; account binding is an operational command.",
-                      "nullable": true,
-                      "properties": {
-                        "currency": {
-                          "maxLength": 3,
-                          "minLength": 3,
-                          "type": "string"
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "description": "Revisioned funding intent; account binding is an operational command.",
+                          "properties": {
+                            "currency": {
+                              "maxLength": 3,
+                              "minLength": 3,
+                              "type": "string"
+                            },
+                            "target_amount": {
+                              "anyOf": [
+                                {
+                                  "decimal_places": 4,
+                                  "gt": 0,
+                                  "max_digits": 24,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            }
+                          },
+                          "required": [
+                            "currency"
+                          ],
+                          "type": "object"
                         },
-                        "target_amount": {
-                          "decimal_places": 4,
-                          "default": null,
-                          "gt": 0,
-                          "max_digits": 24,
-                          "nullable": true,
-                          "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                          "type": "string"
+                        {
+                          "type": "null"
                         }
-                      },
-                      "required": [
-                        "currency"
                       ],
-                      "type": "object"
+                      "default": null
                     },
                     "priority": {
                       "default": "none",
@@ -4306,10 +4341,16 @@
                       "type": "string"
                     },
                     "purpose": {
-                      "default": null,
-                      "maxLength": 2000,
-                      "nullable": true,
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "maxLength": 2000,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
                     },
                     "title": {
                       "maxLength": 255,
@@ -4324,11 +4365,17 @@
                   "type": "object"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 }
               },
               "required": [
@@ -4422,11 +4469,17 @@
                                 "type": "string"
                               },
                               "months": {
-                                "default": null,
-                                "maximum": 24,
-                                "minimum": 1,
-                                "nullable": true,
-                                "type": "integer"
+                                "anyOf": [
+                                  {
+                                    "maximum": 24,
+                                    "minimum": 1,
+                                    "type": "integer"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ],
+                                "default": null
                               }
                             },
                             "required": [
@@ -4448,30 +4501,42 @@
                       "type": "array"
                     },
                     "funding_plan": {
-                      "additionalProperties": false,
-                      "default": null,
-                      "description": "Revisioned funding intent; account binding is an operational command.",
-                      "nullable": true,
-                      "properties": {
-                        "currency": {
-                          "maxLength": 3,
-                          "minLength": 3,
-                          "type": "string"
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "description": "Revisioned funding intent; account binding is an operational command.",
+                          "properties": {
+                            "currency": {
+                              "maxLength": 3,
+                              "minLength": 3,
+                              "type": "string"
+                            },
+                            "target_amount": {
+                              "anyOf": [
+                                {
+                                  "decimal_places": 4,
+                                  "gt": 0,
+                                  "max_digits": 24,
+                                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ],
+                              "default": null
+                            }
+                          },
+                          "required": [
+                            "currency"
+                          ],
+                          "type": "object"
                         },
-                        "target_amount": {
-                          "decimal_places": 4,
-                          "default": null,
-                          "gt": 0,
-                          "max_digits": 24,
-                          "nullable": true,
-                          "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                          "type": "string"
+                        {
+                          "type": "null"
                         }
-                      },
-                      "required": [
-                        "currency"
                       ],
-                      "type": "object"
+                      "default": null
                     },
                     "priority": {
                       "default": "none",
@@ -4485,10 +4550,16 @@
                       "type": "string"
                     },
                     "purpose": {
-                      "default": null,
-                      "maxLength": 2000,
-                      "nullable": true,
-                      "type": "string"
+                      "anyOf": [
+                        {
+                          "maxLength": 2000,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ],
+                      "default": null
                     },
                     "title": {
                       "maxLength": 255,
@@ -4508,11 +4579,17 @@
                   "type": "string"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 }
               },
               "required": [
@@ -4532,14 +4609,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:d110479865ff57d5dc7092c94a50bba35774a073af2de9aceb15e2682d288c6e",
-        "tool_ref": "propose_goal_funding_binding_change@1"
+        "schema_digest": "sha256:7d68c01f7305c13f25583012342b066e704d3a33cddeac29d9c28113918dd753",
+        "tool_ref": "propose_goal_funding_binding_change@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4601,16 +4678,28 @@
                   "type": "string"
                 },
                 "include_account_balance": {
-                  "default": null,
-                  "nullable": true,
-                  "type": "boolean"
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 }
               },
               "required": [
@@ -4642,11 +4731,17 @@
                   "type": "string"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 }
               },
               "required": [
@@ -4689,22 +4784,40 @@
                   "type": "string"
                 },
                 "include_account_balance": {
-                  "default": null,
-                  "nullable": true,
-                  "type": "boolean"
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "reason": {
-                  "default": null,
-                  "maxLength": 1000,
-                  "nullable": true,
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "maxLength": 1000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -4744,17 +4857,29 @@
                   "type": "string"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "reason": {
-                  "default": null,
-                  "maxLength": 1000,
-                  "nullable": true,
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "maxLength": 1000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -4780,17 +4905,29 @@
                   "type": "string"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "reason": {
-                  "default": null,
-                  "maxLength": 1000,
-                  "nullable": true,
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "maxLength": 1000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -4809,14 +4946,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:ee8fc869621e5faef2ca3e300b6be6b490712c803c5f9273c7ff9828bddbdc62",
-        "tool_ref": "propose_goal_funds_transfer@1"
+        "schema_digest": "sha256:ff2857ec9e1c4fbc6151a3cbab19256e6bff041050ca650a82456accd7ca8a05",
+        "tool_ref": "propose_goal_funds_transfer@2"
       },
       "display": {
         "activity_surface": "work",
@@ -4867,11 +5004,17 @@
                   "type": "string"
                 },
                 "executed_fx_rate": {
-                  "default": null,
-                  "gt": 0,
-                  "nullable": true,
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "gt": 0,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "goal_id": {
                   "maxLength": 128,
@@ -4879,18 +5022,30 @@
                   "type": "string"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "settled_amount": {
-                  "default": null,
-                  "gt": 0,
-                  "nullable": true,
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "gt": 0,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "source_account_id": {
                   "maxLength": 128,
@@ -4921,11 +5076,17 @@
                   "type": "string"
                 },
                 "executed_fx_rate": {
-                  "default": null,
-                  "gt": 0,
-                  "nullable": true,
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "gt": 0,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "fx_fee_amount": {
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
@@ -4942,18 +5103,30 @@
                   "type": "string"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "settled_amount": {
-                  "default": null,
-                  "gt": 0,
-                  "nullable": true,
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "gt": 0,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "source_account_id": {
                   "maxLength": 128,
@@ -4991,11 +5164,17 @@
                   "type": "string"
                 },
                 "executed_fx_rate": {
-                  "default": null,
-                  "gt": 0,
-                  "nullable": true,
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "gt": 0,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "goal_id": {
                   "maxLength": 128,
@@ -5003,18 +5182,30 @@
                   "type": "string"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "settled_amount": {
-                  "default": null,
-                  "gt": 0,
-                  "nullable": true,
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "gt": 0,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -5045,11 +5236,17 @@
                   "type": "string"
                 },
                 "executed_fx_rate": {
-                  "default": null,
-                  "gt": 0,
-                  "nullable": true,
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "gt": 0,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 },
                 "fx_fee_amount": {
                   "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
@@ -5066,18 +5263,30 @@
                   "type": "string"
                 },
                 "memo": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
                   "default": null,
-                  "description": "Optional short explanation shown on the proposal card.",
-                  "maxLength": 2000,
-                  "nullable": true,
-                  "type": "string"
+                  "description": "Optional short explanation shown on the proposal card."
                 },
                 "settled_amount": {
-                  "default": null,
-                  "gt": 0,
-                  "nullable": true,
-                  "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
-                  "type": "string"
+                  "anyOf": [
+                    {
+                      "gt": 0,
+                      "pattern": "^-?(?:0|[1-9]\\d*)(?:\\.\\d+)?$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
                 }
               },
               "required": [
@@ -5100,14 +5309,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:40af9735274fa2db7fb1e92c728acdb35eb69cf3587eadd503fc96eedf825e4a",
-        "tool_ref": "propose_goal_lifecycle_transition@1"
+        "schema_digest": "sha256:93dc67c71ae4df15bd557141999de49428042476bedebe660cd9937463cb7ffa",
+        "tool_ref": "propose_goal_lifecycle_transition@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5150,17 +5359,29 @@
               "type": "string"
             },
             "memo": {
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
               "default": null,
-              "description": "Optional short explanation shown on the proposal card.",
-              "maxLength": 2000,
-              "nullable": true,
-              "type": "string"
+              "description": "Optional short explanation shown on the proposal card."
             },
             "reason": {
-              "default": null,
-              "maxLength": 2000,
-              "nullable": true,
-              "type": "string"
+              "anyOf": [
+                {
+                  "maxLength": 2000,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null
             },
             "to_state": {
               "enum": [
@@ -5354,14 +5575,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:166e60da7ab80d393ef580510f67c50a0e67e5f9aad15562318880935ce10900",
-        "tool_ref": "propose_subscription_change@1"
+        "schema_digest": "sha256:6e7dd5971683187dd47303b62847033f52f09d6015057f5cd20d31d95b7af216",
+        "tool_ref": "propose_subscription_change@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5447,8 +5668,10 @@
                         "type": "boolean"
                       },
                       "category_id": {
-                        "nullable": true,
-                        "type": "string"
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       },
                       "currency": {
                         "type": "string"
@@ -5457,8 +5680,10 @@
                         "type": "string"
                       },
                       "source_url": {
-                        "nullable": true,
-                        "type": "string"
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       },
                       "tags": {
                         "items": {
@@ -8442,31 +8667,33 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
-        "namespace": "native",
+        "namespace": "web",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
-        "tool_ref": "web_search@1"
+        "schema_digest": "sha256:63032638b08f2e759112348ec313246f14fed68c4708f0354ba235aa6c037785",
+        "tool_ref": "web_search@2"
       },
       "display": {
         "activity_surface": "work",
         "capability_kind": "search",
         "collapse_kind": "search",
-        "group": "native",
+        "group": "web",
         "interaction_kind": "none",
-        "result_kind": "text",
+        "result_kind": "table",
         "result_surface": "work",
         "user_facing_name": "Web Search"
       },
       "evidence": {
-        "default_summary": "",
-        "extractors": [],
-        "source_override": null
+        "default_summary": "Searching the web",
+        "extractors": [
+          "_web_search_evidence"
+        ],
+        "source_override": "web"
       },
-      "is_native": true,
+      "is_native": false,
       "name": "web_search",
       "permission": {
         "decision": "allow",
@@ -8476,57 +8703,29 @@
       "results": {
         "fetch_tool_name": "tool_result_fetch",
         "model_view": "full",
-        "never_persist": false,
+        "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"
       },
       "spec": {
-        "type": "web_search"
-      }
-    },
-    {
-      "aliases": [],
-      "catalog": {
-        "contract_version": "1",
-        "exposure": "direct",
-        "namespace": "native",
-        "permission_class": "read",
-        "provider_compatibility": [],
-        "readiness": "ready",
-        "schema_digest": "sha256:efddc7bd8bbcef73a14eb1ace1ffdaec81e518ef1e13c1e9271d0b8acb694a49",
-        "tool_ref": "x_search@1"
-      },
-      "display": {
-        "activity_surface": "work",
-        "capability_kind": "search",
-        "collapse_kind": "search",
-        "group": "native",
-        "interaction_kind": "none",
-        "result_kind": "text",
-        "result_surface": "work",
-        "user_facing_name": "X Search"
-      },
-      "evidence": {
-        "default_summary": "",
-        "extractors": [],
-        "source_override": null
-      },
-      "is_native": true,
-      "name": "x_search",
-      "permission": {
-        "decision": "allow",
-        "reason": null,
-        "rule_id": null
-      },
-      "results": {
-        "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
-        "never_persist": false,
-        "persist_above_chars": null,
-        "reference_kind": "json_ref"
-      },
-      "spec": {
-        "type": "x_search"
+        "description": "Search the current web. Returns structured result titles, URLs, publisher domains, page dates when provided, and cited snippets.",
+        "name": "web_search",
+        "parameters": {
+          "additionalProperties": false,
+          "properties": {
+            "query": {
+              "description": "One complete web search query.",
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "query"
+          ],
+          "type": "object"
+        },
+        "strict": false,
+        "type": "function"
       }
     }
   ]

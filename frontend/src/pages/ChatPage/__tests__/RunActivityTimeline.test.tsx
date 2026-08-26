@@ -1,3 +1,4 @@
+import type { MaterializedToolEvidence } from '@/shared/api/attribution'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
@@ -159,6 +160,46 @@ beforeAll(() => {
 })
 
 describe('RunActivityTimeline tool groups', () => {
+  it('resolves commentary value markers from the owning run evidence', () => {
+    const evidence = {
+      model_ref: 'v58',
+      handle: {
+        alias: `e_${'a'.repeat(20)}`,
+        evidence_id: 'income-total',
+        display_value: '39,822.40 HKD',
+      },
+      item: {
+        evidence_id: 'income-total',
+        display_value: '39,822.40 HKD',
+        label: 'Total Income',
+        metadata: {},
+        quantity: null,
+        literal: null,
+        presentations: [],
+        source_span_ids: ['income-total-span'],
+      },
+    } as unknown as MaterializedToolEvidence
+
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-commentary-evidence"
+        renderItem={renderTimelineItem}
+        liveEvidence={[evidence]}
+        items={[
+          {
+            kind: 'commentary',
+            itemId: 'commentary-with-evidence',
+            text: '8 月至今收入已经到 [value:v58]。',
+            completedAtMs: 1,
+          },
+        ]}
+      />
+    )
+
+    expect(screen.getByText('39,822.40 HKD')).toHaveAttribute('data-evidence-id', 'income-total')
+    expect(screen.queryByText('[value:v58]')).not.toBeInTheDocument()
+  })
+
   it('keeps parallel native searches standalone and preserves first-seen order', () => {
     render(
       <RunActivityTimeline
@@ -233,8 +274,18 @@ describe('RunActivityTimeline tool groups', () => {
             url: 'https://example.org/report',
             pattern: 'earnings guidance',
             sources: [
-              { url: 'https://example.com/markets', title: 'Market outlook' },
-              { url: 'https://example.net/hsi', title: null },
+              {
+                url: 'https://example.com/markets',
+                title: 'Market outlook',
+                published_at: '2026-08-23T08:00:00Z',
+                source: 'Example Markets',
+              },
+              {
+                url: 'https://example.net/hsi',
+                title: 'Hang Seng closes higher',
+                published_at: '2026-08-22',
+                source: 'Example Finance',
+              },
             ],
           }),
         ]}
@@ -244,21 +295,79 @@ describe('RunActivityTimeline tool groups', () => {
     const toggle = screen.getByRole('button', { name: 'Searched 2 sources' })
     await user.click(toggle)
 
-    expect(screen.getByText('find in page')).toBeInTheDocument()
-    expect(screen.getByText('latest market outlook')).toBeInTheDocument()
-    expect(screen.getByText('earnings guidance')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'example.org' })).toHaveAttribute(
-      'href',
-      'https://example.org/report'
-    )
+    expect(screen.getByRole('columnheader', { name: 'Title' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Date' })).toBeInTheDocument()
+    expect(screen.getByRole('columnheader', { name: 'Source' })).toBeInTheDocument()
+    expect(screen.queryByText('latest market outlook')).not.toBeInTheDocument()
+    expect(screen.queryByText('find in page')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Market outlook' })).toHaveAttribute(
       'href',
       'https://example.com/markets'
     )
-    expect(screen.getByRole('link', { name: 'example.net' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Hang Seng closes higher' })).toHaveAttribute(
       'href',
       'https://example.net/hsi'
     )
+    expect(screen.getByText('2026-08-23')).toBeInTheDocument()
+    expect(screen.getByText('2026-08-22')).toBeInTheDocument()
+    expect(screen.getByText('Example Markets')).toBeInTheDocument()
+    expect(screen.getByText('Example Finance')).toBeInTheDocument()
+  })
+
+  it('renders structured custom web-search results instead of query placeholders', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed web_search',
+          metadata: {
+            tool: 'web_search',
+            status: 'success',
+            display: {
+              schema_version: 2,
+              user_facing_name: 'Web Search',
+              group: 'web',
+              capability_kind: 'search',
+              interaction_kind: 'none',
+              activity_surface: 'work',
+              result_surface: 'work',
+              collapse_kind: 'search',
+              result_kind: 'table',
+              transparent_wrapper: false,
+              render_grouped: false,
+              hidden: false,
+              state: 'success',
+            },
+            output: {
+              query: 'Hong Kong to Norway flights',
+              content: null,
+              truncated: false,
+              sources: [
+                {
+                  title: 'December flight fares',
+                  url: 'https://travel.example/flights',
+                  published_at: '2026-08-23T08:00:00Z',
+                  source: 'travel.example',
+                  snippet: 'Observed round-trip fares.',
+                },
+              ],
+            },
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Searched Web Search/i }))
+    expect(screen.getByRole('link', { name: 'December flight fares' })).toHaveAttribute(
+      'href',
+      'https://travel.example/flights'
+    )
+    expect(screen.getByText('2026-08-23')).toBeInTheDocument()
+    expect(screen.getByText('travel.example')).toBeInTheDocument()
+    expect(screen.queryByText('Hong Kong to Norway flights')).not.toBeInTheDocument()
+    expect(screen.queryByText('Result details unavailable')).not.toBeInTheDocument()
   })
 
   it('renders a failed native search as Failed and exposes the provider error', async () => {
@@ -282,7 +391,43 @@ describe('RunActivityTimeline tool groups', () => {
       name: 'Failed web search: Search provider unavailable',
     })
     await user.click(toggle)
-    expect(screen.getAllByText('Search provider unavailable')).toHaveLength(2)
+    expect(screen.getByText('Search provider unavailable')).toBeInTheDocument()
+  })
+
+  it('coalesces a resolved permission into its tool execution lifecycle', () => {
+    const completedTool = tool({
+      callId: 'dream-commit',
+      label: 'Completed Dream profile commit',
+      collapseKind: 'default',
+      capabilityKind: 'action',
+      toolName: 'dream_profile_commit',
+      userFacingName: 'Dream profile commit',
+    })
+    const permission: RunTimelineItem = {
+      kind: 'permission',
+      callId: 'dream-commit',
+      permission: {
+        callId: 'dream-commit',
+        toolName: 'dream_profile_commit',
+        arguments: {},
+        decision: 'allow',
+        status: 'allowed',
+      },
+    }
+    render(
+      <RunActivityTimeline
+        messageScopeId="message-permission-tool-lifecycle"
+        items={[permission, completedTool]}
+        renderItem={(item) => (
+          <div data-testid={`lifecycle-${item.kind}`}>
+            {item.kind === 'permission' ? 'Authorized' : item.kind === 'tool' ? item.step.action : ''}
+          </div>
+        )}
+      />
+    )
+
+    expect(screen.queryByTestId('lifecycle-permission')).not.toBeInTheDocument()
+    expect(screen.getByTestId('lifecycle-tool')).toHaveTextContent('Completed dream_profile_commit')
   })
 
   it('centers the collapsed group chevron against the summary line', () => {
@@ -361,7 +506,7 @@ describe('RunActivityTimeline tool groups', () => {
     ).toEqual(['tool-row-command-1', 'tool-row-command-2', 'tool-row-read-1'])
   })
 
-  it('keeps a live serial tool group open through completion', () => {
+  it('keeps a live serial tool group open between calls and collapses when the run settles', () => {
     const completedItems = [
       tool({
         callId: 'read-1',
@@ -431,7 +576,7 @@ describe('RunActivityTimeline tool groups', () => {
 
     expect(
       screen.getByRole('button', { name: /Read 1 book, searched 1 source, ran 1 command/i })
-    ).toHaveAttribute('aria-expanded', 'true')
+    ).toHaveAttribute('aria-expanded', 'false')
   })
 
   it('marks only the latest running item active and ignores stale or terminal rows', () => {
@@ -557,30 +702,84 @@ describe('RunActivityTimeline tool groups', () => {
     )
   })
 
-  it('keeps a completed work activity group open while the run continues', () => {
-    const completedActivity: RunTimelineItem = {
+  it('collapses sealed preparation and serial-tool groups while later work continues', () => {
+    const startedActivity: RunTimelineItem = {
       kind: 'work_activity',
       itemId: 'work:run-1:preparing',
       activityKey: 'preparing',
-      status: 'completed',
-      durationMs: 12,
+      status: 'started',
+      durationMs: null,
       metadata: {},
     }
+    const commentary: RunTimelineItem = {
+      kind: 'commentary',
+      itemId: 'commentary-before-tools',
+      phase: 'commentary',
+      text: 'Checking the requested transactions.',
+      completedAtMs: 10,
+    }
+    const thinking: RunTimelineItem = {
+      kind: 'thinking',
+      itemId: 'thinking-after-tools',
+      text: '',
+      completedAtMs: null,
+    }
+    const runningTools = Array.from({ length: 4 }, (_, index) =>
+      tool({
+        callId: `analysis-${index + 1}`,
+        label: `Loading analysis ${index + 1}`,
+        collapseKind: 'default',
+        capabilityKind: 'analysis',
+        state: 'running',
+      })
+    )
 
-    render(
+    const { rerender } = render(
       <RunActivityTimeline
         active
-        messageScopeId="message-completed-work-group"
-        items={[completedActivity]}
-        renderItem={() => <div>Prepared your request</div>}
+        messageScopeId="message-sealed-groups"
+        items={[startedActivity, commentary, ...runningTools, thinking]}
+        renderItem={renderTimelineItem}
       />
     )
 
-    const toggle = screen.getByRole('button', { name: 'Prepared model analysis' })
-    expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    const panelId = toggle.getAttribute('aria-controls')
-    expect(panelId).toBeTruthy()
-    expect(document.getElementById(panelId ?? '')).toBeInTheDocument()
+    expect(screen.getByTestId('work-activity-group').querySelector('button')).toHaveAttribute(
+      'aria-expanded',
+      'true'
+    )
+    expect(
+      screen.getByTestId('consecutive-tool-group-analysis-1').querySelector('button')
+    ).toHaveAttribute('aria-expanded', 'true')
+
+    rerender(
+      <RunActivityTimeline
+        active
+        messageScopeId="message-sealed-groups"
+        items={[
+          { ...startedActivity, status: 'completed', durationMs: 12 },
+          commentary,
+          ...runningTools.map((item) =>
+            tool({
+              callId: item.callId,
+              label: `Loaded ${item.callId}`,
+              collapseKind: 'default',
+              capabilityKind: 'analysis',
+            })
+          ),
+          thinking,
+        ]}
+        renderItem={renderTimelineItem}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: 'Prepared model analysis' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
+    expect(screen.getByRole('button', { name: 'Loaded 4 tools' })).toHaveAttribute(
+      'aria-expanded',
+      'false'
+    )
   })
 
   it('moves activity past a completed parallel group to the latest streaming thought', () => {
@@ -815,7 +1014,7 @@ describe('RunActivityTimeline tool groups', () => {
     )
   })
 
-  it('keeps a live group open on completion unless the user chose otherwise', () => {
+  it('collapses a completed parallel group when there is no user override', () => {
     const active = tool({
       callId: 'call-1',
       label: 'Calling Account Search',
@@ -862,7 +1061,7 @@ describe('RunActivityTimeline tool groups', () => {
 
     expect(screen.getByRole('button', { name: /Searched 2 sources/i })).toHaveAttribute(
       'aria-expanded',
-      'true'
+      'false'
     )
   })
 

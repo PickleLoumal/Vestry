@@ -1,7 +1,10 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
+import { ArrowLeftRightIcon } from '@/components/common/sharpArrowIcons'
 import { InstallmentProgressRing } from '@/components/installments/InstallmentProgressRing'
-import { ArrowLeftRight, CalendarRange, Pencil, Scale, Trash2 } from 'lucide-react'
+import { BalanceScaleIcon, Calendar03Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { type KeyboardEvent, memo } from 'react'
 import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
@@ -62,7 +65,9 @@ type TransactionAccountMeta = Pick<AccountOption, 'name' | 'card_network' | 'car
  * Leading mark — the row's identity at a glance:
  * subscription charges show the vendor brand icon, installments a schedule glyph,
  * transfers the exchange glyph, reconciliations a scale; everything else falls
- * back to its category icon. Bare line icons (no boxes) keep rows flat.
+ * back to its category icon. Category marks use the journal's muted steel-blue
+ * rounded-square identity surface; special journal marks use the same geometry
+ * with their own restrained semantic tones.
  */
 function TransactionMark({ transaction }: { transaction: TransactionResponse }) {
   const kind = transaction.entry_kind ?? ''
@@ -76,27 +81,50 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
       <SubscriptionBrandMark
         name={vendorName || 'Subscription'}
         sourceUrl={transaction.subscription_source_url}
-        iconKey={transaction.subscription_icon_key}
         iconUrl={transaction.subscription_icon_url}
         size="sm"
-        className="shadow-none ring-1 ring-inset ring-zinc-200/70"
       />
     )
   }
 
-  let Icon: React.ComponentType<{ className?: string; strokeWidth?: number }> | null = null
+  let specialMark:
+    | {
+        icon: IconSvgElement
+        kind: 'installment' | 'reconciliation' | 'transfer'
+        className: string
+      }
+    | undefined
   if (kind === 'installment_charge' || kind === 'installment_adjustment') {
-    Icon = CalendarRange
+    specialMark = {
+      icon: Calendar03Icon,
+      kind: 'installment',
+      className: 'bg-[#F3EFF7] text-[#766887]',
+    }
   } else if (kind === 'reconciliation') {
-    Icon = Scale
+    specialMark = {
+      icon: BalanceScaleIcon,
+      kind: 'reconciliation',
+      className: 'bg-[#F3F1EA] text-[#7A6E4F]',
+    }
   } else if (type === 'transfer' || kind === 'fx_exchange') {
-    Icon = ArrowLeftRight
+    specialMark = {
+      icon: ArrowLeftRightIcon,
+      kind: 'transfer',
+      className: 'bg-[#EEF2F8] text-[#506B95]',
+    }
   }
 
-  if (Icon) {
+  if (specialMark) {
     return (
-      <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
-        <Icon className="size-3.5 text-zinc-400" strokeWidth={1.5} />
+      <span
+        data-transaction-special-mark={specialMark.kind}
+        className={cn(
+          'flex size-6 shrink-0 items-center justify-center rounded-md',
+          specialMark.className
+        )}
+        aria-hidden
+      >
+        <HugeiconsIcon icon={specialMark.icon} size={12} strokeWidth={1.7} />
       </span>
     )
   }
@@ -109,8 +137,12 @@ function TransactionMark({ transaction }: { transaction: TransactionResponse }) 
     label: categoryMeta?.parent,
   })
   return (
-    <span className="flex size-6 shrink-0 items-center justify-center" aria-hidden>
-      <CategoryIcon {...CATEGORY_ICON_DISPLAY} size={14} className="text-zinc-400" />
+    <span
+      data-transaction-category-mark
+      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-[#EEF3F6]"
+      aria-hidden
+    >
+      <CategoryIcon {...CATEGORY_ICON_DISPLAY} size={12} className="text-[#4B6F86]" />
     </span>
   )
 }
@@ -263,7 +295,12 @@ export const TransactionCard = memo(function TransactionCard({
                 account={sourceAccount}
                 fallback={transaction.source_account}
               />
-              <ArrowLeftRight className="size-3 shrink-0" strokeWidth={1.5} aria-hidden />
+              <HugeiconsIcon
+                icon={ArrowLeftRightIcon}
+                className="size-3 shrink-0"
+                strokeWidth={1.5}
+                aria-hidden
+              />
               {hasDestinationAccount ? (
                 <TransactionAccountPill
                   account={destinationAccount}

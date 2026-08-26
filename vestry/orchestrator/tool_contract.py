@@ -166,6 +166,9 @@ EvidenceExtractor: TypeAlias = Callable[[dict[str, Any]], list[EvidenceObservati
 EvidenceEmptyResultPredicate: TypeAlias = Callable[[dict[str, Any]], bool]
 ModelOutputProjector: TypeAlias = Callable[[Any], Any]
 ToolResultValidator: TypeAlias = Callable[[Any], Any]
+AutomationCompletionResolver: TypeAlias = Callable[
+    [dict[str, Any]], Any | Awaitable[Any]
+]
 EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
 ToolCapabilityKind: TypeAlias = Literal[
     "skill",
@@ -302,6 +305,10 @@ class ToolResultSpec:
         "interaction_ref",
     ] = "full"
     model_projector: ModelOutputProjector | None = None
+    # Converts a canonical successful tool result into an Automation's terminal
+    # publication draft. The resolver may also stage run memory before returning.
+    # ``None`` means this result is non-terminal (for example, a blocked commit).
+    automation_completion_resolver: AutomationCompletionResolver | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -503,6 +510,9 @@ class ToolDef:
                 "model_view": self.results.model_view,
                 "model_projector": callable_contract_digest(
                     self.results.model_projector
+                ),
+                "automation_completion_resolver": callable_contract_digest(
+                    self.results.automation_completion_resolver
                 ),
             },
             "display": {

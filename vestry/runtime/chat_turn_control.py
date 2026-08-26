@@ -911,9 +911,9 @@ class PostgresChatTurnControl:
                 "INVALID_REQUEST",
                 "`beforeTurnId` cannot be combined with `lastTurnId`",
             )
-        async with self._memory._connection() as conn, conn.transaction(
+        async with self._memory._transaction_connection(
             isolation="repeatable_read"
-        ):
+        ) as conn:
             await conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
                 f"chat-thread-fork:{user_id}:{source_thread_id}",

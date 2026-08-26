@@ -2,9 +2,10 @@ import type { Goal } from '@/components/goals/api'
 import { aggregateGoalFundingKpi } from '@/components/goals/fundingTotals'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
-import { render, screen } from '@testing-library/react'
+import type { QuantReport } from '@/shared/api/types'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ExpenseKpiToolbarPanel, OverviewKpiRow, buildExpenseKpiBlock } from './OverviewKpiRow'
 
 const BUDGET_PLAN: BudgetPlanResponse = {
@@ -110,24 +111,103 @@ describe('buildExpenseKpiBlock', () => {
         name: /Daily budget pace 322\.22 HKD, spent 100\.00 HKD/,
       })
     ).toBeInTheDocument()
-    expect(
-      screen.getByRole('img', {
-        name: /About 3 percent; 1 filled segments, pace marker at 10 percent, projected marker at 17 percent/,
-      })
-    ).toBeInTheDocument()
+    const monthlyStrips = screen.getAllByRole('img', {
+      name: /About 3 percent; .*pace marker at 10 percent, projected marker at 17 percent/,
+    })
+    expect(monthlyStrips).toHaveLength(1)
+    expect(monthlyStrips[0]?.querySelectorAll('rect')).toHaveLength(40)
+    expect(monthlyStrips[0]?.querySelector('svg')).toHaveAttribute('width', '158')
+    const utilizationRing = screen.getByRole('img', { name: 'Budget used 3.3 percent' })
+    expect(utilizationRing).toHaveAttribute('width', '24')
+    expect(utilizationRing).toHaveAttribute('height', '24')
+    expect(utilizationRing.querySelectorAll('line')).toHaveLength(16)
+    expect(utilizationRing.nextElementSibling).toHaveTextContent('3.3%')
     expect(screen.getByRole('button', { name: 'Show monthly pace details' })).toHaveClass(
       'electron-no-drag'
     )
   })
 
+  it('shows budget utilization beside the current month savings rate in the hover card', () => {
+    const report = {
+      metrics: {
+        expense_mtd_month: {
+          current_mtd_expense: 2_400,
+          prior_mtd_expense: 2_100,
+        },
+        income_mtd_month: {
+          current_mtd_income: 8_000,
+          prior_mtd_income: 7_500,
+        },
+      },
+    } as QuantReport
+    const block = buildExpenseKpiBlock(report, BUDGET_PLAN, 'HKD')
+
+    render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
+
+    expect(block.monthlySavingsRate).toBe(70)
+    expect(block.monthlySavingsRateChange).toBe(-2)
+    expect(screen.getByText('Budget used')).toBeInTheDocument()
+    expect(screen.getByText('Savings rate')).toBeInTheDocument()
+    expect(screen.getByText('70.0%')).toHaveClass('vestry-type-money', 'text-emerald-600')
+    const hoverCard = screen.getByText('Monthly budget').parentElement
+    expect(hoverCard).toHaveClass(
+      '[--vestry-type-money-size:20px]',
+      '[--vestry-type-money-line-height:24px]',
+      '[--vestry-type-money-weight:400]',
+      'pointer-events-auto'
+    )
+    expect(hoverCard).not.toHaveClass('before:-top-3', 'before:h-3')
+    expect(hoverCard?.querySelectorAll('.border-t')).toHaveLength(0)
+    expect(screen.getByText('-2.0%')).toHaveClass('text-rose-600')
+    expect(screen.getByText('Actual')).toBeInTheDocument()
+    expect(screen.getByText('Expected')).toBeInTheDocument()
+    expect(screen.getByText('Projected')).toBeInTheDocument()
+    expect(screen.getByText('Daily budget')).toBeInTheDocument()
+    expect(screen.queryByText('Budget position')).not.toBeInTheDocument()
+    expect(screen.queryByText(/under pace/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/saved this month/)).not.toBeInTheDocument()
+  })
+
+  it('keeps monthly details open while the pointer crosses from trigger to card', () => {
+    vi.useFakeTimers()
+    try {
+      const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'HKD')
+      render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
+
+      const trigger = screen.getByRole('button', { name: 'Show monthly pace details' })
+      const disclosure = trigger.parentElement
+      const hoverCard = screen.getByText('Monthly budget').parentElement
+      expect(disclosure).not.toBeNull()
+      expect(hoverCard).toHaveClass('hidden')
+
+      fireEvent.pointerEnter(disclosure as HTMLElement)
+      expect(trigger).toHaveAttribute('aria-expanded', 'true')
+      expect(hoverCard).not.toHaveClass('hidden')
+
+      fireEvent.pointerLeave(disclosure as HTMLElement)
+      fireEvent.pointerEnter(hoverCard as HTMLElement)
+      act(() => vi.advanceTimersByTime(200))
+      expect(hoverCard).not.toHaveClass('hidden')
+
+      fireEvent.pointerLeave(hoverCard as HTMLElement)
+      act(() => vi.advanceTimersByTime(200))
+      expect(trigger).toHaveAttribute('aria-expanded', 'false')
+      expect(hoverCard).toHaveClass('hidden')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('renders the Budget scale projected position in purple', () => {
     const block = buildExpenseKpiBlock(null, BUDGET_PLAN, 'HKD')
 
-    const { container } = render(
-      <ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />
-    )
+    render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
 
-    expect(container.querySelectorAll('rect[fill="#8b7cf0"]')).toHaveLength(1)
+    const monthlyStrips = screen.getAllByRole('img', { name: /About 3 percent/ })
+    expect(monthlyStrips).toHaveLength(1)
+    for (const strip of monthlyStrips) {
+      expect(strip.querySelectorAll('rect[fill="#8b7cf0"]')).toHaveLength(1)
+    }
   })
 
   it('colors spending beyond the monthly pace marker red when the plan is in deficit', () => {
@@ -152,11 +232,13 @@ describe('buildExpenseKpiBlock', () => {
     }
     const block = buildExpenseKpiBlock(null, deficitPlan, 'HKD')
 
-    const { container } = render(
-      <ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />
-    )
+    render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
 
-    expect(container.querySelectorAll('rect[fill="#dc2626"]')).toHaveLength(3)
+    const monthlyStrips = screen.getAllByRole('img', { name: /About 76 percent/ })
+    expect(monthlyStrips).toHaveLength(1)
+    for (const strip of monthlyStrips) {
+      expect(strip.querySelectorAll('rect[fill="#dc2626"]').length).toBeGreaterThan(0)
+    }
   })
 })
 

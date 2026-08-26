@@ -814,6 +814,49 @@ async def test_run_now_rejects_an_unresolvable_paused_model_configuration() -> N
 
 
 @pytest.mark.asyncio
+async def test_run_now_reports_a_retired_capability_as_a_capability_error() -> None:
+    store = InMemoryAutomationStore()
+    fixed_id = UUID("00000000-0000-0000-0000-000000000230")
+    service = AutomationService(
+        store=store,
+        clock=lambda: datetime(2026, 7, 10, 0, 0, tzinfo=timezone.utc),
+        id_factory=lambda: fixed_id,
+        capability_catalog_provider=lambda: _catalog("goal_portfolio_read"),
+    )
+    created = await service.create_automation(
+        user_id="user-1",
+        name="Goal brief",
+        instruction="Summarize my financial goals.",
+        triggers=schedule_trigger(
+            {
+                "kind": "cron",
+                "expression": "0 9 * * *",
+                "timezone": "Asia/Hong_Kong",
+            }
+        ),
+        execution_config={"enabled_tool_names": ["goal_portfolio_read"]},
+    )
+    store.automations[created.id] = replace(
+        created,
+        execution_config={
+            **created.execution_config,
+            "enabled_tool_names": ["quant_get_goals"],
+        },
+    )
+
+    with pytest.raises(
+        AutomationConflictError,
+        match="capability configuration is invalid",
+    ):
+        await service.run_now(
+            user_id="user-1",
+            automation_id=created.id,
+        )
+
+    assert store.runs == []
+
+
+@pytest.mark.asyncio
 async def test_run_now_enqueues_only_a_canonical_model_snapshot() -> None:
     store = InMemoryAutomationStore()
     ids = iter(

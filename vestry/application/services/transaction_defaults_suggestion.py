@@ -28,6 +28,7 @@ from vestry.runtime.model_routing import ModelSlot, open_llm, resolve_binding
 logger = get_logger(__name__)
 
 _CONFIDENCE_ORDER = {"none": 0, "low": 1, "medium": 2, "high": 3}
+_MODEL_ENRICHMENT_TIMEOUT_SECONDS = 3.0
 
 
 def _canonical_suggested_tags(raw: object) -> list[str]:
@@ -101,11 +102,27 @@ def _overall_confidence(account_confidence: str, category_confidence: str) -> st
     return "none"
 
 
-def _deterministic_is_authoritative(fallback: dict[str, Any]) -> bool:
-    """Skip LLM when ledger history already gives a strong account+category pair."""
-    if str(fallback.get("confidence") or "").strip().lower() != "high":
-        return False
-    return bool(fallback.get("top_account")) and bool(fallback.get("top_category"))
+def _deterministic_has_actionable_suggestion(fallback: dict[str, Any]) -> bool:
+    """Return local suggestions immediately when the composer can display them."""
+    fields = (
+        (fallback.get("top_account"), fallback.get("top_account_confidence")),
+        (fallback.get("top_category"), fallback.get("top_category_confidence")),
+        (fallback.get("suggested_tags"), fallback.get("tag_confidence")),
+        (fallback.get("suggested_title"), fallback.get("title_confidence")),
+    )
+    return any(
+        bool(value) and _CONFIDENCE_ORDER.get(str(confidence), 0) >= 2
+        for value, confidence in fields
+    )
+
+
+def _latency_bound_provider_options(provider: str) -> dict[str, Any]:
+    """Use the fastest supported mode for optional suggestion enrichment."""
+    if provider in {"glm", "qwen"}:
+        return {"thinking": False}
+    if provider == "deepseek":
+        return {"thinking": True, "reasoning_effort": "low"}
+    return {}
 
 
 class TransactionDefaultsSuggestionService:
@@ -117,11 +134,15 @@ class TransactionDefaultsSuggestionService:
         deterministic_service: BookkeepingDefaultsService | None = None,
         llm: AsyncLLMClient | None = None,
         repository: LedgerTransactionRepository | None = None,
+        model_timeout_seconds: float = _MODEL_ENRICHMENT_TIMEOUT_SECONDS,
     ) -> None:
+        if model_timeout_seconds <= 0:
+            raise ValueError("model_timeout_seconds must be positive")
         self._deterministic = deterministic_service or BookkeepingDefaultsService()
         self._llm = llm
         self._owns_llm = llm is None
         self._repository = repository or LedgerTransactionRepository()
+        self._model_timeout_seconds = model_timeout_seconds
 
     async def _canonical_accounts(self, transaction_type: str) -> list[dict[str, Any]]:
         get_for_type = getattr(self._repository, "get_accounts_for_type", None)
@@ -333,9 +354,7 @@ class TransactionDefaultsSuggestionService:
             account_confidence, category_confidence
         )
         raw_title = raw.get("suggested_title")
-        suggested_title = (
-            str(raw_title).strip()[:80] if raw_title is not None else ""
-        )
+        suggested_title = str(raw_title).strip()[:80] if raw_title is not None else ""
         query_signal = str(fallback.get("description_signal") or "").strip()
         if suggested_title and suggested_title.casefold() != query_signal.casefold():
             result["suggested_title"] = suggested_title
@@ -398,10 +417,10 @@ class TransactionDefaultsSuggestionService:
         fallback = validate_bookkeeping_defaults_result(fallback)
         if normalized_type == "transfer":
             return fallback
-        if _deterministic_is_authoritative(fallback):
+        if _deterministic_has_actionable_suggestion(fallback):
             logger.debug(
                 "transaction_defaults_skip_llm",
-                reason="deterministic_high_confidence",
+                reason="deterministic_actionable",
                 match_strategy=fallback.get("match_strategy"),
                 confidence=fallback.get("confidence"),
             )
@@ -409,7 +428,10 @@ class TransactionDefaultsSuggestionService:
 
         if self._llm is None:
             try:
-                llm, binding = open_llm(ModelSlot.TRANSACTION_DEFAULTS, timeout=30)
+                llm, binding = open_llm(
+                    ModelSlot.TRANSACTION_DEFAULTS,
+                    timeout=max(1, int(self._model_timeout_seconds)),
+                )
             except RuntimeError:
                 return fallback
             owns_llm = True
@@ -425,44 +447,57 @@ class TransactionDefaultsSuggestionService:
             return fallback
 
         try:
-            accounts, categories = await asyncio.gather(
-                self._canonical_accounts(normalized_type),
-                self._canonical_categories(normalized_type),
-            )
-            allowed_tags = list(CANONICAL_LEDGER_TAGS)
-            from vestry.infrastructure.ai_usage import ai_usage_scope
+            async with asyncio.timeout(self._model_timeout_seconds):
+                accounts, categories = await asyncio.gather(
+                    self._canonical_accounts(normalized_type),
+                    self._canonical_categories(normalized_type),
+                )
+                allowed_tags = list(CANONICAL_LEDGER_TAGS)
+                from vestry.infrastructure.ai_usage import ai_usage_scope
 
-            with ai_usage_scope(scenario="transaction_suggestions"):
-                content = await llm.chat(
-                    messages=self._prompt(
-                        query=query,
-                        amount=amount,
-                        transaction_type=normalized_type,
+                with ai_usage_scope(scenario="transaction_suggestions"):
+                    content = await llm.chat(
+                        messages=self._prompt(
+                            query=query,
+                            amount=amount,
+                            transaction_type=normalized_type,
+                            accounts=accounts,
+                            categories=categories,
+                            tags=allowed_tags,
+                            fallback=fallback,
+                        ),
+                        max_tokens=1024,
+                        temperature=0.0,
+                        json_mode=True,
+                        model=binding.model,
+                        provider_options=_latency_bound_provider_options(
+                            binding.provider
+                        ),
+                    )
+                raw = _parse_json_object(content)
+                if raw is None:
+                    return fallback
+                selected = (
+                    self._validated_result(
+                        raw=raw,
+                        fallback=fallback,
                         accounts=accounts,
                         categories=categories,
-                        tags=allowed_tags,
-                        fallback=fallback,
-                    ),
-                    max_tokens=1024,
-                    temperature=0.0,
-                    json_mode=True,
-                    model=binding.model,
+                        allowed_tags=allowed_tags,
+                        model_label=binding.label,
+                    )
+                    or fallback
                 )
-            raw = _parse_json_object(content)
-            if raw is None:
-                return fallback
-            selected = (
-                self._validated_result(
-                    raw=raw,
-                    fallback=fallback,
-                    accounts=accounts,
-                    categories=categories,
-                    allowed_tags=allowed_tags,
-                    model_label=binding.label,
-                )
-                or fallback
+                return validate_bookkeeping_defaults_result(selected)
+        except TimeoutError:
+            logger.warning(
+                "transaction_defaults_model_timeout",
+                transaction_type=normalized_type,
+                provider=binding.provider,
+                model=binding.model,
+                timeout_seconds=self._model_timeout_seconds,
             )
-            return validate_bookkeeping_defaults_result(selected)
+            return fallback
         except Exception as exc:
             logger.warning(
                 "transaction_defaults_model_fallback",

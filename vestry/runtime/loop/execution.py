@@ -300,10 +300,9 @@ async def _load_reporting_currency_context(
     ).find_existing_reporting_context()
 
 
-_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES = frozenset(
+_MODEL_OPEN_WORLD_TOOL_NAMES = frozenset(
     {
         "web_search",
-        "x_search",
     }
 )
 _MENTION_SCOPED_ACCOUNT_TOOL_NAMES = frozenset({"quant_account_snapshot"})
@@ -591,15 +590,15 @@ def compile_tool_snapshot_for_turn(
     base_ctx = request_ctx or registry.request
     disabled_tool_names = set(base_ctx.disabled_tool_names)
     automation_web_search_enabled = base_ctx.automation_id is not None and bool(
-        base_ctx.enabled_tool_names.intersection(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
+        base_ctx.enabled_tool_names.intersection(_MODEL_OPEN_WORLD_TOOL_NAMES)
     )
     if (
-        request_metadata.get("native_web_search_enabled") is True
+        request_metadata.get("web_search_enabled") is True
         or automation_web_search_enabled
     ):
-        disabled_tool_names.difference_update(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
+        disabled_tool_names.difference_update(_MODEL_OPEN_WORLD_TOOL_NAMES)
     else:
-        disabled_tool_names.update(_MODEL_NATIVE_OPEN_WORLD_TOOL_NAMES)
+        disabled_tool_names.update(_MODEL_OPEN_WORLD_TOOL_NAMES)
 
     request_ctx = ToolPoolRequest(
         provider=base_ctx.provider,
@@ -1710,6 +1709,8 @@ class AgentTurnExecutor:
                                 WebSearchActivitySource(
                                     url=source.url,
                                     title=source.title,
+                                    published_at=source.published_at,
+                                    source=source.source,
                                 )
                                 for source in event.sources
                             ),
@@ -2773,7 +2774,21 @@ class AgentTurnExecutor:
                     automation_id=automation_id,
                     error=str(exc),
                 )
-            base_prompt += f"\n\n{AUTOMATION_PUBLICATION_SYSTEM_PROMPT.rstrip()}"
+            terminal_tool = execution_snapshot.automation_terminal_tool
+            if terminal_tool is None:
+                base_prompt += (
+                    f"\n\n{AUTOMATION_PUBLICATION_SYSTEM_PROMPT.rstrip()}"
+                )
+            else:
+                base_prompt += (
+                    "\n\n## Automation terminal tool protocol\n\n"
+                    f"`{terminal_tool.name}` owns this Automation's final "
+                    "publication. Complete its prerequisite work, then call it "
+                    "once. A terminal successful result is published by the "
+                    "runtime without another model turn or `automation_finalize` "
+                    "call. A non-terminal result remains available for recovery "
+                    "and does not end the attempt."
+                )
 
         return base_prompt
 

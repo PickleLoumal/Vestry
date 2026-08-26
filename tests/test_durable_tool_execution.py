@@ -224,6 +224,103 @@ def _attempt(
     )
 
 
+@pytest.mark.asyncio
+async def test_automation_completion_resolver_replays_after_domain_commit() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_contract import (
+        ResourceClaim,
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+        ToolResultSpec,
+    )
+    from vestry.orchestrator.tool_runtime_context import (
+        reset_active_tool_runtime_state,
+        set_active_tool_runtime_state,
+    )
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+    from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+
+    physical_calls = 0
+    resolver_calls = 0
+
+    async def commit(_arguments: dict[str, Any]) -> dict[str, Any]:
+        nonlocal physical_calls
+        physical_calls += 1
+        return {"decision": "no_change"}
+
+    async def resolve(_output: dict[str, Any]) -> object:
+        nonlocal resolver_calls
+        resolver_calls += 1
+        if resolver_calls == 1:
+            raise RuntimeError("memory staging temporarily unavailable")
+        return {
+            "title": "Dream profile current",
+            "summary": "The current profile revision remains applicable.",
+            "body_markdown": "No profile update was required.",
+        }
+
+    def validate(output: object) -> object:
+        return output
+
+    tool_def = ToolDef(
+        name="dream_profile_commit",
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        handler=commit,
+        description_builder="Commit a Dream evaluation.",
+        results=ToolResultSpec(
+            output_schema={"type": "object"},
+            validate_output=validate,
+            automation_completion_resolver=resolve,
+        ),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("dream_profile", "*", "write"),),
+        ),
+        display=ToolDisplaySpec(capability_kind="action"),
+    )
+    store, connection = _store(active_lease="lease-current")
+    runtime_handler = build_runtime_tool_handlers(
+        custom_tool_handlers={tool_def.name: commit},
+        tool_defs=(tool_def,),
+        attribution_run=AttributionRun.open(
+            run_id="run-terminal-replay",
+            session_id="session-terminal-replay",
+        ),
+        intent_store=store,
+        intent_user_id="user-1",
+        intent_session_id="session-terminal-replay",
+        intent_run_id="run-terminal-replay",
+        intent_lease_id="lease-current",
+    )[tool_def.name]
+
+    first_state = ToolRuntimeState()
+    first_token = set_active_tool_runtime_state(first_state)
+    try:
+        first = await runtime_handler({}, call_id="provider-terminal-1")
+    finally:
+        reset_active_tool_runtime_state(first_token)
+
+    resumed_state = ToolRuntimeState()
+    resumed_token = set_active_tool_runtime_state(resumed_state)
+    try:
+        replay = await runtime_handler({}, call_id="provider-terminal-2")
+    finally:
+        reset_active_tool_runtime_state(resumed_token)
+
+    assert first.succeeded is False
+    assert replay.succeeded is True
+    assert physical_calls == 1
+    assert resolver_calls == 2
+    assert len(connection.rows) == 1
+    assert resumed_state.automation_finalization is not None
+    assert resumed_state.automation_finalization.title == "Dream profile current"
+
+
 async def _admit(
     store: DurableIntentCheckpointStore,
     attempt: DurableToolExecutionAttempt,

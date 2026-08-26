@@ -2472,11 +2472,26 @@ class SessionActor:
                     user_id=self.owner_user_id,
                 )
                 for record in persisted_records:
-                    await self._chat_protocol.project(
-                        record,
-                        user_id=self.owner_user_id,
-                        thread_id=self.session_id,
-                    )
+                    try:
+                        await self._chat_protocol.project(
+                            record,
+                            user_id=self.owner_user_id,
+                            thread_id=self.session_id,
+                        )
+                    except ChatTurnControlError as exc:
+                        if exc.code != "PROTOCOL_RECORD_CONFLICT":
+                            raise
+                        # The source identity is already durable, so replacing
+                        # it during startup would make replay non-deterministic.
+                        # Preserve the canonical row and continue reconciling
+                        # intents instead of retrying the whole session on every
+                        # process start.
+                        logger.warning(
+                            "session_actor_protocol_projection_conflict_preserved",
+                            session_id=self.session_id,
+                            run_id=record.run_id,
+                            source=exc.data,
+                        )
             list_states = getattr(
                 self._coordinator,
                 "list_tool_continuation_states",
@@ -2678,7 +2693,7 @@ class SessionActor:
                             else None
                         ),
                         enable_web_search=(
-                            metadata.get("native_web_search_enabled") is True
+                            metadata.get("web_search_enabled") is True
                         ),
                         mentions=mentions,
                         run_id=checkpoint.run_id,

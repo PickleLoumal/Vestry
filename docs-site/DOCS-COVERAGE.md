@@ -58,6 +58,7 @@ Merge-only commits, version bumps, generated-contract refreshes, and tests were 
 | CSV imports | Upload, mapping, entity confirmation, semantic filters, live Intelligence Resolve, review actions, partial outcomes, import, and recovery | `ledger/csv-imports/` |
 | Automations | Starter experts, creation, triggers, frozen run definitions, attempts, access, results, memory, retries, and operations | `automations/` |
 | Profile and desktop | Identity, timezone, reporting currency, menu behavior, privacy controls, feedback, and encrypted backup/restore | `account-and-app/` |
+| Privacy | Invited-access data handling, third-party processing, diagnostics, retention, rights, security, and contact details | `privacy/privacy-policy.mdx` |
 | AI settings and credentials | Supporting-feature models, reasoning, all actor-scoped provider credentials, metered usage, and troubleshooting | `models-and-usage/` |
 | Developer tools | Tool catalog, schemas, arguments, typed results, Evidence, and controlled execution | `developer-tools/tools.mdx` |
 | Reference | Current navigation, owning-layer troubleshooting, release summary, and documentation/release distinction | `reference/` |

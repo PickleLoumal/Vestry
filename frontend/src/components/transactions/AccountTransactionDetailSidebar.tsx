@@ -345,6 +345,7 @@ export function AccountTransactionDetailSidebar({
   const updateTransaction = useUpdateTransaction()
   const pending = updateTransaction.isPending
   const readOnly = transaction ? isBalanceReconciliationTransaction(transaction) : false
+  const accountingReadOnly = readOnly || Boolean(transaction?.subscription_id)
   const { data: accountsRes } = useListAccountsAccountsGet()
 
   const ledgerAccounts = useMemo((): AccountAssignmentLedgerAccount[] | null => {
@@ -407,14 +408,12 @@ export function AccountTransactionDetailSidebar({
   )
 
   const assignCategory = async (categoryId: string) => {
-    if (readOnly || !transaction.source_account_id) return
+    if (readOnly) return
     const category = categoryOptions.find((item) => item.id === categoryId)
     if (!category) return
     try {
       await updateTransaction.mutateAsync({
         id: transaction.id,
-        ...buildUpdateBase(transaction),
-        source_account_id: transaction.source_account_id,
         category_id: category.id,
       })
     } catch (error) {
@@ -426,7 +425,7 @@ export function AccountTransactionDetailSidebar({
     field: 'source' | 'destination',
     option: { id: string; name: string }
   ) => {
-    if (readOnly) return
+    if (accountingReadOnly) return
     const nextSource = field === 'source' ? option.id : (transaction.source_account_id ?? option.id)
     const nextDestination =
       field === 'destination' ? option.id : (transaction.destination_account_id ?? null)
@@ -444,7 +443,7 @@ export function AccountTransactionDetailSidebar({
   }
 
   const assignDate = async (nextDate: string) => {
-    if (readOnly || !nextDate || nextDate === transaction.date) return
+    if (accountingReadOnly || !nextDate || nextDate === transaction.date) return
     const sourceId = transaction.source_account_id || primaryAccountId(transaction)
     if (!sourceId) return
     try {
@@ -460,7 +459,7 @@ export function AccountTransactionDetailSidebar({
   }
 
   const assignAmount = async (nextAmount: number, nextCurrency: string) => {
-    if (readOnly) return
+    if (accountingReadOnly) return
     const sourceId = transaction.source_account_id || primaryAccountId(transaction)
     if (!sourceId) return
     try {
@@ -491,7 +490,7 @@ export function AccountTransactionDetailSidebar({
     settled_amount: number
     settled_currency: string
   }) => {
-    if (readOnly || !transaction.source_account_id) return
+    if (accountingReadOnly || !transaction.source_account_id) return
     try {
       await updateTransaction.mutateAsync({
         id: transaction.id,
@@ -510,7 +509,7 @@ export function AccountTransactionDetailSidebar({
   }
 
   const assignType = async (nextType: TransactionType) => {
-    if (readOnly || !transactionType || nextType === transactionType) return
+    if (accountingReadOnly || !transactionType || nextType === transactionType) return
     const accounts = accountsForTypeChange(transaction, nextType)
     if (!accounts) {
       toast.error(
@@ -578,7 +577,7 @@ export function AccountTransactionDetailSidebar({
                 <MoneyValuePill
                   amount={transaction.original_amount ?? transaction.amount}
                   currency={transaction.original_currency || transaction.currency}
-                  disabled={pending || readOnly}
+                  disabled={pending || accountingReadOnly}
                   ariaLabel="Edit original amount"
                   onSave={async (nextAmount, nextCurrency) => {
                     await assignTransferAmounts({
@@ -599,7 +598,7 @@ export function AccountTransactionDetailSidebar({
                 <MoneyValuePill
                   amount={transaction.settled_amount ?? transaction.amount}
                   currency={transaction.settled_currency || transaction.currency}
-                  disabled={pending || readOnly}
+                  disabled={pending || accountingReadOnly}
                   ariaLabel="Edit settled amount"
                   onSave={async (nextAmount, nextCurrency) => {
                     await assignTransferAmounts({
@@ -616,7 +615,7 @@ export function AccountTransactionDetailSidebar({
                 amount={transaction.amount}
                 currency={transaction.currency}
                 sign={amountSign}
-                disabled={pending || readOnly}
+                disabled={pending || accountingReadOnly}
                 ariaLabel="Edit amount"
                 onSave={assignAmount}
               />
@@ -628,7 +627,7 @@ export function AccountTransactionDetailSidebar({
           >
             <DatePickerChip
               value={transaction.date}
-              disabled={pending || readOnly}
+              disabled={pending || accountingReadOnly}
               onValueChange={(nextDate) => {
                 void assignDate(nextDate)
               }}
@@ -636,7 +635,7 @@ export function AccountTransactionDetailSidebar({
                 <MetaFilledPill
                   label={formatDetailDate(transaction.date)}
                   aria-label="Change date"
-                  disabled={pending || readOnly}
+                  disabled={pending || accountingReadOnly}
                 />
               }
             />
@@ -655,7 +654,7 @@ export function AccountTransactionDetailSidebar({
                     (transaction.source_account ? { name: transaction.source_account } : null)
                   }
                   ariaLabel="Change source account"
-                  disabled={pending || readOnly}
+                  disabled={pending || accountingReadOnly}
                   accounts={ledgerAccounts}
                   disabledAccountId={transaction.destination_account_id}
                   onSelect={(option) => void assignAccount('source', option)}
@@ -677,7 +676,7 @@ export function AccountTransactionDetailSidebar({
                       : null)
                   }
                   ariaLabel="Change destination account"
-                  disabled={pending || readOnly}
+                  disabled={pending || accountingReadOnly}
                   accounts={ledgerAccounts}
                   disabledAccountId={transaction.source_account_id}
                   onSelect={(option) => void assignAccount('destination', option)}
@@ -689,7 +688,7 @@ export function AccountTransactionDetailSidebar({
                 filled={Boolean(primaryAccountName?.trim())}
                 account={primaryMeta ?? (primaryAccountName ? { name: primaryAccountName } : null)}
                 ariaLabel="Change account"
-                disabled={pending || readOnly}
+                disabled={pending || accountingReadOnly}
                 accounts={ledgerAccounts}
                 onSelect={(option) =>
                   void assignAccount(
@@ -707,7 +706,7 @@ export function AccountTransactionDetailSidebar({
             {transactionType ? (
               <ClassificationPicker
                 value={transactionType}
-                disabled={pending || readOnly}
+                disabled={pending || accountingReadOnly}
                 onValueChange={(nextType) => {
                   void assignType(nextType)
                 }}

@@ -1,5 +1,5 @@
 """Tests for the curated-memory taxonomy / hygiene prompt fragments and
-their wiring into the orchestrator + critic + scout system prompts.
+their wiring into the orchestrator system prompt.
 
 These tests are pure string assertions — they do not exercise the LLM. The
 goal is to guarantee that:
@@ -9,8 +9,6 @@ goal is to guarantee that:
    attribution authoring markers.
 3. ``build_unified_system_prompt`` only injects the hygiene block when
    real memory content is available (cold-start prompts must stay lean).
-4. ``SCOUT_SYNTHESIZER`` carries a MEMORY HANDLING contract so memory
-   never leaks into ``extracted_price`` / citations.
 """
 
 from __future__ import annotations
@@ -29,7 +27,6 @@ from vestry.orchestrator.prompts.system import (
 )
 from vestry.orchestrator.tools_remember import render_remember_tool_description
 from vestry.prompts import get_prompt
-from vestry.prompts.scout.synthesizer import SCOUT_SYNTHESIZER
 
 # ---------------------------------------------------------------------------
 # Taxonomy module
@@ -158,15 +155,3 @@ def test_memory_prompt_keeps_short_ref_authoring_contract_before_history() -> No
     )
     assert "[value:vN]" in prompt
     assert "complete current-turn ref" in " ".join(prompt.split())
-
-
-# ---------------------------------------------------------------------------
-# Scout synthesizer
-# ---------------------------------------------------------------------------
-
-
-def test_scout_synthesizer_has_memory_handling_contract() -> None:
-    assert "MEMORY HANDLING" in SCOUT_SYNTHESIZER
-    # The two failure modes the contract is designed to prevent:
-    assert "extracted_price" in SCOUT_SYNTHESIZER
-    assert "citation" in SCOUT_SYNTHESIZER

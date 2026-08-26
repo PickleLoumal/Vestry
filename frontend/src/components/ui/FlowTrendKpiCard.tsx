@@ -1,3 +1,4 @@
+import { ChartRevealClip } from '@/components/charts/chart-reveal-clip'
 import type { IconSvgElement } from '@hugeicons/react'
 import { type ComponentProps, type ReactNode, useId } from 'react'
 import { OverviewKpiCard, OverviewKpiValueRow } from './OverviewKpiCard'
@@ -51,10 +52,12 @@ function FlowSparkline({
   title,
   values,
   invertTrend,
+  revealSignature,
 }: {
   title: string
   values: number[]
   invertTrend: boolean
+  revealSignature?: string
 }) {
   const id = useId().replace(/:/g, '')
   const geometry = sparklineGeometry(values)
@@ -76,6 +79,7 @@ function FlowSparkline({
   const belowClip = `flow-below-${id}`
   const aboveFill = `flow-above-fill-${id}`
   const belowFill = `flow-below-fill-${id}`
+  const revealClip = `flow-reveal-${id}`
 
   return (
     <svg
@@ -86,6 +90,14 @@ function FlowSparkline({
       aria-label={`${title} trend for selected period`}
     >
       <defs>
+        <ChartRevealClip
+          key={revealSignature ?? 'initial'}
+          clipPathId={revealClip}
+          height={HEIGHT}
+          targetWidth={WIDTH}
+          revealEpoch={0}
+          padding={2}
+        />
         <clipPath id={aboveClip}>
           <rect x={-2} y={-HEIGHT} width={WIDTH + 4} height={HEIGHT + geometry.baselineY} />
         </clipPath>
@@ -122,12 +134,6 @@ function FlowSparkline({
           <stop offset="100%" stopColor={belowColor} stopOpacity="0.14" />
         </linearGradient>
       </defs>
-      <g data-layer="above-area" clipPath={`url(#${aboveClip})`}>
-        <path d={geometry.areaPath} fill={`url(#${aboveFill})`} stroke="none" />
-      </g>
-      <g data-layer="below-area" clipPath={`url(#${belowClip})`}>
-        <path d={geometry.areaPath} fill={`url(#${belowFill})`} stroke="none" />
-      </g>
       <line
         x1={0}
         x2={WIDTH}
@@ -140,23 +146,31 @@ function FlowSparkline({
         vectorEffect="non-scaling-stroke"
         aria-hidden
       />
-      {[
-        { color: aboveColor, clip: aboveClip, layer: 'above-line' },
-        { color: belowColor, clip: belowClip, layer: 'below-line' },
-      ].map(({ color, clip, layer }) => (
-        <g key={clip} data-layer={layer} clipPath={`url(#${clip})`}>
-          <path
-            d={geometry.linePath}
-            fill="none"
-            stroke={color}
-            strokeOpacity="0.88"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            vectorEffect="non-scaling-stroke"
-          />
+      <g clipPath={`url(#${revealClip})`}>
+        <g data-layer="above-area" clipPath={`url(#${aboveClip})`}>
+          <path d={geometry.areaPath} fill={`url(#${aboveFill})`} stroke="none" />
         </g>
-      ))}
+        <g data-layer="below-area" clipPath={`url(#${belowClip})`}>
+          <path d={geometry.areaPath} fill={`url(#${belowFill})`} stroke="none" />
+        </g>
+        {[
+          { color: aboveColor, clip: aboveClip, layer: 'above-line' },
+          { color: belowColor, clip: belowClip, layer: 'below-line' },
+        ].map(({ color, clip, layer }) => (
+          <g key={clip} data-layer={layer} clipPath={`url(#${clip})`}>
+            <path
+              d={geometry.linePath}
+              fill="none"
+              stroke={color}
+              strokeOpacity="0.88"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              vectorEffect="non-scaling-stroke"
+            />
+          </g>
+        ))}
+      </g>
     </svg>
   )
 }
@@ -168,6 +182,7 @@ export function FlowTrendKpiCard({
   change,
   trend,
   invertTrend = false,
+  revealSignature,
   valueClassName,
   ...cardProps
 }: {
@@ -177,13 +192,19 @@ export function FlowTrendKpiCard({
   change?: ReactNode
   trend: number[]
   invertTrend?: boolean
+  revealSignature?: string
   valueClassName?: string
 } & Omit<ComponentProps<typeof OverviewKpiCard>, 'label' | 'titleIcon' | 'children'>) {
   return (
     <OverviewKpiCard label={title} titleIcon={titleIcon} {...cardProps}>
       <OverviewKpiValueRow value={value} change={change} valueClassName={valueClassName} />
       <div className="mt-3 pb-2">
-        <FlowSparkline title={title} values={trend} invertTrend={invertTrend} />
+        <FlowSparkline
+          title={title}
+          values={trend}
+          invertTrend={invertTrend}
+          revealSignature={revealSignature}
+        />
       </div>
     </OverviewKpiCard>
   )

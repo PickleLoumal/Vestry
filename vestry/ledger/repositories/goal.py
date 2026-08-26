@@ -1509,6 +1509,30 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             )
         return expected
 
+    @staticmethod
+    async def _goal_funding_amounts(
+        *,
+        session,
+        goal: GoalModel,
+        binding: GoalFundingBindingModel,
+        funding_account_balance: Decimal,
+    ) -> tuple[Decimal, Decimal]:
+        attributed_amount = await session.scalar(
+            select(
+                func.coalesce(func.sum(GoalFundingSourceModel.outstanding_amount), 0)
+            ).where(
+                GoalFundingSourceModel.goal_id == goal.id,
+                GoalFundingSourceModel.outstanding_amount > 0,
+            )
+        )
+        attributed = Decimal(attributed_amount or 0)
+        current = (
+            funding_account_balance
+            if binding.funding_mode == "existing" and binding.include_account_balance
+            else attributed
+        )
+        return current, attributed
+
     async def _assert_frozen_transfer_state(
         self,
         *,
@@ -1559,15 +1583,21 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             accounts=accounts,
         )
         funding_balance = balances.get(funding_account.id, Decimal("0"))
+        current_funding_amount, attributed_amount = await self._goal_funding_amounts(
+            session=session,
+            goal=goal,
+            binding=binding,
+            funding_account_balance=funding_balance,
+        )
         expected_funding = self._to_decimal(expected.get("expected_funding_amount"))
-        if funding_balance != expected_funding:
+        if current_funding_amount != expected_funding:
             raise GoalCommandStateConflictError(
                 "Goal funding quote is stale: funding balance changed"
             )
         source_balance = (
             balances.get(counterparty.id, Decimal("0"))
             if direction == "contribution"
-            else funding_balance
+            else attributed_amount
         )
         if source_balance != self._to_decimal(
             expected.get("expected_source_available_balance")
@@ -1666,7 +1696,13 @@ class LedgerGoalRepository(LedgerRepositoryBase):
             ledger_id=ledger_id,
             accounts=[funding_account],
         )
-        current = balances.get(funding_account.id, Decimal("0"))
+        funding_balance = balances.get(funding_account.id, Decimal("0"))
+        current, _attributed = await self._goal_funding_amounts(
+            session=session,
+            goal=goal,
+            binding=binding,
+            funding_account_balance=funding_balance,
+        )
         if current != self._to_decimal(expected.get("expected_funding_amount")):
             raise GoalCommandStateConflictError(
                 "Goal archive preview is stale: funding balance changed"

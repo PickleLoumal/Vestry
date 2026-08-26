@@ -121,6 +121,14 @@ class AutomationConflictError(RuntimeError):
     pass
 
 
+class AutomationModelConfigurationError(ValueError):
+    """The persisted provider/model/mode selection is not canonical."""
+
+
+class AutomationCapabilityConfigurationError(ValueError):
+    """The persisted Automation tool allowlist is not canonical."""
+
+
 class AutomationStore(Protocol):
     async def create_automation(self, automation: Automation) -> Automation: ...
 
@@ -374,10 +382,16 @@ class AutomationService:
         *,
         catalog: AutomationCapabilityCatalog,
     ) -> dict[str, Any]:
-        config = normalize_automation_model_config(execution_config)
-        config["enabled_tool_names"] = catalog.normalize_enabled(
-            config.get("enabled_tool_names", [])
-        )
+        try:
+            config = normalize_automation_model_config(execution_config)
+        except ValueError as exc:
+            raise AutomationModelConfigurationError(str(exc)) from exc
+        try:
+            config["enabled_tool_names"] = catalog.normalize_enabled(
+                config.get("enabled_tool_names", [])
+            )
+        except ValueError as exc:
+            raise AutomationCapabilityConfigurationError(str(exc)) from exc
         return config
 
     async def create_automation(
@@ -783,9 +797,14 @@ class AutomationService:
                 automation.execution_config,
                 catalog=self._capability_catalog_provider(),
             )
-        except ValueError as exc:
+        except AutomationModelConfigurationError as exc:
             raise AutomationConflictError(
                 "Automation model configuration is invalid; update it before resuming"
+            ) from exc
+        except AutomationCapabilityConfigurationError as exc:
+            raise AutomationConflictError(
+                "Automation capability configuration is invalid; "
+                "update it before resuming"
             ) from exc
         now = self._clock().astimezone(timezone.utc)
         next_run_at = compute_next_schedule_match(automation.triggers, after=now)
@@ -824,9 +843,14 @@ class AutomationService:
                 automation.execution_config,
                 catalog=self._capability_catalog_provider(),
             )
-        except ValueError as exc:
+        except AutomationModelConfigurationError as exc:
             raise AutomationConflictError(
                 "Automation model configuration is invalid; update it before running"
+            ) from exc
+        except AutomationCapabilityConfigurationError as exc:
+            raise AutomationConflictError(
+                "Automation capability configuration is invalid; "
+                "update it before running"
             ) from exc
         now = self._clock().astimezone(timezone.utc)
         run_id = self._id_factory()

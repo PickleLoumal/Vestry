@@ -407,7 +407,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                     }
                 ],
                 "mentioned_account_ids": ["account-1"],
-                "native_web_search_enabled": True,
+                "web_search_enabled": True,
                 "original_query": "记住我的花呗仍逾期",
             },
             loop_state=ResponsesLoopState.create(
@@ -778,7 +778,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     assert request_metadata["surface"] == "agents.ws.edit"
     assert request_metadata["active_ledger_id"] == "ledger-1"
     assert request_metadata["mentioned_account_ids"] == ["account-1"]
-    assert request_metadata["native_web_search_enabled"] is True
+    assert request_metadata["web_search_enabled"] is True
     assert request_metadata["tool_runtime_state"]["permission_overrides"] == {
         "call-existing": "allow"
     }

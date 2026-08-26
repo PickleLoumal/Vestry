@@ -6,9 +6,10 @@ import {
   CommentaryTerminalIcon,
   CommentaryWrenchIcon,
 } from '@/components/ui/Icons'
+import type { MaterializedToolEvidence } from '@/shared/api/attribution'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
-import { Fragment, useId, useRef, useState } from 'react'
+import { Fragment, useId, useState } from 'react'
 import type { ReactNode } from 'react'
 import { CommentaryDisclosure, DeferredCommentaryHeader } from './CommentaryDisclosure'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
@@ -340,7 +341,19 @@ const appendTool = (segments: TimelineSegment[], item: ToolTimelineItem) => {
 
 const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
   const segments: TimelineSegment[] = []
+  const toolsByCallId = new Map(
+    items
+      .filter((item): item is ToolTimelineItem => item.kind === 'tool')
+      .map((item) => [item.callId, item])
+  )
   for (const item of items) {
+    if (item.kind === 'permission') {
+      const matchingTool = toolsByCallId.get(item.callId)
+      const executionOwnsVisibleLifecycle =
+        matchingTool != null &&
+        (item.permission.status !== 'pending' || isToolTimelineItemTerminal(matchingTool))
+      if (executionOwnsVisibleLifecycle) continue
+    }
     if (item.kind === 'work_activity' && item.activityKey !== 'web_search') {
       appendWorkActivity(segments, item)
     } else if (item.kind === 'tool') {
@@ -434,6 +447,7 @@ const ToolGroup = ({
   tools,
   renderItem,
   isActive,
+  settled,
   timelineActive,
 }: {
   mode: ToolGroupMode
@@ -442,6 +456,7 @@ const ToolGroup = ({
   tools: ToolTimelineItem[]
   renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
   isActive: boolean
+  settled: boolean
   timelineActive: boolean
 }) => {
   const panelId = useId()
@@ -449,12 +464,10 @@ const ToolGroup = ({
   const groupRunning =
     (mode === 'parallel' && tools.length < size) ||
     tools.some((item) => !isToolTimelineItemTerminal(item))
-  // Latch whether this group was ever live in this mount. A live group stays
-  // open when its last child completes so it does not collapse in the same
-  // frame as the parent Work disclosure. Historical completed groups still
-  // mount collapsed, and an explicit user choice always wins.
-  const wasLiveAtMountRef = useRef(timelineActive || groupRunning)
-  const autoExpanded = timelineActive || groupRunning || wasLiveAtMountRef.current
+  // Consecutive tools remain open across the brief gap before a possible next
+  // call. Once a later timeline segment seals the group, completion owns the
+  // default collapsed state. An explicit user choice always wins.
+  const autoExpanded = groupRunning || !settled
   const expanded = userExpanded ?? autoExpanded
   const activeTool = latestRunningTool(tools)
   const summaryParts = summarizeTools(tools, size, groupRunning)
@@ -516,18 +529,19 @@ const WorkActivityGroup = ({
   items,
   renderItem,
   isActive,
+  settled,
   timelineActive,
 }: {
   items: WorkActivityTimelineItem[]
   renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
   isActive: boolean
+  settled: boolean
   timelineActive: boolean
 }) => {
   const panelId = useId()
   const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const groupRunning = items.some((item) => item.status === 'started')
-  const wasLiveAtMountRef = useRef(timelineActive || groupRunning)
-  const autoExpanded = timelineActive || groupRunning || wasLiveAtMountRef.current
+  const autoExpanded = groupRunning || !settled
   const expanded = userExpanded ?? autoExpanded
   const summaryLabel = groupRunning ? 'Preparing model analysis' : 'Prepared model analysis'
   const chevron = (
@@ -584,52 +598,26 @@ const WorkActivityGroup = ({
   )
 }
 
-const TimelineSegmentView = ({
-  segment,
-  segmentIndex,
-  activeSegmentIndex,
+const TimelineItemView = ({
+  item,
+  segmentActive,
   timelineActive,
   renderItem,
+  liveEvidence,
 }: {
-  segment: TimelineSegment
-  segmentIndex: number
-  activeSegmentIndex: number
+  item: RunTimelineItem
+  segmentActive: boolean
   timelineActive: boolean
-  renderItem: (item: NonCommentaryTimelineItem, context: TimelineRenderContext) => ReactNode
+  renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
+  liveEvidence: MaterializedToolEvidence[]
 }) => {
-  const segmentActive = segmentIndex === activeSegmentIndex
-  if (segment.kind === 'work_activity_group') {
-    return (
-      <WorkActivityGroup
-        items={segment.items}
-        renderItem={renderItem}
-        isActive={segmentActive}
-        timelineActive={timelineActive}
-      />
-    )
-  }
-
-  if (segment.kind === 'tool_group') {
-    return (
-      <ToolGroup
-        mode={segment.mode}
-        groupId={segment.groupId}
-        size={segment.size}
-        tools={segment.tools}
-        renderItem={renderItem}
-        isActive={segmentActive}
-        timelineActive={timelineActive}
-      />
-    )
-  }
-
-  const { item } = segment
   if (item.kind === 'commentary') {
     return (
       <div data-run-timeline-item="commentary">
         <StreamingAgentMessage
           markdown={item.text}
           isStreaming={timelineActive && item.completedAtMs === null}
+          liveEvidence={liveEvidence}
         />
       </div>
     )
@@ -645,9 +633,91 @@ const TimelineSegmentView = ({
     return <div data-run-timeline-item="tool">{renderedTool}</div>
   }
 
+  if (item.kind === 'permission') {
+    const renderedPermission = renderItem(item, {
+      isActive: segmentActive,
+      timelineActive,
+      leadingVisual: <ToolCapabilityIcon capability="action" marker="child" />,
+    })
+    if (renderedPermission == null) return null
+    return <div data-run-timeline-item="permission">{renderedPermission}</div>
+  }
+
+  if (item.kind === 'work_activity' && item.activityKey === 'web_search') {
+    const renderedSearch = renderItem(item, {
+      isActive: segmentActive,
+      timelineActive,
+      leadingVisual: <CommentarySearchIcon className="vcw-activity-icon" />,
+    })
+    if (renderedSearch == null) return null
+    return <div data-run-timeline-item="work_activity">{renderedSearch}</div>
+  }
+
   const renderedItem = renderItem(item, { isActive: segmentActive, timelineActive })
   if (renderedItem == null) return null
   return <div data-run-timeline-item={item.kind}>{renderedItem}</div>
+}
+
+const TimelineSegmentView = ({
+  segment,
+  segmentIndex,
+  hasLaterSegment,
+  activeSegmentIndex,
+  timelineActive,
+  renderItem,
+  liveEvidence,
+}: {
+  segment: TimelineSegment
+  segmentIndex: number
+  hasLaterSegment: boolean
+  activeSegmentIndex: number
+  timelineActive: boolean
+  renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
+  liveEvidence: MaterializedToolEvidence[]
+}) => {
+  const segmentActive = segmentIndex === activeSegmentIndex
+  if (segment.kind === 'work_activity_group') {
+    const settled =
+      !segment.items.some((item) => item.status === 'started') &&
+      (hasLaterSegment || !timelineActive)
+    return (
+      <WorkActivityGroup
+        items={segment.items}
+        renderItem={renderItem}
+        isActive={segmentActive}
+        settled={settled}
+        timelineActive={timelineActive}
+      />
+    )
+  }
+
+  if (segment.kind === 'tool_group') {
+    const settled =
+      !isToolGroupRunning(segment) &&
+      (segment.mode === 'parallel' || hasLaterSegment || !timelineActive)
+    return (
+      <ToolGroup
+        mode={segment.mode}
+        groupId={segment.groupId}
+        size={segment.size}
+        tools={segment.tools}
+        renderItem={renderItem}
+        isActive={segmentActive}
+        settled={settled}
+        timelineActive={timelineActive}
+      />
+    )
+  }
+
+  return (
+    <TimelineItemView
+      item={segment.item}
+      segmentActive={segmentActive}
+      timelineActive={timelineActive}
+      renderItem={renderItem}
+      liveEvidence={liveEvidence}
+    />
+  )
 }
 
 export const RunActivityTimeline = ({
@@ -655,11 +725,14 @@ export const RunActivityTimeline = ({
   messageScopeId,
   renderItem,
   active = false,
+  liveEvidence = [],
 }: {
   items: RunTimelineItem[]
   messageScopeId: string
   renderItem: (item: NonCommentaryTimelineItem, context: RunTimelineRenderContext) => ReactNode
   active?: boolean
+  /** Run-local evidence used to resolve commentary value/citation markers. */
+  liveEvidence?: MaterializedToolEvidence[]
 }) => {
   const renderableItems = items.filter((item) => isRenderableRunTimelineItem(item, active))
   if (renderableItems.length === 0) {
@@ -680,9 +753,11 @@ export const RunActivityTimeline = ({
           key={segment.kind === 'item' ? timelineItemKey(segment.item) : segment.stableKey}
           segment={segment}
           segmentIndex={segmentIndex}
+          hasLaterSegment={segmentIndex < segments.length - 1}
           activeSegmentIndex={activeSegmentIndex}
           timelineActive={active}
           renderItem={renderItem}
+          liveEvidence={liveEvidence}
         />
       ))}
     </div>

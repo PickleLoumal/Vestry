@@ -532,6 +532,51 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText('Found 1 callable capabilities.')).not.toBeInTheDocument()
   })
 
+  it('renders subscription search matches as subscription records instead of a tool summary', async () => {
+    const user = userEvent.setup()
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Completed subscription_search',
+          metadata: { tool: 'subscription_search', status: 'success' },
+        }}
+        details={{
+          status: 'success',
+          summary: 'Completed subscription_search',
+          output: {
+            count: 1,
+            subscriptions: [
+              {
+                id: 'subscription-linear',
+                name: 'Linear',
+                source_url: 'https://linear.app/settings/plans',
+                amount: 160,
+                currency: 'HKD',
+                schedule: { frequency: 'monthly' },
+                next_due_date: '2026-09-20',
+                active: true,
+              },
+            ],
+          },
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed subscription_search/ }))
+
+    const table = within(screen.getByRole('table', { name: 'Subscription search results' }))
+    expect(
+      within(table.getByRole('rowheader', { name: 'Linear' })).getByRole('link')
+    ).toHaveAttribute('href', 'https://linear.app/settings/plans')
+    expect(table.getByText('Monthly')).toBeVisible()
+    expect(table.getByText('2026-09-20')).toBeVisible()
+    expect(table.getByLabelText('160 HKD')).toBeVisible()
+    expect(table.getByText('Active')).toBeVisible()
+    expect(screen.queryByText('Completed subscription_search')).not.toBeInTheDocument()
+  })
+
   it('renders Goal portfolio rows instead of the tool summary', async () => {
     const user = userEvent.setup()
     render(
@@ -663,6 +708,85 @@ describe('ThinkingBlock', () => {
     expect(disclosure).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByText('Which legacy account?')).toBeVisible()
     expect(screen.getByText('Checking')).toBeVisible()
+  })
+
+  it('renders a completed clarification with the canonical question result table', async () => {
+    const user = userEvent.setup()
+
+    render(
+      <ToolActivityRow
+        step={{
+          type: 'log',
+          agent: 'orchestrator',
+          action: 'Executed ask_user_question',
+          metadata: {
+            tool: 'ask_user_question',
+            status: 'success',
+            display: {
+              schema_version: 2,
+              user_facing_name: 'Clarification',
+              group: 'chat',
+              capability_kind: 'action',
+              interaction_kind: 'question',
+              activity_surface: 'work',
+              result_surface: 'interaction',
+              collapse_kind: 'default',
+              result_kind: 'table',
+              transparent_wrapper: false,
+              render_grouped: false,
+              hidden: false,
+              state: 'success',
+            },
+          },
+        }}
+        details={{
+          status: 'success',
+          summary: "Processing User's answer",
+          output: {
+            kind: 'ask_user_question_result',
+            questions: [
+              {
+                question_id: 'question-account',
+                header: 'Account',
+                question: '晚餐用哪个账户支付？',
+                multiSelect: false,
+                options: [{ label: 'HSBC Mastercard', description: 'Recommended' }],
+              },
+              {
+                question_id: 'question-budget',
+                header: 'Budget tag',
+                question: '宜家购物记入哪个预算标签？',
+                multiSelect: false,
+                options: [{ label: 'Unexpected Expenses', description: 'Recommended' }],
+              },
+            ],
+            answer_records: [
+              {
+                question_id: 'question-account',
+                question: '晚餐用哪个账户支付？',
+                answer: 'HSBC Mastercard',
+              },
+              {
+                question_id: 'question-budget',
+                question: '宜家购物记入哪个预算标签？',
+                answer: 'Unexpected Expenses',
+              },
+            ],
+          },
+        }}
+      />
+    )
+
+    const disclosure = screen.getByRole('button', { name: 'Completed Clarification' })
+    await user.click(disclosure)
+
+    const table = within(screen.getByRole('table', { name: 'Clarification answers' }))
+    expect(table.getByRole('rowheader', { name: '晚餐用哪个账户支付？' })).toBeVisible()
+    expect(table.getByText('HSBC Mastercard')).toBeVisible()
+    expect(table.getByText('Budget tag')).toBeVisible()
+    expect(table.getByText('Unexpected Expenses')).toBeVisible()
+    expect(screen.queryByText("Processing User's answer")).not.toBeInTheDocument()
+    expect(screen.queryByText('ask_user_question')).not.toBeInTheDocument()
   })
 
   it('collapses completed thinking by default and toggles the preview from the summary button', async () => {
@@ -1186,32 +1310,44 @@ describe('ThinkingBlock', () => {
             elapsed_ms: 180,
             metadata: {
               tool: 'bookkeeping_suggest_defaults',
-              bookkeeping_confidence: 'high',
-              bookkeeping_match_count: 1,
-              bookkeeping_overall_score: 0.91,
-              bookkeeping_top_account_score: 0.93,
-              bookkeeping_top_category_score: 0.9,
-              bookkeeping_account_confidence: 'high',
-              bookkeeping_category_confidence: 'high',
-              bookkeeping_match_strategy: 'text_similarity',
-              bookkeeping_candidate_source: 'recent_rows',
-              bookkeeping_matched_terms: ['麦当劳', '晚餐'],
-              bookkeeping_recent_matches: [
-                {
-                  description: '晚餐麦当劳',
-                  amount: '58.00',
-                  currency: 'HKD',
-                  date: '2026-04-12',
-                  source_account: '汇丰One(3197)',
-                  category_path: '餐饮',
-                },
-              ],
+              output: {
+                summary:
+                  'Ledger habit: 1/1 similar rows used account 汇丰One(3197); category 餐饮.',
+                confidence: 'high',
+                match_count: 1,
+                match_basis: 'text_similarity',
+                match_strategy: 'text_similarity',
+                overall_score: 0.91,
+                top_account_score: 0.93,
+                top_category_score: 0.9,
+                top_account_confidence: 'high',
+                top_category_confidence: 'high',
+                top_account: { id: 'account-1', name: '汇丰One(3197)', count: 1 },
+                top_category: { id: 'category-1', name: '餐饮', path: '餐饮', count: 1 },
+                suggested_title: '晚餐麦当劳',
+                title_confidence: 'high',
+                suggested_tags: ['Daily Expenses'],
+                tag_confidence: 'high',
+                candidate_source: 'recent_rows',
+                matched_terms: ['麦当劳', '晚餐'],
+                recent_matches: [
+                  {
+                    transaction_id: 'transaction-1',
+                    description: '晚餐麦当劳',
+                    amount: '58.00',
+                    currency: 'HKD',
+                    date: '2026-04-12',
+                    source_account: '汇丰One(3197)',
+                    category_path: '餐饮',
+                  },
+                ],
+              },
               display: {
                 schema_version: 2,
                 user_facing_name: 'Transaction Match',
                 group: 'proposal',
                 collapse_kind: 'default',
-                result_kind: 'text',
+                result_kind: 'table',
                 transparent_wrapper: false,
                 render_grouped: false,
                 hidden: false,
@@ -1232,15 +1368,25 @@ describe('ThinkingBlock', () => {
 
     await user.click(screen.getByRole('button', { name: 'Loading Transaction Match' }))
 
+    const defaults = within(screen.getByRole('table', { name: 'Suggested transaction defaults' }))
+    expect(defaults.getByRole('rowheader', { name: 'Account' })).toBeInTheDocument()
+    expect(defaults.getByRole('rowheader', { name: 'Category' })).toBeInTheDocument()
+    expect(defaults.getByRole('rowheader', { name: 'Title' })).toBeInTheDocument()
+    expect(defaults.getByRole('rowheader', { name: 'Tags' })).toBeInTheDocument()
+
     const matches = within(screen.getByRole('table', { name: 'Recent transaction matches' }))
     expect(matches.getByRole('rowheader', { name: '晚餐麦当劳' })).toBeInTheDocument()
     expect(matches.getByText('2026-04-12')).toBeInTheDocument()
     expect(matches.getByText('汇丰One(3197)')).toBeInTheDocument()
     expect(matches.getByText('餐饮')).toBeInTheDocument()
     expect(matches.getByLabelText('58.00 HKD')).toBeInTheDocument()
-    expect(screen.getByText('0.91')).toBeInTheDocument()
-    expect(screen.getByText('recent rows / text similarity')).toBeInTheDocument()
-    expect(screen.getByText('麦当劳, 晚餐')).toBeInTheDocument()
+    const diagnostics = within(screen.getByRole('table', { name: 'Transaction match diagnostics' }))
+    expect(diagnostics.getByText('0.91')).toBeInTheDocument()
+    expect(diagnostics.getByText('recent rows / text similarity')).toBeInTheDocument()
+    expect(diagnostics.getByText('麦当劳, 晚餐')).toBeInTheDocument()
+    expect(
+      screen.queryByText('Found a strong recent match on 汇丰One(3197)')
+    ).not.toBeInTheDocument()
   })
 
   it('renders matched skill ids in the expanded skill-discovery row', async () => {

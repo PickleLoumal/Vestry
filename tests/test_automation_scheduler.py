@@ -134,6 +134,43 @@ async def test_scheduler_drains_ready_work_before_entering_idle_wait(
 
 
 @pytest.mark.asyncio
+async def test_scheduler_throttles_each_batch_when_recovering_a_backlog(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    stop = asyncio.Event()
+    first_dispatch = asyncio.Event()
+    scheduler = AutomationScheduler(
+        service=object(),  # type: ignore[arg-type]
+        dispatcher=object(),  # type: ignore[arg-type]
+        worker_id="worker-1",
+        poll_interval_seconds=60,
+        max_dispatches_per_cycle=1,
+        dispatch_batch_delay_seconds=0.05,
+    )
+    calls = 0
+
+    async def run_once(*, relay_events: bool = True):
+        nonlocal calls
+        assert isinstance(relay_events, bool)
+        calls += 1
+        if calls == 1:
+            first_dispatch.set()
+            return object()
+        stop.set()
+        return None
+
+    monkeypatch.setattr(scheduler, "run_once", run_once)
+
+    task = asyncio.create_task(scheduler.run_forever(stop=stop))
+    await asyncio.wait_for(first_dispatch.wait(), timeout=1)
+    await asyncio.sleep(0.01)
+    assert calls == 1
+
+    await asyncio.wait_for(task, timeout=1)
+    assert calls == 2
+
+
+@pytest.mark.asyncio
 async def test_scheduler_relays_events_once_while_draining_ready_work(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

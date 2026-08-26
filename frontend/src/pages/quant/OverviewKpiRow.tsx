@@ -3,6 +3,7 @@ import type { Period } from '@/components/transactions/PeriodSelector'
 import { FlowTrendKpiCard } from '@/components/ui/FlowTrendKpiCard'
 import { OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { Skeleton } from '@/components/ui/skeleton'
+import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
 import type { QuantOverviewMetricComparison } from '@/shared/api/generated/model/quantOverviewMetricComparison'
@@ -16,12 +17,13 @@ import {
 } from '@hugeicons/core-free-icons'
 import NumberFlow, { type Format, NumberFlowGroup } from '@number-flow/react'
 import { ArrowDownIcon, ArrowUpIcon } from '@radix-ui/react-icons'
-import { type ReactNode, useMemo } from 'react'
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { type QuantMetricRouteKey, buildQuantMetricHref } from './quantMetricRoutes'
 
 const KPI_TICKS = 40
-const KPI_TICK_INDICES = Array.from({ length: KPI_TICKS }, (_, tick) => tick)
+const KPI_RING_TICKS = 16
+const KPI_RING_TICK_INDICES = Array.from({ length: KPI_RING_TICKS }, (_, tick) => tick)
 const KPI_LOADING_CARD_KEYS = ['net-wealth', 'cash', 'income', 'expenses'] as const
 
 /** All KPI currency figures: always two decimal places (Quant display SSOT). */
@@ -43,12 +45,15 @@ const KPI_TICK_EMPTY_FILL = 'rgba(228, 228, 231, 0.7)'
 const KPI_TICK_PACE_MARKER_FILL = '#f2b705'
 const KPI_TICK_PROJECTED_MARKER_FILL = '#8b7cf0'
 const KPI_TICK_DEFICIT_FILL = '#dc2626'
+const KPI_TICK_ACTUAL_START_FILL = '#5a9a88'
+const KPI_TICK_ACTUAL_MIDDLE_FILL = '#6dad95'
+const KPI_TICK_ACTUAL_END_FILL = '#77bba6'
 const KPI_TICK_WIDTH = 2
 const KPI_TICK_GAP = 2
 const KPI_TICK_HEIGHT = 8
 const KPI_TICK_NEEDLE_HEIGHT = 14
-const KPI_TICK_SVG_WIDTH = KPI_TICKS * KPI_TICK_WIDTH + (KPI_TICKS - 1) * KPI_TICK_GAP
 const KPI_TICK_SVG_HEIGHT = KPI_TICK_NEEDLE_HEIGHT
+const MONTHLY_DETAILS_CLOSE_DELAY_MS = 180
 
 function normalizeKpiMoneyValue(value: number, maximumFractionDigits: number): number {
   if (Object.is(value, -0) || value === 0) return 0
@@ -261,25 +266,30 @@ function KpiMomRow({
 function tickFillColor(filledIndex: number, filledCount: number): string {
   if (filledCount <= 0) return KPI_TICK_EMPTY_FILL
   const t = filledIndex / Math.max(filledCount - 1, 1)
-  if (t < 0.35) return '#5a9a88'
-  if (t < 0.7) return '#6dad95'
-  return '#77bba6'
+  if (t < 0.35) return KPI_TICK_ACTUAL_START_FILL
+  if (t < 0.7) return KPI_TICK_ACTUAL_MIDDLE_FILL
+  return KPI_TICK_ACTUAL_END_FILL
 }
 
 /** Compact top-bar strip; dimensions intentionally remain independent from the Budget page card. */
 function KpiTickStrip({
   ratio,
   flat = false,
+  tickCount = KPI_TICKS,
   paceMarkerRatio,
   projectedMarkerRatio,
   deficitOverPace = false,
 }: {
   ratio: number
   flat?: boolean
+  tickCount?: number
   paceMarkerRatio?: number
   projectedMarkerRatio?: number | null
   deficitOverPace?: boolean
 }) {
+  const ticks = Math.max(1, Math.floor(tickCount))
+  const tickIndices = Array.from({ length: ticks }, (_, tick) => tick)
+  const svgWidth = ticks * KPI_TICK_WIDTH + (ticks - 1) * KPI_TICK_GAP
   const r = Number.isFinite(ratio) ? Math.min(1, Math.max(0, ratio)) : 0
   const marker =
     paceMarkerRatio != null && Number.isFinite(paceMarkerRatio)
@@ -289,14 +299,12 @@ function KpiTickStrip({
     projectedMarkerRatio != null && Number.isFinite(projectedMarkerRatio)
       ? Math.min(1, Math.max(0, projectedMarkerRatio))
       : null
-  const filled = Math.round(r * KPI_TICKS)
-  const needleIdx = filled <= 0 ? 0 : Math.min(KPI_TICKS - 1, filled - 1)
+  const filled = Math.round(r * ticks)
+  const needleIdx = filled <= 0 ? 0 : Math.min(ticks - 1, filled - 1)
   const markerIdx =
-    marker == null ? null : Math.min(KPI_TICKS - 1, Math.max(0, Math.round(marker * KPI_TICKS) - 1))
+    marker == null ? null : Math.min(ticks - 1, Math.max(0, Math.round(marker * ticks) - 1))
   const projectedIdx =
-    projected == null
-      ? null
-      : Math.min(KPI_TICKS - 1, Math.max(0, Math.round(projected * KPI_TICKS) - 1))
+    projected == null ? null : Math.min(ticks - 1, Math.max(0, Math.round(projected * ticks) - 1))
   const svgHeight = flat ? KPI_TICK_HEIGHT : KPI_TICK_SVG_HEIGHT
   const paceMarkerLabel =
     marker == null ? '' : `, pace marker at ${(marker * 100).toFixed(0)} percent`
@@ -309,14 +317,14 @@ function KpiTickStrip({
       aria-label={`About ${(r * 100).toFixed(0)} percent; ${filled} filled segments${flat ? `${paceMarkerLabel}${projectedMarkerLabel}` : `, marker on segment ${needleIdx + 1}${paceMarkerLabel}${projectedMarkerLabel}`}`}
     >
       <svg
-        width={KPI_TICK_SVG_WIDTH}
+        width={svgWidth}
         height={svgHeight}
-        viewBox={`0 0 ${KPI_TICK_SVG_WIDTH} ${svgHeight}`}
+        viewBox={`0 0 ${svgWidth} ${svgHeight}`}
         className="block max-w-full shrink-0 overflow-visible"
         aria-hidden="true"
         focusable="false"
       >
-        {KPI_TICK_INDICES.map((tick) => {
+        {tickIndices.map((tick) => {
           const isProjectedMarker = projectedIdx === tick
           const isPaceMarker = markerIdx === tick
           const isDeficitOverPace =
@@ -351,9 +359,93 @@ function KpiTickStrip({
   )
 }
 
+function BudgetUtilizationTickRing({
+  ratio,
+  paceMarkerRatio,
+  projectedMarkerRatio,
+  deficitOverPace,
+}: {
+  ratio: number
+  paceMarkerRatio: number
+  projectedMarkerRatio: number | null
+  deficitOverPace: boolean
+}) {
+  const size = 24
+  const center = size / 2
+  const innerRadius = 7
+  const outerRadius = 11
+  const actual = clamp01(ratio)
+  const pace = clamp01(paceMarkerRatio)
+  const projected = projectedMarkerRatio == null ? null : clamp01(projectedMarkerRatio)
+  const filled = Math.round(actual * KPI_RING_TICKS)
+  const paceMarker = Math.min(
+    KPI_RING_TICKS - 1,
+    Math.max(0, Math.round(pace * KPI_RING_TICKS) - 1)
+  )
+  const projectedMarker =
+    projected == null
+      ? null
+      : Math.min(KPI_RING_TICKS - 1, Math.max(0, Math.round(projected * KPI_RING_TICKS) - 1))
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      className="shrink-0 overflow-visible"
+      role="img"
+      aria-label={`Budget used ${(actual * 100).toFixed(1)} percent`}
+    >
+      <title>Budget utilization</title>
+      {KPI_RING_TICK_INDICES.map((tick) => {
+        const isProjectedMarker = projectedMarker === tick
+        const isPaceMarker = paceMarker === tick
+        const isDeficitOverPace = deficitOverPace && tick > paceMarker && tick < filled
+        const stroke = isProjectedMarker
+          ? KPI_TICK_PROJECTED_MARKER_FILL
+          : isPaceMarker
+            ? KPI_TICK_PACE_MARKER_FILL
+            : isDeficitOverPace
+              ? KPI_TICK_DEFICIT_FILL
+              : tick < filled
+                ? tickFillColor(tick, filled)
+                : KPI_TICK_EMPTY_FILL
+        return (
+          <line
+            key={`budget-ring-tick-${tick}`}
+            x1={center}
+            y1={center - outerRadius}
+            x2={center}
+            y2={center - innerRadius}
+            stroke={stroke}
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            transform={`rotate(${(tick / KPI_RING_TICKS) * 360} ${center} ${center})`}
+          />
+        )
+      })}
+    </svg>
+  )
+}
+
 function clamp01(x: number): number {
   if (!Number.isFinite(x)) return 0
   return Math.min(1, Math.max(0, x))
+}
+
+function savingsRate(
+  income: number | null | undefined,
+  expense: number | null | undefined
+): number | null {
+  if (
+    typeof income !== 'number' ||
+    !Number.isFinite(income) ||
+    typeof expense !== 'number' ||
+    !Number.isFinite(expense)
+  ) {
+    return null
+  }
+  return income > 0 ? ((income - expense) / income) * 100 : null
 }
 
 function expenseBudgetStrip(
@@ -407,6 +499,8 @@ export type ExpenseKpiBlock = {
   amount: number
   momExpense: MomDisplay
   tickExpense: number
+  monthlySavingsRate: number | null
+  monthlySavingsRateChange: number | null
   expenseBudgetLine:
     | {
         spent: number
@@ -436,6 +530,12 @@ export function buildExpenseKpiBlock(
     typeof curMtd === 'number' && Number.isFinite(curMtd)
       ? curMtd
       : (last?.expense ?? metrics?.avg_monthly_expense ?? 0)
+  const monthlySavingsRate = savingsRate(metrics?.income_mtd_month?.current_mtd_income, curMtd)
+  const priorMonthlySavingsRate = savingsRate(metrics?.income_mtd_month?.prior_mtd_income, priMtd)
+  const monthlySavingsRateChange =
+    monthlySavingsRate == null || priorMonthlySavingsRate == null
+      ? null
+      : monthlySavingsRate - priorMonthlySavingsRate
   const prevExpense = typeof priMtd === 'number' && Number.isFinite(priMtd) ? priMtd : prev?.expense
   /** Prefer ledger MTD vs same calendar span last month (Quant SQL). `cash_flow` pairs latest period (partial month) with prior period (often full month) — not comparable for MoM %. */
   const momExpense =
@@ -460,6 +560,8 @@ export function buildExpenseKpiBlock(
     amount: expense,
     momExpense,
     tickExpense,
+    monthlySavingsRate,
+    monthlySavingsRateChange,
     expenseBudgetLine,
   }
 }
@@ -474,79 +576,219 @@ function toolbarTodayVsDailyBudgetRatio(
   return Math.min(1, Math.max(0, todaySpent / dailyBudgetAmount))
 }
 
-function paceStatusLabel(pace: BudgetPlanResponse['pace']): string {
-  if (pace.status === 'reserve') return 'Reserve'
-  if (pace.status === 'deficit') return 'Deficit'
-  if (pace.status === 'on_pace') return 'On pace'
-  if (pace.status === 'past') return 'Period complete'
-  if (pace.status === 'future') return 'Planned month'
-  return 'No budget set'
-}
-
-function paceAmountLabel(line: NonNullable<ExpenseKpiBlock['expenseBudgetLine']>): ReactNode {
-  const pace = line.pace
-  if (pace.status === 'reserve') {
-    return (
-      <MoneyParts amount={pace.reserve_amount} currency={line.currency} options={KPI_MONEY_FMT} />
-    )
-  }
-  if (pace.status === 'deficit') {
-    return (
-      <MoneyParts amount={pace.deficit_amount} currency={line.currency} options={KPI_MONEY_FMT} />
-    )
-  }
-  return paceStatusLabel(pace)
-}
-
-function paceAmountClassName(pace: BudgetPlanResponse['pace']): string {
-  if (pace.status === 'reserve') return 'text-emerald-600'
-  if (pace.status === 'deficit') return 'text-red-600'
-  return 'text-zinc-900'
-}
-
-function paceRunOutRiskLabel(pace: BudgetPlanResponse['pace']): string {
-  if (pace.historical_risk_pct != null && Number.isFinite(pace.historical_risk_pct)) {
-    return `${pace.historical_risk_pct.toFixed(1)}%`
-  }
-  if (
-    pace.eta_status === 'runs_out_before_month_end' ||
-    pace.eta_status === 'already_over_budget'
-  ) {
-    return '≈ 100%'
-  }
-  return '≈ 0%'
+function signedPercentage(value: number | null): string {
+  if (value == null || !Number.isFinite(value)) return '—'
+  return `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
 }
 
 function MonthlyPaceHoverDetails({
+  id,
+  open,
   line,
+  monthlySavingsRate,
+  monthlySavingsRateChange,
 }: {
+  id: string
+  open: boolean
   line: NonNullable<ExpenseKpiBlock['expenseBudgetLine']>
+  monthlySavingsRate: number | null
+  monthlySavingsRateChange: number | null
 }) {
   const pace = line.pace
-  const rows = [
-    { label: 'Used', value: `${pace.actual_pct.toFixed(1)}%` },
-    { label: 'Expected', value: `${pace.expected_pct.toFixed(1)}%` },
-    { label: 'Position', value: paceAmountLabel(line), valueClassName: paceAmountClassName(pace) },
+  const projectedAmount = pace.projected_month_end_amount
+  const projectedPct =
+    projectedAmount != null && line.budget > 0 ? (projectedAmount / line.budget) * 100 : null
+  const budgetUsedLabel = `${pace.actual_pct.toFixed(1)}%`
+  const savingsRateLabel =
+    monthlySavingsRate == null || !Number.isFinite(monthlySavingsRate)
+      ? '—'
+      : `${monthlySavingsRate.toFixed(1)}%`
+  const savingsTone =
+    monthlySavingsRate != null && monthlySavingsRate < 0 ? 'text-rose-600' : 'text-emerald-600'
+  const savingsChangeTone =
+    monthlySavingsRateChange != null && monthlySavingsRateChange < 0
+      ? 'text-rose-600'
+      : 'text-emerald-600'
+  const paceRows = [
     {
-      label: 'Daily budget',
-      value: (
-        <MoneyParts amount={line.dailyBudget} currency={line.currency} options={KPI_MONEY_FMT} />
-      ),
+      label: 'Actual',
+      color: pace.status === 'deficit' ? KPI_TICK_DEFICIT_FILL : KPI_TICK_ACTUAL_MIDDLE_FILL,
+      amount: line.spent,
+      percentage: pace.actual_pct,
     },
-    { label: 'Run-out risk', value: paceRunOutRiskLabel(pace) },
+    {
+      label: 'Expected',
+      color: KPI_TICK_PACE_MARKER_FILL,
+      amount: pace.expected_amount,
+      percentage: pace.expected_pct,
+    },
+    {
+      label: 'Projected',
+      color: KPI_TICK_PROJECTED_MARKER_FILL,
+      amount: projectedAmount,
+      percentage: projectedPct,
+    },
   ]
 
   return (
-    <div className="pointer-events-none absolute left-1/2 top-full z-50 mt-2 hidden w-72 -translate-x-1/2 rounded-[18px] border border-zinc-200/35 bg-white p-4 text-[12px] shadow-[0_1px_2px_rgba(0,0,0,0.025),0_12px_28px_rgba(0,0,0,0.08)] ring-1 ring-black/[0.02] group-hover:block group-focus-within:block">
-      <div className="pb-2 text-[11px] font-normal text-zinc-400">Monthly pace</div>
-      <div className="flex flex-col gap-1">
-        {rows.map(({ label, value, valueClassName = 'text-zinc-900' }) => (
-          <div key={label} className="flex items-center justify-between gap-4">
-            <span className="text-zinc-500">{label}</span>
-            <span className={`text-right tabular-nums ${valueClassName}`}>{value}</span>
+    <VestrySelectionMenuShell
+      id={id}
+      className={cn(
+        'electron-no-drag pointer-events-auto absolute top-full left-1/2 z-50 mt-2 w-[22rem] -translate-x-1/2 px-4 pt-3.5 pb-4 text-[12px] [--vestry-type-money-line-height:24px] [--vestry-type-money-size:20px] [--vestry-type-money-weight:400]',
+        open ? 'block' : 'hidden'
+      )}
+    >
+      <p className="font-medium text-[13px] leading-4 tracking-[-0.01em] text-zinc-900">
+        Monthly budget
+      </p>
+
+      <div className="grid grid-cols-2 gap-5 py-3.5">
+        <div className="min-w-0">
+          <p className="text-zinc-500">Budget used</p>
+          <div className="mt-1 flex items-center gap-2">
+            <BudgetUtilizationTickRing
+              ratio={pace.actual_pct / 100}
+              paceMarkerRatio={pace.expected_pct / 100}
+              projectedMarkerRatio={
+                projectedAmount != null && line.budget > 0 ? projectedAmount / line.budget : null
+              }
+              deficitOverPace={pace.status === 'deficit'}
+            />
+            <p className="vestry-type-money text-zinc-950">{budgetUsedLabel}</p>
           </div>
-        ))}
+          <p
+            className={cn(
+              'mt-1 ml-8 text-[11px] tabular-nums',
+              pace.delta_pct <= 0 ? 'text-emerald-600' : 'text-rose-600'
+            )}
+          >
+            {signedPercentage(pace.delta_pct)}
+          </p>
+        </div>
+        <div className="min-w-0 text-right">
+          <p className="text-zinc-500">Savings rate</p>
+          <p className={cn('vestry-type-money mt-1', savingsTone)}>{savingsRateLabel}</p>
+          <p className={cn('mt-1 text-[11px] tabular-nums', savingsChangeTone)}>
+            {signedPercentage(monthlySavingsRateChange)}
+          </p>
+        </div>
       </div>
+
+      <div>
+        <div className="flex flex-col gap-1.5">
+          {paceRows.map(({ label, color, amount, percentage }) => (
+            <div
+              key={label}
+              className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-baseline gap-3"
+            >
+              <span className="flex min-w-0 items-center gap-2 text-zinc-600">
+                <span
+                  className="size-2 shrink-0 rounded-full"
+                  style={{ backgroundColor: color }}
+                  aria-hidden
+                />
+                {label}
+              </span>
+              <span className="text-right text-zinc-900 tabular-nums">
+                {amount == null ? (
+                  '—'
+                ) : (
+                  <MoneyParts amount={amount} currency={line.currency} options={KPI_MONEY_FMT} />
+                )}
+              </span>
+              <span className="w-11 text-right text-zinc-400 tabular-nums">
+                {percentage == null ? '—' : `${percentage.toFixed(1)}%`}
+              </span>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-1.5 flex items-center justify-between gap-4">
+          <span className="text-zinc-500">Daily budget</span>
+          <span className="text-right text-zinc-900 tabular-nums">
+            <MoneyParts
+              amount={line.dailyBudget}
+              currency={line.currency}
+              options={KPI_MONEY_FMT}
+            />
+          </span>
+        </div>
+      </div>
+    </VestrySelectionMenuShell>
+  )
+}
+
+function MonthlyPaceHoverDisclosure({ block }: { block: ExpenseKpiBlock }) {
+  const [open, setOpen] = useState(false)
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const detailsId = useId()
+
+  const clearScheduledClose = useCallback(() => {
+    if (closeTimerRef.current == null) return
+    clearTimeout(closeTimerRef.current)
+    closeTimerRef.current = null
+  }, [])
+
+  const openDetails = useCallback(() => {
+    clearScheduledClose()
+    setOpen(true)
+  }, [clearScheduledClose])
+
+  const scheduleClose = useCallback(() => {
+    clearScheduledClose()
+    closeTimerRef.current = setTimeout(() => {
+      closeTimerRef.current = null
+      setOpen(false)
+    }, MONTHLY_DETAILS_CLOSE_DELAY_MS)
+  }, [clearScheduledClose])
+
+  useEffect(() => clearScheduledClose, [clearScheduledClose])
+
+  return (
+    <div
+      className="relative min-w-0 flex-1"
+      onPointerEnter={openDetails}
+      onPointerLeave={scheduleClose}
+      onFocusCapture={openDetails}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) scheduleClose()
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        clearScheduledClose()
+        setOpen(false)
+      }}
+    >
+      <button
+        type="button"
+        aria-label="Show monthly pace details"
+        aria-expanded={open}
+        aria-controls={detailsId}
+        className="electron-no-drag w-full cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+      >
+        <KpiTickStrip
+          ratio={block.tickExpense}
+          flat
+          paceMarkerRatio={block.expenseBudgetLine?.paceMarker}
+          projectedMarkerRatio={
+            block.expenseBudgetLine?.pace.projected_month_end_amount != null &&
+            block.expenseBudgetLine.budget > 0
+              ? block.expenseBudgetLine.pace.projected_month_end_amount /
+                block.expenseBudgetLine.budget
+              : null
+          }
+          deficitOverPace={block.expenseBudgetLine?.pace.status === 'deficit'}
+        />
+      </button>
+      {block.expenseBudgetLine ? (
+        <MonthlyPaceHoverDetails
+          id={detailsId}
+          open={open}
+          line={block.expenseBudgetLine}
+          monthlySavingsRate={block.monthlySavingsRate}
+          monthlySavingsRateChange={block.monthlySavingsRateChange}
+        />
+      ) : null}
     </div>
   )
 }
@@ -715,28 +957,7 @@ export function ExpenseKpiToolbarPanel({
           ) : (
             <span className="shrink-0 text-[11px] text-muted-foreground">—</span>
           )}
-          <button
-            type="button"
-            aria-label="Show monthly pace details"
-            className="electron-no-drag group relative min-w-0 flex-1 cursor-pointer rounded-md px-2 py-1 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-          >
-            <KpiTickStrip
-              ratio={block.tickExpense}
-              flat
-              paceMarkerRatio={block.expenseBudgetLine?.paceMarker}
-              projectedMarkerRatio={
-                block.expenseBudgetLine?.pace.projected_month_end_amount != null &&
-                block.expenseBudgetLine.budget > 0
-                  ? block.expenseBudgetLine.pace.projected_month_end_amount /
-                    block.expenseBudgetLine.budget
-                  : null
-              }
-              deficitOverPace={block.expenseBudgetLine?.pace.status === 'deficit'}
-            />
-            {block.expenseBudgetLine ? (
-              <MonthlyPaceHoverDetails line={block.expenseBudgetLine} />
-            ) : null}
-          </button>
+          <MonthlyPaceHoverDisclosure block={block} />
         </div>
 
         <div className="h-4 w-px shrink-0 bg-zinc-200/70" aria-hidden />
@@ -896,6 +1117,7 @@ export function OverviewKpiRow({
               }
               trend={c.trend}
               invertTrend={c.invertTrend}
+              revealSignature={`${c.route}:${period.start_date}:${period.end_date}`}
               className="transition-colors group-hover:bg-zinc-50/40"
             />
           </Link>

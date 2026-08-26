@@ -44,7 +44,6 @@ from vestry.agents.quant.engine_evidence import (
     extract_stress_test_evidence,
 )
 from vestry.agents.quant.evidence import extract_goal_evidence, extract_quant_evidence
-from vestry.agents.scout.evidence import extract_scout_evidence
 from vestry.agents.travel.evidence import extract_travel_evidence
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
 from vestry.orchestrator.tool_contract import (
@@ -193,7 +192,7 @@ TOOL_EVIDENCE_CONFIGS: dict[str, ToolEvidenceConfig] = {
         fail_on_unresolved_locator=True,
     ),
     "market_snapshot": ToolEvidenceConfig(
-        extractors=(extract_market_evidence, extract_scout_evidence),
+        extractors=(extract_market_evidence,),
         summary="Live market snapshot",
         source_override="scout",
     ),

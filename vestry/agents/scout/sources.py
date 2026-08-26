@@ -1,44 +1,17 @@
-"""
-Data source clients for Scout.
-Implements Resiliency (Retries) and Async IO.
-
-Search Providers:
-- GeminiSearchClient: Gemini Google Search grounding
-- XAISearchClient: x.ai Agent Tools
-- DuckDuckGo: Free fallback
-"""
+"""Market and macro data clients used by Scout."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Sequence
-from typing import Any, Literal
+from typing import Any, ClassVar
 
-from vestry.config import settings
 from vestry.infrastructure.clients.openbb_macro import fetch_openbb_macro_payload
-from vestry.infrastructure.clients.response_turn_adapter import (
-    extract_response_delta_text,
-)
-from vestry.infrastructure.clients.responses_types import (
-    ResponseWebSearchActivity,
-    ResponseWebSearchSource,
-)
 from vestry.logging import get_logger
-from vestry.runtime.provider_credentials import resolve_provider_api_key
 
-# Fallback search
-try:
-    from duckduckgo_search import DDGS
-except ImportError:
-    DDGS = None
-
-from .models import MarketDataSnapshot, SearchResult
+from .models import MarketDataSnapshot
 
 logger = get_logger(__name__)
-
-# Maximum number of citations to process from x.ai responses
-# x.ai can return many citations; we limit to keep SearchResult list manageable
-MAX_CITATIONS_TO_PROCESS = 50
 
 try:
     import yfinance as yf  # type: ignore
@@ -51,416 +24,6 @@ except ImportError:
     obb = None
 
 
-class XAISearchClient:
-    """
-    x.ai Agent Search Client implementing ISearchClient interface.
-
-    Uses x.ai Agent Tools with streaming mode for web search.
-    Maps x.ai agent responses to SearchResult format.
-
-    Features:
-    - Web search via web_search() tool
-    - X/Twitter search via x_search() tool (when enabled)
-    - Inline citations extraction
-    - Automatic fallback to DuckDuckGo on failure
-    """
-
-    def __init__(self):
-        """Initialize x.ai search client."""
-        self._agent = None
-
-    @property
-    def agent(self):
-        """Lazy-load XAIAgentClient."""
-        if self._agent is None:
-            from vestry.infrastructure.clients.xai_agent import XAIAgentClient
-
-            self._agent = XAIAgentClient()
-        return self._agent
-
-    async def search(
-        self,
-        queries: list[str],
-        depth: Literal["basic", "advanced"] = "basic",
-    ) -> list[SearchResult]:
-        """
-        Execute web search using x.ai agent.
-
-        Maps x.ai agent response to SearchResult format for compatibility
-        with existing Scout pipeline.
-
-        Args:
-            queries: List of search queries.
-            depth: "basic" for quick results (max_turns=3),
-                   "advanced" for deeper analysis (max_turns=7).
-
-        Returns:
-            List of SearchResult objects.
-        """
-        if not resolve_provider_api_key(
-            "xai", deployment_fallback=settings.xai_api_key or settings.grok_api_key
-        ):
-            logger.warning(
-                "xai_search_no_key",
-                msg="XAI_API_KEY not configured, returning empty results",
-            )
-            return []
-
-        # Combine queries for efficient agent execution
-        # x.ai agent can handle complex multi-part queries
-        if len(queries) > 1:
-            combined_query = f"Research the following topics: {'; '.join(queries)}"
-        else:
-            combined_query = queries[0]
-
-        # Set max_turns based on depth
-        max_turns = 3 if depth == "basic" else 7
-
-        logger.info(
-            "xai_search_start",
-            query_count=len(queries),
-            depth=depth,
-            max_turns=max_turns,
-        )
-
-        try:
-            from vestry.infrastructure.ai_usage import ai_usage_scope
-
-            with ai_usage_scope(scenario="scout"):
-                result = await self.agent.search_with_agent(
-                    query=combined_query,
-                    max_turns=max_turns,
-                    enable_citations=settings.xai_inline_citations_enabled,
-                )
-
-            # Map citations to SearchResult format
-            search_results = []
-
-            # Create results from citations (URLs with relevance ordering)
-            for i, url in enumerate(result.citations[:MAX_CITATIONS_TO_PROCESS]):
-                search_results.append(
-                    SearchResult(
-                        title=f"Source {i + 1}",  # x.ai doesn't return titles
-                        url=url,
-                        content=result.content,  # Shared summary content
-                        score=1.0 - (i * 0.01),  # Decreasing score by order
-                        source="xai_web_search",
-                    )
-                )
-
-            # If no citations, create a single result with the content
-            if not search_results and result.content:
-                search_results.append(
-                    SearchResult(
-                        title="x.ai Agent Summary",
-                        url="",
-                        content=result.content,
-                        score=1.0,
-                        source="xai_web_search",
-                    )
-                )
-
-            logger.info(
-                "xai_search_complete",
-                results_count=len(search_results),
-                citations_count=len(result.citations),
-                tool_calls=len(result.tool_calls),
-            )
-
-            return search_results
-
-        except Exception as e:
-            logger.error(
-                "xai_search_error",
-                error=str(e),
-                query=combined_query[:100],
-            )
-            return []
-
-    async def search_with_social(
-        self,
-        queries: list[str],
-        include_x: bool = True,
-        depth: Literal["basic", "advanced"] = "basic",
-    ) -> list[SearchResult]:
-        """
-        Execute search with both web and X/Twitter sources.
-
-        Args:
-            queries: List of search queries.
-            include_x: Enable X/Twitter search.
-            depth: Search depth.
-
-        Returns:
-            List of SearchResult objects from both sources.
-        """
-        if not resolve_provider_api_key(
-            "xai", deployment_fallback=settings.xai_api_key or settings.grok_api_key
-        ):
-            return []
-
-        combined_query = (
-            f"Research the following topics: {'; '.join(queries)}"
-            if len(queries) > 1
-            else queries[0]
-        )
-
-        max_turns = 3 if depth == "basic" else 7
-
-        logger.info(
-            "xai_social_search_start",
-            query_count=len(queries),
-            include_x=include_x,
-        )
-
-        try:
-            from vestry.infrastructure.ai_usage import ai_usage_scope
-
-            with ai_usage_scope(scenario="scout"):
-                result = await self.agent.search_with_social(
-                    query=combined_query,
-                    include_web=True,
-                    include_x=include_x and settings.xai_x_search_enabled,
-                    max_turns=max_turns,
-                )
-
-            # Map to SearchResult with source differentiation
-            search_results = []
-
-            # Parse inline citations for source type
-            for i, ic in enumerate(result.inline_citations[:MAX_CITATIONS_TO_PROCESS]):
-                source_type = ic.get("source_type", "web")
-                url = ic.get("url", "")
-
-                search_results.append(
-                    SearchResult(
-                        title=f"{'X' if source_type == 'x' else 'Web'} Source {i + 1}",
-                        url=url,
-                        content=result.content,
-                        score=1.0 - (i * 0.01),  # Finer granularity for more citations
-                        source=f"xai_{source_type}_search",
-                    )
-                )
-
-            # Fallback to plain citations
-            if not search_results:
-                for i, url in enumerate(result.citations[:MAX_CITATIONS_TO_PROCESS]):
-                    search_results.append(
-                        SearchResult(
-                            title=f"Source {i + 1}",
-                            url=url,
-                            content=result.content,
-                            score=1.0 - (i * 0.01),  # Finer granularity for more citations
-                            source="xai_web_search",
-                        )
-                    )
-
-            # Ensure at least one result if content exists
-            if not search_results and result.content:
-                search_results.append(
-                    SearchResult(
-                        title="x.ai Agent Summary",
-                        url="",
-                        content=result.content,
-                        score=1.0,
-                        source="xai_agent",
-                    )
-                )
-
-            logger.info(
-                "xai_social_search_complete",
-                results_count=len(search_results),
-                web_calls=result.metadata.get("web_search_calls", 0),
-                x_calls=result.metadata.get("x_search_calls", 0),
-            )
-
-            return search_results
-
-        except Exception as e:
-            logger.error(
-                "xai_social_search_error",
-                error=str(e),
-            )
-            return []
-
-    async def close(self) -> None:
-        """Clean up resources."""
-        if self._agent:
-            await self._agent.close()
-            self._agent = None
-
-
-class GeminiSearchClient:
-    """
-    Gemini Search client implementing Scout's search interface.
-
-    Uses Gemini's native Google Search grounding and maps returned grounding
-    sources into Scout SearchResult rows.
-    """
-
-    provider_name = "Gemini Google Search"
-
-    def __init__(
-        self,
-        *,
-        client: Any | None = None,
-        model: str | None = None,
-    ) -> None:
-        self._client = client
-        self._model = model or settings.gemini_model
-
-    @property
-    def client(self) -> Any:
-        if self._client is None:
-            from vestry.infrastructure.clients.gemini_responses import (
-                GeminiResponsesClient,
-            )
-
-            self._client = GeminiResponsesClient()
-        return self._client
-
-    async def search(
-        self,
-        queries: list[str],
-        depth: Literal["basic", "advanced"] = "basic",
-    ) -> list[SearchResult]:
-        if self._client is None and not resolve_provider_api_key(
-            "gemini", deployment_fallback=settings.gemini_api_key
-        ):
-            logger.warning(
-                "gemini_search_no_key",
-                msg="GEMINI_API_KEY not configured, returning empty results",
-            )
-            return []
-
-        combined_query = (
-            f"Research the following topics with current web sources: {'; '.join(queries)}"
-            if len(queries) > 1
-            else queries[0]
-        )
-        max_output_tokens = 1024 if depth == "basic" else 2048
-
-        logger.info(
-            "gemini_search_start",
-            query_count=len(queries),
-            depth=depth,
-            model=self._model,
-        )
-
-        try:
-            stream = await self.client.create(
-                model=self._model,
-                input=[
-                    {
-                        "role": "user",
-                        "content": (
-                            "Use Google Search grounding to answer with a concise "
-                            f"research summary and cite current sources.\n\n{combined_query}"
-                        ),
-                    }
-                ],
-                tools=[{"type": "web_search"}],
-                stream=True,
-                temperature=0.2,
-                max_output_tokens=max_output_tokens,
-                metadata={"usage_scenario": "scout"},
-            )
-
-            content_parts: list[str] = []
-            sources_by_url: dict[str, ResponseWebSearchSource] = {}
-            async for event in stream:
-                text = extract_response_delta_text(event)
-                if text is not None:
-                    content_parts.append(text)
-                elif (
-                    isinstance(event, ResponseWebSearchActivity)
-                    and event.status == "completed"
-                ):
-                    for source in event.sources:
-                        sources_by_url.setdefault(source.url, source)
-
-            content = "".join(content_parts).strip()
-            sources = list(sources_by_url.values())
-            search_results: list[SearchResult] = []
-            for index, source in enumerate(sources[:MAX_CITATIONS_TO_PROCESS]):
-                search_results.append(
-                    SearchResult(
-                        title=source.title or f"Google Search Source {index + 1}",
-                        url=source.url,
-                        content=content,
-                        score=1.0 - (index * 0.01),
-                        source="gemini_google_search",
-                    )
-                )
-
-            logger.info(
-                "gemini_search_complete",
-                results_count=len(search_results),
-                sources_count=len(sources),
-            )
-            return search_results
-        except Exception as e:
-            logger.error(
-                "gemini_search_error",
-                error=str(e),
-                query=combined_query[:100],
-            )
-            return []
-
-    async def close(self) -> None:
-        close = getattr(self._client, "close", None)
-        if close is not None:
-            await close()
-        self._client = None
-
-
-class DuckDuckGoSearchClient:
-    """
-    DuckDuckGo search client as a free fallback.
-
-    Used when x.ai is not configured or unavailable.
-    """
-
-    def __init__(self, max_results: int = 5):
-        self.max_results = max_results
-
-    async def search(
-        self, queries: list[str], depth: str = "basic"
-    ) -> list[SearchResult]:
-        """Execute search using DuckDuckGo."""
-        if not DDGS:
-            logger.warning("duckduckgo_search not installed, returning empty results")
-            return []
-
-        results = []
-
-        def run_ddg(q: str) -> list:
-            try:
-                with DDGS() as ddgs:
-                    return list(ddgs.text(q, max_results=self.max_results))
-            except Exception as e:
-                logger.error(f"DDG search error: {e}")
-                return []
-
-        for q in queries:
-            raw_res = await asyncio.to_thread(run_ddg, q)
-            for r in raw_res:
-                results.append(
-                    SearchResult(
-                        title=r.get("title", ""),
-                        url=r.get("href", ""),
-                        content=r.get("body", ""),
-                        source="duckduckgo",
-                    )
-                )
-
-        return results
-
-    async def close(self) -> None:
-        """No cleanup needed for DuckDuckGo."""
-        pass
-
-
 class AsyncMarketDataClient:
     """
     Async wrapper around OpenBB and yfinance.
@@ -469,7 +32,7 @@ class AsyncMarketDataClient:
     """
 
     # Common currency codes
-    CURRENCY_CODES = {
+    CURRENCY_CODES: ClassVar[set[str]] = {
         "USD",
         "EUR",
         "JPY",
@@ -568,7 +131,8 @@ class AsyncMarketDataClient:
 
         # ========== FX Path ==========
         if is_fx:
-            # We'll handle the async/timeout logic for OpenBB inside _fetch_ticker_data wrapper
+            # The async/timeout wrapper around this synchronous path lives in
+            # _fetch_ticker_data.
             # But since _fetch_sync is running in a thread, we can't await here easily
             # without redesigning.
             # Ideally, _fetch_sync should just call sync methods.
@@ -578,7 +142,7 @@ class AsyncMarketDataClient:
             # We rely on the wrapper to handle overall timeouts if we wanted,
             # or we skip OpenBB if it's known to be slow/broken for FX.
 
-            # FAST FIX: Prefer yfinance for FX as it is generally faster/more reliable for free data
+            # Prefer yfinance for FX; it is the reliable free provider here.
             result = self._fetch_fx_yfinance(original, yf_ticker)
             if result:
                 return result
@@ -611,11 +175,8 @@ class AsyncMarketDataClient:
 
         # Parse currency pair
         pair = yf_ticker.replace("=X", "")
-        if len(pair) == 3:
-            # Single currency vs USD (e.g., "JPY" -> "USDJPY")
-            symbol = f"USD{pair}"
-        else:
-            symbol = pair  # Already a pair like "USDJPY"
+        # Single currency vs USD (e.g., "JPY" -> "USDJPY").
+        symbol = f"USD{pair}" if len(pair) == 3 else pair
 
         # Try yfinance first (free, no API key needed), then paid providers
         providers = ["yfinance", "fmp", "polygon"]
@@ -724,7 +285,9 @@ class AsyncMarketDataClient:
                         currency=str(row.get("currency", "USD")),
                         pe_ratio=float(row.get("pe_ratio") or row.get("pe") or 0.0)
                         or None,
-                        change_percent=float(change_percent) if change_percent is not None else None,
+                        change_percent=float(change_percent)
+                        if change_percent is not None
+                        else None,
                         source="openbb",
                     )
         except Exception as e:
@@ -746,23 +309,27 @@ class AsyncMarketDataClient:
             asset = yf.Ticker(ticker)
             # Use full info for change_percent, fall back to fast_info for price
             full_info = asset.info
-            price = full_info.get("regularMarketPrice") or full_info.get("previousClose")
+            price = full_info.get("regularMarketPrice") or full_info.get(
+                "previousClose"
+            )
             currency = full_info.get("currency")
             change_percent = full_info.get("regularMarketChangePercent")
-            
+
             if not price:
                 # Fallback to fast_info
                 fast = asset.fast_info
                 if hasattr(fast, "last_price") and fast.last_price:
                     price = float(fast.last_price)
                     currency = fast.currency if hasattr(fast, "currency") else "USD"
-            
+
             if price:
                 return MarketDataSnapshot(
                     ticker=ticker,
                     price=float(price),
                     currency=currency,
-                    change_percent=float(change_percent) if change_percent is not None else None,
+                    change_percent=float(change_percent)
+                    if change_percent is not None
+                    else None,
                     source="yfinance",
                 )
         except Exception as e:

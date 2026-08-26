@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from vestry.attribution.tool_evidence import (
     MaterializedToolEvidence,
     source_revision_for_tool_result,
 )
+from vestry.automation.publication import AutomationFinalizationDraft
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import (
     ToolDef,
@@ -37,6 +39,7 @@ from vestry.orchestrator.tool_outcome import (
     ToolOutcome,
     ToolRuntimeFatalError,
 )
+from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.orchestrator.tool_scheduler import get_active_tool_provider_turn
 from vestry.runtime.durable_intent import (
     DurableIntentCheckpointStore,
@@ -437,6 +440,29 @@ def build_runtime_tool_handlers(
                 if _read_only is None
                 else bool(_read_only)
             )
+            completion_resolver = (
+                tool_def.results.automation_completion_resolver
+            )
+            if completion_resolver is not None:
+                runtime_state = get_active_tool_runtime_state()
+                if runtime_state is None:
+                    return _tool_failure_outcome(
+                        _name,
+                        RuntimeError(
+                            "Automation completion requires active tool state"
+                        ),
+                        read_only=read_only,
+                        arguments=arguments,
+                    )
+                try:
+                    runtime_state.assert_automation_finalization_can_be_submitted()
+                except ValueError as exc:
+                    return _tool_failure_outcome(
+                        _name,
+                        exc,
+                        read_only=read_only,
+                        arguments=arguments,
+                    )
             provider_turn = (
                 get_active_tool_provider_turn()
                 if _provider_turn is None
@@ -887,8 +913,31 @@ def build_runtime_tool_handlers(
                     journal_call_id=journal_call_id,
                     output=durable_outcome.to_durable_payload(),
                     source_revision=source_revision,
-                    outcome=durable_outcome.kind.value,
+                    outcome=durable_outcome.event_status,
                 )
+
+            resolver = completion_resolver
+            if outcome.succeeded and resolver is not None:
+                assert isinstance(output, dict)
+                try:
+                    runtime_state = get_active_tool_runtime_state()
+                    if runtime_state is None:
+                        raise RuntimeError(
+                            "Automation completion requires active tool state"
+                        )
+                    completion = resolver(dict(output))
+                    if inspect.isawaitable(completion):
+                        completion = await completion
+                    if completion is not None:
+                        draft = AutomationFinalizationDraft.model_validate(completion)
+                        runtime_state.record_automation_finalization(draft)
+                except Exception as exc:
+                    outcome = _tool_failure_outcome(
+                        _name,
+                        exc,
+                        read_only=read_only,
+                        arguments=arguments,
+                    )
 
             return outcome
 

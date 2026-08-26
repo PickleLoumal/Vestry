@@ -29,6 +29,7 @@ import {
   workspaceFormHelperClassName,
   workspaceFormLabelClassName,
 } from '@/components/ui/workspace-form-dialog'
+import { useCategories } from '@/features/categories/hooks'
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
@@ -56,6 +57,7 @@ const FREQUENCIES = [
 ] as const
 
 const CURRENCIES = currencyCodes as string[]
+const NO_CATEGORY_VALUE = '__none__'
 type SubscriptionFrequency = (typeof FREQUENCIES)[number]['value']
 
 type FieldErrors = {
@@ -134,12 +136,14 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     editing?.schedule.quarter_phase_month ?? ((initialDateParts.month - 1) % 3) + 1
   )
   const [accountId, setAccountId] = useState(editing?.account_id ?? '')
+  const [categoryId, setCategoryId] = useState(editing?.category_id ?? '')
   const [autoPost, setAutoPost] = useState(editing?.auto_post ?? true)
   const [serverError, setServerError] = useState<string | null>(null)
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({})
 
   const { data: accountsData } = useAccountsForType('expense')
   const accounts = accountsData?.source_accounts ?? []
+  const { data: categoriesData } = useCategories()
 
   const effectiveAccountId = accountId || accounts[0]?.id || ''
 
@@ -151,6 +155,19 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
         keywords: [account.name, account.currency_code],
       })),
     [accounts]
+  )
+  const categoryOptions = useMemo(
+    () => [
+      { value: NO_CATEGORY_VALUE, label: 'No category' },
+      ...(categoriesData?.items ?? [])
+        .filter((category) => category.type === 'expense' && category.is_leaf)
+        .map((category) => ({
+          value: category.id,
+          label: category.full_path || category.name,
+          keywords: [category.name, category.full_path],
+        })),
+    ],
+    [categoriesData?.items]
   )
 
   useEffect(() => {
@@ -175,6 +192,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       setMonthOfYear(editing?.schedule.month_of_year ?? nextParts.month)
       setQuarterPhaseMonth(editing?.schedule.quarter_phase_month ?? ((nextParts.month - 1) % 3) + 1)
       setAccountId(editing?.account_id ?? '')
+      setCategoryId(editing?.category_id ?? '')
       setAutoPost(editing?.auto_post ?? true)
       setServerError(null)
       setFieldErrors({})
@@ -261,6 +279,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
             amount: Number.parseFloat(amount),
             currency,
             account_id: effectiveAccountId,
+            category_id: categoryId || null,
             auto_post: autoPost,
           },
           schedule_change: scheduleRuleChanged(schedule) ? schedule : undefined,
@@ -274,6 +293,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
           as_of: todayISO(timezone),
           schedule,
           account_id: effectiveAccountId,
+          category_id: categoryId || null,
           auto_post: autoPost,
         })
       }
@@ -338,7 +358,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
               <SubscriptionBrandMark
                 name={name || 'Subscription'}
                 sourceUrl={sourceUrl}
-                iconKey={previewUsesStoredIcon ? editing.icon_key : undefined}
+                iconSource={previewUsesStoredIcon ? editing.icon_source : undefined}
                 iconUrl={previewUsesStoredIcon ? editing.icon_url : undefined}
                 size="lg"
               />
@@ -694,6 +714,24 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
               )}
             />
             <FieldError>{fieldErrors.account}</FieldError>
+          </FieldContent>
+        </Field>
+
+        <Field>
+          <FieldLabel htmlFor="subscription-category" className={workspaceFormLabelClassName}>
+            Category
+          </FieldLabel>
+          <FieldContent>
+            <VestrySearchableSelection
+              id="subscription-category"
+              value={categoryId || NO_CATEGORY_VALUE}
+              onValueChange={(value) => setCategoryId(value === NO_CATEGORY_VALUE ? '' : value)}
+              options={categoryOptions}
+              placeholder="Select category"
+              searchPlaceholder="Search categories"
+              emptyText="No expense category found"
+              triggerClassName={workspaceFormControlClassName}
+            />
           </FieldContent>
         </Field>
 

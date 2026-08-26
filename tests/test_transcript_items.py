@@ -6,6 +6,8 @@ from pydantic import ValidationError
 from vestry.attribution.contracts import (
     AnswerDocument,
     AttributionGraphSnapshot,
+    CodeBlock,
+    ParagraphBlock,
     TableBlock,
     TableCell,
     TextInline,
@@ -63,6 +65,81 @@ def test_model_visible_answer_preserves_canonical_gfm_table_structure() -> None:
         "| --- | --- |\n"
         "| 餐饮 | HKD 500 |\n"
         "| 住房 | HKD 5,200 |"
+    )
+
+
+def test_model_visible_answer_preserves_inline_code_and_nested_fences() -> None:
+    document = AnswerDocument.create(
+        document_id="document-code",
+        revision=1,
+        visibility="user",
+        blocks=(
+            ParagraphBlock(
+                block_id="paragraph-code",
+                inlines=(
+                    TextInline(
+                        node_id="inline-code",
+                        text=r"path\to ``value`` *raw*",
+                        marks=("code",),
+                    ),
+                ),
+            ),
+            CodeBlock(
+                block_id="block-code",
+                language="text",
+                value="alpha\n```\nbeta\n~~~\ngamma",
+            ),
+        ),
+        plain_text="fallback must not be used",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="graph-code",
+        run_id="run-code",
+        session_id="session-code",
+        document_id=document.document_id,
+        revision=document.revision,
+    )
+
+    assert model_visible_answer_text(document, attribution) == (
+        "```path\\to ``value`` *raw*```\n\n"
+        "````text\nalpha\n```\nbeta\n~~~\ngamma\n````"
+    )
+
+
+def test_model_visible_answer_preserves_inline_code_inside_tables() -> None:
+    document = AnswerDocument.create(
+        document_id="document-table-code",
+        revision=1,
+        visibility="user",
+        blocks=(
+            TableBlock(
+                block_id="table-code",
+                header=(
+                    TableCell(
+                        cell_id="code-cell",
+                        inlines=(
+                            TextInline(
+                                node_id="code-value",
+                                text=r"path\|name",
+                                marks=("code",),
+                            ),
+                        ),
+                    ),
+                ),
+            ),
+        ),
+        plain_text="fallback must not be used",
+    )
+    attribution = AttributionGraphSnapshot.create(
+        graph_id="graph-table-code",
+        run_id="run-table-code",
+        session_id="session-table-code",
+        document_id=document.document_id,
+        revision=document.revision,
+    )
+
+    assert model_visible_answer_text(document, attribution) == (
+        "| `path\\\\|name` |\n| --- |"
     )
 
 

@@ -7,63 +7,12 @@ Define contracts for external service integrations.
 from __future__ import annotations
 
 from abc import abstractmethod
-from collections.abc import Callable
-from dataclasses import dataclass
 from decimal import Decimal
-from typing import Literal, Protocol
+from typing import Protocol
 
 # Type aliases for market data (flexible structure from various providers)
 QuoteData = dict[str, float | str | None]
 MacroIndicators = dict[str, float | str | None]
-
-
-@dataclass
-class SearchResultDTO:
-    """
-    Domain transfer object for search results.
-
-    Used by ISearchClient implementations to return standardized results.
-    """
-
-    title: str
-    url: str
-    content: str
-    score: float = 0.0
-    source: str = "web"
-
-
-@dataclass
-class InlineCitation:
-    """Inline citation from agentic search."""
-
-    index: int
-    url: str
-    source_type: str = "web"
-
-
-@dataclass
-class ToolCall:
-    """Record of a tool call made by agent."""
-
-    name: str
-    arguments: dict[str, str]
-    result: str | None = None
-
-
-@dataclass
-class AgentSearchResultDTO:
-    """
-    Extended search result for agentic clients (x.ai).
-
-    Includes citation metadata and tool call information.
-    """
-
-    content: str
-    citations: list[str]
-    inline_citations: list[InlineCitation]
-    tool_calls: list[ToolCall]
-    usage: dict[str, int]
-    turns_used: int = 0
 
 
 class IMarketDataClient(Protocol):
@@ -154,76 +103,6 @@ class ILLMClient(Protocol):
 
         Returns:
             Generated text response.
-        """
-        ...
-
-    @abstractmethod
-    async def close(self) -> None:
-        """Clean up resources."""
-        ...
-
-
-class ISearchClient(Protocol):
-    """
-    Interface for search operations.
-
-    Implementations may use x.ai Agent Tools, DuckDuckGo, etc.
-    Provides a unified interface for search across different providers.
-    """
-
-    @abstractmethod
-    async def search(
-        self,
-        queries: list[str],
-        depth: Literal["basic", "advanced"] = "basic",
-    ) -> list[SearchResultDTO]:
-        """
-        Execute search queries.
-
-        Args:
-            queries: List of search queries.
-            depth: Search depth - "basic" for quick results, "advanced" for deeper analysis.
-
-        Returns:
-            List of SearchResultDTO objects.
-        """
-        ...
-
-    @abstractmethod
-    async def close(self) -> None:
-        """Clean up resources."""
-        ...
-
-
-class IAgenticSearchClient(Protocol):
-    """
-    Interface for agentic search with multi-turn tool execution.
-
-    Implementations use x.ai Agent Tools for autonomous research tasks.
-    Supports parallel tool calls, inline citations, and progress tracking.
-    """
-
-    @abstractmethod
-    async def execute_agentic(
-        self,
-        query: str,
-        tools: list[str] | None = None,
-        max_turns: int | None = None,
-        enable_citations: bool = True,
-        on_progress: Callable[[str], None] | None = None,
-    ) -> AgentSearchResultDTO:
-        """
-        Execute an agentic search task.
-
-        Args:
-            query: The search/research query.
-            tools: List of tools to enable (e.g., ["web_search", "x_search"]).
-            max_turns: Maximum agent turns (None for server default).
-            enable_citations: Include inline citations in response.
-            on_progress: Optional callback for progress updates.
-
-        Returns:
-            AgentSearchResultDTO with full response and metadata.
         """
         ...
 

@@ -23,10 +23,6 @@ import httpx
 from vestry.attribution.anchors import BLOCK_ANCHOR_SEPARATOR
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.attribution.references import MODEL_EVIDENCE_REFERENCE_RE
-from vestry.automation.publication import (
-    AUTOMATION_FINALIZE_TOOL_NAME,
-    AutomationFinalizationReceipt,
-)
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -1159,13 +1155,6 @@ class ModelToolLoop:
         self,
         event: SchedulerToolResult,
     ) -> None:
-        if event.tool_name == AUTOMATION_FINALIZE_TOOL_NAME and event.outcome.succeeded:
-            receipt = AutomationFinalizationReceipt.model_validate(
-                event.outcome.canonical_payload()
-            )
-            self._tool_runtime_state.record_automation_finalization(
-                receipt.finalization
-            )
         enabled_tool_names = _onboarding_followup_tool_names(event)
         if enabled_tool_names is None:
             return

@@ -33,6 +33,19 @@ class ProviderToolProjection:
 def sanitize_gemini_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
     """Project JSON Schema into the subset accepted by Gemini Schema."""
 
+    any_of = schema.get("anyOf")
+    if isinstance(any_of, (list, tuple)):
+        branches = [item for item in any_of if isinstance(item, Mapping)]
+        null_branches = [item for item in branches if item.get("type") == "null"]
+        value_branches = [item for item in branches if item.get("type") != "null"]
+        if len(null_branches) == 1 and len(value_branches) == 1:
+            projected = sanitize_gemini_schema(value_branches[0])
+            projected["nullable"] = True
+            for key, value in schema.items():
+                if key != "anyOf" and key in {"description", "format"}:
+                    projected[key] = thaw_json_value(value)
+            return projected
+
     allowed = {
         "type",
         "description",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -202,6 +203,21 @@ def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> 
     assert len(replayed.formulas) == 1
     assert len(target.freeze().evidence) == 3
     assert GuardianAgent().validate(answer).is_valid is True
+
+    forked_store = CanonicalChatTranscriptStore(
+        records=tuple(replace(record, session_id="session-fork") for record in records)
+    )
+    (forked_replay,) = forked_store.attribution_snapshots_for_replay()
+    forked_target = AttributionRun.open(
+        run_id="run-fork-target",
+        session_id="session-fork",
+    )
+    forked_target.import_snapshot(
+        forked_replay,
+        evidence_ids=tuple(item.evidence_id for item in forked_replay.evidence),
+    )
+    assert forked_replay.session_id == "session-fork"
+    assert len(forked_target.freeze().evidence) == 3
 
     mismatched_frontier = ChatRunEventRecord(
         global_seq=5,

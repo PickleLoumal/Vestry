@@ -15,6 +15,7 @@ from vestry.agents.ledger.tools import (
     create_default_proposal_service,
     create_ledger_proposal_tools,
 )
+from vestry.infrastructure.clients.deepseek_web_search import DeepSeekWebSearchClient
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     ask_user_question_handler,
@@ -78,6 +79,7 @@ from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
     make_remember_handler,
 )
+from vestry.orchestrator.tools_web import make_web_search_tool_def
 from vestry.runtime.skills.constants import SKILL_TOOL_NAME
 
 if TYPE_CHECKING:
@@ -147,6 +149,7 @@ def create_tool_registry(
 
     tool_defs: list[ToolDef] = [
         *_native_tool_defs(),
+        make_web_search_tool_def(DeepSeekWebSearchClient()),
         _tool_result_fetch_def(),
     ]
     if include_runtime_skill_tool:
@@ -240,7 +243,10 @@ def create_tool_registry(
             custom_tool_handlers[REMEMBER_TOOL_NAME] = remember_handler
             tool_defs.append(_remember_tool_def(handler=remember_handler))
     if dream_consolidation_service is not None:
-        profile_tools = make_dream_profile_tool_defs(dream_consolidation_service)
+        profile_tools = make_dream_profile_tool_defs(
+            dream_consolidation_service,
+            automation_service=automation_service,
+        )
         tool_defs.extend(profile_tools)
         for tool_def in profile_tools:
             if tool_def.custom_handler is not None:

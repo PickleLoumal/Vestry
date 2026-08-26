@@ -306,6 +306,41 @@ def _marked_markdown(value: str, marks: tuple[str, ...]) -> str:
     return rendered
 
 
+def _longest_character_run(value: str, character: str) -> int:
+    longest = 0
+    current = 0
+    for item in value:
+        if item == character:
+            current += 1
+            longest = max(longest, current)
+        else:
+            current = 0
+    return longest
+
+
+def _inline_code_markdown(value: str, *, table_cell: bool = False) -> str:
+    """Render an exact CommonMark code span without backslash escaping."""
+
+    normalized = value.replace("\r\n", "\n").replace("\r", "\n").replace("\n", " ")
+    if table_cell:
+        normalized = normalized.replace("|", "\\|")
+    delimiter = "`" * max(1, _longest_character_run(normalized, "`") + 1)
+    needs_padding = normalized.startswith("`") or normalized.endswith("`")
+    if normalized and not normalized.isspace():
+        needs_padding = needs_padding or (
+            normalized.startswith(" ") and normalized.endswith(" ")
+        )
+    padding = " " if needs_padding else ""
+    return f"{delimiter}{padding}{normalized}{padding}{delimiter}"
+
+
+def _code_block_markdown(value: str, language: str | None) -> str:
+    """Render a code fence longer than every backtick run in its payload."""
+
+    fence = "`" * max(3, _longest_character_run(value, "`") + 1)
+    return f"{fence}{language or ''}\n{value}\n{fence}"
+
+
 def _inline_markdown(
     inlines: tuple[InlineNode, ...],
     evidence_values: Mapping[str, str],
@@ -315,8 +350,13 @@ def _inline_markdown(
     parts: list[str] = []
     for inline in inlines:
         if isinstance(inline, TextInline):
-            text = _escape_markdown_text(inline.text, table_cell=table_cell)
-            parts.append(_marked_markdown(text, inline.marks))
+            if "code" in inline.marks:
+                text = _inline_code_markdown(inline.text, table_cell=table_cell)
+                marks = tuple(mark for mark in inline.marks if mark != "code")
+            else:
+                text = _escape_markdown_text(inline.text, table_cell=table_cell)
+                marks = inline.marks
+            parts.append(_marked_markdown(text, marks))
         elif isinstance(inline, LinkInline):
             label = _escape_markdown_text(inline.text, table_cell=table_cell)
             href = inline.href.replace("\\", "\\\\").replace(")", "\\)")
@@ -334,8 +374,13 @@ def _inline_markdown(
             parts.append("<br>" if table_cell else "  \n")
         elif isinstance(inline, EvidenceValueInline):
             value = evidence_values.get(inline.evidence_id, inline.evidence_id)
-            escaped = _escape_markdown_text(value, table_cell=table_cell)
-            parts.append(_marked_markdown(escaped, inline.marks))
+            if "code" in inline.marks:
+                rendered = _inline_code_markdown(value, table_cell=table_cell)
+                marks = tuple(mark for mark in inline.marks if mark != "code")
+            else:
+                rendered = _escape_markdown_text(value, table_cell=table_cell)
+                marks = inline.marks
+            parts.append(_marked_markdown(rendered, marks))
         elif isinstance(inline, TerminalCitationInline):
             # Terminal citations are runtime presentation, not model-authored text.
             continue
@@ -364,8 +409,7 @@ def _blocks_markdown(
                 f"{_inline_markdown(block.inlines, evidence_values)}"
             )
         elif isinstance(block, CodeBlock):
-            fence = "~~~" if "```" in block.value else "```"
-            rendered = f"{fence}{block.language or ''}\n{block.value}\n{fence}"
+            rendered = _code_block_markdown(block.value, block.language)
         elif isinstance(block, MathBlock):
             rendered = f"$$\n{block.value}\n$$"
         elif isinstance(block, ThematicBreakBlock):

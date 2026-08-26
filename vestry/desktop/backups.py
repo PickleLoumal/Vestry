@@ -208,7 +208,10 @@ def create_snapshot(
         temporary_archive = final_path.with_name(f".{final_path.name}.tmp")
         temporary_archive.unlink(missing_ok=True)
         try:
-            with tarfile.open(temporary_archive, "w:gz") as archive:
+            # Each PostgreSQL custom-format dump is already compressed. Keep
+            # the outer snapshot as an uncompressed tar so startup does not
+            # spend another full pass attempting to gzip compressed payloads.
+            with tarfile.open(temporary_archive, "w") as archive:
                 for candidate in sorted(work_dir.rglob("*")):
                     archive.add(
                         candidate,
@@ -247,7 +250,9 @@ def _validated_members(archive: tarfile.TarFile) -> list[tarfile.TarInfo]:
 
 
 def _extract_snapshot(snapshot: Path, destination: Path) -> dict[str, Any]:
-    with tarfile.open(snapshot, "r:gz") as archive:
+    # Auto-detection preserves restore compatibility with the gzip-wrapped
+    # snapshots created by earlier Vestry versions.
+    with tarfile.open(snapshot, "r:*") as archive:
         members = _validated_members(archive)
         archive.extractall(destination, members=members, filter="data")
 

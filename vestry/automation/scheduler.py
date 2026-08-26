@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -68,6 +69,7 @@ class AutomationScheduler:
         poll_interval_seconds: float = 5.0,
         event_relay: Callable[[], Awaitable[int]] | None = None,
         max_dispatches_per_cycle: int = 32,
+        dispatch_batch_delay_seconds: float = 0.0,
     ) -> None:
         self._service = service
         self._dispatcher = dispatcher
@@ -78,6 +80,9 @@ class AutomationScheduler:
         self._poll_interval_seconds = max(0.1, poll_interval_seconds)
         self._event_relay = event_relay
         self._max_dispatches_per_cycle = max(1, max_dispatches_per_cycle)
+        self._dispatch_batch_delay_seconds = max(
+            0.0, dispatch_batch_delay_seconds
+        )
         self._wake_event = asyncio.Event()
 
     def wake(self) -> None:
@@ -204,7 +209,14 @@ class AutomationScheduler:
             if stop.is_set():
                 break
             if dispatched == self._max_dispatches_per_cycle:
-                await asyncio.sleep(0)
+                if self._dispatch_batch_delay_seconds <= 0:
+                    await asyncio.sleep(0)
+                else:
+                    with contextlib.suppress(TimeoutError):
+                        await asyncio.wait_for(
+                            stop.wait(),
+                            timeout=self._dispatch_batch_delay_seconds,
+                        )
                 continue
             stop_task = asyncio.create_task(stop.wait())
             wake_task = asyncio.create_task(self._wake_event.wait())

@@ -62,6 +62,8 @@ def test_snapshot_is_verified_and_contains_portable_local_data(tmp_path: Path) -
 
     assert snapshot.suffix == backups.LOCAL_BACKUP_SUFFIX
     assert (snapshot.stat().st_mode & 0o777) == 0o600
+    assert snapshot.read_bytes()[:2] != b"\x1f\x8b"
+    assert tarfile.is_tarfile(snapshot)
     assert manifest["app_version"] == "1.2.3"
     assert manifest["databases"] == list(backups.DATABASES)
     assert "files/provider_credential_key" in manifest["files"]
@@ -102,7 +104,7 @@ def test_snapshot_and_restore_preserve_database_acl(
         include_portable_files=False,
     )
     extracted = tmp_path / "extracted"
-    with tarfile.open(snapshot, "r:gz") as archive:
+    with tarfile.open(snapshot, "r:*") as archive:
         archive.extractall(extracted)
 
     class RestoreProbe:
@@ -293,7 +295,7 @@ def test_disk_full_does_not_publish_partial_snapshot(
     real_open = backups.tarfile.open
 
     def fail_archive_write(name, mode="r", *args, **kwargs):
-        if mode == "w:gz":
+        if mode == "w":
             raise OSError(errno.ENOSPC, "No space left on device")
         return real_open(name, mode, *args, **kwargs)
 

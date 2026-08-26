@@ -3,6 +3,7 @@ import { MoneyParts } from '@/components/common/MoneyParts'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { VestryDataTable } from '@/components/ui/VestryDataTable'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
+import type { MaterializedToolEvidence } from '@/shared/api/attribution'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { LogChunk, NormalizedToolDisplay, UsageSummary } from '@/shared/api/streaming'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -96,17 +97,13 @@ type StandardToolTableCell = {
   value: number | string | null
   currency?: string | null
   format?: 'money' | 'state' | 'percent'
+  href?: string
 }
 
 type StandardToolTableData = {
   ariaLabel: string
   columns: Array<{ key: string; label: string; align?: 'left' | 'right' }>
   rows: Array<{ key: string; cells: Record<string, StandardToolTableCell> }>
-}
-
-type AskedQuestionDisplayItem = {
-  question: string
-  answer: string | null
 }
 
 type ToolDisplayMetadata = NormalizedToolDisplay
@@ -121,6 +118,11 @@ const toNumberValue = (value: unknown): number | null => {
   }
   const parsed = Number(value)
   return Number.isFinite(parsed) ? parsed : null
+}
+
+const formatWebSearchDate = (value: unknown): string | null => {
+  const date = toStringValue(value)
+  return date && /^\d{4}-\d{2}-\d{2}(?:T|$)/.test(date) ? date.slice(0, 10) : date
 }
 
 const formatMatchScore = (value: number): string => value.toFixed(2)
@@ -198,29 +200,6 @@ const toIndicatorValues = (value: unknown): IndicatorValueItem[] =>
       }
     })
     .filter((entry) => entry.indicator.length > 0)
-
-const toAskedQuestionDisplayItems = (value: unknown): AskedQuestionDisplayItem[] => {
-  const args = asRecord(value)
-  if (!args) {
-    return []
-  }
-  const questions = Array.isArray(args.questions) ? args.questions : []
-  const answers = asRecord(args.answers) ?? {}
-  return questions.flatMap((item): AskedQuestionDisplayItem[] => {
-    const record = asRecord(item)
-    const question = typeof record?.question === 'string' ? record.question.trim() : ''
-    if (!question) {
-      return []
-    }
-    const questionId =
-      typeof record?.question_id === 'string' && record.question_id.trim()
-        ? record.question_id.trim()
-        : null
-    const rawAnswer = questionId ? (answers[questionId] ?? answers[question]) : answers[question]
-    const answer = typeof rawAnswer === 'string' ? rawAnswer.trim() : null
-    return [{ question, answer: answer && answer.length > 0 ? answer : null }]
-  })
-}
 
 const formatNumber = (value: number, options: Intl.NumberFormatOptions = {}) =>
   new Intl.NumberFormat('en-US', options).format(value)
@@ -372,13 +351,26 @@ const renderStandardToolTable = (table: StandardToolTableData): ReactNode => (
                   : cell.format === 'percent' && typeof cell.value === 'number'
                     ? formatPercentValue(cell.value)
                     : (cell.value ?? '—')
+            const linkedContent = cell.href ? (
+              <a
+                key={`link-${column.key}`}
+                href={cell.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline decoration-zinc-300 underline-offset-2 hover:text-zinc-800"
+              >
+                {content}
+              </a>
+            ) : (
+              content
+            )
             return index === 0 ? (
               <th key={column.key} scope="row" className={className || undefined}>
-                {content}
+                {linkedContent}
               </th>
             ) : (
               <td key={column.key} className={className || undefined}>
-                {content}
+                {linkedContent}
               </td>
             )
           })}
@@ -759,6 +751,218 @@ const renderLedgerAccountsTable = (rows: LedgerAccountDisplayRow[]): ReactNode =
   </VestryDataTable>
 )
 
+const clarificationTablesFromMetadata = (metadata: MetadataValue): StandardToolTableData[] => {
+  const argumentsRecord = asRecord(metadata.arguments)
+  const questions = toRecordArray(metadata.questions ?? argumentsRecord?.questions)
+  const answerRecords = toRecordArray(metadata.answer_records)
+  const answersById = asRecord(metadata.answers_by_id) ?? asRecord(argumentsRecord?.answers) ?? {}
+  const answersByQuestion = asRecord(metadata.answers) ?? asRecord(argumentsRecord?.answers) ?? {}
+  const questionsById = new Map(
+    questions.flatMap((question) => {
+      const questionId = toStringValue(question.question_id)
+      return questionId ? [[questionId, question] as const] : []
+    })
+  )
+  const sourceRows = answerRecords.length > 0 ? answerRecords : questions
+  const rows = sourceRows.flatMap((record, index) => {
+    const questionId = toStringValue(record.question_id)
+    const questionDefinition = (questionId ? questionsById.get(questionId) : null) ?? record
+    const question = toStringValue(record.question) ?? toStringValue(questionDefinition.question)
+    if (!question) return []
+    const answer =
+      toStringValue(record.answer) ??
+      (questionId ? toStringValue(answersById[questionId]) : null) ??
+      toStringValue(answersByQuestion[question])
+    const skipped = record.skipped === true
+    return [
+      {
+        key: questionId ?? `${index}-${question}`,
+        cells: {
+          question: { value: question },
+          answer: { value: answer ?? '—' },
+          topic: { value: toStringValue(questionDefinition.header) },
+          status: {
+            value: skipped ? 'Skipped' : answer ? 'Answered' : 'Awaiting answer',
+            format: 'state' as const,
+          },
+        },
+      },
+    ]
+  })
+  if (rows.length === 0) return []
+  return [
+    {
+      ariaLabel: 'Clarification answers',
+      columns: [
+        { key: 'question', label: 'Question' },
+        { key: 'answer', label: 'Answer' },
+        { key: 'topic', label: 'Topic' },
+        { key: 'status', label: 'Status' },
+      ],
+      rows,
+    },
+  ]
+}
+
+const bookkeepingTablesFromMetadata = (metadata: MetadataValue): StandardToolTableData[] => {
+  const textCell = (value: unknown, format?: 'state'): StandardToolTableCell => ({
+    value: typeof value === 'number' || typeof value === 'string' ? value : null,
+    format,
+  })
+  const topAccount = asRecord(metadata.top_account)
+  const topCategory = asRecord(metadata.top_category)
+  const defaults: StandardToolTableData['rows'] = []
+  const pushDefault = (
+    key: string,
+    field: string,
+    suggestion: unknown,
+    confidence: unknown,
+    support: unknown
+  ) => {
+    const normalizedSuggestion =
+      Array.isArray(suggestion) && suggestion.length > 0
+        ? suggestion.filter((item): item is string => typeof item === 'string').join(', ')
+        : suggestion
+    if (toStringValue(normalizedSuggestion) == null) return
+    defaults.push({
+      key,
+      cells: {
+        field: textCell(field),
+        suggestion: textCell(normalizedSuggestion),
+        confidence: textCell(confidence, 'state'),
+        support: textCell(support),
+      },
+    })
+  }
+
+  pushDefault(
+    'account',
+    'Account',
+    topAccount?.name,
+    metadata.top_account_confidence,
+    topAccount?.count != null ? `${String(topAccount.count)} matched rows` : null
+  )
+  pushDefault(
+    'category',
+    'Category',
+    topCategory?.path ?? topCategory?.name,
+    metadata.top_category_confidence,
+    topCategory?.count != null ? `${String(topCategory.count)} matched rows` : null
+  )
+  pushDefault(
+    'title',
+    'Title',
+    metadata.suggested_title,
+    metadata.title_confidence,
+    'Description pattern'
+  )
+  pushDefault(
+    'tags',
+    'Tags',
+    metadata.suggested_tags,
+    metadata.tag_confidence,
+    'Matched transaction tags'
+  )
+
+  const tables: StandardToolTableData[] = []
+  if (defaults.length > 0) {
+    tables.push({
+      ariaLabel: 'Suggested transaction defaults',
+      columns: [
+        { key: 'field', label: 'Field' },
+        { key: 'suggestion', label: 'Suggestion' },
+        { key: 'confidence', label: 'Confidence' },
+        { key: 'support', label: 'Support' },
+      ],
+      rows: defaults,
+    })
+  }
+
+  const matches = toRecordArray(metadata.recent_matches).flatMap((match, index) => {
+    const transactionId = toStringValue(match.transaction_id) ?? `match-${index}`
+    const hasVisibleValue = [
+      match.description,
+      match.amount,
+      match.date,
+      match.source_account,
+      match.category_path,
+    ].some((value) => value != null && String(value).trim().length > 0)
+    if (!hasVisibleValue) return []
+    return [
+      {
+        key: transactionId,
+        cells: {
+          date: textCell(match.date),
+          description: textCell(match.description),
+          account: textCell(match.source_account),
+          category: textCell(match.category_path),
+          amount: {
+            value:
+              typeof match.amount === 'number' || typeof match.amount === 'string'
+                ? match.amount
+                : null,
+            currency: toStringValue(match.currency),
+            format: 'money' as const,
+          },
+        },
+      },
+    ]
+  })
+  if (matches.length > 0) {
+    tables.push({
+      ariaLabel: 'Recent transaction matches',
+      columns: [
+        { key: 'description', label: 'Description' },
+        { key: 'date', label: 'Date' },
+        { key: 'account', label: 'Account' },
+        { key: 'category', label: 'Category' },
+        { key: 'amount', label: 'Amount', align: 'right' },
+      ],
+      rows: matches,
+    })
+  }
+
+  const confidence = toStringValue(metadata.confidence)
+  const matchCount = toNumberValue(metadata.match_count)
+  const overallScore = toNumberValue(metadata.overall_score)
+  const matchBasis = formatMatchBasis(
+    toStringValue(metadata.match_strategy) ?? toStringValue(metadata.match_basis),
+    toStringValue(metadata.candidate_source)
+  )
+  const matchedTerms = uniqueStrings(toStringArray(metadata.matched_terms))
+  if (
+    confidence != null ||
+    matchCount != null ||
+    overallScore != null ||
+    matchBasis != null ||
+    matchedTerms.length > 0
+  ) {
+    tables.push({
+      ariaLabel: 'Transaction match diagnostics',
+      columns: [
+        { key: 'confidence', label: 'Confidence' },
+        { key: 'rows', label: 'Matches', align: 'right' },
+        { key: 'score', label: 'Score', align: 'right' },
+        { key: 'basis', label: 'Basis' },
+        { key: 'terms', label: 'Matched terms' },
+      ],
+      rows: [
+        {
+          key: 'match-diagnostics',
+          cells: {
+            confidence: textCell(confidence, 'state'),
+            rows: textCell(matchCount),
+            score: textCell(overallScore != null ? formatMatchScore(overallScore) : null),
+            basis: textCell(matchBasis),
+            terms: textCell(matchedTerms.join(', ')),
+          },
+        },
+      ],
+    })
+  }
+  return tables
+}
+
 const standardToolTablesFromMetadata = (
   toolName: string | null,
   metadata: MetadataValue
@@ -773,6 +977,201 @@ const standardToolTablesFromMetadata = (
     value: typeof value === 'number' || typeof value === 'string' ? value : null,
     format,
   })
+
+  if (name === 'ask_user_question') {
+    return clarificationTablesFromMetadata(metadata)
+  }
+
+  if (name === 'bookkeeping_suggest_defaults') {
+    return bookkeepingTablesFromMetadata(metadata)
+  }
+
+  if (name === 'web_search') {
+    const rows = toRecordArray(metadata.sources).flatMap((source, index) => {
+      const title = toStringValue(source.title)
+      const url = toStringValue(source.url)
+      if (!title || !url) return []
+      return [
+        {
+          key: `${index}-${url}`,
+          cells: {
+            title: { value: title, href: toSourceHref(url) },
+            date: textCell(formatWebSearchDate(source.published_at)),
+            source: textCell(toStringValue(source.source) ?? toSourceLabel(url)),
+            link: { value: 'Open result', href: toSourceHref(url) },
+          },
+        },
+      ]
+    })
+    if (rows.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Web search',
+        columns: [
+          { key: 'title', label: 'Title' },
+          { key: 'date', label: 'Date' },
+          { key: 'source', label: 'Source' },
+          { key: 'link', label: 'URL' },
+        ],
+        rows,
+      },
+    ]
+  }
+
+  if (name === 'Skill') {
+    const skillId = toStringValue(metadata.skill_id)
+    if (!skillId) return []
+    const resource = toStringValue(metadata.resource)
+    const availableResources = toStringArray(metadata.available_resources)
+    return [
+      {
+        ariaLabel: 'Loaded skill',
+        columns: [
+          { key: 'capability', label: 'Capability' },
+          { key: 'resource', label: 'Resource' },
+          { key: 'version', label: 'Version' },
+          { key: 'status', label: 'Status' },
+        ],
+        rows: [
+          {
+            key: `${skillId}-${resource ?? 'entrypoint'}`,
+            cells: {
+              capability: textCell(toStringValue(metadata.display_name) ?? skillId),
+              resource: textCell(
+                resource ??
+                  (availableResources.length > 0
+                    ? `${availableResources.length} companion resources`
+                    : 'Entry point')
+              ),
+              version: textCell(metadata.version ?? '—'),
+              status: textCell(metadata.already_active === true ? 'Already active' : 'Loaded'),
+            },
+          },
+        ],
+      },
+    ]
+  }
+
+  if (name === 'dream_profile_snapshot_read') {
+    const profile = asRecord(metadata.profile)
+    if (!profile) return []
+    const blocks = Array.isArray(profile.blocks) ? profile.blocks.length : 0
+    return [
+      {
+        ariaLabel: 'Dream profile snapshot',
+        columns: [
+          { key: 'profile', label: 'Profile' },
+          { key: 'revision', label: 'Revision' },
+          { key: 'blocks', label: 'Blocks', align: 'right' },
+          { key: 'status', label: 'Status' },
+        ],
+        rows: [
+          {
+            key: toStringValue(metadata.snapshot_id) ?? 'dream-profile-snapshot',
+            cells: {
+              profile: textCell(toStringValue(profile.title) ?? 'Dream profile'),
+              revision: textCell(profile.current_revision_no ?? 0),
+              blocks: textCell(blocks),
+              status: textCell(metadata.availability ?? 'available', 'state'),
+            },
+          },
+        ],
+      },
+    ]
+  }
+
+  if (name === 'dream_profile_commit') {
+    const validationPath = toStringValue(metadata.validation_path)
+    if (validationPath) {
+      return [
+        {
+          ariaLabel: 'Dream profile commit validation',
+          columns: [
+            { key: 'capability', label: 'Capability' },
+            { key: 'field', label: 'Field' },
+            { key: 'issue', label: 'Issue' },
+            { key: 'status', label: 'Status' },
+          ],
+          rows: [
+            {
+              key: validationPath,
+              cells: {
+                capability: textCell('Dream profile commit'),
+                field: textCell(validationPath.replace(/^\$\.?/, '')),
+                issue: textCell(
+                  toStringValue(metadata.validation_keyword) === 'type'
+                    ? 'Invalid value type'
+                    : 'Invalid arguments'
+                ),
+                status: textCell('Retry required'),
+              },
+            },
+          ],
+        },
+      ]
+    }
+
+    const decision = toStringValue(metadata.decision)
+    const profile = asRecord(metadata.profile)
+    if (!decision || !profile) return []
+    const conflictCount = Array.isArray(metadata.conflicts) ? metadata.conflicts.length : 0
+    return [
+      {
+        ariaLabel: 'Dream profile commit',
+        columns: [
+          { key: 'decision', label: 'Decision' },
+          { key: 'revision', label: 'Revision' },
+          { key: 'change', label: 'New version' },
+          { key: 'status', label: 'Status' },
+        ],
+        rows: [
+          {
+            key: toStringValue(metadata.evaluation_id) ?? 'dream-profile-commit',
+            cells: {
+              decision: textCell(decision, 'state'),
+              revision: textCell(profile.current_revision_no ?? 0),
+              change: textCell(metadata.created_revision === true ? 'Created' : 'Not created'),
+              status: textCell(conflictCount > 0 ? `${conflictCount} conflicts` : 'Completed'),
+            },
+          },
+        ],
+      },
+    ]
+  }
+
+  if (name === 'subscription_search') {
+    const subscriptions = toRecordArray(metadata.subscriptions)
+    if (subscriptions.length === 0) return []
+    return [
+      {
+        ariaLabel: 'Subscription search results',
+        columns: [
+          { key: 'name', label: 'Subscription' },
+          { key: 'frequency', label: 'Frequency' },
+          { key: 'due', label: 'Next due' },
+          { key: 'amount', label: 'Amount', align: 'right' },
+          { key: 'status', label: 'Status' },
+        ],
+        rows: subscriptions.map((subscription, index) => {
+          const schedule = asRecord(subscription.schedule)
+          const sourceUrl = toStringValue(subscription.source_url)
+          return {
+            key: toStringValue(subscription.id) ?? `subscription-search-${index}`,
+            cells: {
+              name: {
+                value: toStringValue(subscription.name) ?? 'Unnamed subscription',
+                href: sourceUrl ? toSourceHref(sourceUrl) : undefined,
+              },
+              frequency: textCell(schedule?.frequency ?? subscription.frequency, 'state'),
+              due: textCell(subscription.next_due_date),
+              amount: money(subscription.amount, subscription.currency),
+              status: textCell(subscription.active === false ? 'paused' : 'active', 'state'),
+            },
+          }
+        }),
+      },
+    ]
+  }
 
   if (name === 'ledger_merchant_spending_summary') {
     const merchants = toRecordArray(metadata.merchants)
@@ -1209,6 +1608,36 @@ const standardToolTablesFromMetadata = (
   return []
 }
 
+const webSearchTablesFromDetails = (
+  details: WorkActivityItem['details']
+): StandardToolTableData[] => {
+  if (!details || details.sources.length === 0) return []
+  const rows = details.sources.map((source, index) => ({
+    key: `${index}-${source.url}`,
+    cells: {
+      title: {
+        value: source.title ?? 'Untitled result',
+        href: toSourceHref(source.url),
+      },
+      date: { value: formatWebSearchDate(source.published_at) },
+      source: { value: source.source ?? toSourceLabel(source.url) },
+      link: { value: 'Open result', href: toSourceHref(source.url) },
+    },
+  }))
+  return [
+    {
+      ariaLabel: 'Web search',
+      columns: [
+        { key: 'title', label: 'Title' },
+        { key: 'date', label: 'Date' },
+        { key: 'source', label: 'Source' },
+        { key: 'link', label: 'URL' },
+      ],
+      rows,
+    },
+  ]
+}
+
 const toolSearchRowsFromMetadata = (
   toolName: string | null,
   metadata: MetadataValue
@@ -1467,83 +1896,8 @@ type ToolDisplayData = {
   reasoning: string | null
 }
 
-type BookkeepingMatchItem = {
-  description: string
-  amount: string
-  currency: string
-  date: string
-  sourceAccount?: string | null
-  categoryPath?: string | null
-}
-
 const asRecord = (v: unknown): Record<string, unknown> | null =>
   v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null
-
-const toBookkeepingMatchItems = (value: unknown): BookkeepingMatchItem[] => {
-  if (!Array.isArray(value)) {
-    return []
-  }
-  return value
-    .map((item): BookkeepingMatchItem | null => {
-      const record = asRecord(item)
-      if (!record) {
-        return null
-      }
-      const description = typeof record.description === 'string' ? record.description.trim() : ''
-      const amount = typeof record.amount === 'string' ? record.amount.trim() : ''
-      const currency = typeof record.currency === 'string' ? record.currency.trim() : ''
-      const date = typeof record.date === 'string' ? record.date.trim() : ''
-      if (!description && !amount && !currency && !date) {
-        return null
-      }
-      return {
-        description,
-        amount,
-        currency,
-        date,
-        sourceAccount:
-          typeof record.source_account === 'string' ? record.source_account.trim() : null,
-        categoryPath: typeof record.category_path === 'string' ? record.category_path.trim() : null,
-      } satisfies BookkeepingMatchItem
-    })
-    .filter((item): item is BookkeepingMatchItem => item !== null)
-}
-
-const renderBookkeepingMatchesTable = (items: BookkeepingMatchItem[]): ReactNode => (
-  <VestryDataTable aria-label="Recent transaction matches" className="min-w-[680px]">
-    <colgroup>
-      <col className="w-[16%]" />
-      <col className="w-[27%]" />
-      <col className="w-[21%]" />
-      <col className="w-[20%]" />
-      <col className="w-[16%]" />
-    </colgroup>
-    <thead>
-      <tr>
-        <th scope="col">Date</th>
-        <th scope="col">Description</th>
-        <th scope="col">Account</th>
-        <th scope="col">Category</th>
-        <th scope="col" className="text-right">
-          Amount
-        </th>
-      </tr>
-    </thead>
-    <tbody>
-      {items.map((item, index) => (
-        <tr key={`${item.date}-${item.description}-${index}`}>
-          <td className="whitespace-nowrap text-zinc-400">{item.date || '—'}</td>
-          <th scope="row">{item.description || 'Recent transaction'}</th>
-          <td className="text-zinc-500">{item.sourceAccount || '—'}</td>
-          <td className="text-zinc-500">{item.categoryPath || '—'}</td>
-          <td className="whitespace-nowrap text-right tabular-nums">
-            {renderExpenseAmount(item.amount || null, item.currency || null)}
-          </td>
-        </tr>
-      ))}
-    </tbody>
-  </VestryDataTable>
-)
 
 const formatFormulaResultValue = (
   computed: string,
@@ -2830,6 +3184,12 @@ const renderAlignedToolHeaderAction = (
 }
 
 const structuredToolVerb = (display: ToolDisplayMetadata, isActive = false): string => {
+  if (display.interaction_kind === 'permission') {
+    if (display.state === 'allow' || display.state === 'success') return 'Authorized'
+    if (display.state === 'deny' || display.state === 'error') return 'Denied'
+    if (display.state === 'passthrough') return 'Bypassed'
+    return 'Authorizing'
+  }
   if (isActive || display.state === 'running') {
     switch (display.capability_kind) {
       case 'skill':
@@ -2876,10 +3236,6 @@ const renderStructuredToolHeaderAction = (
   action: string,
   isActive = false
 ) => {
-  if (display.interaction_kind === 'question') {
-    return renderAlignedToolHeaderAction(action, chevron, isActive)
-  }
-
   const label = display.label?.trim() || null
   const name = display.user_facing_name
 
@@ -3076,22 +3432,13 @@ export const ToolActivityRow = ({
   const ledgerAccountRows = ledgerAccountRowsFromMetadata(effectiveToolName, metadata)
   const toolSearchRows = toolSearchRowsFromMetadata(effectiveToolName, metadata)
   const goalPortfolioRows = goalPortfolioRowsFromMetadata(effectiveToolName, metadata)
-  const standardToolTables = standardToolTablesFromMetadata(effectiveToolName, metadata)
-  const askedQuestionItems = toAskedQuestionDisplayItems(metadata.arguments)
+  const webSearchTables = webSearchTablesFromDetails(webSearchDetails)
+  const standardToolTables = [
+    ...webSearchTables,
+    ...standardToolTablesFromMetadata(effectiveToolName, metadata),
+  ]
   const reasoning = toStringValue(metadata.reasoning) ?? toolDisplay.reasoning
   const artifactRef = display?.artifact_ref ?? null
-  const bookkeepingMatches = toBookkeepingMatchItems(metadata.bookkeeping_recent_matches)
-  const bookkeepingConfidence = toStringValue(metadata.bookkeeping_confidence)
-  const bookkeepingMatchCount = toNumberValue(metadata.bookkeeping_match_count)
-  const bookkeepingOverallScore = toNumberValue(metadata.bookkeeping_overall_score)
-  const bookkeepingAccountScore = toNumberValue(metadata.bookkeeping_top_account_score)
-  const bookkeepingCategoryScore = toNumberValue(metadata.bookkeeping_top_category_score)
-  const bookkeepingAccountConfidence = toStringValue(metadata.bookkeeping_account_confidence)
-  const bookkeepingCategoryConfidence = toStringValue(metadata.bookkeeping_category_confidence)
-  const bookkeepingMatchStrategy = toStringValue(metadata.bookkeeping_match_strategy)
-  const bookkeepingCandidateSource = toStringValue(metadata.bookkeeping_candidate_source)
-  const bookkeepingMatchedTerms = uniqueStrings(toStringArray(metadata.bookkeeping_matched_terms))
-  const bookkeepingBasis = formatMatchBasis(bookkeepingMatchStrategy, bookkeepingCandidateSource)
   const shockProfile = toStringValue(metadata.shock_profile)
   const shockIncomeDropPct = toNumberValue(metadata.shock_income_drop_pct)
   const shockExpenseIncreasePct = toNumberValue(metadata.shock_expense_increase_pct)
@@ -3100,19 +3447,6 @@ export const ToolActivityRow = ({
   const shockExpenseDisplay =
     shockExpenseIncreasePct != null ? formatPercentValue(shockExpenseIncreasePct * 100) : null
   const hasShockParams = Boolean(shockProfile || shockIncomeDisplay || shockExpenseDisplay)
-  const webSearchQueries = uniqueStrings(
-    webSearchDetails
-      ? [webSearchDetails.query, ...webSearchDetails.queries].filter(
-          (query): query is string => query !== null
-        )
-      : []
-  )
-  const webSearchTarget = webSearchDetails?.url ?? null
-  const webSearchTargetHref = webSearchTarget ? toSourceHref(webSearchTarget) : undefined
-  const webSearchPattern = webSearchDetails?.pattern ?? null
-  const webSearchAction = webSearchDetails?.action ?? null
-  const webSearchError = webSearchDetails?.error ?? null
-
   const sourceItems =
     webSearchDetails && webSearchDetails.sources.length > 0
       ? webSearchDetails.sources.map((source) => ({
@@ -3140,7 +3474,7 @@ export const ToolActivityRow = ({
   const showTickers = tickers.length > 0 && tickerValues.length === 0
   const showIndicators = indicators.length > 0 && indicatorValues.length === 0
   const hasMetadata = Boolean(
-    details ||
+    resultText ||
       webSearchDetails ||
       sourceItems.length ||
       matchedSkills.length ||
@@ -3150,16 +3484,13 @@ export const ToolActivityRow = ({
       indicatorValues.length ||
       artifactRef ||
       reasoning ||
-      bookkeepingMatches.length > 0 ||
-      bookkeepingConfidence != null ||
-      bookkeepingMatchCount != null ||
-      bookkeepingOverallScore != null ||
-      bookkeepingAccountConfidence != null ||
-      bookkeepingCategoryConfidence != null ||
-      bookkeepingBasis != null ||
-      bookkeepingMatchedTerms.length > 0 ||
-      askedQuestionItems.length > 0 ||
-      hasShockParams
+      hasShockParams ||
+      ledgerTransactionRows.length > 0 ||
+      ledgerAccountRows.length > 0 ||
+      toolSearchRows.length > 0 ||
+      goalPortfolioRows.length > 0 ||
+      standardToolTables.length > 0 ||
+      details?.artifacts?.length
   )
   useEffect(() => {
     if (!step.action.startsWith('Completed ') && !step.action.startsWith('Generated ')) {
@@ -3211,12 +3542,11 @@ export const ToolActivityRow = ({
       {staticHeader}
     </span>
   )
-  const headerAriaLabel =
-    display && display.interaction_kind !== 'question'
-      ? display.transparent_wrapper && display.label
-        ? display.label
-        : `${structuredToolVerb(display, shouldShimmer)} ${display.user_facing_name}`
-      : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `)
+  const headerAriaLabel = display
+    ? display.transparent_wrapper && display.label
+      ? display.label
+      : `${structuredToolVerb(display, shouldShimmer)} ${display.user_facing_name}`
+    : displayAction.replace(/^Completed\s+/, `${TOOL_FINISHED_VERB} `)
 
   const hasStructuredPrimaryResult = Boolean(
     tickerValues.length ||
@@ -3225,7 +3555,6 @@ export const ToolActivityRow = ({
       showIndicators ||
       ledgerTransactionRows.length ||
       ledgerAccountRows.length ||
-      bookkeepingMatches.length ||
       toolSearchRows.length ||
       goalPortfolioRows.length ||
       standardToolTables.length
@@ -3235,7 +3564,7 @@ export const ToolActivityRow = ({
     <div className="vcw-tool-detail-panel vestry-type-detail">
       {hasPrimaryResult ? (
         <div
-          className={`vcw-tool-result-surface${expenseTableData || formulaTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || bookkeepingMatches.length || toolSearchRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
+          className={`vcw-tool-result-surface${expenseTableData || formulaTableData || tickerValues.length || indicatorValues.length || ledgerTransactionRows.length || ledgerAccountRows.length || toolSearchRows.length || goalPortfolioRows.length || standardToolTables.length ? ' vcw-tool-result-table-surface' : ''}`}
         >
           {resultText && !hasStructuredPrimaryResult ? (
             <div className="vcw-tool-result-summary whitespace-pre-wrap break-words">
@@ -3270,11 +3599,6 @@ export const ToolActivityRow = ({
               {renderLedgerAccountsTable(ledgerAccountRows)}
             </div>
           ) : null}
-          {bookkeepingMatches.length > 0 ? (
-            <div className="vcw-tool-result-content">
-              {renderBookkeepingMatchesTable(bookkeepingMatches)}
-            </div>
-          ) : null}
           {toolSearchRows.length > 0 ? (
             <div className="vcw-tool-result-content">{renderToolSearchTable(toolSearchRows)}</div>
           ) : null}
@@ -3303,44 +3627,8 @@ export const ToolActivityRow = ({
             ))}
           </div>
         )}
-      {webSearchAction &&
-        renderMetaRow(
-          'Action',
-          <span className="text-zinc-500">{webSearchAction.replaceAll('_', ' ')}</span>
-        )}
-      {webSearchQueries.length > 0 &&
-        renderMetaRow(
-          webSearchQueries.length === 1 ? 'Query' : 'Queries',
-          <div className="space-y-1">
-            {webSearchQueries.map((query) => (
-              <div key={query} className="break-words text-zinc-600">
-                {query}
-              </div>
-            ))}
-          </div>
-        )}
-      {webSearchTarget &&
-        renderMetaRow(
-          'Page',
-          webSearchTargetHref ? (
-            <a
-              href={webSearchTargetHref}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-zinc-600 underline decoration-zinc-300 underline-offset-2 hover:text-zinc-800"
-            >
-              {toSourceLabel(webSearchTarget)}
-            </a>
-          ) : (
-            <span className="break-words text-zinc-500">{webSearchTarget}</span>
-          )
-        )}
-      {webSearchPattern &&
-        renderMetaRow(
-          'Pattern',
-          <span className="break-words text-zinc-500">{webSearchPattern}</span>
-        )}
-      {sourceItems.length > 0 &&
+      {!webSearchDetails &&
+        sourceItems.length > 0 &&
         renderMetaRow(
           'Sources',
           <div className="flex flex-wrap gap-2 items-center">
@@ -3366,8 +3654,6 @@ export const ToolActivityRow = ({
             )}
           </div>
         )}
-      {webSearchError &&
-        renderMetaRow('Error', <span className="break-words text-zinc-500">{webSearchError}</span>)}
       {matchedSkills.length > 0 &&
         renderMetaRow(
           'Skills',
@@ -3382,20 +3668,6 @@ export const ToolActivityRow = ({
             ))}
           </div>
         )}
-      {askedQuestionItems.length > 0 &&
-        renderMetaRow(
-          'Answer',
-          <div className="space-y-2.5">
-            {askedQuestionItems.map((item, i) => (
-              <div key={`${i}-${item.question}`}>
-                <div className="leading-relaxed text-zinc-700">{item.question}</div>
-                {item.answer ? (
-                  <div className="mt-0.5 leading-relaxed text-zinc-500">{item.answer}</div>
-                ) : null}
-              </div>
-            ))}
-          </div>
-        )}
       {artifactRef &&
         renderMetaRow(
           'Result',
@@ -3405,77 +3677,6 @@ export const ToolActivityRow = ({
             </span>
             {artifactRef.fetch_tool_name ? (
               <span className="text-zinc-400 text-[11px]">{artifactRef.fetch_tool_name}</span>
-            ) : null}
-          </div>
-        )}
-      {(bookkeepingConfidence != null ||
-        bookkeepingMatchCount != null ||
-        bookkeepingOverallScore != null) &&
-        renderMetaRow(
-          'Match',
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {bookkeepingOverallScore != null ? (
-              <span>
-                <span className="text-zinc-500">Score</span>
-                <span className="ml-2 text-zinc-700 tabular-nums">
-                  {formatMatchScore(bookkeepingOverallScore)}
-                </span>
-              </span>
-            ) : null}
-            {bookkeepingConfidence != null ? (
-              <span>
-                <span className="text-zinc-500">Confidence</span>
-                <span className="ml-2 text-zinc-700">{bookkeepingConfidence}</span>
-              </span>
-            ) : null}
-            {bookkeepingMatchCount != null ? (
-              <span>
-                <span className="text-zinc-500">Rows</span>
-                <span className="ml-2 text-zinc-700 tabular-nums">{bookkeepingMatchCount}</span>
-              </span>
-            ) : null}
-          </div>
-        )}
-      {(bookkeepingAccountConfidence != null ||
-        bookkeepingCategoryConfidence != null ||
-        bookkeepingBasis != null ||
-        bookkeepingMatchedTerms.length > 0) &&
-        renderMetaRow(
-          'Basis',
-          <div className="flex flex-wrap gap-x-4 gap-y-1">
-            {bookkeepingAccountConfidence != null ? (
-              <span>
-                <span className="text-zinc-500">Account</span>
-                <span className="ml-2 text-zinc-700">
-                  {bookkeepingAccountConfidence}
-                  {bookkeepingAccountScore != null
-                    ? ` ${formatMatchScore(bookkeepingAccountScore)}`
-                    : ''}
-                </span>
-              </span>
-            ) : null}
-            {bookkeepingCategoryConfidence != null ? (
-              <span>
-                <span className="text-zinc-500">Category</span>
-                <span className="ml-2 text-zinc-700">
-                  {bookkeepingCategoryConfidence}
-                  {bookkeepingCategoryScore != null
-                    ? ` ${formatMatchScore(bookkeepingCategoryScore)}`
-                    : ''}
-                </span>
-              </span>
-            ) : null}
-            {bookkeepingBasis != null ? (
-              <span>
-                <span className="text-zinc-500">Source</span>
-                <span className="ml-2 text-zinc-700">{bookkeepingBasis}</span>
-              </span>
-            ) : null}
-            {bookkeepingMatchedTerms.length > 0 ? (
-              <span>
-                <span className="text-zinc-500">Matched</span>
-                <span className="ml-2 text-zinc-700">{bookkeepingMatchedTerms.join(', ')}</span>
-              </span>
             ) : null}
           </div>
         )}
@@ -3611,6 +3812,8 @@ const RETRIEVED_CONTEXT_ACTION_RE = /^Retrieved [\w_]+ context$/
 interface ThinkingBlockProps {
   steps: ThinkingTimelineEvent[]
   runTimeline?: RunTimelineItem[]
+  /** Run-local evidence used by commentary markers before the final graph commits. */
+  liveEvidence?: MaterializedToolEvidence[]
   messageScopeId?: string
   startTime: number
   isComplete: boolean
@@ -3633,6 +3836,7 @@ interface ThinkingBlockProps {
 const ThinkingBlockComponent = ({
   steps,
   runTimeline = [],
+  liveEvidence = [],
   messageScopeId = 'thinking',
   startTime,
   isComplete,
@@ -3841,6 +4045,7 @@ const ThinkingBlockComponent = ({
         items={runTimeline}
         active={!isComplete}
         messageScopeId={messageScopeId}
+        liveEvidence={liveEvidence}
         renderItem={
           renderRunItem ??
           ((item, context) =>
@@ -3913,6 +4118,7 @@ const ThinkingBlockComponent = ({
 const areThinkingBlockPropsEqual = (prev: ThinkingBlockProps, next: ThinkingBlockProps): boolean =>
   prev.steps === next.steps &&
   prev.runTimeline === next.runTimeline &&
+  prev.liveEvidence === next.liveEvidence &&
   prev.messageScopeId === next.messageScopeId &&
   prev.startTime === next.startTime &&
   prev.isComplete === next.isComplete &&

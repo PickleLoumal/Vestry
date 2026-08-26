@@ -4,14 +4,17 @@ import {
   getCachedSubscriptionAppStoreArtwork,
   lookupSubscriptionAppStoreArtworkCached,
 } from './api'
-import { getAppStoreAppId, getSubscriptionBrandIconUrl } from './brandIcons'
-import { getSubscriptionIconPresentation } from './iconPresentation'
+import {
+  getSubscriptionAppStoreSourceUrl,
+  getSubscriptionBrandIconUrl,
+  resolveSubscriptionIconPresentation,
+} from './brandIcons'
 import { getBrandTone, getMonogram } from './utils'
 
 interface SubscriptionBrandMarkProps {
   name: string
   sourceUrl?: string | null
-  iconKey?: string | null
+  iconSource?: string | null
   iconUrl?: string | null
   size?: 'sm' | 'md' | 'lg'
   dimmed?: boolean
@@ -24,19 +27,10 @@ const SIZE_MAP = {
   lg: { box: 'h-10 w-10 text-[11px]', icon: 'h-full w-full p-1.5', radius: 'rounded-xl' },
 } as const
 
-const FULL_BLEED_ICON_MARKERS = [
-  '/disney-plus.svg',
-  '@lobehub/icons-static-svg@latest/icons/codex-color.svg',
-]
-
-function shouldRenderFullBleed(iconUrl: string | null): boolean {
-  if (!iconUrl) return false
-  return FULL_BLEED_ICON_MARKERS.some((marker) => iconUrl.includes(marker))
-}
-
 export function SubscriptionBrandMark({
   name,
   sourceUrl,
+  iconSource,
   iconUrl: storedIconUrl,
   size = 'md',
   dimmed = false,
@@ -45,7 +39,8 @@ export function SubscriptionBrandMark({
   const tone = getBrandTone(name)
   const monogram = getMonogram(name)
   const dims = SIZE_MAP[size]
-  const appStoreUrl = getAppStoreAppId(sourceUrl) ? sourceUrl : null
+  const appStoreUrl = getSubscriptionAppStoreSourceUrl(name, sourceUrl)
+  const prefersCanonicalAppStoreArtwork = Boolean(getSubscriptionAppStoreSourceUrl(name))
   const fallbackIconUrl = useMemo(
     () => getSubscriptionBrandIconUrl(name, sourceUrl),
     [name, sourceUrl]
@@ -57,19 +52,21 @@ export function SubscriptionBrandMark({
     fallbackIconUrl?.includes('/dashboard-icons/') || fallbackIconUrl?.includes('@lobehub/')
       ? fallbackIconUrl
       : null
-  const iconUrl = storedIconUrl ?? curatedIconUrl ?? fallbackIconUrl ?? cachedAppStoreIconUrl
+  const iconUrl =
+    (prefersCanonicalAppStoreArtwork ? cachedAppStoreIconUrl : null) ??
+    storedIconUrl ??
+    curatedIconUrl ??
+    fallbackIconUrl ??
+    cachedAppStoreIconUrl
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null)
   const shouldShowIcon = iconUrl !== null && failedIconUrl !== iconUrl
-  const isCuratedIcon =
-    iconUrl?.includes('/dashboard-icons/') || iconUrl?.includes('@lobehub/') || false
-  const [detectedPresentation, setDetectedPresentation] = useState<'logo' | 'native-app-icon'>(
-    'logo'
-  )
-  const fullBleedIcon = shouldRenderFullBleed(iconUrl) || detectedPresentation === 'native-app-icon'
+  const presentation = resolveSubscriptionIconPresentation({ name, sourceUrl, iconSource })
 
   useEffect(() => {
     setCachedAppStoreIconUrl(getCachedSubscriptionAppStoreArtwork(appStoreUrl))
-    if (!appStoreUrl || storedIconUrl || fallbackIconUrl) return
+    if (!appStoreUrl || (!prefersCanonicalAppStoreArtwork && (storedIconUrl || fallbackIconUrl))) {
+      return
+    }
 
     let cancelled = false
     lookupSubscriptionAppStoreArtworkCached(appStoreUrl).then((artworkUrl) => {
@@ -79,35 +76,21 @@ export function SubscriptionBrandMark({
     return () => {
       cancelled = true
     }
-  }, [appStoreUrl, fallbackIconUrl, storedIconUrl])
-
-  useEffect(() => {
-    setDetectedPresentation('logo')
-    if (!iconUrl || !isCuratedIcon || !iconUrl.toLowerCase().includes('.svg')) return
-
-    let cancelled = false
-    getSubscriptionIconPresentation(iconUrl).then((presentation) => {
-      if (!cancelled) setDetectedPresentation(presentation)
-    })
-
-    return () => {
-      cancelled = true
-    }
-  }, [iconUrl, isCuratedIcon])
+  }, [appStoreUrl, fallbackIconUrl, prefersCanonicalAppStoreArtwork, storedIconUrl])
 
   return (
     <span
       aria-hidden="true"
       className={cn(
         'flex shrink-0 select-none items-center justify-center font-medium leading-none tabular-nums',
-        'overflow-hidden tracking-[0.04em] shadow-[0_1px_2px_rgba(24,24,27,0.08),0_8px_18px_rgba(24,24,27,0.08),inset_0_0_0_1px_rgba(24,24,27,0.08)] transition-opacity duration-200',
+        'overflow-hidden tracking-[0.04em] transition-opacity duration-200',
         dims.box,
         dims.radius,
         dimmed && 'opacity-50',
         className
       )}
       style={{
-        backgroundColor: shouldShowIcon ? '#ffffff' : tone.bg,
+        backgroundColor: shouldShowIcon ? 'transparent' : tone.bg,
         color: tone.ink,
       }}
     >
@@ -118,11 +101,9 @@ export function SubscriptionBrandMark({
           loading="lazy"
           decoding="async"
           className={cn(
-            fullBleedIcon
+            presentation === 'native-app-icon'
               ? 'h-full w-full object-cover'
-              : isCuratedIcon
-                ? ['object-contain', dims.icon]
-                : 'h-full w-full object-cover'
+              : ['object-contain', dims.icon]
           )}
           onError={() => setFailedIconUrl(iconUrl)}
         />

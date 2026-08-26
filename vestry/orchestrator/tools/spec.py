@@ -2355,6 +2355,7 @@ def _custom_tool_def(
                 "market_macro_indicators": "2",
                 "scoring_burn_stats": "2",
                 "quant_eval_formula": "2",
+                "goal_health_series_read": "2",
             }.get(name, "1"),
             open_input_schema_paths={
                 "cashflow_simulate_life_event": (
@@ -2455,7 +2456,7 @@ def _bookkeeping_suggest_tool_def(
             group="proposal",
             capability_kind="analysis",
             search_hint=description,
-            result_kind="text",
+            result_kind="table",
             activity_description=_activity_description,
             tool_use_summary=_activity_description,
             result_summary=_result_summary,
@@ -2595,7 +2596,7 @@ def _ask_user_question_tool_def(
             interaction_kind="question",
             result_surface="interaction",
             search_hint=description,
-            result_kind="text",
+            result_kind="table",
             activity_description=_activity_description,
             tool_use_summary=_activity_description,
             result_summary=_result_summary,
@@ -2660,6 +2661,7 @@ def _remember_tool_def(
         evidence=_evidence_spec_for_tool(REMEMBER_TOOL_NAME),
         catalog=ToolCatalogSpec(
             namespace="memory",
+            contract_version="2",
             permission_class="write",
             resource_claims=_write_claim("curated_memory", "memory_type"),
         ),
@@ -2699,9 +2701,15 @@ def _proposal_tool_def(
         ),
         catalog=ToolCatalogSpec(
             namespace="ledger",
-            contract_version=(
-                "3" if name == "propose_credit_card_payment" else "1"
-            ),
+            contract_version={
+                "propose_credit_card_payment": "3",
+                "propose_goal_definition_change": "2",
+                "propose_goal_lifecycle_transition": "2",
+                "propose_goal_funding_binding_change": "2",
+                "propose_goal_funds_transfer": "2",
+                "propose_goal_archive": "2",
+                "propose_subscription_change": "2",
+            }.get(name, "1"),
             permission_class="write",
             open_input_schema_paths=(
                 ("$.properties.conversion_context",)
@@ -2924,32 +2932,6 @@ def _tool_result_fetch_def() -> ToolDef:
 
 def _native_tool_defs() -> tuple[ToolDef, ...]:
     return (
-        ToolDef(
-            name="web_search",
-            input_schema={},
-            handler=NativeToolAdapter(name="web_search"),
-            description_builder="Search the web for up-to-date information.",
-            semantics=ToolSemanticsSpec(is_open_world=lambda _request: True),
-            display=ToolDisplaySpec(
-                user_facing_name="Web Search",
-                group="native",
-                capability_kind="search",
-                collapse_kind="search",
-            ),
-        ),
-        ToolDef(
-            name="x_search",
-            input_schema={},
-            handler=NativeToolAdapter(name="x_search"),
-            description_builder="Search X for live or recent content.",
-            semantics=ToolSemanticsSpec(is_open_world=lambda _request: True),
-            display=ToolDisplaySpec(
-                user_facing_name="X Search",
-                group="native",
-                capability_kind="search",
-                collapse_kind="search",
-            ),
-        ),
         ToolDef(
             name="code_interpreter",
             input_schema={},

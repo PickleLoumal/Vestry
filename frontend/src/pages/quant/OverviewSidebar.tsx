@@ -245,8 +245,7 @@ export function OverviewSidebar({
     [subscriptionItems, occurrenceData, selectedPaymentDateKey]
   )
   const visiblePayments = selectedPaymentDateKey ? selectedPayments : upcoming
-  const { stats: previewStats, isLoading: isPreviewStatsLoading } =
-    useSubscriptionChargeStats(previewing)
+  const { stats: previewStats } = useSubscriptionChargeStats(previewing)
 
   useEffect(() => {
     if (!selectedPaymentDateKey) return
@@ -323,7 +322,7 @@ export function OverviewSidebar({
                           <SubscriptionBrandMark
                             name={s.name}
                             sourceUrl={s.source_url}
-                            iconKey={s.icon_key}
+                            iconSource={s.icon_source}
                             iconUrl={s.icon_url}
                             size="sm"
                             dimmed={!s.active}
@@ -366,7 +365,6 @@ export function OverviewSidebar({
         open={previewing !== null}
         subscription={previewing}
         stats={previewStats}
-        isLoadingCharges={isPreviewStatsLoading}
         accountName={previewing ? accountById(accounts, previewing.account_id)?.name : null}
         onOpenChange={(open) => {
           if (!open) setPreviewing(null)

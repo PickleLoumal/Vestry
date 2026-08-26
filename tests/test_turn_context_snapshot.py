@@ -190,7 +190,7 @@ def test_chat_stream_context_round_trips_turn_request_metadata() -> None:
         "mentioned_account_ids": ["acc-1"],
         "current_route": "/budgets/2026-04",
         "active_ledger_id": "demo",
-        "native_web_search_enabled": True,
+        "web_search_enabled": True,
         "tool_runtime_state": tool_runtime_state,
     }
 
@@ -323,7 +323,7 @@ def test_permission_resume_context_preserves_resume_payload_and_runtime_state() 
     assert metadata["user_id"] == "tenant-1"
     assert metadata["surface"] == "agents.ws.tool_permission"
     assert metadata["provider"] == "xai"
-    assert "native_web_search_enabled" not in metadata
+    assert "web_search_enabled" not in metadata
     assert thaw_json_value(metadata["tool_runtime_state"]) == tool_runtime_state
     assert thaw_json_value(metadata["tool_permission_resume"]) == resume_payload
 
@@ -389,7 +389,7 @@ def test_permission_resume_restores_complete_original_turn_context() -> None:
     assert resumed.surface == "agents.ws.edit"
     assert resumed.current_route == "/accounts"
     assert resumed.active_ledger_id == "ledger-1"
-    assert resumed.native_web_search_enabled is True
+    assert resumed.web_search_enabled is True
     assert resumed.mentioned_account_ids == ("account-1",)
     assert resumed.extra_metadata == {
         "actor_role": "owner",
@@ -506,7 +506,7 @@ def test_automation_web_search_adds_only_the_native_search_tools() -> None:
     restored = TurnContextSnapshot.from_turn_request(context.to_turn_request())
 
     assert restored.tool_pool_request().enabled_tool_names == frozenset(
-        {"automation_finalize", "web_search", "x_search"}
+        {"automation_finalize", "web_search"}
     )
 
 

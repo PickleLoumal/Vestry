@@ -17,7 +17,7 @@ import { useOutletContext } from 'react-router'
 import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
-const RECENT_ACTIVITY_LIMIT = 5
+export const OVERVIEW_RECENT_ACTIVITY_LIMIT = 10
 type RecentActivityDay = {
   date: string
   dateLabel: string
@@ -91,7 +91,7 @@ function RecentActivityBody({
   const [editingTransaction, setEditingTransaction] = useState<TransactionResponse | null>(null)
   const { data, isLoading, isError } = useTransactionsList({
     page: 1,
-    limit: RECENT_ACTIVITY_LIMIT,
+    limit: OVERVIEW_RECENT_ACTIVITY_LIMIT,
     startDate,
     endDate,
   })

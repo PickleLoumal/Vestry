@@ -16,9 +16,9 @@ Before concluding, make implicit items explicit. Use `ask_user_question` for fin
 
 ## Destination cost policy
 
-Use user-provided assumptions first. When current destination prices are needed and native web search is available, use it as evidence; do not require a dedicated destination-cost tool.
+Use user-provided assumptions first. When current destination prices are needed and `web_search` is available, use its structured sources as evidence; do not require a dedicated destination-cost tool.
 
-1. Use user-provided booking prices, stated trip budget, rough trip-level assumptions, or native web-search evidence before recommending a destination budget.
+1. Use user-provided booking prices, stated trip budget, rough trip-level assumptions, or `web_search` evidence before recommending a destination budget.
 2. The v1 target remains rough trip-level bands, not a detailed itinerary quote: `minimum`, `economy`, and `comfortable`.
 3. If those bands are missing, stop and ask the user for destination cost assumptions or a rough minimum/economy/comfortable estimate.
 4. Any external estimate supplied by the user should carry currency, assumptions, and confidence when known.

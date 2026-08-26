@@ -1,4 +1,5 @@
 import { UserApiError } from '@/lib/userClient'
+import { getActiveProfileTimezone } from '@/shared/profileTimezone'
 import { act, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { UserAuthProvider, useUserAuth } from './UserAuthContext'
@@ -40,6 +41,7 @@ function Harness() {
     <div>
       <span data-testid="status">{auth.status}</span>
       <span data-testid="email">{auth.me?.username ?? ''}</span>
+      <span data-testid="timezone">{auth.me?.timezone ?? ''}</span>
       <span data-testid="dream-capability">
         {auth.me?.capabilities.dreamProfile ? 'enabled' : 'disabled'}
       </span>
@@ -48,6 +50,22 @@ function Harness() {
       </button>
       <button type="button" onClick={() => auth.logout()}>
         logout
+      </button>
+      <button type="button" onClick={() => auth.refresh()}>
+        refresh
+      </button>
+      <button
+        type="button"
+        onClick={() =>
+          auth.updateProfile({
+            username: 'j@example.test',
+            displayName: 'J',
+            avatarUrl: null,
+            timezone: 'America/New_York',
+          })
+        }
+      >
+        update profile
       </button>
     </div>
   )
@@ -258,5 +276,37 @@ describe('UserAuthContext Supabase auth', () => {
     })
 
     expect(screen.getByTestId('email').textContent).toBe('new@example.test')
+  })
+
+  it('does not let a stale refresh overwrite a saved profile timezone', async () => {
+    const staleRefresh = deferred<ReturnType<typeof meResponse>>()
+    userClientMocks.patch.mockResolvedValue({
+      ...meResponse(),
+      timezone: 'America/New_York',
+    })
+
+    render(
+      <UserAuthProvider>
+        <Harness />
+      </UserAuthProvider>
+    )
+
+    await waitFor(() => expect(screen.getByTestId('status').textContent).toBe('authed'))
+    userClientMocks.get.mockReturnValueOnce(staleRefresh.promise)
+
+    await act(async () => {
+      screen.getByText('refresh').click()
+      screen.getByText('update profile').click()
+    })
+
+    await waitFor(() => expect(screen.getByTestId('timezone').textContent).toBe('America/New_York'))
+
+    await act(async () => {
+      staleRefresh.resolve(meResponse())
+      await staleRefresh.promise
+    })
+
+    expect(screen.getByTestId('timezone').textContent).toBe('America/New_York')
+    expect(getActiveProfileTimezone()).toBe('America/New_York')
   })
 })

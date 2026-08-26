@@ -1282,6 +1282,7 @@ export function AccountTransactionCreateForm({
   const { currency: reportingCurrency } = useReportingCurrency()
   const isPanel = presentation === 'panel'
   const isEdit = transaction != null
+  const subscriptionAccountingLocked = Boolean(transaction?.subscription_id)
   const prefersReducedMotion = useReducedMotion()
   const transactionType =
     transaction?.type === 'expense' ||
@@ -1701,7 +1702,18 @@ export function AccountTransactionCreateForm({
           }
         : {}
       const result = transaction
-        ? await updateTransaction.mutateAsync({ id: transaction.id, ...request, ...editOnlyPatch })
+        ? await updateTransaction.mutateAsync(
+            subscriptionAccountingLocked
+              ? {
+                  id: transaction.id,
+                  description: request.description,
+                  category_id: request.category_id,
+                  tags: request.tags,
+                  exclude_from_budget: transaction.exclude_from_budget ?? false,
+                  exclude_from_ei: transaction.exclude_from_ei ?? false,
+                }
+              : { id: transaction.id, ...request, ...editOnlyPatch }
+          )
         : createRequest
           ? await createRequest(request)
           : await createTransaction.mutateAsync(request)
@@ -1741,7 +1753,7 @@ export function AccountTransactionCreateForm({
           <TypePicker
             value={type}
             onValueChange={selectType}
-            disabled={transactionPending || lockType}
+            disabled={transactionPending || lockType || subscriptionAccountingLocked}
           />
         </DetailsChipSlot>
         <AnimatePresence initial={false} mode="popLayout">
@@ -1758,7 +1770,7 @@ export function AccountTransactionCreateForm({
                 accounts={sourceAccounts}
                 onValueChange={selectSourceAccount}
                 loading={accountsLoading}
-                disabled={transactionPending}
+                disabled={transactionPending || subscriptionAccountingLocked}
               />
             </DetailsChipSlot>
           ) : null}
@@ -1788,7 +1800,7 @@ export function AccountTransactionCreateForm({
                 setDate(value)
                 setSubmitError(null)
               }}
-              disabled={transactionPending}
+              disabled={transactionPending || subscriptionAccountingLocked}
             />
           </DetailsChipSlot>
           {type !== 'transfer' ? (
@@ -1979,13 +1991,13 @@ export function AccountTransactionCreateForm({
                 sourceAccountId={sourceAccountId}
                 destinationAccountId={destinationAccountId}
                 accountsLoading={accountsLoading}
-                disabled={transactionPending}
+                disabled={transactionPending || subscriptionAccountingLocked}
                 crossCurrency={isCrossCurrencyTransfer}
                 marketExchangeRate={marketExchangeRate}
                 fxRatesLoading={fxRatesLoading}
                 canSwap={canSwapTransferAccounts}
-                sourceAccountLocked={lockSourceAccount}
-                destinationAccountLocked={lockDestinationAccount}
+                sourceAccountLocked={lockSourceAccount || subscriptionAccountingLocked}
+                destinationAccountLocked={lockDestinationAccount || subscriptionAccountingLocked}
                 onAmountChange={(value) => {
                   updateDecimalInput(value, setAmount)
                   setSubmitError(null)
@@ -2020,7 +2032,7 @@ export function AccountTransactionCreateForm({
                   updateDecimalInput(value, setAmount)
                   setSubmitError(null)
                 }}
-                disabled={transactionPending}
+                disabled={transactionPending || subscriptionAccountingLocked}
                 required
                 className={cn(
                   'h-14 shrink-0 rounded-full border-zinc-100 py-0 pl-4 pr-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]',
@@ -2115,7 +2127,7 @@ export function AccountTransactionCreateForm({
                 <SuggestionCandidate
                   label={`Use suggested account: ${suggestedAccount.name}`}
                   onSelect={() => selectSourceAccount(suggestedAccount.id)}
-                  disabled={transactionPending}
+                  disabled={transactionPending || subscriptionAccountingLocked}
                 >
                   <AccountCardPill
                     accountName={suggestedAccount.name}

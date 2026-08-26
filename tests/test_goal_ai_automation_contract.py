@@ -168,19 +168,27 @@ def test_goal_ai_write_surface_is_split_by_state_machine() -> None:
     factor_properties = definition_properties["factors"]["items"]["properties"]
     assert factor_properties["healthy_boundary"]["type"] == "string"
     assert factor_properties["critical_boundary"]["type"] == "string"
-    assert definition_properties["funding_plan"]["properties"]["target_amount"][
-        "type"
-    ] == "string"
+    funding_plan = next(
+        variant
+        for variant in definition_properties["funding_plan"]["anyOf"]
+        if variant.get("type") == "object"
+    )
+    target_amount = funding_plan["properties"]["target_amount"]
+    assert {variant["type"] for variant in target_amount["anyOf"]} == {
+        "string",
+        "null",
+    }
     transfer_variants = schema_by_name["propose_goal_funds_transfer"][
         "parameters"
     ]["anyOf"]
-    for field in (
-        "amount",
-        "settled_amount",
-        "executed_fx_rate",
-    ):
+    assert all(
+        variant["properties"]["amount"]["type"] == "string"
+        for variant in transfer_variants
+    )
+    for field in ("settled_amount", "executed_fx_rate"):
         assert all(
-            variant["properties"][field]["type"] == "string"
+            {branch["type"] for branch in variant["properties"][field]["anyOf"]}
+            == {"string", "null"}
             for variant in transfer_variants
         )
     fee_variants = [
@@ -220,7 +228,6 @@ def test_goal_read_input_schema_and_runtime_use_one_closed_contract() -> None:
         serialized = json.dumps(generated, sort_keys=True)
         assert '"$defs"' not in serialized
         assert '"$ref"' not in serialized
-        assert '"anyOf"' not in serialized
         assert generated["additionalProperties"] is False
 
     portfolio = validate_goal_tool_arguments("goal_portfolio_read", {})
@@ -385,6 +392,7 @@ def test_goal_proposal_input_schema_and_runtime_use_one_closed_contract() -> Non
             "funding_mode": "existing",
             "existing_account_id": "account-1",
             "reason": "Move the funding relationship.",
+            "funds_disposition": "transfer",
         },
         {
             "action": "unbind",

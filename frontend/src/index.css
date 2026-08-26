@@ -1208,12 +1208,12 @@ input[type="number"] {
 .vestry-chat-working .vcw-tool-result-surface {
   min-width: 0;
   overflow: hidden;
-  border: 1px solid var(--vcw-border);
-  border-radius: 10px;
-  background: color-mix(in oklab, var(--color-foreground) 2%, transparent);
-  color: color-mix(in oklab, var(--color-foreground) 78%, transparent);
-  font-size: var(--vestry-type-detail-size);
-  line-height: var(--vestry-type-detail-line-height);
+  border: 1px solid rgb(228 228 231 / 80%);
+  border-radius: 16px;
+  background: white;
+  color: rgb(82 82 91);
+  font-size: var(--vestry-type-small-size);
+  line-height: var(--vestry-type-small-line-height);
 }
 
 .vestry-chat-working .vcw-tool-result-table-surface {
@@ -1229,7 +1229,7 @@ input[type="number"] {
 
 .vcw-tool-result-summary,
 .vcw-tool-result-content {
-  padding: 8px 10px;
+  padding: 10px 16px;
 }
 
 .vcw-tool-result-summary + .vcw-tool-result-content,

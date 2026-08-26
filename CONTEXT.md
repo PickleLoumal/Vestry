@@ -216,9 +216,15 @@ attempt. It records an issued immutable generation-time Profile and current-fact
 snapshot, evaluated claims, conflicts, stale claims, evidence references,
 automation provenance, and the decision to either create a candidate update or
 make no change. The issued snapshot remains the evaluation's evidence even if
-unrelated live context changes; only Profile revision drift blocks its write. A no-change
-evaluation is an auditable outcome but never creates a Dream profile revision.
-Only a committed update evaluation may create a revision.
+unrelated live context changes; only Profile revision drift blocks its write.
+Callers identify the issued snapshot and submit minimal structured operations;
+the server derives revision and integrity identities from that snapshot. Each
+changed operation owns either scalar snapshot-evidence references or an explicit
+profile-maintenance reason, so evidence is never bound through positional arrays.
+A no-change evaluation is an auditable outcome but never creates a Dream profile
+revision. Only a committed update evaluation may create a revision. In a Dream
+Automation, a successful update or no-change commit also owns terminal publication
+and memory staging; it does not require a second model-authored finalization tool.
 
 ## Tool execution snapshot
 
