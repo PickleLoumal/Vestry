@@ -431,7 +431,14 @@ describe('ChatSessionSidebar', () => {
   it('pins a chat from the inline session action', async () => {
     apiMocks.customFetch.mockImplementation((url: string) => {
       if (url === '/agents/sessions?limit=2000') {
-        return Promise.resolve([sessionSummary({ id: 'inline-pin-session', title: 'Pin inline' })])
+        return Promise.resolve([
+          sessionSummary({
+            id: 'inline-pin-session',
+            title: 'Pin inline',
+            automationId: 'automation-1',
+            automationName: 'Daily monitor',
+          }),
+        ])
       }
       return Promise.resolve({
         session_id: 'inline-pin-session',
@@ -451,12 +458,13 @@ describe('ChatSessionSidebar', () => {
     )
 
     await screen.findByText('Pin inline')
-    const sessionButton = screen.getByRole('button', { name: 'Pin inline' })
-    expect(sessionButton).toHaveClass('group-hover:pr-[68px]')
+    const sessionButton = screen.getByRole('button', { name: /Pin inline/ })
+    expect(sessionButton).not.toHaveClass('group-hover:pr-[68px]')
+    expect(screen.getByRole('img', { name: 'Automation session' })).toBeInTheDocument()
     const pinButton = screen.getByRole('button', { name: 'Pin session' })
-    expect(pinButton.parentElement).toHaveClass('bg-transparent')
-    expect(pinButton.parentElement).not.toHaveClass('bg-gradient-to-l')
-    expect(pinButton.parentElement).not.toHaveClass('pl-12')
+    expect(pinButton.parentElement).toHaveClass('bg-gradient-to-l')
+    expect(pinButton.parentElement).toHaveClass('pl-12')
+    expect(pinButton.parentElement).not.toHaveClass('bg-transparent')
     fireEvent.click(pinButton)
 
     await waitFor(() => {
