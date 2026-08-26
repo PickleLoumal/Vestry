@@ -519,15 +519,20 @@ export function useBookkeepingSuggestions({
   return useQuery({
     queryKey: [...transactionKeys.all, 'suggest-defaults', query, amount, type] as const,
     enabled: enabled && query.trim().length >= 2 && amount != null && amount > 0,
-    queryFn: async () =>
-      customFetch<TransactionDefaultsSuggestionResponse>('/transactions/suggest-defaults', {
-        method: 'POST',
-        body: {
-          query: query.trim(),
-          amount,
-          transaction_type: type,
+    queryFn: async ({ signal }) =>
+      customFetch<TransactionDefaultsSuggestionResponse>(
+        '/transactions/suggest-defaults',
+        {
+          method: 'POST',
+          body: {
+            query: query.trim(),
+            amount,
+            transaction_type: type,
+          },
         },
-      }),
+        signal
+      ),
+    retry: false,
     staleTime: 60_000,
   })
 }

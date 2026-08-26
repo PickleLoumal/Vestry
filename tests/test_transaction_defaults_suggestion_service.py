@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import json
+import time
 from datetime import date
 from decimal import Decimal
 from typing import Any
@@ -12,6 +14,12 @@ from vestry.application.services.transaction_defaults_suggestion import (
     TransactionDefaultsSuggestionService,
 )
 from vestry.ledger.business_date import business_date_scope
+from vestry.runtime.model_routing import (
+    ModelSlot,
+    SlotOverride,
+    UserModelPreferences,
+    preferences_scope,
+)
 
 
 def _fallback() -> dict[str, Any]:
@@ -70,6 +78,15 @@ def _fallback() -> dict[str, Any]:
         "scope_fingerprint": "a" * 64,
         "source_revision": "b" * 64,
     }
+
+
+def _uncertain_fallback() -> dict[str, Any]:
+    fallback = _fallback()
+    fallback["confidence"] = "low"
+    fallback["top_account_confidence"] = "low"
+    fallback["top_category_confidence"] = "low"
+    fallback["tag_confidence"] = "low"
+    return fallback
 
 
 class _DeterministicDefaults:
@@ -145,7 +162,7 @@ class _FakeLLM:
 
 @pytest.mark.asyncio
 async def test_model_selects_only_canonical_candidates_with_binding_mode() -> None:
-    deterministic = _DeterministicDefaults()
+    deterministic = _DeterministicDefaults(_uncertain_fallback())
     llm = _FakeLLM(
         {
             "account_id": "acc-business",
@@ -203,6 +220,7 @@ async def test_model_selects_only_canonical_candidates_with_binding_mode() -> No
             "temperature": 0.0,
             "json_mode": True,
             "model": "Qwen3.6-27B",
+            "provider_options": {"thinking": False},
         }
     ]
     prompt = llm.calls[0]["messages"]
@@ -214,7 +232,7 @@ async def test_model_selects_only_canonical_candidates_with_binding_mode() -> No
 @pytest.mark.asyncio
 async def test_model_title_only_response_keeps_deterministic_suggestions() -> None:
     """A title-only rerank must not erase account/category/tag evidence."""
-    fallback = _fallback()
+    fallback = _uncertain_fallback()
     fallback["suggested_title"] = None
     fallback["title_confidence"] = "none"
     llm = _FakeLLM(
@@ -246,16 +264,16 @@ async def test_model_title_only_response_keeps_deterministic_suggestions() -> No
     assert result["title_confidence"] == "medium"
     # Deterministic evidence survives the model's null picks.
     assert result["top_account"] == fallback["top_account"]
-    assert result["top_account_confidence"] == "medium"
+    assert result["top_account_confidence"] == "low"
     assert result["top_category"] == fallback["top_category"]
-    assert result["top_category_confidence"] == "medium"
+    assert result["top_category_confidence"] == "low"
     assert result["suggested_tags"] == ["Daily Expenses"]
-    assert result["tag_confidence"] == "medium"
+    assert result["tag_confidence"] == "low"
 
 
 @pytest.mark.asyncio
 async def test_model_discards_invented_ids_and_tags() -> None:
-    fallback = _fallback()
+    fallback = _uncertain_fallback()
     llm = _FakeLLM(
         {
             "account_id": "invented-account",
@@ -309,6 +327,100 @@ async def test_high_confidence_deterministic_skips_llm() -> None:
     assert result == fallback
     assert result["confidence"] == "high"
     assert result["match_basis"] == "text_similarity"
+
+
+@pytest.mark.asyncio
+async def test_actionable_local_suggestions_do_not_wait_for_llm() -> None:
+    fallback = _fallback()
+
+    class _SlowLLM(_FakeLLM):
+        async def chat(self, **_kwargs: Any) -> str:
+            await asyncio.sleep(0.25)
+            return "not-json"
+
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=_SlowLLM({}),
+        repository=_CanonicalRepository(),
+    )
+
+    started_at = time.perf_counter()
+    result = await service.suggest(
+        query="Client coffee",
+        amount=Decimal("48.00"),
+        transaction_type="expense",
+    )
+    elapsed = time.perf_counter() - started_at
+
+    assert result == fallback
+    assert elapsed < 0.1
+
+
+@pytest.mark.asyncio
+async def test_model_enrichment_timeout_returns_deterministic_fallback() -> None:
+    fallback = _uncertain_fallback()
+
+    class _SlowLLM(_FakeLLM):
+        async def chat(self, **_kwargs: Any) -> str:
+            await asyncio.sleep(0.25)
+            return "not-json"
+
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(fallback),
+        llm=_SlowLLM({}),
+        repository=_CanonicalRepository(),
+        model_timeout_seconds=0.02,
+    )
+
+    started_at = time.perf_counter()
+    result = await service.suggest(
+        query="A new merchant",
+        amount=Decimal("48.00"),
+        transaction_type="expense",
+    )
+    elapsed = time.perf_counter() - started_at
+
+    assert result == fallback
+    assert elapsed < 0.1
+
+
+@pytest.mark.asyncio
+async def test_model_enrichment_uses_latency_bound_actor_mode() -> None:
+    llm = _FakeLLM(
+        {
+            "account_id": None,
+            "category_id": None,
+            "tags": [],
+            "suggested_title": "New merchant",
+            "title_confidence": "medium",
+        }
+    )
+    service = TransactionDefaultsSuggestionService(
+        deterministic_service=_DeterministicDefaults(_uncertain_fallback()),
+        llm=llm,
+        repository=_CanonicalRepository(),
+    )
+    prefs = UserModelPreferences(
+        overrides={
+            ModelSlot.TRANSACTION_DEFAULTS: SlotOverride(
+                provider="deepseek",
+                model="deepseek-v4-flash",
+                mode="deepseek-v4-flash-effort-high",
+            )
+        }
+    )
+
+    with preferences_scope(prefs):
+        await service.suggest(
+            query="A new merchant",
+            amount=Decimal("48.00"),
+            transaction_type="expense",
+        )
+
+    assert llm.calls[0]["provider_options"] == {
+        "thinking": True,
+        "reasoning_effort": "low",
+    }
 
 
 @pytest.mark.asyncio
@@ -369,7 +481,7 @@ async def test_backend_markers_are_removed_even_when_model_is_disabled() -> None
 async def test_model_invalid_response_degrades_to_deterministic_fallback(
     response: str,
 ) -> None:
-    fallback = _fallback()
+    fallback = _uncertain_fallback()
 
     class _InvalidLLM(_FakeLLM):
         async def chat(self, **kwargs: Any) -> str:

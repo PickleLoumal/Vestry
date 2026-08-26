@@ -13,6 +13,7 @@ import { prefetchOverviewPresetData } from '@/pages/quant/overviewPeriodPrefetch
 import {
   invalidateLedgerDerivedQueries,
   quantKeys,
+  useBookkeepingSuggestions,
   useQuantOverviewPeriod,
   useTransactionSummary,
   useTransactionsList,
@@ -170,5 +171,62 @@ describe('useQuantOverviewPeriod', () => {
         queryClient.getQueryData(quantKeys.overviewPeriod(range.start, range.end))
       ).toBeDefined()
     }
+  })
+})
+
+describe('useBookkeepingSuggestions', () => {
+  beforeEach(() => {
+    apiMocks.customFetch.mockReset()
+  })
+
+  it('aborts the previous request when the suggestion input changes', async () => {
+    const requestSignals: AbortSignal[] = []
+    apiMocks.customFetch.mockImplementation(
+      (_url: string, _options: RequestInit, signal?: AbortSignal) => {
+        if (signal) requestSignals.push(signal)
+        return new Promise((_resolve, reject) => {
+          signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        })
+      }
+    )
+
+    const { rerender, unmount } = renderHook(
+      ({ query }) =>
+        useBookkeepingSuggestions({ query, amount: 48, type: 'expense', enabled: true }),
+      {
+        wrapper: queryWrapper,
+        initialProps: { query: 'Morning coffee' },
+      }
+    )
+
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(1))
+    rerender({ query: 'Client lunch' })
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledTimes(2))
+
+    expect(requestSignals[0]?.aborted).toBe(true)
+    unmount()
+  })
+
+  it('does not retry failed suggestion requests', async () => {
+    apiMocks.customFetch.mockRejectedValue(new Error('provider unavailable'))
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: 3, retryDelay: 0 } },
+    })
+    const wrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client: queryClient }, children)
+
+    const { result } = renderHook(
+      () =>
+        useBookkeepingSuggestions({
+          query: 'Morning coffee',
+          amount: 48,
+          type: 'expense',
+          enabled: true,
+        }),
+      { wrapper }
+    )
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(1)
   })
 })

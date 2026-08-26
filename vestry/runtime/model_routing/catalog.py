@@ -226,7 +226,7 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             default_provider="qwen",
             default_model="Qwen3.6-27B",
             allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="qwen3.6-27b-thinking",
+            default_mode="qwen3.6-27b",
         ),
         SlotDefinition(
             slot=ModelSlot.CSV_IMPORT,

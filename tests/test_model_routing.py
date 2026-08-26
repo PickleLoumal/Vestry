@@ -107,7 +107,7 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
             "qwen",
             "Qwen3.6-27B",
             True,
-            "qwen3.6-27b-thinking",
+            "qwen3.6-27b",
         ),
         ModelSlot.CSV_IMPORT: ("glm", "glm-4.7-flash", True, "glm-4.7-flash"),
     }
@@ -224,7 +224,7 @@ async def test_mode_bound_provider_allows_call_specific_option_override() -> Non
     [
         (
             ModelSlot.TRANSACTION_DEFAULTS,
-            {"thinking": True},
+            {"thinking": False},
         ),
         (
             ModelSlot.CSV_IMPORT,
