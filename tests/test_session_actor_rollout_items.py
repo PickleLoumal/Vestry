@@ -2157,6 +2157,50 @@ async def test_reconcile_interrupts_run_after_permission_was_resolved() -> None:
 
 
 @pytest.mark.asyncio
+async def test_reconcile_continues_after_existing_protocol_record_conflict() -> None:
+    store = _FakeStore()
+    run_id = "run-protocol-conflict-after-restart"
+    store.running_ids = [run_id]
+    await store.append_batch(
+        run_id=run_id,
+        session_id="session-protocol-conflict",
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input="Continue recovery.",
+                thread_id="session-protocol-conflict",
+            )
+        ],
+    )
+    actor = SessionActor(
+        "session-protocol-conflict",
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    await _admit_control_turn(actor, run_id=run_id, query="Continue recovery.")
+    actor._chat_protocol.project = AsyncMock(
+        side_effect=[
+            ChatTurnControlError(
+                "PROTOCOL_RECORD_CONFLICT",
+                "protocol record source already owns different content",
+            ),
+            (),
+        ]
+    )
+
+    await actor._reconcile_running_turns()
+
+    persisted_events = [
+        event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    assert isinstance(persisted_events[-1], RunInterruptedEvent)
+    assert persisted_events[-1].reason == "server_restart"
+
+
+@pytest.mark.asyncio
 async def test_reconcile_interrupts_canonical_active_turn_missing_from_event_scan(
 ) -> None:
     store = _FakeStore()

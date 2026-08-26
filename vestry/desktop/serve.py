@@ -31,6 +31,7 @@ import hmac
 import os
 import secrets
 import sys
+import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit, urlunsplit
@@ -45,6 +46,7 @@ from vestry.desktop.embedded_pg import (
     EmbeddedPostgresError,
 )
 
+_STARTUP_MONOTONIC_ENV = "VESTRY_DESKTOP_STARTED_AT_MONOTONIC"
 DEFAULT_API_PORT = 8642
 DEFAULT_PG_PORT = 5842
 LEDGER_DB_NAME = "vestry_ledger"
@@ -427,6 +429,15 @@ def _announce(tag: str, **fields: object) -> None:
     print(f"{tag} {payload}".strip(), flush=True)
 
 
+def _announce_startup_stage(stage: str, *, started_at: float) -> None:
+    elapsed_ms = max(0, round((time.monotonic() - started_at) * 1000))
+    _announce(
+        "VESTRY_DESKTOP_STAGE",
+        stage=stage,
+        elapsed_ms=elapsed_ms,
+    )
+
+
 def install_desktop_startup_guard(app: Any) -> None:
     """Require the Electron-issued session token for every non-probe request."""
     from fastapi import Request
@@ -471,6 +482,8 @@ def create_desktop_app():
 
 
 def main(argv: list[str] | None = None) -> int:
+    startup_started_at = time.monotonic()
+    os.environ[_STARTUP_MONOTONIC_ENV] = str(startup_started_at)
     args = parse_args(argv)
     home: Path = args.home.expanduser()
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -526,6 +539,7 @@ def main(argv: list[str] | None = None) -> int:
             port=runtime.port,
             reused=str(runtime.reused_existing).lower(),
         )
+        _announce_startup_stage("postgres_ready", started_at=startup_started_at)
 
     if "vestry.config" in sys.modules:
         # Settings materialized before the local DSNs were exported: migrations
@@ -555,6 +569,7 @@ def main(argv: list[str] | None = None) -> int:
             )
             if snapshot is not None:
                 _announce("VESTRY_DESKTOP_BACKUP_CREATED", file=snapshot.name)
+            _announce_startup_stage("backup_checked", started_at=startup_started_at)
         except Exception as exc:
             _capture_exception(exc, stage="backup")
             print(f"VESTRY_DESKTOP_FATAL stage=backup error={exc}", flush=True)
@@ -572,6 +587,7 @@ def main(argv: list[str] | None = None) -> int:
         _capture_exception(exc, stage="migrations")
         print(f"VESTRY_DESKTOP_FATAL stage=migrations error={exc}", flush=True)
         return 1
+    _announce_startup_stage("migrations_complete", started_at=startup_started_at)
 
     # Environment is final — safe to materialize Settings now.
     import uvicorn
@@ -588,6 +604,7 @@ def main(argv: list[str] | None = None) -> int:
     os.environ["VESTRY_DESKTOP_API_PORT"] = str(api_port)
 
     dev_reload = os.environ.get("VESTRY_DESKTOP_DEV") == "1"
+    _announce_startup_stage("uvicorn_starting", started_at=startup_started_at)
     uvicorn.run(
         "vestry.desktop.serve:create_desktop_app",
         factory=True,

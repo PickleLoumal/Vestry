@@ -1,9 +1,39 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from vestry.presentation import app as app_module
 from vestry.presentation.dependencies import providers
+
+
+class _ReadyAutomationUpdateBus:
+    async def verify_transport(self) -> None:
+        return None
+
+
+class _BlockingRecoverySessionManager:
+    def __init__(self) -> None:
+        self.recovery_started = asyncio.Event()
+        self.release_recovery = asyncio.Event()
+
+    def start_eviction_loop(self) -> None:
+        return None
+
+    def set_event_listener(self, _listener) -> None:
+        return None
+
+    def set_automation_heartbeat(self, _heartbeat) -> None:
+        return None
+
+    async def recover_durable_intents(self) -> int:
+        self.recovery_started.set()
+        await self.release_recovery.wait()
+        return 1
+
+    async def shutdown(self) -> None:
+        self.release_recovery.set()
 
 
 @pytest.mark.asyncio
@@ -38,3 +68,68 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
 
     assert application.state.startup_complete is False
     assert "VESTRY_DESKTOP_READY" not in capsys.readouterr().out
+
+
+@pytest.mark.asyncio
+async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    session_manager = _BlockingRecoverySessionManager()
+
+    async def ready() -> None:
+        return None
+
+    async def ledger_ready() -> bool:
+        return True
+
+    monkeypatch.setattr(app_module.settings, "runtime_mode", "local_app")
+    monkeypatch.setattr(app_module.settings, "subscription_auto_post_enabled", False)
+    monkeypatch.setenv("VESTRY_DESKTOP_API_PORT", "8642")
+    monkeypatch.setenv("VESTRY_DESKTOP_STARTED_AT_MONOTONIC", "10.0")
+    monkeypatch.setattr(app_module.time, "monotonic", lambda: 12.5)
+    monkeypatch.setattr(app_module, "initialize_ledger_engine", ready)
+    monkeypatch.setattr(app_module, "health_check_ledger_db", ledger_ready)
+    monkeypatch.setattr(app_module, "_prewarm_provider_transports", ready)
+    monkeypatch.setattr(
+        app_module,
+        "_start_feedback_notification_worker",
+        lambda _app: ready(),
+    )
+    monkeypatch.setattr(providers, "initialize_required_rag_services", ready)
+    monkeypatch.setattr(
+        providers,
+        "get_automation_update_bus",
+        lambda: _ReadyAutomationUpdateBus(),
+    )
+    monkeypatch.setattr(providers, "get_session_manager", lambda: session_manager)
+    monkeypatch.setattr(providers, "get_automation_service", lambda: None)
+    monkeypatch.setattr(
+        providers,
+        "get_turn_coordinator",
+        lambda: type("TurnCoordinatorProbe", (), {})(),
+    )
+    monkeypatch.setattr(app_module.health, "api_route_hash", lambda _app: "hash")
+
+    application = app_module.create_app()
+    startup = application.router.on_startup[-1]
+    startup_task = asyncio.create_task(startup())
+    try:
+        await asyncio.wait_for(asyncio.shield(startup_task), timeout=0.1)
+        await asyncio.wait_for(session_manager.recovery_started.wait(), timeout=0.1)
+
+        assert application.state.startup_complete is True
+        assert session_manager.release_recovery.is_set() is False
+        startup_output = capsys.readouterr().out
+        assert (
+            "VESTRY_DESKTOP_STAGE stage=app_ready elapsed_ms=2500"
+            in startup_output
+        )
+        assert "VESTRY_DESKTOP_READY port=8642" in startup_output
+    finally:
+        session_manager.release_recovery.set()
+        if not startup_task.done():
+            await startup_task
+        recovery_task = getattr(application.state, "durable_recovery_task", None)
+        if recovery_task is not None:
+            await recovery_task

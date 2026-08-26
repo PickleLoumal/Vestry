@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import os
+import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -180,6 +181,21 @@ async def _prewarm_provider_transports() -> None:
         logger.info("provider_transport_prewarm_complete", statuses=statuses)
     except Exception as exc:
         logger.warning("provider_transport_prewarm_failed", error=str(exc))
+
+
+async def _recover_durable_intents_after_ready(session_manager) -> None:
+    """Recover interrupted Chat work without delaying workspace readiness."""
+
+    try:
+        recovered = await session_manager.recover_durable_intents()
+        logger.info("durable_intent_recovery_complete", session_count=recovered)
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        # Recovery is scoped to the affected conversations. A corrupt or slow
+        # historical projection must not make Accounts, Quant, or Goals
+        # unavailable during application startup.
+        logger.warning("durable_intent_recovery_failed", error=str(exc))
 
 
 USER_DATA_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -472,6 +488,8 @@ def create_app() -> FastAPI:
                             event_relay=AutomationEventRelay(
                                 service=automation_service
                             ).run_once,
+                            max_dispatches_per_cycle=1,
+                            dispatch_batch_delay_seconds=1.0,
                         )
                         app.state.automation_scheduler = automation_scheduler
                         app.state.automation_scheduler_task = asyncio.create_task(
@@ -485,7 +503,6 @@ def create_app() -> FastAPI:
                             "automation_scheduler_skipped",
                             reason="automation_service_unavailable",
                         )
-                    await session_manager.recover_durable_intents()
                 else:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
@@ -509,7 +526,27 @@ def create_app() -> FastAPI:
         if settings.runtime_mode == "local_app":
             api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
             if api_port:
+                started_at = os.environ.get(
+                    "VESTRY_DESKTOP_STARTED_AT_MONOTONIC"
+                )
+                if started_at is not None:
+                    with contextlib.suppress(ValueError):
+                        elapsed_ms = max(
+                            0,
+                            round(
+                                (time.monotonic() - float(started_at)) * 1000
+                            ),
+                        )
+                        print(
+                            "VESTRY_DESKTOP_STAGE "
+                            f"stage=app_ready elapsed_ms={elapsed_ms}",
+                            flush=True,
+                        )
                 print(f"VESTRY_DESKTOP_READY port={api_port}", flush=True)
+        app.state.durable_recovery_task = asyncio.create_task(
+            _recover_durable_intents_after_ready(session_manager),
+            name="durable-intent-recovery",
+        )
 
     @app.on_event("shutdown")
     async def shutdown_event():
@@ -527,6 +564,14 @@ def create_app() -> FastAPI:
             await _stop_feedback_notification_worker(app)
 
             session_manager = getattr(app.state, "session_manager", None)
+
+            durable_recovery_task = getattr(
+                app.state, "durable_recovery_task", None
+            )
+            if durable_recovery_task is not None and not durable_recovery_task.done():
+                durable_recovery_task.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await durable_recovery_task
 
             automation_stop = getattr(app.state, "automation_stop_event", None)
             if automation_stop is not None:
