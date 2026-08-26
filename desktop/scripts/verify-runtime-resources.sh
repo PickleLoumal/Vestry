@@ -158,7 +158,6 @@ mkdir -p \
   "$SMOKE_HOME/cache/numba" \
   "$SMOKE_HOME/cache/joblib"
 PYTHONPATH="$RESOURCES/backend" \
-VESTRY_SCOUT_MEMORY_ROOT="$SMOKE_HOME/scout-memory" \
 MPLCONFIGDIR="$SMOKE_HOME/cache/matplotlib" \
 MPLBACKEND=Agg \
 XDG_CACHE_HOME="$SMOKE_HOME/cache/xdg" \
@@ -168,7 +167,6 @@ JOBLIB_TEMP_FOLDER="$SMOKE_HOME/cache/joblib" \
 import matplotlib
 
 from vestry.agents.quant.agent import QuantAgent
-from vestry.agents.scout.memory import ScoutMemory
 from vestry.ledger.currencies import supported_currency_codes
 
 if matplotlib.get_backend().lower() != "agg":
@@ -186,10 +184,6 @@ for engine_name in (
 ):
     if getattr(agent, engine_name) is None:
         raise RuntimeError(f"failed to initialize {engine_name}")
-
-memory = ScoutMemory()
-if memory.count() != 0:
-    raise RuntimeError("fresh Scout memory is not empty")
 PY
 
 PYTHONPATH="$RESOURCES/backend" \
