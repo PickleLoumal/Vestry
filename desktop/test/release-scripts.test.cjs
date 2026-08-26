@@ -70,6 +70,99 @@ test('macOS signing discovers only Mach-O code with bounded inspection', async (
   )
 })
 
+test('release signing keychain keeps certificate and keychain passwords separate', async () => {
+  const {
+    cleanupSigningKeychain,
+    materializeCertificate,
+    parseKeychainList,
+    prepareSigningKeychain,
+  } = await loadScript('prepare-macos-signing-keychain.mjs')
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-keychain-'))
+  const keychainPath = path.join(directory, 'release.keychain-db')
+  const calls = []
+  const runSecurity = async (args) => {
+    calls.push(args)
+    if (args[0] === 'list-keychains' && !args.includes('-s')) {
+      return '    "/Users/runner/Library/Keychains/login.keychain-db"\n'
+    }
+    return ''
+  }
+  const certificateLink = `data:application/x-pkcs12;base64,${Buffer.from(
+    'p12 certificate'
+  ).toString('base64')}`
+
+  assert.deepEqual(
+    parseKeychainList('  "/a/login.keychain-db"\n  "/b/build.keychain-db"\n'),
+    ['/a/login.keychain-db', '/b/build.keychain-db']
+  )
+  await prepareSigningKeychain({
+    certificateLink,
+    certificatePassword: 'certificate-password',
+    keychainPath,
+    passwordFactory: () => 'random-keychain-password',
+    runSecurity,
+  })
+
+  assert.equal(
+    fs.readFileSync(`${keychainPath}.p12`, 'utf8'),
+    'p12 certificate'
+  )
+  assert.equal(fs.statSync(`${keychainPath}.p12`).mode & 0o777, 0o600)
+  const imported = calls.find(([command]) => command === 'import')
+  const partitioned = calls.find(
+    ([command]) => command === 'set-key-partition-list'
+  )
+  assert.equal(imported[imported.indexOf('-P') + 1], 'certificate-password')
+  assert.equal(
+    partitioned[partitioned.indexOf('-k') + 1],
+    'random-keychain-password'
+  )
+  assert.equal(partitioned.includes('certificate-password'), false)
+  assert.deepEqual(calls.at(-1), [
+    'list-keychains',
+    '-d',
+    'user',
+    '-s',
+    keychainPath,
+    '/Users/runner/Library/Keychains/login.keychain-db',
+  ])
+
+  calls.length = 0
+  await cleanupSigningKeychain(keychainPath, { runSecurity })
+  assert.deepEqual(calls[0], [
+    'list-keychains',
+    '-d',
+    'user',
+    '-s',
+    '/Users/runner/Library/Keychains/login.keychain-db',
+  ])
+  assert.deepEqual(calls[1], ['delete-keychain', keychainPath])
+  assert.equal(fs.existsSync(`${keychainPath}.p12`), false)
+  assert.equal(fs.existsSync(`${keychainPath}.search-list.json`), false)
+
+  fs.writeFileSync(
+    `${keychainPath}.search-list.json`,
+    JSON.stringify({ keychains: ['/Users/runner/login.keychain-db'] })
+  )
+  fs.writeFileSync(`${keychainPath}.p12`, 'certificate')
+  await assert.rejects(
+    cleanupSigningKeychain(keychainPath, {
+      runSecurity: async ([command]) => {
+        if (command === 'list-keychains') throw new Error('restore failed')
+        return ''
+      },
+    }),
+    /Unable to restore the macOS keychain search list/
+  )
+  assert.equal(fs.existsSync(`${keychainPath}.p12`), false)
+  assert.equal(fs.existsSync(`${keychainPath}.search-list.json`), true)
+
+  const copied = path.join(directory, 'copied.p12')
+  await materializeCertificate(`file://${copied}`, path.join(directory, 'nope.p12'))
+    .then(() => assert.fail('missing source should fail'))
+    .catch((error) => assert.match(error.message, /not a file/))
+})
+
 test('macOS signing runs independent leaf binaries concurrently before bundles', async () => {
   const { createConcurrentCodesignExecutor } = require('../scripts/sign-macos.cjs')
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'vestry-sign-parallel-'))
