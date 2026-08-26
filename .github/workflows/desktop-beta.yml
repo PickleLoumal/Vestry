@@ -473,18 +473,37 @@ jobs:
           npm run build --prefix desktop
           npm run sentry:sourcemaps --prefix desktop
 
+      - name: Prepare macOS signing keychain
+        id: signing-keychain
+        if: steps.notarization-resume.outputs.restored != 'true'
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          signing_keychain="${RUNNER_TEMP}/vestry-signing-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.keychain-db"
+          node desktop/scripts/prepare-macos-signing-keychain.mjs \
+            prepare "$signing_keychain"
+          echo "path=$signing_keychain" >> "$GITHUB_OUTPUT"
+
       - name: Build and sign macOS application
         if: steps.notarization-resume.outputs.restored != 'true'
         env:
           VESTRY_CODESIGN_CONCURRENCY: "4"
-          CSC_LINK: ${{ secrets.CSC_LINK }}
-          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+          CSC_KEYCHAIN: ${{ steps.signing-keychain.outputs.path }}
         run: |
           set -euo pipefail
           npm run electron-builder --prefix desktop -- \
             --mac --arm64 --dir \
             --config.mac.notarize=false \
             --publish never
+
+      - name: Clean macOS signing keychain
+        if: ${{ always() && steps.signing-keychain.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          node desktop/scripts/prepare-macos-signing-keychain.mjs \
+            cleanup "${{ steps.signing-keychain.outputs.path }}"
 
       - name: Submit and monitor Apple notarization
         id: notarize

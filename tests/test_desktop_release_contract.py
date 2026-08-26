@@ -564,6 +564,40 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "SENTRY_RENDERER_PROJECT" in workflow
     assert "SENTRY_DESKTOP_PROJECT" in workflow
     assert "CSC_LINK" in workflow
+    signing_keychain = (
+        ROOT / "desktop/scripts/prepare-macos-signing-keychain.mjs"
+    ).read_text(encoding="utf-8")
+    prepare_signing = workflow.split("- name: Prepare macOS signing keychain", 1)[
+        1
+    ].split("- name: Build and sign macOS application", 1)[0]
+    sign_application = workflow.split("- name: Build and sign macOS application", 1)[
+        1
+    ].split("- name: Clean macOS signing keychain", 1)[0]
+    clean_signing = workflow.split("- name: Clean macOS signing keychain", 1)[
+        1
+    ].split("- name: Submit and monitor Apple notarization", 1)[0]
+    assert "CSC_LINK: ${{ secrets.CSC_LINK }}" in prepare_signing
+    assert "CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}" in prepare_signing
+    assert (
+        "CSC_KEYCHAIN: ${{ steps.signing-keychain.outputs.path }}"
+        in sign_application
+    )
+    assert "CSC_LINK" not in sign_application
+    assert "CSC_KEY_PASSWORD" not in sign_application
+    assert "always() && steps.signing-keychain.outcome == 'success'" in clean_signing
+    assert "set-key-partition-list" in signing_keychain
+    assert "certificatePassword" not in signing_keychain.split(
+        "'set-key-partition-list'", 1
+    )[1].split("]", 1)[0]
+    assert "keychainPassword" in signing_keychain.split(
+        "'set-key-partition-list'", 1
+    )[1].split("]", 1)[0]
+    assert workflow.index("Prepare macOS signing keychain") < workflow.index(
+        "Build and sign macOS application"
+    )
+    assert workflow.index("Build and sign macOS application") < workflow.index(
+        "Clean macOS signing keychain"
+    )
     assert "APPLE_API_KEY" in workflow
     assert 'test "$(uname -m)" = "arm64"' in workflow
     for renderer_secret in (
