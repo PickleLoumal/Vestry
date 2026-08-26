@@ -230,6 +230,16 @@ def test_packaged_backend_verifies_its_self_contained_currency_catalog() -> None
     assert 'if "HKD" not in supported_currency_codes()' in verifier
 
 
+def test_packaged_backend_does_not_probe_retired_scout_memory() -> None:
+    verifier = (ROOT / "desktop/scripts/verify-runtime-resources.sh").read_text(
+        encoding="utf-8"
+    )
+
+    assert "vestry.agents.scout.memory" not in verifier
+    assert "VESTRY_SCOUT_MEMORY_ROOT" not in verifier
+    assert "ScoutMemory" not in verifier
+
+
 def test_packaged_backend_carries_every_runtime_migration_resource() -> None:
     prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
         encoding="utf-8"
