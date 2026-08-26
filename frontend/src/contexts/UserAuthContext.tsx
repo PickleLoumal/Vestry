@@ -310,50 +310,58 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     setError(null)
   }, [bumpAuthEpoch])
 
-  const updateProfile = useCallback(async (profile: UserProfileUpdate) => {
-    setError(null)
-    try {
-      const data = toUserMe(
-        await userClient.patch<UserMeResponse>('/auth/me', {
-          username: profile.username,
-          display_name: profile.displayName,
-          avatar_url: profile.avatarUrl,
-          timezone: profile.timezone,
-        })
-      )
-      if (mountedRef.current) {
-        setActiveProfileTimezone(data.timezone)
-        setMe(data)
-        setStatus('authed')
+  const updateProfile = useCallback(
+    async (profile: UserProfileUpdate) => {
+      setError(null)
+      try {
+        const data = toUserMe(
+          await userClient.patch<UserMeResponse>('/auth/me', {
+            username: profile.username,
+            display_name: profile.displayName,
+            avatar_url: profile.avatarUrl,
+            timezone: profile.timezone,
+          })
+        )
+        bumpAuthEpoch()
+        if (mountedRef.current) {
+          setActiveProfileTimezone(data.timezone)
+          setMe(data)
+          setStatus('authed')
+        }
+        return data
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to update profile')
+        }
+        throw err
       }
-      return data
-    } catch (err) {
-      if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : 'Failed to update profile')
-      }
-      throw err
-    }
-  }, [])
+    },
+    [bumpAuthEpoch]
+  )
 
-  const uploadAvatar = useCallback(async (file: File) => {
-    setError(null)
-    try {
-      const body = new FormData()
-      body.append('file', file)
-      const data = toUserMe(await userClient.postForm<UserMeResponse>('/auth/me/avatar', body))
-      if (mountedRef.current) {
-        setActiveProfileTimezone(data.timezone)
-        setMe(data)
-        setStatus('authed')
+  const uploadAvatar = useCallback(
+    async (file: File) => {
+      setError(null)
+      try {
+        const body = new FormData()
+        body.append('file', file)
+        const data = toUserMe(await userClient.postForm<UserMeResponse>('/auth/me/avatar', body))
+        bumpAuthEpoch()
+        if (mountedRef.current) {
+          setActiveProfileTimezone(data.timezone)
+          setMe(data)
+          setStatus('authed')
+        }
+        return data
+      } catch (err) {
+        if (mountedRef.current) {
+          setError(err instanceof Error ? err.message : 'Failed to upload avatar')
+        }
+        throw err
       }
-      return data
-    } catch (err) {
-      if (mountedRef.current) {
-        setError(err instanceof Error ? err.message : 'Failed to upload avatar')
-      }
-      throw err
-    }
-  }, [])
+    },
+    [bumpAuthEpoch]
+  )
 
   const value = useMemo(
     () => ({ status, me, error, login, logout, updateProfile, uploadAvatar, refresh }),
