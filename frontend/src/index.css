@@ -10,7 +10,8 @@
   --color-card-foreground: #18181b;
   --color-popover: #ffffff;
   --color-popover-foreground: #18181b;
-  --color-primary: #18181b;
+  /* Slate blue — low-chroma accent; not pure zinc black */
+  --color-primary: #3b4a63;
   --color-primary-foreground: #fafafa;
   --color-secondary: #f4f4f5;
   --color-secondary-foreground: #18181b;
@@ -22,7 +23,7 @@
   --color-destructive-foreground: #fafafa;
   --color-border: #e4e4e7;
   --color-input: #e4e4e7;
-  --color-ring: #18181b;
+  --color-ring: #3b4a63;
 
   --color-red-700: #b91c1c;
   --color-vestry-accent: #34d399;

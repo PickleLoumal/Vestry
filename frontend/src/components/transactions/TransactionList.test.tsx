@@ -426,8 +426,8 @@ describe('TransactionList — date range and business tag filters', () => {
     const rangeStart = calendar.querySelector('button[data-range-start="true"]')
     const rangeMiddle = calendar.querySelector('button[data-range-middle="true"]')
     expect(rangeStart).not.toHaveClass('bg-primary')
-    expect(rangeStart?.querySelector('[data-day-highlight]')).toHaveClass('bg-zinc-900')
-    expect(rangeMiddle?.querySelector('[data-day-highlight]')).not.toHaveClass('bg-zinc-900')
+    expect(rangeStart?.querySelector('[data-day-highlight]')).toHaveClass('bg-primary')
+    expect(rangeMiddle?.querySelector('[data-day-highlight]')).not.toHaveClass('bg-primary')
     expect(rangeStart?.querySelector('[data-day-range-highlight]')).toHaveClass(
       'h-[1.875rem]',
       'left-[calc(50%-0.875rem)]',

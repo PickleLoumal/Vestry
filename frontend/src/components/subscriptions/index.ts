@@ -9,11 +9,10 @@ export {
 export { SubscriptionStatRail } from './SubscriptionStatRail'
 export { SubscriptionCalendarView } from './SubscriptionCalendarView'
 export {
-  CompactSubscriptionCalendar,
   buildSubscriptionDueDateMap,
+  dateKeysToLocalDates,
   toCalendarDateKey,
-  type CompactCalendarItem,
-} from './CompactSubscriptionCalendar'
+} from './subscriptionCalendarUtils'
 export { SubscriptionPreviewDialog } from './SubscriptionPreviewDialog'
 export { UpcomingBillsTimeline } from './UpcomingBillsTimeline'
 export {

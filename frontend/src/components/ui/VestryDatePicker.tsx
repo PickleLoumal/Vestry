@@ -1,12 +1,14 @@
-import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
-import { Calendar } from '@/components/ui/calendar'
+import {
+  Calendar,
+  calendarEnlargedClassName,
+  calendarEnlargedClassNames,
+} from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
 import { vestrySelectionMenuShellClassName } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
-import { Undo02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
 import { useState } from 'react'
-import { type MonthCaptionProps, useDayPicker } from 'react-day-picker'
+import type { MonthCaptionProps } from 'react-day-picker'
 
 function dateKeyToLocalDate(value: string): Date | undefined {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
@@ -54,63 +56,8 @@ export function VestryDatePicker({
   const currentMonth = minimumDate ?? new Date()
   const [calendarMonth, setCalendarMonth] = useState(selected ?? currentMonth)
 
-  function CalendarMonthHeader({
-    calendarMonth: displayedMonth,
-    displayIndex: DisplayIndex,
-    className,
-    ...props
-  }: MonthCaptionProps) {
-    const { previousMonth, nextMonth, goToMonth } = useDayPicker()
-    const displayedDate = displayedMonth.date
-    const isViewingCurrentMonth =
-      displayedDate.getFullYear() === currentMonth.getFullYear() &&
-      displayedDate.getMonth() === currentMonth.getMonth()
-    const navigationButtonClassName =
-      'flex size-7 items-center justify-center rounded-md text-zinc-600 transition-colors hover:bg-zinc-100 hover:text-zinc-950 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50'
-
-    return (
-      <div
-        {...props}
-        className={cn(className, 'flex w-full items-center justify-between gap-3 pl-1')}
-      >
-        <span className="select-none text-[12px] font-medium text-zinc-800">
-          {displayedDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
-        </span>
-        <div
-          className="ml-auto flex shrink-0 items-center gap-1"
-          aria-label="Calendar month navigation"
-        >
-          {!isViewingCurrentMonth ? (
-            <button
-              type="button"
-              aria-label="Back to current month"
-              onClick={() => goToMonth(currentMonth)}
-              className={navigationButtonClassName}
-            >
-              <HugeiconsIcon icon={Undo02Icon} size={12} strokeWidth={1.8} aria-hidden />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            aria-label="Previous month"
-            disabled={!previousMonth}
-            onClick={() => previousMonth && goToMonth(previousMonth)}
-            className={navigationButtonClassName}
-          >
-            <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.8} aria-hidden />
-          </button>
-          <button
-            type="button"
-            aria-label="Next month"
-            disabled={!nextMonth}
-            onClick={() => nextMonth && goToMonth(nextMonth)}
-            className={navigationButtonClassName}
-          >
-            <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.8} aria-hidden />
-          </button>
-        </div>
-      </div>
-    )
+  function MonthCaption(props: MonthCaptionProps) {
+    return <VestryCalendarMonthHeader {...props} currentMonth={currentMonth} />
   }
 
   return (
@@ -151,16 +98,9 @@ export function VestryDatePicker({
             weekStartsOn={1}
             showOutsideDays
             fixedWeeks
-            components={{ Nav: () => <></>, MonthCaption: CalendarMonthHeader }}
-            className="w-full p-0 [--cell-size:2.25rem] [&_[data-day-highlight]]:size-6"
-            classNames={{
-              months: 'relative flex w-full flex-col',
-              month: 'flex w-full flex-col gap-4',
-              month_caption: 'flex h-[--cell-size] w-full items-center',
-              weekdays: 'flex border-b border-zinc-200 pb-3',
-              weekday: 'flex-1 select-none text-[12px] font-normal text-zinc-500',
-              week: 'mt-1.5 flex h-[--cell-size] w-full',
-            }}
+            components={{ Nav: () => <></>, MonthCaption }}
+            className={calendarEnlargedClassName}
+            classNames={calendarEnlargedClassNames}
           />
         </div>
       </PopoverContent>

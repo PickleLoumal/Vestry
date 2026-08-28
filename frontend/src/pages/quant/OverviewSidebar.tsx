@@ -1,17 +1,24 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
-  CompactSubscriptionCalendar,
   SubscriptionAmountStack,
   SubscriptionPreviewDialog,
   buildSubscriptionDueDateMap,
+  dateKeysToLocalDates,
   summarizeConvertedMoney,
+  toCalendarDateKey,
   useSubscriptionChargeStats,
   useSubscriptionOccurrences,
 } from '@/components/subscriptions'
 import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
 import { useSubscriptions } from '@/components/subscriptions/api'
 import { useAccountsForType } from '@/components/transactions/api'
+import {
+  Calendar,
+  calendarEnlargedClassName,
+  calendarEnlargedClassNames,
+} from '@/components/ui/calendar'
+import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
@@ -24,7 +31,8 @@ import type {
 } from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { MonthCaptionProps } from 'react-day-picker'
 import { useOutletContext } from 'react-router'
 import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
@@ -78,6 +86,8 @@ interface UpcomingPaymentsCalendarProps {
   occurrences: SubscriptionOccurrenceResponse[]
   selectedDateKey: string | null
   onSelectDate: (dateKey: string) => void
+  visibleMonth: Date
+  onVisibleMonthChange: (month: Date) => void
   baseCurrency: string
   fxRates: MarketQuote[] | undefined
 }
@@ -87,6 +97,8 @@ function UpcomingPaymentsCalendar({
   occurrences,
   selectedDateKey,
   onSelectDate,
+  visibleMonth,
+  onVisibleMonthChange,
   baseCurrency,
   fxRates,
 }: UpcomingPaymentsCalendarProps) {
@@ -95,11 +107,21 @@ function UpcomingPaymentsCalendar({
     () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
     [timezone]
   )
-  const monthDate = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today])
-  const dueDateMap = useMemo(
-    () => buildSubscriptionDueDateMap(items, occurrences, monthDate),
-    [items, occurrences, monthDate]
+  const currentMonth = useMemo(
+    () => new Date(today.getFullYear(), today.getMonth(), 1),
+    [today]
   )
+  const dueDateMap = useMemo(
+    () => buildSubscriptionDueDateMap(items, occurrences, visibleMonth),
+    [items, occurrences, visibleMonth]
+  )
+  const markedDates = useMemo(() => dateKeysToLocalDates(dueDateMap.keys()), [dueDateMap])
+  const selectedDate = useMemo(() => {
+    if (!selectedDateKey) return undefined
+    const [year, month, day] = selectedDateKey.split('-').map(Number)
+    if (!year || !month || !day) return undefined
+    return new Date(year, month - 1, day)
+  }, [selectedDateKey])
   const monthPayments = useMemo(() => Array.from(dueDateMap.values()).flat(), [dueDateMap])
   const monthTotal = useMemo(
     () =>
@@ -127,23 +149,45 @@ function UpcomingPaymentsCalendar({
       </>
     )
 
+  const returnToToday = useCallback(() => {
+    onVisibleMonthChange(currentMonth)
+    onSelectDate(toCalendarDateKey(today))
+  }, [currentMonth, onSelectDate, onVisibleMonthChange, today])
+
+  const MonthCaption = useCallback(
+    (props: MonthCaptionProps) => (
+      <VestryCalendarMonthHeader
+        {...props}
+        currentMonth={currentMonth}
+        onReturnToCurrentMonth={returnToToday}
+        meta={headerSummary}
+      />
+    ),
+    [currentMonth, headerSummary, returnToToday]
+  )
+
   return (
-    <CompactSubscriptionCalendar
-      monthDate={monthDate}
-      itemsByDate={dueDateMap}
-      selectedDateKey={selectedDateKey}
-      onSelectDate={onSelectDate}
-      today={today}
-      headerSummary={headerSummary}
-      heatTone="muted"
-      todayClassName="border-0 bg-[radial-gradient(ellipse_at_50%_8%,rgba(255,255,255,0.72)_0%,rgba(255,255,255,0.25)_24%,transparent_46%),radial-gradient(circle_at_50%_92%,rgba(255,255,255,0.64)_0%,rgba(225,242,250,0.24)_30%,transparent_52%),linear-gradient(180deg,rgba(105,151,177,0.44)_0%,rgba(148,184,204,0.36)_58%,rgba(199,224,237,0.68)_100%)] font-semibold text-slate-700 [clip-path:circle(50%_at_50%_50%)] shadow-[inset_0_2px_2px_-1px_rgba(255,255,255,0.72),inset_0_-3px_3px_-2px_rgba(255,255,255,0.72)] drop-shadow-[0_2px_2px_rgba(52,85,106,0.24)]"
-      className={cn(
-        '!mt-0 !pt-0 [&>div:last-child]:px-0',
-        // Scale the day grid with the wider Overview column: taller rows and
-        // larger day circles so the calendar grows proportionally.
-        '[&>div:last-child>button]:h-10 [&>div:last-child>button>span]:size-7 [&>div:last-child>button>span]:text-[12px]'
-      )}
-    />
+    <div className="relative min-w-0">
+      <Calendar
+        mode="single"
+        month={visibleMonth}
+        onMonthChange={onVisibleMonthChange}
+        selected={selectedDate}
+        onSelect={(nextDate) => {
+          if (!nextDate) return
+          onSelectDate(toCalendarDateKey(nextDate))
+          onVisibleMonthChange(new Date(nextDate.getFullYear(), nextDate.getMonth(), 1))
+        }}
+        today={today}
+        weekStartsOn={1}
+        showOutsideDays
+        fixedWeeks
+        modifiers={{ marked: markedDates }}
+        components={{ Nav: () => <></>, MonthCaption }}
+        className={calendarEnlargedClassName}
+        classNames={calendarEnlargedClassNames}
+      />
+    </div>
   )
 }
 
@@ -193,8 +237,11 @@ function UpcomingPaymentsLoading({
       <div className={layoutClasses.calendar}>
         <UpcomingPaymentsCalendar
           items={[]}
+          occurrences={[]}
           selectedDateKey={null}
           onSelectDate={() => {}}
+          visibleMonth={new Date()}
+          onVisibleMonthChange={() => {}}
           baseCurrency={baseCurrency}
           fxRates={fxRates}
         />
@@ -220,13 +267,16 @@ export function OverviewSidebar({
   const timezone = useProfileTimezone()
   const asOf = getLocalDateKey(new Date(), timezone)
   const { data: subData, isLoading: subLoading } = useSubscriptions(true, asOf)
-  const monthDate = dateFromLocalDateKey(asOf)
+  const todayDate = dateFromLocalDateKey(asOf)
+  const [visibleMonth, setVisibleMonth] = useState(
+    () => new Date(todayDate.getFullYear(), todayDate.getMonth(), 1)
+  )
   const monthStart = getLocalDateKey(
-    new Date(monthDate.getFullYear(), monthDate.getMonth(), 1),
+    new Date(visibleMonth.getFullYear(), visibleMonth.getMonth(), 1),
     timezone
   )
   const monthEnd = getLocalDateKey(
-    new Date(monthDate.getFullYear(), monthDate.getMonth() + 1, 0),
+    new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0),
     timezone
   )
   const { data: occurrenceData } = useSubscriptionOccurrences(monthStart, monthEnd, asOf)
@@ -297,6 +347,8 @@ export function OverviewSidebar({
                   occurrences={occurrenceData ?? []}
                   selectedDateKey={selectedPaymentDateKey}
                   onSelectDate={setSelectedPaymentDateKey}
+                  visibleMonth={visibleMonth}
+                  onVisibleMonthChange={setVisibleMonth}
                   baseCurrency={baseCurrency}
                   fxRates={fxRates}
                 />

@@ -120,8 +120,11 @@ describe('SubscriptionCalendarView', () => {
     )
 
     expect(screen.getByRole('button', { name: /24 May, 2 charges/ })).toBeInTheDocument()
-    expect(screen.getByText('Paid')).toBeInTheDocument()
-    expect(screen.getByText('Pending')).toBeInTheDocument()
+    expect(screen.getByLabelText('Auto-post enabled')).toBeInTheDocument()
+    expect(screen.queryByText('Paid')).not.toBeInTheDocument()
+    expect(screen.queryByText('Pending')).not.toBeInTheDocument()
+    expect(screen.queryByText('Auto-post')).not.toBeInTheDocument()
+    expect(screen.queryByText('Manual')).not.toBeInTheDocument()
     expect(screen.queryByText('Paused service')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit Netflix subscription' }))
     expect(onEdit).toHaveBeenCalledWith(netflix)

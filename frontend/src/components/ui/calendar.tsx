@@ -60,6 +60,19 @@ function fmtCompact(n: number): string {
   return n.toFixed(1)
 }
 
+/** Enlarged single-month grid used by date pickers and billing calendars. */
+export const calendarEnlargedClassName =
+  'w-full p-0 [--cell-size:2.5rem] [&_[data-day-highlight]]:size-6'
+
+export const calendarEnlargedClassNames = {
+  months: 'relative flex w-full flex-col',
+  month: 'flex w-full flex-col gap-3',
+  month_caption: 'flex h-7 w-full items-center',
+  weekdays: 'flex border-b border-zinc-200 pb-2',
+  weekday: 'flex-1 select-none text-center text-[12px] font-normal text-zinc-500',
+  week: 'mt-1 flex h-[--cell-size] w-full items-center',
+} as const
+
 function Calendar({
   className,
   classNames,
@@ -220,6 +233,7 @@ function CalendarDayButton({
   const isSelected = !!modifiers.selected
   const isRangeMiddle = !!modifiers.range_middle
   const shouldHighlightDay = isSelected && !isRangeMiddle
+  const isMarked = !!modifiers.marked
   const dayOfWeek = day.date.getDay()
   const isWeekStart = dayOfWeek === weekStartsOn
   const isWeekEnd = dayOfWeek === (weekStartsOn + 6) % 7
@@ -270,7 +284,7 @@ function CalendarDayButton({
         'relative isolate flex w-full! min-w-[--cell-size] overflow-visible border-0! font-normal leading-none',
         hasDayBalancesCtx
           ? 'h-full flex-col items-center justify-start gap-0 p-0 hover:bg-transparent'
-          : 'group/day aspect-square h-auto flex-col gap-1 rounded-full hover:bg-transparent focus-visible:ring-0',
+          : 'group/day h-full flex-col items-center justify-center gap-0 rounded-full hover:bg-transparent focus-visible:ring-0',
         defaultClassNames.day,
         className
       )}
@@ -299,7 +313,7 @@ function CalendarDayButton({
               className={cn(
                 'pb-px border-b-[1.5px] border-transparent group-hover/day:border-zinc-300 transition-colors',
                 modifiers.today && !isSelected && 'border-zinc-300',
-                isSelected && 'border-zinc-900'
+                isSelected && 'border-primary'
               )}
             >
               {children}
@@ -320,18 +334,31 @@ function CalendarDayButton({
           </div>
         </>
       ) : (
-        <span
-          data-day-highlight
-          className={cn(
-            'relative z-10 flex size-7 shrink-0 items-center justify-center rounded-full text-xs transition-[background-color,color,box-shadow] group-hover/day:bg-zinc-100 group-focus-visible/day:ring-2 group-focus-visible/day:ring-zinc-400/40',
-            modifiers.today &&
-              !isSelected &&
-              'bg-zinc-100 font-medium text-zinc-900',
-            shouldHighlightDay &&
-              'bg-zinc-900 font-medium text-white group-hover/day:bg-zinc-900 group-focus-visible/day:ring-zinc-900/35'
-          )}
-        >
-          {children}
+        <span className="relative z-10 flex flex-col items-center justify-center gap-0.5">
+          <span
+            data-day-highlight
+            className={cn(
+              'flex size-7 shrink-0 items-center justify-center rounded-full text-xs tabular-nums transition-[background-color,color,box-shadow] group-hover/day:bg-zinc-100 group-focus-visible/day:ring-2 group-focus-visible/day:ring-zinc-400/40',
+              modifiers.today &&
+                !isSelected &&
+                'bg-zinc-100 font-medium text-zinc-900',
+              isMarked && !shouldHighlightDay && 'font-medium text-foreground',
+              shouldHighlightDay &&
+                'bg-primary font-medium text-primary-foreground group-hover/day:bg-primary group-focus-visible/day:ring-primary/35'
+            )}
+          >
+            {children}
+          </span>
+          {/* Reserved marker band — keeps day numbers aligned whether marked or not */}
+          <span aria-hidden className="flex h-1 items-center justify-center">
+            <span
+              data-day-marker
+              className={cn(
+                'size-1 rounded-full',
+                isMarked && !shouldHighlightDay ? 'bg-primary' : 'bg-transparent'
+              )}
+            />
+          </span>
         </span>
       )}
     </Button>
