@@ -69,13 +69,44 @@ const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
 ]
 
 const CHECKLIST_SKIPPED_STORAGE_KEY = 'vestry_getting_started_skipped_v1'
+const CHECKLIST_DONE_STORAGE_KEY = 'vestry_getting_started_done_v1'
+const CHECKLIST_COMPLETED_STORAGE_KEY = 'vestry_getting_started_completed_v1'
 
-function checklistWasSkipped() {
+function checklistWasDismissed() {
   if (typeof window === 'undefined') return false
   try {
-    return window.localStorage.getItem(CHECKLIST_SKIPPED_STORAGE_KEY) === 'true'
+    return (
+      window.localStorage.getItem(CHECKLIST_SKIPPED_STORAGE_KEY) === 'true' ||
+      window.localStorage.getItem(CHECKLIST_DONE_STORAGE_KEY) === 'true'
+    )
   } catch {
     return false
+  }
+}
+
+function loadCompletedItems(): ReadonlySet<string> {
+  if (typeof window === 'undefined') return new Set()
+  try {
+    const raw = window.localStorage.getItem(CHECKLIST_COMPLETED_STORAGE_KEY)
+    if (!raw) return new Set()
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return new Set()
+    const validTitles = new Set(CHECKLIST_ITEMS.map((item) => item.title))
+    return new Set(
+      parsed.filter((title): title is string => {
+        return typeof title === 'string' && validTitles.has(title)
+      })
+    )
+  } catch {
+    return new Set()
+  }
+}
+
+function persistCompletedItems(completed: ReadonlySet<string>) {
+  try {
+    window.localStorage.setItem(CHECKLIST_COMPLETED_STORAGE_KEY, JSON.stringify([...completed]))
+  } catch {
+    // The current session still keeps the in-memory check state.
   }
 }
 
@@ -206,10 +237,10 @@ type GettingStartedChecklistProps = {
 export function GettingStartedChecklist({ className }: GettingStartedChecklistProps) {
   const titleId = useId()
   const itemsId = useId()
-  const [completedItems, setCompletedItems] = useState<ReadonlySet<string>>(() => new Set())
+  const [completedItems, setCompletedItems] = useState<ReadonlySet<string>>(loadCompletedItems)
   const [isExpanded, setIsExpanded] = useState(true)
   const [previewItem, setPreviewItem] = useState<ChecklistItem | null>(null)
-  const [isSkipped, setIsSkipped] = useState(checklistWasSkipped)
+  const [isDismissed, setIsDismissed] = useState(checklistWasDismissed)
   const previewCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const prefersReducedMotion = useReducedMotion()
 
@@ -241,6 +272,7 @@ export function GettingStartedChecklist({ className }: GettingStartedChecklistPr
       const next = new Set(current)
       if (next.has(title)) next.delete(title)
       else next.add(title)
+      persistCompletedItems(next)
       return next
     })
   }
@@ -252,10 +284,28 @@ export function GettingStartedChecklist({ className }: GettingStartedChecklistPr
       // The current session can still dismiss the checklist when storage is unavailable.
     }
     setPreviewItem(null)
-    setIsSkipped(true)
+    setIsDismissed(true)
   }
 
-  if (isSkipped) return null
+  const allComplete = completedItems.size === CHECKLIST_ITEMS.length
+
+  // Once every step is checked, the checklist marks itself done and leaves after
+  // a beat, long enough to see the progress ring close.
+  useEffect(() => {
+    if (!allComplete || isDismissed) return
+    const timer = setTimeout(() => {
+      try {
+        window.localStorage.setItem(CHECKLIST_DONE_STORAGE_KEY, 'true')
+      } catch {
+        // Dismissal still applies for the current session.
+      }
+      setPreviewItem(null)
+      setIsDismissed(true)
+    }, 900)
+    return () => clearTimeout(timer)
+  }, [allComplete, isDismissed])
+
+  if (isDismissed) return null
 
   return (
     <Popover open={previewItem !== null}>
