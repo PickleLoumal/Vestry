@@ -2423,7 +2423,13 @@ class SessionActor:
             terminal=terminal,
         )
 
-    async def _emit_failed(self, run_id: str, *, message: str) -> None:
+    async def _emit_failed(
+        self,
+        run_id: str,
+        *,
+        message: str,
+        retryable: bool = False,
+    ) -> None:
         usage_snapshot = run_usage_registry.get(run_id)
         emitter = RunEventEmitter(
             run_id=run_id,
@@ -2435,7 +2441,7 @@ class SessionActor:
                 error=RunError(
                     code="SESSION_TURN_FAILED",
                     message=message.strip() or "Session turn failed",
-                    retryable=False,
+                    retryable=retryable,
                 ),
                 usage=usage_snapshot.usage if usage_snapshot is not None else None,
                 provider_model=(
@@ -2642,19 +2648,34 @@ class SessionActor:
                         run_id=state.run_id,
                     )
                 except DurableIntentCorruption as exc:
+                    # The claim already abandoned the corrupted frontier, so
+                    # nothing stale can be replayed. Automation attempts are
+                    # marked retryable: the automation bridge reads the flag
+                    # and requeues one brand-new attempt from admission.
+                    # Interactive sessions stay fail-closed for the user.
+                    is_automation_attempt = state.run_id.startswith(
+                        "automation-attempt:"
+                    )
                     logger.error(
                         "session_actor_intent_checkpoint_corrupt",
                         session_id=self.session_id,
                         run_id=state.run_id,
+                        automation_attempt=is_automation_attempt,
                         error=str(exc),
                     )
                     self._next_abort_seq = await self._next_seq_for_run(state.run_id)
                     await self._emit_failed(
                         state.run_id,
                         message=(
-                            "The saved analysis state failed integrity validation "
-                            "and could not be resumed safely."
+                            "The saved analysis state failed integrity validation. "
+                            "The corrupted checkpoint was discarded and this run "
+                            + (
+                                "will be retried from the beginning."
+                                if is_automation_attempt
+                                else "could not be resumed; start the request again."
+                            )
                         ),
+                        retryable=is_automation_attempt,
                     )
                     continue
                 if claim is None:
