@@ -1323,13 +1323,19 @@ input[type="number"] {
   --shimmer-highlight: #0d0d0d;
 }
 
-.chat-input-before-surface [data-chat-input-mode="default"] {
+.vestry-chat-composer-surface {
+  background: rgba(255, 255, 255, 0.6);
+  border-color: transparent;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.024), 0 0 0 1px rgba(0, 0, 0, 0.036);
+}
+
+.chat-input-before-surface .vestry-chat-composer-surface {
   background: white;
   border-color: rgb(228 228 231 / 85%);
   box-shadow: 0 8px 18px -18px rgba(0, 0, 0, 0.18);
 }
 
-.chat-input-before-surface [data-chat-input-mode="default"]:focus-within {
+.chat-input-before-surface .vestry-chat-composer-surface:focus-within {
   border-color: rgb(228 228 231 / 85%);
   box-shadow: 0 8px 18px -18px rgba(0, 0, 0, 0.18);
 }

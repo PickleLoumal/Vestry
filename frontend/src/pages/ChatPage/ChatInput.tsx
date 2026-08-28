@@ -342,7 +342,7 @@ export const ChatInput = memo(function ChatInput({
         <div
           data-chat-input-mode={focusMode ? 'focus' : 'default'}
           className={cn(
-            'relative flex border border-transparent bg-[rgba(255,255,255,0.6)] shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)] transition-[border-color,box-shadow] duration-200 ease-out focus-within:border-transparent focus-within:shadow-[0_1px_2px_rgba(0,0,0,0.024),0_0_0_1px_rgba(0,0,0,0.036)]',
+            'vestry-chat-composer-surface relative flex border transition-[border-color,box-shadow] duration-200 ease-out',
             focusMode
               ? 'min-h-11 flex-row items-center gap-3 rounded-full py-2 pl-5 pr-2'
               : 'flex-col rounded-[20px]'

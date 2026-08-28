@@ -198,6 +198,16 @@ describe('ChatInput', () => {
     })
 
     expect(screen.getAllByTestId('queued-chat-input')).toHaveLength(2)
+    expect(screen.getByLabelText('Queued chat inputs')).toHaveClass('vestry-chat-composer-surface')
+    expect(document.querySelector('[data-chat-input-mode="default"]')).toHaveClass(
+      'vestry-chat-composer-surface'
+    )
+    const dragHandles = document.querySelectorAll('[data-queue-drag-handle-icon]')
+    expect(dragHandles).toHaveLength(2)
+    for (const handle of dragHandles) {
+      expect(handle).toHaveClass('opacity-0', 'group-hover/queued-message:opacity-100')
+    }
+    expect(document.querySelectorAll('[data-codex-queued-message-icon]')).toHaveLength(2)
     fireEvent.click(screen.getByRole('button', { name: 'Steer “Multiple queue support”' }))
     expect(onSteerQueuedTurn).toHaveBeenCalledWith('queued-2')
     fireEvent.click(screen.getByRole('button', { name: 'Delete “UI details”' }))
@@ -253,6 +263,9 @@ describe('ChatInput', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry “Keep this exact message”' }))
     expect(onRetryQueuedTurn).toHaveBeenCalledWith('failed-1')
     expect(screen.queryByText(/cancelled/i)).toBeNull()
+    expect(document.querySelector('[data-codex-queued-message-icon]')).toBeInTheDocument()
+    expect(document.querySelector('[data-queue-drag-handle-icon]')).toBeNull()
+    expect(screen.queryByRole('button', { name: /Reorder/ })).toBeNull()
   })
 
   it('shows only stop while streaming when composer is empty', () => {
