@@ -245,7 +245,7 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
     assert body["tools"][0]["name"] == "automation_finalize"
     assert body["tools"][1:] == [{"type": "web_search"}]
     assert all(tool.get("type") != "custom" for tool in body["tools"])
-    assert body["tool_choice"] == "required"
+    assert "tool_choice" not in body
     assert body["user"].startswith("vestry_")
     assert "user@example.com" not in body["user"]
     assert "messages" not in body
@@ -481,12 +481,21 @@ async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choic
     stream = await client.create(
         model="deepseek-v4-pro",
         input=[{"role": "user", "content": "Give the final answer without tools."}],
-        tools=None,
+        tools=[
+            {
+                "type": "function",
+                "name": "read_data",
+                "description": "Read data.",
+                "parameters": {"type": "object", "properties": {}},
+            }
+        ],
+        tool_choice="none",
         stream=True,
     )
     events = [event async for event in stream]
 
     assert "tool_choice" not in requests[0]
+    assert "tools" not in requests[0]
     assert [
         event
         for event in events

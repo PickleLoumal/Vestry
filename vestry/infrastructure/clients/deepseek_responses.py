@@ -769,7 +769,11 @@ class DeepSeekResponsesClient:
         extra_body: Mapping[str, Any] | None,
     ) -> dict[str, Any]:
         # DeepSeek accepts temperature but it has no effect while reasoning is on.
-        _ = temperature
+        # DeepSeek V4 thinking mode rejects the ``tool_choice`` request field.
+        # ModelToolLoop enforces tool-required frontiers locally and this adapter
+        # omits declarations for a logical tool-free closeout, so it must not
+        # project a second, incompatible control mechanism onto the wire.
+        _ = (temperature, tool_choice)
         effort = _reasoning_effort(extra_body)
         body: dict[str, Any] = {
             "model": model,
@@ -789,7 +793,6 @@ class DeepSeekResponsesClient:
             "instructions": instructions,
             "max_output_tokens": max_output_tokens,
             "text": copy.deepcopy(dict(text)) if text is not None else None,
-            "tool_choice": tool_choice,
             "user": _provider_user_id(metadata),
         }
         body.update(
@@ -824,7 +827,15 @@ class DeepSeekResponsesClient:
         # fields off the wire; ModelToolLoop owns the corresponding execution
         # concurrency and call-budget invariants.
         _ = (include, parallel_tool_calls, max_tool_calls)
-        raw_tools = list(tools) if tools is not None else None
+        # The official V4 thinking-mode compatibility contract rejects the
+        # ``tool_choice`` field. A logical ``none`` is therefore projected by
+        # removing the declarations for this sub-request; all other choices
+        # remain runtime-enforced while the declarations stay available.
+        raw_tools = (
+            None
+            if tool_choice == "none"
+            else (list(tools) if tools is not None else None)
+        )
         turn_input, effective_instructions = self._turn_input(
             input_payload=input,
             previous_response_id=previous_response_id,
