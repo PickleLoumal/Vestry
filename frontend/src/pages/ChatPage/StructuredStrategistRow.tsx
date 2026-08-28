@@ -44,6 +44,7 @@ import type { RunTimelineRenderContext } from './RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow, webSearchActivityAction } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
+import { SteeringUserMessageBubble } from './TranscriptRow'
 import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
 import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
@@ -1137,6 +1138,9 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
         case 'work_update':
           // Runtime-only progress is not a durable work row.
           return null
+
+        case 'steering_user_message':
+          return <SteeringUserMessageBubble item={item} />
 
         case 'activity':
         case 'verification':

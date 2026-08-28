@@ -19,7 +19,7 @@ import {
 import { toast } from 'sonner'
 import { copyTextToClipboard } from './clipboard'
 import { ChatMentionPill } from './mentions/ChatMentionPill'
-import type { ChatMessage } from './types'
+import type { ChatMessage, RunTimelineItem } from './types'
 
 interface TranscriptRowProps {
   msg: ChatMessage
@@ -31,6 +31,9 @@ const MESSAGE_COLLAPSE_MAX_HEIGHT_PX = 240
 
 const userMessageToolbarButtonClass =
   'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors disabled:cursor-not-allowed disabled:opacity-50 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700'
+
+const userMessageBubbleClass =
+  'vestry-user-message-bubble w-fit max-w-[77%] min-w-0 overflow-hidden break-words rounded-2xl px-3 py-2 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 function CollapsibleMessageBody({
   children,
@@ -188,6 +191,53 @@ function UserMessageContent({ msg }: { msg: ChatMessage }) {
   return <>{parts}</>
 }
 
+type SteeringUserMessage = Extract<RunTimelineItem, { kind: 'steering_user_message' }>
+
+/**
+ * Shared user-message primitive for a steering item inside the expanded
+ * Working timeline. Collapsing Working removes the complete timeline slice.
+ */
+export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble({
+  item,
+}: {
+  item: SteeringUserMessage
+}) {
+  const msg = {
+    id: 0,
+    role: 'user' as const,
+    content: item.content,
+    mentions: item.mentions,
+    timestamp: '',
+  }
+
+  const bubble = (
+    <div
+      data-user-message-bubble
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the recovered Codex user-message primitive is keyboard-focusable for its focus-visible action state
+      tabIndex={0}
+      className={userMessageBubbleClass}
+    >
+      <UserMessageContent msg={msg} />
+    </div>
+  )
+  const copyAction = <UserMessageCopyButton content={item.content} />
+
+  return (
+    <div
+      className="group flex w-full flex-col items-end justify-end gap-1"
+      data-steering-user-message
+      data-steering-status={item.status}
+    >
+      {bubble}
+      <div className="flex flex-row-reverse items-center gap-1">
+        <div className="me-1 ms-1 flex items-center gap-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+          {copyAction}
+        </div>
+      </div>
+    </div>
+  )
+})
+
 export const TranscriptRow = memo(function TranscriptRow({
   msg,
   onEditMessage,
@@ -198,10 +248,10 @@ export const TranscriptRow = memo(function TranscriptRow({
   if (isUser) {
     return (
       <div className="flex justify-end py-1">
-        <div className="group flex min-w-0 max-w-4xl flex-col items-end gap-1">
-          <div className="w-fit max-w-full rounded-2xl bg-zinc-50 px-3.5 py-2.5">
+        <div className="group flex w-full min-w-0 flex-col items-end justify-end gap-1">
+          <div data-user-message-bubble className={userMessageBubbleClass}>
             <CollapsibleMessageBody key={msg.content}>
-              <div className="text-left text-[15px] font-normal leading-relaxed whitespace-pre-wrap text-zinc-900">
+              <div className="whitespace-pre-wrap">
                 <UserMessageContent msg={msg} />
               </div>
             </CollapsibleMessageBody>

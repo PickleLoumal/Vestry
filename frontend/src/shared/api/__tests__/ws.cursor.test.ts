@@ -70,6 +70,34 @@ const workActivityNotification = (seq: number, params: Record<string, unknown>) 
   params,
 })
 
+const financialMissionProjection = () => ({
+  mission: {
+    id: 'mission-1',
+    user_id: 'user-1',
+    ledger_id: 'ledger-1',
+    origin_session_id: 's1',
+    objective: 'Assess cash safety.',
+    status: 'active',
+    version: 1,
+    acceptance_clauses: [],
+    outcome_evaluation_plan: {
+      schema_version: 1,
+      method: 'all_clauses',
+      clause_ids: [],
+    },
+    active_ledger_revision: 1,
+    token_budget: null,
+    tokens_used: 0,
+    deadline_at: null,
+    created_at: '2026-08-28T00:00:00Z',
+    updated_at: '2026-08-28T00:00:00Z',
+    completed_at: null,
+  },
+  nodes: [],
+  edges: [],
+  resources: [],
+})
+
 describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
   beforeEach(() => {
     FakeWebSocket.instances = []
@@ -200,6 +228,34 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
     expect(onReplayComplete).toHaveBeenCalledWith(9)
   })
 
+  it('routes a Mission Board update through the ordinary sequenced sidecar stream', async () => {
+    const onSidecarEnvelope = vi.fn()
+    const client = new ChatWsClient({ onSidecarEnvelope })
+    await client.connect('s1', 0)
+    await flush()
+    lastSocket()?.open()
+
+    lastSocket()?.receive({
+      method: 'vestry/financialMission/updated',
+      seq: 11,
+      params: {
+        run_id: 'turn-1',
+        sequence: 4,
+        cause_call_id: 'call-mission-1',
+        mission: financialMissionProjection(),
+      },
+    })
+
+    expect(onSidecarEnvelope).toHaveBeenCalledWith({
+      globalSeq: 11,
+      event: expect.objectContaining({
+        event: 'financial_mission_updated',
+        mission: expect.objectContaining({ mission: expect.objectContaining({ id: 'mission-1' }) }),
+      }),
+    })
+    expect(client.getLastSeq()).toBe(11)
+  })
+
   it('keeps the historical tip separate from the authoritative active turn', async () => {
     const onSessionState = vi.fn()
     const client = new ChatWsClient({ onSessionState })
@@ -250,6 +306,43 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
         event: expect.objectContaining({ event: 'work_activity' }),
       })
     )
+  })
+
+  it('decodes evidence frontier sidecars idempotently across replay and live', async () => {
+    const onSidecarEnvelope = vi.fn()
+    const client = new ChatWsClient({ onSidecarEnvelope })
+    await client.connect('s1', 0)
+    await flush()
+    lastSocket()?.open()
+
+    const notification = {
+      method: 'vestry/evidence/frontierUpdated',
+      seq: 5,
+      params: {
+        run_id: 'r',
+        sequence: 2,
+        frontier_version: 2,
+        frontier_size: 4,
+        snapshot_hash: 'a'.repeat(64),
+        cause_call_id: 'call-balance',
+        added: [],
+        proof_status: 'pending',
+        proof_attempts: 0,
+      },
+    }
+    lastSocket()?.receive(notification)
+    lastSocket()?.receive(notification)
+
+    expect(onSidecarEnvelope).toHaveBeenCalledTimes(1)
+    expect(onSidecarEnvelope).toHaveBeenCalledWith({
+      globalSeq: 5,
+      event: expect.objectContaining({
+        event: 'evidence_frontier_updated',
+        frontier_version: 2,
+        proof_status: 'pending',
+      }),
+    })
+    expect(client.getLastSeq()).toBe(5)
   })
 
   it('delivers typed native web-search activity details without flattening them', async () => {

@@ -104,6 +104,7 @@ export type {
   ArtifactEvent,
   ArtifactPayload,
   ContextWindowUsageEvent,
+  EvidenceFrontierUpdatedEvent,
   ProvenanceLocator,
   ProvenanceRecord,
   ReasoningDeltaEvent,

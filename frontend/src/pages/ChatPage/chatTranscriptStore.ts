@@ -96,6 +96,7 @@ interface ActiveTurn {
   userMessageId?: number
   thinkingStartTime: number
   sidecarMaxSeq: number
+  evidenceFrontierVersionByCall: Map<string, number>
   canonicalItems: Map<string, ChatThreadItem>
   hasStartedThinking: boolean
   submittedPrompt?: string
@@ -180,6 +181,7 @@ type ChatSidecarEvent = Extract<
       | 'tool_permission_request'
       | 'tool_permission_resolved'
       | 'tool_result'
+      | 'evidence_frontier_updated'
       | 'verification'
       | 'answer_document'
       | 'artifact'
@@ -419,6 +421,7 @@ export class ChatTranscriptStore {
       userMessageId,
       thinkingStartTime,
       sidecarMaxSeq: 0,
+      evidenceFrontierVersionByCall: new Map(),
       canonicalItems: new Map(),
       hasStartedThinking: false,
       submittedPrompt: input.query,
@@ -432,24 +435,23 @@ export class ChatTranscriptStore {
   }
 
   /**
-   * Project a Codex steering user item before waiting for the steer request.
-   * The canonical user `item/started` later reconciles this exact row by
-   * `clientUserMessageId`; retries and follower frames are therefore idempotent.
+   * Append a distinct steering item to the active turn before transport. The
+   * canonical user item later accepts this exact item by client identity rather
+   * than becoming another top-level transcript message.
    */
   stageLocalSteer(sessionId: string, input: StartLocalTurnInput, targetTurnId: string): number {
     const runtime = this.ensure(sessionId)
     const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    const existing = current.messages.find(
-      (message) => message.clientUserMessageId === input.requestId
+    const existingOwner = current.messages.find((message) =>
+      message.runTimeline?.some(
+        (item) =>
+          item.kind === 'steering_user_message' &&
+          (item.clientUserMessageId ?? item.itemId) === input.requestId
+      )
     )
-    if (existing) return existing.id
+    if (existingOwner) return existingOwner.id
 
-    const messageId = this.allocateMessageId(sessionId)
-    const staged = {
-      ...buildUserMessage(messageId, input.query, input.mentions, input.requestId),
-      interactionId: targetTurnId,
-    }
-    let insertAt = current.messages.length
+    let owner: ChatMessage | undefined
     for (let index = current.messages.length - 1; index >= 0; index -= 1) {
       const candidate = current.messages[index]
       if (
@@ -457,24 +459,51 @@ export class ChatTranscriptStore {
         (candidate.interactionId === targetTurnId ||
           (candidate.isLoading && candidate.id === runtime.activeRun?.loadingMessageId))
       ) {
-        insertAt = index
+        owner = candidate
         break
       }
     }
-    const messages = [...current.messages]
-    messages.splice(insertAt, 0, staged)
-    this.patch(sessionId, { messages })
+    if (!owner) return -1
+
+    this.dispatchSilent(
+      sessionId,
+      chatPageActions.upsertRunTimelineItem(owner.id, {
+        kind: 'steering_user_message',
+        itemId: input.requestId,
+        targetTurnId,
+        clientUserMessageId: input.requestId,
+        content: input.query,
+        mentions: input.mentions,
+        status: 'pending',
+      })
+    )
     this.emit()
-    return messageId
+    return owner.id
   }
 
   /** Remove only an unaccepted optimistic steering item after request failure. */
   rejectLocalSteer(sessionId: string, clientUserMessageId: string): void {
     const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
-    const messages = current.messages.filter(
-      (message) => message.clientUserMessageId !== clientUserMessageId
-    )
-    if (messages.length === current.messages.length) return
+    let changed = false
+    const messages = current.messages
+      .filter((message) => {
+        const keep = message.clientUserMessageId !== clientUserMessageId
+        changed ||= !keep
+        return keep
+      })
+      .map((message) => {
+        const runTimeline = message.runTimeline?.filter((item) => {
+          const keep =
+            item.kind !== 'steering_user_message' ||
+            (item.clientUserMessageId ?? item.itemId) !== clientUserMessageId
+          changed ||= !keep
+          return keep
+        })
+        return runTimeline?.length === message.runTimeline?.length
+          ? message
+          : { ...message, runTimeline }
+      })
+    if (!changed) return
     this.patch(sessionId, { messages })
     this.emit()
   }
@@ -544,6 +573,50 @@ export class ChatTranscriptStore {
 
     const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
     const activeRun = runtime.activeRun
+    const canonicalContent =
+      text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' ')
+    let steeringMatch:
+      | {
+          owner: ChatMessage
+          item: Extract<RunTimelineItem, { kind: 'steering_user_message' }>
+        }
+      | undefined
+    for (let index = current.messages.length - 1; index >= 0 && !steeringMatch; index -= 1) {
+      const candidate = current.messages[index]
+      if (candidate?.role !== 'strategist') continue
+      for (
+        let itemIndex = (candidate.runTimeline?.length ?? 0) - 1;
+        itemIndex >= 0;
+        itemIndex -= 1
+      ) {
+        const item = candidate.runTimeline?.[itemIndex]
+        if (item?.kind !== 'steering_user_message' || item.status !== 'pending') continue
+        const clientIdentityMatches =
+          message.item.clientId != null && item.clientUserMessageId === message.item.clientId
+        const contentMatches = item.content.trim() === canonicalContent.trim()
+        if (clientIdentityMatches || contentMatches) {
+          steeringMatch = { owner: candidate, item }
+          break
+        }
+      }
+    }
+    if (steeringMatch) {
+      this.dispatchSilent(
+        sessionId,
+        chatPageActions.upsertRunTimelineItem(steeringMatch.owner.id, {
+          kind: 'steering_user_message',
+          itemId: steeringMatch.item.itemId,
+          targetTurnId: message.turnId,
+          clientUserMessageId:
+            steeringMatch.item.clientUserMessageId ?? message.item.clientId ?? undefined,
+          serverUserMessageId: message.item.id,
+          content: canonicalContent,
+          mentions: mentions.length > 0 ? mentions : undefined,
+          status: 'accepted',
+        })
+      )
+      return true
+    }
     const localMessageIndex = message.item.clientId
       ? current.messages.findIndex(
           (candidate) => candidate.clientUserMessageId === message.item.clientId
@@ -567,6 +640,28 @@ export class ChatTranscriptStore {
         messages,
         ...(activeRun ? { activeRunId: message.turnId } : {}),
       })
+      return true
+    }
+
+    const isSteeringMessage =
+      activeRun?.userMessageId !== undefined ||
+      current.messages.some(
+        (candidate) => candidate.role === 'user' && candidate.interactionId === message.turnId
+      )
+    if (isSteeringMessage && activeRun) {
+      this.dispatchSilent(
+        sessionId,
+        chatPageActions.upsertRunTimelineItem(activeRun.loadingMessageId, {
+          kind: 'steering_user_message',
+          itemId: message.item.clientId ?? message.item.id,
+          targetTurnId: message.turnId,
+          clientUserMessageId: message.item.clientId ?? undefined,
+          serverUserMessageId: message.item.id,
+          content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
+          mentions: mentions.length > 0 ? mentions : undefined,
+          status: 'accepted',
+        })
+      )
       return true
     }
 
@@ -595,6 +690,7 @@ export class ChatTranscriptStore {
     const messages = [...current.messages]
     if (insertAt >= 0) messages.splice(insertAt, 0, committed)
     else messages.push(committed)
+    if (activeRun) activeRun.userMessageId = messageId
     this.patch(sessionId, { messages })
     return true
   }
@@ -1017,6 +1113,7 @@ export class ChatTranscriptStore {
       loadingMessageId: rows.loadingMessageId,
       thinkingStartTime: Date.now(),
       sidecarMaxSeq: 0,
+      evidenceFrontierVersionByCall: new Map(),
       canonicalItems: new Map(),
       hasStartedThinking: false,
       thinkingThrottle: this.makeThrottle(sessionId, rows.loadingMessageId),
@@ -1318,6 +1415,7 @@ export class ChatTranscriptStore {
       case 'tool_permission_request':
       case 'tool_permission_resolved':
       case 'tool_result':
+      case 'evidence_frontier_updated':
       case 'verification':
       case 'answer_document':
       case 'artifact':
@@ -1559,6 +1657,37 @@ export class ChatTranscriptStore {
             )
           }
         }
+        return
+      }
+      case 'evidence_frontier_updated': {
+        const previousVersion = run.evidenceFrontierVersionByCall.get(event.cause_call_id) ?? -1
+        if (event.frontier_version <= previousVersion) return
+        run.evidenceFrontierVersionByCall.set(event.cause_call_id, event.frontier_version)
+        if (event.added.length > 0) {
+          this.dispatch(
+            sessionId,
+            chatPageActions.upsertLiveEvidence(run.loadingMessageId, event.added)
+          )
+        }
+        run.timelineThrottle.add({
+          kind: 'tool',
+          callId: event.cause_call_id,
+          toolName: event.added[0]?.item.tool_name ?? 'evidence',
+          step: {
+            type: 'log',
+            agent: 'orchestrator',
+            action: `Evidence proof ${event.proof_status}`,
+            timestamp: now,
+            metadata: {
+              evidence_frontier_version: event.frontier_version,
+              evidence_frontier_size: event.frontier_size,
+              evidence_snapshot_hash: event.snapshot_hash,
+              evidence_proof_status: event.proof_status,
+              evidence_proof_attempts: event.proof_attempts,
+              evidence_proof_error_type: event.proof_error_type,
+            },
+          },
+        })
         return
       }
       case 'verification': {

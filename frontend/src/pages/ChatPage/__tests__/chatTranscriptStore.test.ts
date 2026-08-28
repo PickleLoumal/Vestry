@@ -1,4 +1,4 @@
-import type { RuntimeEnvelope } from '@/shared/api/streaming'
+import { type RuntimeEnvelope, parseRuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification, ChatTurnWire } from '@/shared/api/ws'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ChatTranscriptStore } from '../chatTranscriptStore'
@@ -108,9 +108,17 @@ describe('ChatTranscriptStore canonical projection', () => {
     )
     expect(store.getSnapshot('thread-1').messages.map((message) => message.content)).toEqual([
       'Question',
-      'Change direction',
       '',
     ])
+    expect(store.getSnapshot('thread-1').messages[1]?.runTimeline).toContainEqual({
+      kind: 'steering_user_message',
+      itemId: 'steer-client',
+      targetTurnId: 'turn-1',
+      clientUserMessageId: 'steer-client',
+      content: 'Change direction',
+      mentions: undefined,
+      status: 'pending',
+    })
 
     store.ingestCanonical(
       'thread-1',
@@ -128,11 +136,17 @@ describe('ChatTranscriptStore canonical projection', () => {
       },
       2
     )
-    expect(
-      store
-        .getSnapshot('thread-1')
-        .messages.filter((message) => message.clientUserMessageId === 'steer-client')
-    ).toHaveLength(1)
+    expect(store.getSnapshot('thread-1').messages).toHaveLength(2)
+    expect(store.getSnapshot('thread-1').messages[1]?.runTimeline).toContainEqual({
+      kind: 'steering_user_message',
+      itemId: 'steer-client',
+      targetTurnId: 'turn-1',
+      clientUserMessageId: 'steer-client',
+      serverUserMessageId: 'steer-user-item',
+      content: 'Change direction',
+      mentions: undefined,
+      status: 'accepted',
+    })
 
     store.stageLocalSteer(
       'thread-1',
@@ -143,8 +157,99 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(
       store
         .getSnapshot('thread-1')
-        .messages.some((message) => message.clientUserMessageId === 'rejected-client')
+        .messages.some((message) =>
+          message.runTimeline?.some(
+            (item) =>
+              item.kind === 'steering_user_message' &&
+              item.clientUserMessageId === 'rejected-client'
+          )
+        )
     ).toBe(false)
+  })
+
+  it('replays later user items as ordered steering items in the same turn', () => {
+    store.beginReplay('thread-1')
+    ingestFlow(
+      store,
+      [
+        canonicalTurn('turn/started', 'inProgress'),
+        {
+          type: 'item/started',
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          startedAtMs: 1,
+          item: {
+            type: 'userMessage',
+            id: 'user-1',
+            clientId: 'start-client',
+            content: [{ type: 'text', text: 'Question' }],
+          },
+        },
+        {
+          type: 'item/started',
+          threadId: 'thread-1',
+          turnId: 'turn-1',
+          startedAtMs: 2,
+          item: {
+            type: 'userMessage',
+            id: 'steer-user-item',
+            clientId: 'steer-client',
+            content: [{ type: 'text', text: 'Change direction' }],
+          },
+        },
+        canonicalTurn('turn/completed', 'completed'),
+      ],
+      1
+    )
+    store.completeReplay('thread-1', 4)
+
+    const snapshot = store.getSnapshot('thread-1')
+    expect(snapshot.messages.map((message) => message.content)).toEqual(['Question', ''])
+    expect(snapshot.messages[1]?.runTimeline).toContainEqual({
+      kind: 'steering_user_message',
+      itemId: 'steer-client',
+      targetTurnId: 'turn-1',
+      clientUserMessageId: 'steer-client',
+      serverUserMessageId: 'steer-user-item',
+      content: 'Change direction',
+      mentions: undefined,
+      status: 'accepted',
+    })
+  })
+
+  it('accepts a pending steer by content when the canonical user item omits clientId', () => {
+    store.startLocalTurn('thread-1', { requestId: 'start-client', query: 'Question' })
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    store.stageLocalSteer('thread-1', { requestId: 'steer-client', query: 'Use Chinese' }, 'turn-1')
+
+    store.ingestCanonical(
+      'thread-1',
+      {
+        type: 'item/started',
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        startedAtMs: 2,
+        item: {
+          type: 'userMessage',
+          id: 'server-steer-without-client-id',
+          content: [{ type: 'text', text: 'Use Chinese' }],
+        },
+      },
+      2
+    )
+
+    const snapshot = store.getSnapshot('thread-1')
+    expect(snapshot.messages.map((message) => message.content)).toEqual(['Question', ''])
+    expect(snapshot.messages[1]?.runTimeline).toContainEqual({
+      kind: 'steering_user_message',
+      itemId: 'steer-client',
+      targetTurnId: 'turn-1',
+      clientUserMessageId: 'steer-client',
+      serverUserMessageId: 'server-steer-without-client-id',
+      content: 'Use Chinese',
+      mentions: undefined,
+      status: 'accepted',
+    })
   })
 
   it('builds user, reasoning, and assistant content only from canonical frames', () => {
@@ -581,6 +686,107 @@ describe('ChatTranscriptStore canonical projection', () => {
         output: { total: 420, currency: 'HKD' },
         durationMs: 18,
       },
+    })
+  })
+
+  it('replays evidence frontier additions once and advances proof metadata by version', () => {
+    vi.useFakeTimers()
+    const replay = new ChatTranscriptStore()
+    replay.beginReplay('thread-1')
+    const targets = [store, replay]
+    targets.forEach((target) =>
+      target.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    )
+    const toolResult: RuntimeEnvelope = {
+      globalSeq: 2,
+      event: parseRuntimeStreamEvent({
+        event: 'tool_result',
+        run_id: 'turn-1',
+        sequence: 1,
+        call_id: 'call-ledger-1',
+        tool_name: 'ledger_recent_spending_read',
+        status: 'success',
+        output: {},
+        artifacts: [],
+      }),
+    }
+    targets.forEach((target) => target.ingestSidecarEnvelope('thread-1', toolResult))
+    const evidence = {
+      model_ref: 'v1',
+      handle: {
+        alias: `e_${'c'.repeat(20)}`,
+        evidence_id: 'evidence-balance',
+        display_value: 'HKD 420.00',
+      },
+      item: {
+        evidence_id: 'evidence-balance',
+        origin_run_id: 'turn-1',
+        origin_call_id: 'call-ledger-1',
+        tool_name: 'ledger_recent_spending_read',
+        source: 'ledger',
+        kind: 'fact',
+        label: 'Recent spending',
+        display_value: 'HKD 420.00',
+        quantity: null,
+        literal: null,
+        source_revision: 'ledger-v1',
+        locator: 'spending.total',
+        captured_at: null,
+        confidence: 1,
+        source_authority: 'current_run_live',
+        presentations: [],
+        fingerprint: 'b'.repeat(64),
+        source_span_ids: ['evidence-balance:span:1'],
+        metadata: {},
+      },
+    }
+    const frontier = (
+      version: number,
+      proofStatus: 'pending' | 'available' | 'missing',
+      added: unknown[]
+    ) =>
+      parseRuntimeStreamEvent({
+        event: 'evidence_frontier_updated',
+        run_id: 'turn-1',
+        sequence: version,
+        frontier_version: version,
+        frontier_size: 1,
+        snapshot_hash: 'a'.repeat(64),
+        cause_call_id: 'call-ledger-1',
+        added,
+        proof_status: proofStatus,
+        proof_attempts: proofStatus === 'pending' ? 0 : 1,
+        proof_error_type: proofStatus === 'missing' ? 'Unavailable' : null,
+      })
+
+    const envelopes: RuntimeEnvelope[] = [
+      { globalSeq: 3, event: frontier(2, 'pending', [evidence]) },
+      { globalSeq: 4, event: frontier(2, 'missing', [evidence]) },
+      {
+        globalSeq: 5,
+        event: frontier(3, 'available', [{ ...evidence, model_ref: 'v2' }]),
+      },
+    ]
+    targets.forEach((target) =>
+      envelopes.forEach((envelope) => target.ingestSidecarEnvelope('thread-1', envelope))
+    )
+    replay.completeReplay('thread-1', 5)
+    vi.runAllTimers()
+
+    targets.forEach((target) => {
+      const message = target.getSnapshot('thread-1').messages[0]
+      expect(message?.liveEvidence?.map((item) => item.item.evidence_id)).toEqual([
+        'evidence-balance',
+      ])
+      expect(message?.liveEvidence?.[0]?.model_ref).toBe('v2')
+      const tool = message?.runTimeline?.find(
+        (item) => item.kind === 'tool' && item.callId === 'call-ledger-1'
+      )
+      expect(tool?.step.metadata).toMatchObject({
+        evidence_frontier_version: 3,
+        evidence_proof_status: 'available',
+        evidence_snapshot_hash: 'a'.repeat(64),
+      })
     })
   })
 

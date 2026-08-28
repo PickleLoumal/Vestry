@@ -923,6 +923,18 @@ input[type="number"] {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Shared source-backed user-message primitive. Codex's
+   `bg-token-foreground/5`, `text-token-foreground`, and `text-size-chat` are
+   app-theme utilities rather than portable Tailwind colors, so Vestry maps
+   their semantics once for both ordinary and in-turn steering messages. */
+.vestry-user-message-bubble {
+  background-color: color-mix(in oklab, var(--color-foreground) 5%, transparent);
+  color: var(--color-foreground);
+  font-size: var(--vestry-type-normal-size);
+  font-weight: var(--vestry-type-normal-weight);
+  line-height: var(--vestry-type-normal-line-height);
+}
+
 .vestry-chat-working .vestry-type-normal,
 .vestry-chat-working [data-work-status-text] {
   font-family: inherit;

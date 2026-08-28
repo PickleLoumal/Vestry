@@ -11,7 +11,11 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from 'react'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
-import { RunActivityTimeline, hasActiveRunTimelineCandidate } from './RunActivityTimeline'
+import {
+  RunActivityTimeline,
+  type RunTimelineRenderContext,
+  hasActiveRunTimelineCandidate,
+} from './RunActivityTimeline'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
 import type {
   ReasoningDeltaEvent,
@@ -3827,7 +3831,7 @@ interface ThinkingBlockProps {
   /** Rich renderer used by the ordered runtime timeline (permissions, proposals, etc.). */
   renderRunItem?: (
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
-    context: { isActive: boolean }
+    context: RunTimelineRenderContext
   ) => ReactNode
   /** Keep completed blocks open when they still contain an action the user must take. */
   collapseOnComplete?: boolean
@@ -3977,7 +3981,8 @@ const ThinkingBlockComponent = ({
   // Canonical runtime items own modern runs. Legacy log chunks are retained
   // only for persisted sessions that predate the ordered run timeline.
   const visibleLegacyInterleaved = runTimeline.length === 0 ? interleaved : []
-  const hasContent = visibleLegacyInterleaved.length > 0 || runTimeline.length > 0
+  const hasTimelineContent = visibleLegacyInterleaved.length > 0 || runTimeline.length > 0
+  const hasContent = hasTimelineContent
   useLayoutEffect(() => {
     if (!isComplete || !collapseOnComplete || !isExpandedRef.current) return
     layoutChange.beginLayoutChange()
@@ -4096,7 +4101,7 @@ const ThinkingBlockComponent = ({
           <div />
         </div>
       </div>
-      {hasContent ? (
+      {hasTimelineContent ? (
         <CommentaryDisclosure
           open={isExpanded}
           onAnimationComplete={layoutChange.finishLayoutChange}

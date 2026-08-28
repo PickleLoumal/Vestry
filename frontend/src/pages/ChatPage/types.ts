@@ -72,6 +72,20 @@ export type WorkActivityItem = {
 export type RunTimelineItem =
   | WorkActivityItem
   | {
+      /**
+       * A follow-up applied to the currently running turn. This is a distinct
+       * canonical turn item, not a second top-level transcript message.
+       */
+      kind: 'steering_user_message'
+      itemId: string
+      targetTurnId: string
+      clientUserMessageId?: string
+      serverUserMessageId?: string
+      content: string
+      mentions?: ChatMention[]
+      status: 'pending' | 'accepted'
+    }
+  | {
       kind: 'work_update'
       itemId: string
       providerTurn: number

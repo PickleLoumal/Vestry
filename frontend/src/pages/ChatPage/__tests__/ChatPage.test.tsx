@@ -218,6 +218,9 @@ vi.mock('../TranscriptRow', () => ({
   TranscriptRow: ({ msg }: { msg: { id: number; content: string } }) => (
     <div data-testid={`message-${msg.id}`}>{msg.content}</div>
   ),
+  SteeringUserMessageBubble: ({ item }: { item: { content: string } }) => (
+    <div data-testid="steering-user-message">{item.content}</div>
+  ),
 }))
 
 vi.mock('../ThinkingBlock', async () => {

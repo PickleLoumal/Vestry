@@ -711,6 +711,8 @@ export const runTimelineItemKey = (item: RunTimelineItem): string => {
   switch (item.kind) {
     case 'commentary':
       return `assistant:${item.itemId}`
+    case 'steering_user_message':
+      return `steering:${item.clientUserMessageId ?? item.itemId}`
     case 'tool':
     case 'ask_question':
     case 'permission':
@@ -744,6 +746,9 @@ const mergeToolRunTimelineItem = (
   // Replay/live races can deliver a duplicate call after its result. Preserve
   // useful call metadata without reopening a terminal tool lifecycle.
   if (previousTerminal && !nextTerminal) {
+    const nextEvidenceFrontierMetadata = Object.fromEntries(
+      Object.entries(nextMetadata).filter(([key]) => key.startsWith('evidence_'))
+    )
     return {
       ...next,
       ...previous,
@@ -756,6 +761,7 @@ const mergeToolRunTimelineItem = (
         metadata: {
           ...nextMetadata,
           ...previousMetadata,
+          ...nextEvidenceFrontierMetadata,
           ...(previousDisplay ? { display: previousDisplay } : {}),
         },
       },
@@ -846,6 +852,17 @@ export const mergeRunTimelineItems = (
     let replacement = nextItem
     if (previousItem.kind === 'tool' && nextItem.kind === 'tool') {
       replacement = mergeToolRunTimelineItem(previousItem, nextItem)
+    } else if (
+      previousItem.kind === 'steering_user_message' &&
+      nextItem.kind === 'steering_user_message'
+    ) {
+      replacement = {
+        ...previousItem,
+        ...nextItem,
+        // The optimistic steering item owns its stable local identity; the
+        // canonical user item is retained separately as serverUserMessageId.
+        itemId: previousItem.itemId,
+      }
     } else if (previousItem.kind === 'work_activity' && nextItem.kind === 'work_activity') {
       replacement =
         previousItem.status === 'completed' && nextItem.status === 'started'

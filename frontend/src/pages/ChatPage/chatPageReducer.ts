@@ -134,9 +134,9 @@ const upsertLiveEvidence = (
   incoming: MaterializedToolEvidence[]
 ): MaterializedToolEvidence[] => {
   if (incoming.length === 0) return existing ?? []
-  const byReference = new Map((existing ?? []).map((entry) => [entry.model_ref, entry]))
-  incoming.forEach((entry) => byReference.set(entry.model_ref, entry))
-  return Array.from(byReference.values()).sort(
+  const byEvidenceId = new Map((existing ?? []).map((entry) => [entry.item.evidence_id, entry]))
+  incoming.forEach((entry) => byEvidenceId.set(entry.item.evidence_id, entry))
+  return Array.from(byEvidenceId.values()).sort(
     (left, right) => Number(left.model_ref.slice(1)) - Number(right.model_ref.slice(1))
   )
 }

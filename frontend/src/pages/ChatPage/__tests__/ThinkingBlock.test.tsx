@@ -828,6 +828,67 @@ describe('ThinkingBlock', () => {
     expect(finishLayoutChange).toHaveBeenCalledTimes(2)
   })
 
+  it('keeps steer chronological while expanded and folds it with the completed timeline', async () => {
+    const user = userEvent.setup()
+    const renderRunItem = vi.fn((item: { kind: string }) => (
+      <div data-testid={`rendered-${item.kind}`}>{item.kind}</div>
+    ))
+    render(
+      <ThinkingBlock
+        steps={[]}
+        runTimeline={[
+          {
+            kind: 'thinking',
+            itemId: 'thinking-before',
+            text: 'Before steer',
+            completedAtMs: 1,
+          },
+          {
+            kind: 'steering_user_message',
+            itemId: 'steer-1',
+            targetTurnId: 'turn-1',
+            content: 'Change direction',
+            status: 'accepted',
+          },
+          {
+            kind: 'thinking',
+            itemId: 'thinking-after',
+            text: 'After steer',
+            completedAtMs: 2,
+          },
+        ]}
+        startTime={0}
+        isComplete
+        completedDurationMs={1000}
+        renderRunItem={renderRunItem}
+      />
+    )
+
+    expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
+    const steerDisclosure = screen
+      .getByTestId('rendered-steering_user_message')
+      .closest('.vcw-disclosure')
+    expect(steerDisclosure).toHaveAttribute('aria-hidden', 'true')
+    expect(steerDisclosure).toHaveAttribute('inert')
+
+    await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
+
+    const timeline = screen.getByRole('region', { name: 'Work timeline' })
+    const rendered = within(timeline).getAllByTestId(/rendered-/)
+    expect(rendered.map((node) => node.textContent)).toEqual([
+      'thinking',
+      'steering_user_message',
+      'thinking',
+    ])
+    expect(steerDisclosure).toHaveClass('is-open')
+    expect(steerDisclosure).toHaveAttribute('aria-hidden', 'false')
+
+    await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
+    expect(steerDisclosure).not.toHaveClass('is-open')
+    expect(steerDisclosure).toHaveAttribute('aria-hidden', 'true')
+    expect(steerDisclosure).toHaveAttribute('inert')
+  })
+
   it('lets the user collapse and reopen the Working timeline while the run is active', async () => {
     const user = userEvent.setup()
     const beginLayoutChange = vi.fn()
