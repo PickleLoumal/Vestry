@@ -449,7 +449,7 @@ class QuantFormulaUnitConversionInput(_StrictQuantModel):
     unit: Literal["scalar", "month"]
     dimension: Literal["scalar", "month"]
     provenance: Literal["unit_conversion"]
-    conversion: Literal["ratio_to_percentage", "months_per_year"]
+    conversion: Literal["ratio_to_percentage", "months_per_year", "months_per_quarter"]
     quantity_identity: dict[str, Any]
 
 

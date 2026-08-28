@@ -1364,6 +1364,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                         "enum": [
                                             "ratio_to_percentage",
                                             "months_per_year",
+                                            "months_per_quarter",
                                         ],
                                     },
                                 },
@@ -1383,7 +1384,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "conversion=ratio_to_percentage, and value=100; dimension defaults "
                         "deterministically to scalar and a conflicting explicit dimension is "
                         "rejected. Annual/monthly conversion uses value=12, "
-                        "provenance=unit_conversion, conversion=months_per_year; dimension "
+                        "provenance=unit_conversion, conversion=months_per_year; "
+                        "quarterly/monthly conversion uses value=3, "
+                        "provenance=unit_conversion, conversion=months_per_quarter; dimension "
                         "defaults deterministically to month. Bare formula literals other "
                         "than 0 and 1 are rejected."
                     ),

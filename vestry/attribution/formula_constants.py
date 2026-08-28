@@ -14,6 +14,10 @@ _ANALYSIS_HORIZON_KEYS = frozenset(
 _UNIT_CONVERSION_KEYS = frozenset(
     {"value", "dimension", "provenance", "conversion"}
 )
+_CALENDAR_CONVERSIONS = {
+    "months_per_year": Decimal("12"),
+    "months_per_quarter": Decimal("3"),
+}
 
 
 def _exact_decimal(value: Any, *, name: str) -> Decimal:
@@ -136,26 +140,27 @@ def normalize_typed_formula_constant(
                     canonical_unit="1",
                 ),
             )
-        if conversion == "months_per_year":
+        if conversion in _CALENDAR_CONVERSIONS:
+            expected = _CALENDAR_CONVERSIONS[conversion]
             dimension = dimension or "month"
             if dimension != "month":
                 raise ValueError(
-                    f"Formula input {name!r} months_per_year dimension must be month"
+                    f"Formula input {name!r} {conversion} dimension must be month"
                 )
-            if supplied != Decimal("12"):
+            if supplied != expected:
                 raise ValueError(
-                    f"Formula input {name!r} months_per_year value must be 12"
+                    f"Formula input {name!r} {conversion} value must be {expected}"
                 )
             normalized = {
-                "value": "12",
+                "value": format(expected, "f"),
                 "source": "constant",
                 "unit": "month",
                 "dimension": "month",
                 "provenance": "unit_conversion",
-                "conversion": "months_per_year",
+                "conversion": conversion,
             }
             return normalized, CanonicalQuantity(
-                decimal_value=Decimal("12"),
+                decimal_value=expected,
                 dimension="duration",
                 canonical_unit="month",
                 semantic_role="formula_constant",

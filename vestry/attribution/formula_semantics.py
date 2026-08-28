@@ -20,6 +20,7 @@ QuantitySignature: TypeAlias = tuple[
 SCALAR_QUANTITY_SIGNATURE: QuantitySignature = ("scalar", "1", None, None, None)
 DIMENSIONLESS_QUANTITY_DIMENSIONS = frozenset({"scalar", "percentage", "ratio", "rate"})
 _VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
+_CURRENCY_CODE_RE = re.compile(r"^[A-Z]{3}$")
 
 
 def quantity_signature(quantity: CanonicalQuantity | None) -> QuantitySignature | None:
@@ -115,6 +116,163 @@ def infer_formula_quantity_signature(
     except SyntaxError as exc:
         raise ValueError("invalid expression syntax") from exc
 
+    def infer_multiplicative_signature(node: ast.BinOp) -> QuantitySignature:
+        """Reduce a complete multiplication/division chain by its net units.
+
+        Evaluating the AST pair-by-pair makes dimensional validity depend on
+        operand order: ``currency * day / day`` used to fail at the temporary
+        ``currency * day`` node even though the complete expression is
+        currency-valued. Flattening only the multiplicative chain preserves
+        additive-family checks inside each factor while allowing matching
+        numerator and denominator units to cancel.
+        """
+
+        factors: list[tuple[QuantitySignature, int]] = []
+
+        def collect(current: ast.AST, direction: int = 1) -> None:
+            if isinstance(current, ast.BinOp) and isinstance(current.op, ast.Mult):
+                collect(current.left, direction)
+                collect(current.right, direction)
+                return
+            if isinstance(current, ast.BinOp) and isinstance(current.op, ast.Div):
+                collect(current.left, direction)
+                collect(current.right, -direction)
+                return
+            factors.append((visit(current), direction))
+
+        collect(node)
+
+        base_powers: dict[tuple[str, str, str | None], int] = {}
+        duration_powers: dict[str, int] = {}
+        base_examples: dict[
+            tuple[str, str, str | None], list[tuple[QuantitySignature, int]]
+        ] = {}
+        duration_examples: dict[str, list[tuple[QuantitySignature, int]]] = {}
+
+        def add_power(mapping: dict[object, int], key: object, amount: int) -> None:
+            mapping[key] = mapping.get(key, 0) + amount
+
+        for signature, direction in factors:
+            dimension, unit, currency, per_unit, _measure = signature
+            if dimension in DIMENSIONLESS_QUANTITY_DIMENSIONS:
+                continue
+            if dimension == "duration":
+                add_power(duration_powers, unit, direction)
+                duration_examples.setdefault(unit, []).append((signature, direction))
+                continue
+
+            base_key = (dimension, unit, currency)
+            add_power(base_powers, base_key, direction)
+            base_examples.setdefault(base_key, []).append((signature, direction))
+            if per_unit is not None:
+                if _CURRENCY_CODE_RE.fullmatch(per_unit):
+                    # A currency-valued per_unit marks an FX-style conversion
+                    # factor (target amount per one source-currency unit). Its
+                    # denominator must cancel in the currency power space, not
+                    # the duration space, so CNY * (HKD per CNY) nets to HKD.
+                    denominator_key = ("currency", per_unit, per_unit)
+                    add_power(base_powers, denominator_key, -direction)
+                    base_examples.setdefault(denominator_key, []).append(
+                        (signature, -direction)
+                    )
+                else:
+                    add_power(duration_powers, per_unit, -direction)
+
+        # Dividing by an attributed sample count preserves the numerator's
+        # displayed quantity identity. This is the existing count contract,
+        # now applied after the whole chain has been collected.
+        for key, power in tuple(base_powers.items()):
+            if key[0] == "count" and power < 0:
+                base_powers[key] = 0
+
+        base_powers = {key: power for key, power in base_powers.items() if power}
+        duration_powers = {
+            unit: power for unit, power in duration_powers.items() if power
+        }
+
+        has_multiplicative_remainder = any(
+            power > 1 for power in (*base_powers.values(), *duration_powers.values())
+        ) or (
+            bool(base_powers)
+            and any(power > 0 for power in duration_powers.values())
+        )
+
+        def invalid() -> None:
+            if has_multiplicative_remainder:
+                raise ValueError("multiplication requires a dimensionless operand")
+            raise ValueError(
+                "division requires matching identities or a dimensionless divisor"
+            )
+
+        if not base_powers:
+            if not duration_powers:
+                return SCALAR_QUANTITY_SIGNATURE
+            if len(duration_powers) != 1:
+                invalid()
+            duration_unit, power = next(iter(duration_powers.items()))
+            if power != 1:
+                invalid()
+            measure = next(
+                (
+                    signature[4]
+                    for signature, direction in duration_examples.get(
+                        duration_unit, []
+                    )
+                    if direction > 0
+                ),
+                None,
+            )
+            return ("duration", duration_unit, None, None, measure)
+
+        if len(base_powers) != 1:
+            invalid()
+        base_key, power = next(iter(base_powers.items()))
+        if power != 1:
+            invalid()
+
+        per_unit: str | None = None
+        if duration_powers:
+            if len(duration_powers) != 1:
+                invalid()
+            duration_unit, duration_power = next(iter(duration_powers.items()))
+            if duration_power != -1:
+                invalid()
+            per_unit = duration_unit
+
+        example = next(
+            (
+                signature
+                for signature, direction in base_examples[base_key]
+                if direction > 0
+            ),
+            base_examples[base_key][0][0],
+        )
+        measure = example[4]
+        if example[3] is not None and _CURRENCY_CODE_RE.fullmatch(example[3]):
+            # The surviving factor is an FX conversion (target amount per one
+            # source-currency unit). FX is a unit change, not a family change:
+            # the additive family belongs to the amount whose currency canceled
+            # against the FX factor — the denominator key when multiplying, the
+            # FX numerator key when dividing by the rate.
+            for canceled_key in (
+                ("currency", example[3], example[3]),
+                (example[0], example[1], example[2]),
+            ):
+                converted_amount = next(
+                    (
+                        signature
+                        for signature, direction in base_examples.get(
+                            canceled_key, []
+                        )
+                        if direction > 0 and signature is not example
+                    ),
+                    None,
+                )
+                if converted_amount is not None:
+                    measure = converted_amount[4]
+                    break
+        return (base_key[0], base_key[1], base_key[2], per_unit, measure)
+
     def visit(node: ast.AST) -> QuantitySignature:
         if isinstance(node, ast.Expression):
             return visit(node.body)
@@ -142,51 +300,12 @@ def infer_formula_quantity_signature(
         ):
             return visit(node.args[0])
         if isinstance(node, ast.BinOp):
+            if isinstance(node.op, (ast.Mult, ast.Div)):
+                return infer_multiplicative_signature(node)
             left = visit(node.left)
             right = visit(node.right)
             if isinstance(node.op, (ast.Add, ast.Sub)):
                 return additive_quantity_signature(left, right)
-            if isinstance(node.op, ast.Mult):
-                left_dimensionless = left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
-                right_dimensionless = right[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
-                if left_dimensionless and right_dimensionless:
-                    return SCALAR_QUANTITY_SIGNATURE
-                if left_dimensionless:
-                    return right
-                if right_dimensionless:
-                    return left
-                if left[3] is not None and left[3] == right[1]:
-                    return (left[0], left[1], left[2], None, left[4])
-                if right[3] is not None and right[3] == left[1]:
-                    return (right[0], right[1], right[2], None, right[4])
-                raise ValueError("multiplication requires a dimensionless operand")
-            if isinstance(node.op, ast.Div):
-                left_dimensionless = left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
-                right_dimensionless = right[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
-                if left == right or (left_dimensionless and right_dimensionless):
-                    return SCALAR_QUANTITY_SIGNATURE
-                if right_dimensionless:
-                    return left
-                if right[0] == "count":
-                    # A count is an attributed sample size, not an untyped
-                    # constant. Dividing a total by that sample size produces
-                    # the same displayed quantity dimension (for example,
-                    # currency total / distinct activity-date count).
-                    return left
-                if right[0] == "duration" and left[0] in {"currency", "count"}:
-                    return (left[0], left[1], left[2], right[1], left[4])
-                if (
-                    left[0] in {"currency", "count"}
-                    and right[0] == left[0]
-                    and right[1] == left[1]
-                    and right[2] == left[2]
-                    and left[3] is None
-                    and right[3] is not None
-                ):
-                    return ("duration", right[3], None, None, None)
-                raise ValueError(
-                    "division requires matching identities or a dimensionless divisor"
-                )
         raise ValueError(f"unsupported expression node {type(node).__name__}")
 
     return visit(tree)
