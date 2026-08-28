@@ -1409,6 +1409,13 @@ export function AccountDetailPage() {
       await invalidateLedgerDerivedQueries(queryClient)
       payIdempotencyKeyRef.current = null
       setStatementToPay(null)
+      toast.success('Payment recorded.', {
+        description: `${moneyDisplayString(
+          draft.paymentAmount,
+          account.currency_code,
+          currencyMoneyOptions(account.currency_code)
+        )} paid to ${account.name}.`,
+      })
     } catch (error) {
       setPayError(error instanceof Error ? error.message : 'Payment failed.')
     } finally {
