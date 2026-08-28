@@ -1412,6 +1412,76 @@ async def test_session_actor_reasoning_is_durable_before_notification() -> None:
 
 
 @pytest.mark.asyncio
+async def test_session_actor_commits_first_assistant_delta_then_batches_tail() -> None:
+    store = _FakeStore()
+    actor = SessionActor(
+        "session-assistant-batching",
+        owner_user_id="dev-token",
+        coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+    )
+    run_id = "run-assistant-batching"
+    item_id = "assistant-batching-item"
+    await _admit_control_turn(actor, run_id=run_id, query="stream smoothly")
+
+    await actor._enqueue_event(
+        AssistantMessageStartedEvent(
+            run_id=run_id,
+            sequence=0,
+            item_id=item_id,
+            phase="commentary",
+            output_index=0,
+        )
+    )
+    assert store.batches == []
+
+    await actor._enqueue_event(
+        AssistantMessageDeltaEvent(
+            run_id=run_id,
+            sequence=1,
+            item_id=item_id,
+            phase="commentary",
+            output_index=0,
+            delta="first",
+        )
+    )
+    assert [event.event for event in store.batches[0][2]] == [
+        "assistant_message_started",
+        "assistant_message_delta",
+    ]
+
+    await actor._enqueue_event(
+        AssistantMessageDeltaEvent(
+            run_id=run_id,
+            sequence=2,
+            item_id=item_id,
+            phase="commentary",
+            output_index=0,
+            delta=" tail",
+        )
+    )
+    await actor._enqueue_event(
+        AssistantMessageEvent(
+            run_id=run_id,
+            sequence=3,
+            item_id=item_id,
+            phase="commentary",
+            status="completed",
+            output_index=0,
+            text="first tail",
+        )
+    )
+    assert len(store.batches) == 1
+
+    await asyncio.sleep(0.06)
+    assert [event.event for event in store.batches[1][2]] == [
+        "assistant_message_delta",
+        "assistant_message",
+    ]
+    await actor.close()
+
+
+@pytest.mark.asyncio
 async def test_verified_final_agent_item_completes_once_with_authoritative_text(
 ) -> None:
     class _VerifiedStreamingCoordinator(_FakeCoordinator):
@@ -1779,7 +1849,7 @@ async def test_financial_mission_forwards_exact_turn_model_to_coordinator() -> N
         actor,
         TurnStartOp(
             kind="turn/start",
-            query="use glm",
+            query="analyse my monthly spending",
             actor="dev-token",
             user_id="dev-token",
             provider="deepseek",

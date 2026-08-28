@@ -6,9 +6,9 @@ that consumes typed ops (``turn/start`` / ``turn/steer`` /
 ``turn/interrupt`` / ``tool_permission``) and runs at-most-one active turn at
 a time. Runtime
 structural events are persisted (``ChatRunEventStore.append_batch``) before
-fan-out. High-frequency reasoning events take a live-first path and are
-persisted on a short timer; their window/chunk identity makes the later durable
-delivery idempotent while keeping database latency out of token rendering.
+fan-out. High-frequency reasoning and assistant-message events are persisted on
+a short timer; the first assistant delta is committed immediately, then stable
+item identity makes later batched delivery idempotent.
 
 The :class:`SessionManager` keeps actors resident by ``session_id``, lazily
 rebuilds them on cache miss, takes over durable permission continuations via
@@ -54,6 +54,7 @@ from vestry.runtime.chat_turn_control import (
     new_turn_id,
 )
 from vestry.runtime.contracts import (
+    AssistantMessageDeltaEvent,
     ProviderAttemptSummary,
     RunCompletedEvent,
     RunError,
@@ -94,13 +95,17 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-# Reasoning deltas are durably batched on a bounded window before canonical
-# notification. The count cap is the memory/backpressure guard for that batch.
+# Realtime item events are durably batched on a bounded window before canonical
+# notification. The count cap is the memory/backpressure guard for that batch;
+# each assistant item's first delta bypasses the timer to minimize first paint.
 _REALTIME_PERSISTED_EVENT_NAMES = frozenset(
     {
         "reasoning_window_started",
         "reasoning_delta",
         "reasoning_window_completed",
+        "assistant_message_started",
+        "assistant_message_delta",
+        "assistant_message",
     }
 )
 _REALTIME_PERSIST_INTERVAL_SECONDS = 0.02
@@ -119,6 +124,8 @@ def _codex_turn_start_response(turn_id: str) -> dict[str, Any]:
         "completedAt": None,
         "durationMs": None,
     }
+
+
 _REALTIME_PERSIST_BATCH_LIMIT = 128
 _DEFAULT_GRACE_SECONDS = 30 * 60
 _CLOSE_TASK_DRAIN_TIMEOUT_SECONDS = 5.0
@@ -212,8 +219,8 @@ class TurnStartOp:
     query: str
     actor: str
     user_id: str | None
-    provider: str | None
-    provider_model: str | None
+    provider: str
+    provider_model: str
     provider_options: dict[str, Any] | None = None
     current_route: str | None = None
     active_ledger_id: str | None = None
@@ -229,6 +236,18 @@ class TurnStartOp:
     queue_if_busy: bool = False
     client_user_message_id: str | None = None
     input_items: tuple[dict[str, Any], ...] = ()
+
+    def __post_init__(self) -> None:
+        provider = self.provider.strip() if isinstance(self.provider, str) else ""
+        provider_model = (
+            self.provider_model.strip() if isinstance(self.provider_model, str) else ""
+        )
+        if not provider:
+            raise ValueError("TurnStartOp.provider must not be blank")
+        if not provider_model:
+            raise ValueError("TurnStartOp.provider_model must not be blank")
+        object.__setattr__(self, "provider", provider)
+        object.__setattr__(self, "provider_model", provider_model)
 
 
 @dataclass(frozen=True, slots=True)
@@ -400,6 +419,7 @@ class SessionActor:
         self._intent_lease_lost_run_id: str | None = None
         self._intent_cancel_requested_run_id: str | None = None
         self._pending: list[RuntimeStreamEvent] = []
+        self._assistant_delta_items_seen: set[tuple[str, str]] = set()
         self._realtime_flush_task: asyncio.Task[None] | None = None
         self._flush_lock = asyncio.Lock()
         self._last_seq = 0
@@ -1023,17 +1043,15 @@ class SessionActor:
                     user_id=op.user_id or self.owner_user_id,
                     actor=op.actor,
                     query=op.query,
-                    provider=op.provider or "auto",
-                    provider_model=op.provider_model or "auto",
+                    provider=op.provider,
+                    provider_model=op.provider_model,
                     provider_options=op.provider_options,
                     runtime_metadata=runtime_metadata,
                     frontier_index=0,
                 ),
                 lease_id=lease_id,
                 kind=(
-                    "automation"
-                    if op.surface.startswith("automation.")
-                    else "regular"
+                    "automation" if op.surface.startswith("automation.") else "regular"
                 ),
                 client_user_message_id=op.client_user_message_id,
                 input_items=input_items,
@@ -1079,7 +1097,7 @@ class SessionActor:
             TurnContextSnapshot.from_resume_snapshot(
                 run_id=op.run_id,
                 query=op.query,
-                provider=op.provider or "glm",
+                provider=op.provider,
                 provider_model=op.provider_model,
                 session_id=self.session_id,
                 actor=op.actor,
@@ -1097,7 +1115,7 @@ class SessionActor:
         return TurnContextSnapshot.from_chat_stream(
             run_id=op.run_id,
             query=op.query,
-            provider=op.provider or "glm",
+            provider=op.provider,
             provider_model=op.provider_model,
             provider_options=op.provider_options,
             session_id=self.session_id,
@@ -1409,9 +1427,7 @@ class SessionActor:
                 turn_id = await self._admit_turn_start_locked(deferred.op)
             except ChatTurnControlError as exc:
                 if deferred.completion is not None and not deferred.completion.done():
-                    deferred.completion.set_result(
-                        SessionSubmissionResult(error=exc)
-                    )
+                    deferred.completion.set_result(SessionSubmissionResult(error=exc))
                 continue
             except Exception as exc:
                 logger.warning(
@@ -1451,8 +1467,7 @@ class SessionActor:
         business_date: str | None = None,
         sequence_start: int,
     ) -> AsyncGenerator[RuntimeStreamEvent, None]:
-        async def _pending_input_source(
-        ) -> tuple[PendingTurnInput, ...]:
+        async def _pending_input_source() -> tuple[PendingTurnInput, ...]:
             if op.run_id is None:
                 return ()
             accepted = await self._turn_control.drain_pending_inputs(
@@ -1567,6 +1582,11 @@ class SessionActor:
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
     ) -> None:
         await self._flush(run_id)
+        self._assistant_delta_items_seen = {
+            identity
+            for identity in self._assistant_delta_items_seen
+            if identity[0] != run_id
+        }
         items: list[ModelRolloutItem] = []
         if isinstance(terminal, RunCompletedEvent):
             provider_visible_query = await self._provider_visible_query(
@@ -2021,9 +2041,7 @@ class SessionActor:
                     _intent_lease_id=intent_lease_id,
                     _sequence_start=turn_seq,
                     _resolution_already_published=(
-                        await self._has_persisted_tool_permission_resolution(
-                            op.call_id
-                        )
+                        await self._has_persisted_tool_permission_resolution(op.call_id)
                     ),
                 )
                 try:
@@ -2213,7 +2231,24 @@ class SessionActor:
 
     async def _enqueue_event(self, event: RuntimeStreamEvent) -> None:
         is_realtime_persisted = event.event in _REALTIME_PERSISTED_EVENT_NAMES
+        assistant_identity = (
+            (event.run_id, event.item_id)
+            if isinstance(event, AssistantMessageDeltaEvent)
+            else None
+        )
+        is_first_assistant_delta = (
+            assistant_identity is not None
+            and assistant_identity not in self._assistant_delta_items_seen
+        )
+        if is_first_assistant_delta:
+            assert assistant_identity is not None
+            self._assistant_delta_items_seen.add(assistant_identity)
         self._pending.append(event)
+        if is_first_assistant_delta:
+            # Persist the already-queued start and first visible bytes as one
+            # atomic batch. Subsequent deltas use the 20 ms window below.
+            await self._flush(event.run_id)
+            return
         if is_realtime_persisted:
             if len(self._pending) >= _REALTIME_PERSIST_BATCH_LIMIT:
                 await self._flush(event.run_id)
@@ -2221,7 +2256,7 @@ class SessionActor:
                 self._schedule_realtime_flush(event.run_id)
             return
         # Structural state remains persist-before-deliver and also drains any
-        # earlier reasoning batch, preserving replay order.
+        # earlier realtime batch, preserving replay order.
         await self._flush(event.run_id)
 
     def _schedule_realtime_flush(self, run_id: str) -> None:
@@ -2302,9 +2337,7 @@ class SessionActor:
                         data={"callId": event.call_id},
                     )
                 )
-        if any(
-            isinstance(event, ToolPermissionResolvedEvent) for event in events
-        ):
+        if any(isinstance(event, ToolPermissionResolvedEvent) for event in events):
             logger.warning(
                 "session_actor_permission_publication_failed",
                 session_id=self.session_id,
@@ -2339,16 +2372,6 @@ class SessionActor:
 
         for record, canonical_records in projected:
             _record_persisted_latency_milestone(record)
-            if self._event_listener is not None:
-                try:
-                    await self._event_listener(record)
-                except Exception as exc:
-                    logger.warning(
-                        "session_actor_event_listener_failed",
-                        session_id=self.session_id,
-                        run_id=record.run_id,
-                        error=str(exc),
-                    )
             if record.event.get("event") == "run_interrupted":
                 await self._repair_interrupted_tool_permissions((record.run_id,))
                 self._resolve_interrupt_responses(record.run_id)
@@ -2378,6 +2401,19 @@ class SessionActor:
                     ):
                         if not waiter.done():
                             waiter.set_result(None)
+            # Optional observers consume the already-persisted record after
+            # its canonical notification. They are not terminal participants
+            # and cannot hold back answer deltas or terminal UI state.
+            if self._event_listener is not None:
+                try:
+                    await self._event_listener(record)
+                except Exception as exc:
+                    logger.warning(
+                        "session_actor_event_listener_failed",
+                        session_id=self.session_id,
+                        run_id=record.run_id,
+                        error=str(exc),
+                    )
 
     def _broadcast(self, message: dict[str, Any]) -> None:
         for subscriber in tuple(self._subscribers):
@@ -2714,9 +2750,7 @@ class SessionActor:
                             if isinstance(metadata.get("active_ledger_id"), str)
                             else None
                         ),
-                        enable_web_search=(
-                            metadata.get("web_search_enabled") is True
-                        ),
+                        enable_web_search=(metadata.get("web_search_enabled") is True),
                         mentions=mentions,
                         run_id=checkpoint.run_id,
                         surface=(

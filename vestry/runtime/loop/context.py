@@ -147,6 +147,19 @@ def _provider_to_str(provider: ProviderName | str | None) -> str | None:
     return _normalize_optional_str(provider)
 
 
+def _required_provider(provider: ProviderName | str | None) -> str:
+    raw = _provider_to_str(provider)
+    if raw is None:
+        raise ValueError("turn provider must not be blank")
+    try:
+        return ProviderName(raw.lower()).value
+    except ValueError as exc:
+        supported = ", ".join(candidate.value for candidate in ProviderName)
+        raise ValueError(
+            f"unsupported turn provider {raw!r}; supported providers: {supported}"
+        ) from exc
+
+
 def _resolve_business_date(value: object, *, timezone_name: str) -> str:
     if value is None:
         return ledger_business_date(tz=timezone_name).isoformat()
@@ -255,7 +268,7 @@ class TurnContextSnapshot:
         return cls(
             run_id=run_id,
             query=query,
-            provider=_provider_to_str(provider) or ProviderName.GLM.value,
+            provider=_required_provider(provider),
             business_date=_resolve_business_date(
                 business_date,
                 timezone_name=normalized_timezone,
@@ -303,7 +316,7 @@ class TurnContextSnapshot:
             TurnRequest(
                 run_id=run_id,
                 query=query,
-                provider=_provider_to_str(provider) or ProviderName.GLM.value,
+                provider=_required_provider(provider),
                 provider_model=_normalize_optional_str(provider_model),
                 session_id=session_id,
                 metadata=snapshot,
@@ -316,7 +329,7 @@ class TurnContextSnapshot:
             restored,
             run_id=run_id,
             query=query,
-            provider=_provider_to_str(provider) or ProviderName.GLM.value,
+            provider=_required_provider(provider),
             provider_model=_normalize_optional_str(provider_model),
             session_id=session_id,
             actor=actor,
@@ -330,7 +343,7 @@ class TurnContextSnapshot:
             tool_permission_resume=_coerce_json_object(tool_permission_resume),
             intent_resume=_coerce_json_object(intent_resume),
             include_provider_in_metadata=True,
-            metadata_provider=_provider_to_str(provider) or ProviderName.GLM.value,
+            metadata_provider=_required_provider(provider),
             metadata_keys=None,
         )
 
@@ -386,7 +399,7 @@ class TurnContextSnapshot:
         return cls(
             run_id=request.run_id,
             query=request.query,
-            provider=_provider_to_str(request.provider) or ProviderName.GLM.value,
+            provider=_required_provider(request.provider),
             business_date=_resolve_business_date(
                 metadata.get("business_date"),
                 timezone_name=timezone_name,

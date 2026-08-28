@@ -229,15 +229,15 @@ def _automation_session_registration(
 
 
 def _normalize_provider(provider: str | None) -> ProviderName:
-    if provider == ProviderName.GEMINI.value:
-        return ProviderName.GEMINI
-    if provider == ProviderName.GLM.value:
-        return ProviderName.GLM
-    if provider == ProviderName.DEEPSEEK.value:
-        return ProviderName.DEEPSEEK
-    if provider == ProviderName.QWEN.value:
-        return ProviderName.QWEN
-    return ProviderName.GLM
+    if not isinstance(provider, str) or not (normalized := provider.strip().lower()):
+        raise ValueError("turn provider must not be blank")
+    try:
+        return ProviderName(normalized)
+    except ValueError as exc:
+        supported = ", ".join(candidate.value for candidate in ProviderName)
+        raise ValueError(
+            f"unsupported turn provider {provider!r}; supported providers: {supported}"
+        ) from exc
 
 
 def _tool_runtime_state_from_history(
