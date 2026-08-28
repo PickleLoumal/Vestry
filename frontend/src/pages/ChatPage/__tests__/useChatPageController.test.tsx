@@ -497,6 +497,34 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(result.current.composerFocusKey).toBeGreaterThan(0)
   })
 
+  it('restores a plugin prompt as a typed mention while keeping the visual label separate', async () => {
+    storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
+    const prefill = '@Goal I want to buy a house within five years'
+
+    const prefillWrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter
+          initialEntries={[
+            `/chat?new=1&prefill=${encodeURIComponent(prefill)}&plugin=goal`,
+          ]}
+        >
+          <ChatStreamProvider>{children}</ChatStreamProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    const { useChatPageController } = await import('../useChatPageController')
+    const { result } = renderHook(() => useChatPageController(), { wrapper: prefillWrapper })
+
+    await waitFor(() => {
+      expect(result.current.input).toBe(prefill)
+      expect(result.current.mentions).toEqual([
+        { type: 'plugin', id: 'goal', label_snapshot: 'Goal' },
+      ])
+    })
+    expect(result.current.sessionId).not.toBe('old-session')
+  })
+
   it('binds the requested standard Chat session from an automation deep-link', async () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'old-session'
     let currentLocation = ''

@@ -4,6 +4,7 @@ import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
+import { getVestryPlugin } from '@/pages/PluginsPage/catalog'
 import { ApiError, customFetch } from '@/shared/api'
 import type { SessionReadStateResponse } from '@/shared/api/generated/model'
 import { ChatWsRequestError } from '@/shared/api/ws'
@@ -27,7 +28,7 @@ import {
   scopedChatStorageKey,
   setStorageItem,
 } from './chatStreamUtils'
-import { type ChatMention, chatMentionsEqual } from './mentions/types'
+import { type ChatMention, chatMentionsEqual, mentionFromPlugin } from './mentions/types'
 import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
@@ -80,6 +81,11 @@ function chatLocationWantsFreshSession(search: string) {
 function chatLocationPrefill(search: string) {
   const value = new URLSearchParams(search).get('prefill')?.trim()
   return value ? value.slice(0, 50_000) : ''
+}
+
+function chatLocationPrefillMentions(search: string): ChatMention[] {
+  const plugin = getVestryPlugin(new URLSearchParams(search).get('plugin') ?? undefined)
+  return plugin ? [mentionFromPlugin(plugin)] : []
 }
 
 export function chatLocationSessionId(search: string) {
@@ -521,14 +527,18 @@ export function useChatPageController({
     }
     if (chatLocationSessionId(location.search)) return
     const prefill = chatLocationPrefill(location.search)
+    const prefillMentions = chatLocationPrefillMentions(location.search)
     didBindInitialRef.current = true
     const newId = crypto.randomUUID()
     handledSessionLinkRef.current = newId
-    setStorageItem(draftStorageKey(newId, userId), JSON.stringify({ input: prefill, mentions: [] }))
+    setStorageItem(
+      draftStorageKey(newId, userId),
+      JSON.stringify({ input: prefill, mentions: prefillMentions })
+    )
     setActiveSession(newId)
     bindSession(newId, { fresh: true })
     setInput(prefill)
-    setComposerMentions([])
+    setComposerMentions(prefillMentions)
     setEditingMessageDraft(null)
     if (prefill) setComposerFocusKey((previous) => previous + 1)
     navigate(`/chat?session=${encodeURIComponent(newId)}`, {

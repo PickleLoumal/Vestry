@@ -23,6 +23,15 @@ const BUTTON_GHOST =
 const BUTTON_PRIMARY =
   'border-token-border bg-token-foreground text-token-dropdown-background enabled:hover:bg-token-foreground/80'
 
+function pluginPromptChatHref(plugin: VestryPlugin, prompt: string) {
+  const params = new URLSearchParams({
+    new: '1',
+    prefill: `@${plugin.name} ${prompt}`,
+    plugin: plugin.id,
+  })
+  return `/chat?${params.toString()}`
+}
+
 function MoreIcon() {
   return (
     <svg aria-hidden="true" className="size-5" fill="currentColor" viewBox="0 0 20 20">
@@ -104,7 +113,7 @@ function MenuItem({
 function PluginActions({ compact = false, plugin }: { compact?: boolean; plugin: VestryPlugin }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const navigate = useNavigate()
-  const tryNow = () => navigate(`/chat?new=1&prefill=${encodeURIComponent(plugin.prompts[0])}`)
+  const tryNow = () => navigate(pluginPromptChatHref(plugin, plugin.prompts[0]))
 
   if (compact) {
     return (
@@ -443,8 +452,7 @@ export function PluginDetailPage() {
     )
   }
 
-  const activatePrompt = (prompt: string) =>
-    navigate(`/chat?new=1&prefill=${encodeURIComponent(prompt)}`)
+  const activatePrompt = (prompt: string) => navigate(pluginPromptChatHref(plugin, prompt))
 
   return (
     <div
