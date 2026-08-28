@@ -81,6 +81,10 @@ ToolResultSnapshotSink = Callable[
     [ToolResultSnapshot],
     Awaitable[ToolResultProofPersistenceResult],
 ]
+ToolResultProofTaskRegistry = dict[
+    str,
+    asyncio.Task[ToolResultProofPersistenceResult],
+]
 
 
 @dataclass(slots=True)
@@ -93,6 +97,68 @@ class _ReadFlight:
 def _observe_flight_completion(task: asyncio.Task[ToolOutcome]) -> None:
     if not task.cancelled():
         task.exception()
+
+
+def _observe_proof_completion(
+    task: asyncio.Task[ToolResultProofPersistenceResult],
+) -> None:
+    if not task.cancelled():
+        task.exception()
+
+
+async def _persist_source_snapshot_in_background(
+    *,
+    snapshot: ToolResultSnapshot,
+    sink: ToolResultSnapshotSink,
+) -> ToolResultProofPersistenceResult:
+    """Run one bounded proof write without failing the live tool-result path."""
+
+    try:
+        result = await sink(snapshot)
+        if not isinstance(result, ToolResultProofPersistenceResult):
+            raise TypeError("tool result snapshot sink returned an invalid result")
+        if result.status == "missing":
+            logger.warning(
+                "tool_result_proof_missing",
+                run_id=snapshot.run_id,
+                call_id=snapshot.call_id,
+                tool_name=snapshot.tool_name,
+                attempts=result.attempts,
+                error_type=result.last_error_type,
+            )
+        return result
+    except Exception as exc:
+        logger.warning(
+            "tool_result_snapshot_persistence_state",
+            proof_status="missing",
+            run_id=snapshot.run_id,
+            call_id=snapshot.call_id,
+            tool_name=snapshot.tool_name,
+            error_type=type(exc).__name__,
+        )
+        return ToolResultProofPersistenceResult(
+            status="missing",
+            attempts=1,
+            last_error_type=type(exc).__name__,
+        )
+
+
+def _schedule_source_snapshot_persistence(
+    *,
+    snapshot: ToolResultSnapshot,
+    sink: ToolResultSnapshotSink,
+    registry: ToolResultProofTaskRegistry | None,
+) -> None:
+    existing = registry.get(snapshot.call_id) if registry is not None else None
+    if existing is not None:
+        return
+    task = asyncio.create_task(
+        _persist_source_snapshot_in_background(snapshot=snapshot, sink=sink),
+        name=f"vestry-tool-proof:{snapshot.run_id}:{snapshot.call_id}",
+    )
+    task.add_done_callback(_observe_proof_completion)
+    if registry is not None:
+        registry[snapshot.call_id] = task
 
 
 def _materialize_attributed_output(
@@ -392,6 +458,7 @@ def build_runtime_tool_handlers(
     intent_run_id: str | None = None,
     intent_lease_id: str | None = None,
     source_snapshot_sink: ToolResultSnapshotSink | None = None,
+    source_snapshot_tasks: ToolResultProofTaskRegistry | None = None,
     snapshot_user_id: str | None = None,
     snapshot_ledger_id: str | None = None,
 ) -> dict[str, RuntimeToolHandler]:
@@ -861,38 +928,17 @@ def build_runtime_tool_handlers(
                 and source_snapshot is not None
                 and source_snapshot_sink is not None
             ):
-                try:
-                    proof_result = await source_snapshot_sink(source_snapshot)
-                    if not isinstance(
-                        proof_result,
-                        ToolResultProofPersistenceResult,
-                    ):
-                        raise TypeError(
-                            "tool result snapshot sink returned an invalid result"
-                        )
-                    if proof_result.status == "missing":
-                        logger.warning(
-                            "tool_result_proof_missing",
-                            run_id=source_snapshot.run_id,
-                            call_id=source_snapshot.call_id,
-                            tool_name=source_snapshot.tool_name,
-                            attempts=proof_result.attempts,
-                            error_type=proof_result.last_error_type,
-                        )
-                except Exception as exc:
-                    logger.warning(
-                        "tool_result_snapshot_persistence_state",
-                        proof_status="missing",
-                        run_id=source_snapshot.run_id,
-                        call_id=source_snapshot.call_id,
-                        tool_name=source_snapshot.tool_name,
-                        error_type=type(exc).__name__,
-                    )
+                _schedule_source_snapshot_persistence(
+                    snapshot=source_snapshot,
+                    sink=source_snapshot_sink,
+                    registry=source_snapshot_tasks,
+                )
 
             # Durable success belongs after canonical output validation,
-            # evidence materialization, artifact binding, and the bounded proof
-            # persistence attempt. Store raw drafts so replay can rematerialize
-            # run-local handles deterministically.
+            # evidence materialization, and artifact binding. Proof persistence
+            # is deliberately run/process-owned background work so it cannot
+            # hold the public RuntimeToolEnd frontier. Store raw drafts so replay
+            # can rematerialize run-local handles deterministically.
             if journal_enabled and executed_now:
                 assert intent_store is not None
                 assert attempt is not None
@@ -953,6 +999,7 @@ def build_runtime_tool_handlers(
 
 __all__ = [
     "RuntimeToolHandler",
+    "ToolResultProofTaskRegistry",
     "ToolResultSnapshotSink",
     "build_runtime_tool_handlers",
 ]

@@ -240,3 +240,135 @@ async def test_generic_tool_result_projects_one_canonical_item_and_detail_sideca
             "duration_ms": 18,
         },
     }
+
+
+@pytest.mark.asyncio
+async def test_evidence_frontier_projects_one_replay_idempotent_sidecar() -> None:
+    turn_control = _TurnControl()
+    projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
+    record = ChatRunEventRecord(
+        global_seq=4,
+        run_id="turn-1",
+        session_id="thread-1",
+        user_id="user-1",
+        seq=3,
+        item_kind="emitted_event",
+        event={
+            "event": "evidence_frontier_updated",
+            "run_id": "turn-1",
+            "sequence": 3,
+            "frontier_version": 3,
+            "frontier_size": 1,
+            "snapshot_hash": "a" * 64,
+            "cause_call_id": "call-ledger-1",
+            "added": [],
+            "proof_status": "available",
+            "proof_attempts": 1,
+        },
+        created_at=datetime(2026, 8, 15, tzinfo=UTC),
+    )
+
+    await projector.project(record, user_id="user-1", thread_id="thread-1")
+
+    assert len(turn_control.writes) == 1
+    write = turn_control.writes[0]
+    assert write.source_key == "rollout:turn-1:emitted_event:0"
+    assert write.source_sequence == 4
+    assert write.record_kind == "sidecar"
+    assert write.payload["method"] == "vestry/evidence/frontierUpdated"
+    assert write.payload["params"]["frontier_version"] == 3
+    assert write.payload["params"]["proof_status"] == "available"
+
+
+@pytest.mark.asyncio
+async def test_financial_mission_update_projects_one_sequenced_sidecar() -> None:
+    turn_control = _TurnControl()
+    projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
+    record = ChatRunEventRecord(
+        global_seq=5,
+        run_id="turn-1",
+        session_id="thread-1",
+        user_id="user-1",
+        seq=4,
+        item_kind="emitted_event",
+        event={
+            "event": "financial_mission_updated",
+            "run_id": "turn-1",
+            "sequence": 4,
+            "cause_call_id": "call-mission-1",
+            "mission": {
+                "mission": {"id": "mission-1"},
+                "nodes": [],
+                "edges": [],
+                "resources": [],
+            },
+        },
+        created_at=datetime(2026, 8, 15, tzinfo=UTC),
+    )
+
+    await projector.project(record, user_id="user-1", thread_id="thread-1")
+
+    assert len(turn_control.writes) == 1
+    write = turn_control.writes[0]
+    assert write.source_sequence == 5
+    assert write.record_kind == "sidecar"
+    assert write.payload == {
+        "method": "vestry/financialMission/updated",
+        "params": {
+            "run_id": "turn-1",
+            "sequence": 4,
+            "cause_call_id": "call-mission-1",
+            "mission": {
+                "mission": {"id": "mission-1"},
+                "nodes": [],
+                "edges": [],
+                "resources": [],
+            },
+        },
+    }
+
+
+@pytest.mark.asyncio
+async def test_terminal_projects_committed_mission_as_same_run_sidecar() -> None:
+    turn_control = _TurnControl()
+    projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
+    projection = {
+        "mission": {"id": "mission-1"},
+        "nodes": [],
+        "edges": [],
+        "resources": [],
+    }
+    record = ChatRunEventRecord(
+        global_seq=7,
+        run_id="turn-1",
+        session_id="thread-1",
+        user_id="user-1",
+        seq=6,
+        item_kind="emitted_event",
+        event={
+            "event": "run_interrupted",
+            "run_id": "turn-1",
+            "sequence": 6,
+            "reason": "interrupted",
+            "financial_mission": projection,
+        },
+        created_at=datetime(2026, 8, 15, tzinfo=UTC),
+    )
+
+    await projector.project(record, user_id="user-1", thread_id="thread-1")
+
+    assert [write.record_kind for write in turn_control.writes] == [
+        "turn_completed",
+        "sidecar",
+    ]
+    mission_write = turn_control.writes[1]
+    assert mission_write.payload == {
+        "method": "vestry/financialMission/updated",
+        "params": {
+            "run_id": "turn-1",
+            "sequence": 6,
+            "node": "mission",
+            "mission": projection,
+            "cause_call_id": None,
+        },
+    }
