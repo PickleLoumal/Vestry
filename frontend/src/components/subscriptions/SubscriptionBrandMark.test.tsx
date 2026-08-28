@@ -19,7 +19,7 @@ describe('SubscriptionBrandMark', () => {
     appStoreArtworkMocks.lookup.mockReset().mockResolvedValue(null)
   })
 
-  it('renders canonical App Store artwork full bleed without tile chrome', () => {
+  it('renders App Store artwork full bleed in the shared rounded tile', () => {
     const { container } = render(
       <SubscriptionBrandMark
         name="Native app"
@@ -35,11 +35,12 @@ describe('SubscriptionBrandMark', () => {
     expect(img).toHaveClass('object-cover')
     expect(img).not.toHaveClass('object-contain')
     expect(img).not.toHaveClass('p-1.5')
+    expect(mark).toHaveAttribute('data-icon-presentation', 'native-app-icon')
+    expect(mark?.className).toContain('rounded-lg')
     expect(mark?.className).not.toContain('shadow-')
-    expect(mark?.className).not.toContain('ring-')
   })
 
-  it('keeps normal logo marks contained without a white tile', () => {
+  it('keeps logo marks contained in the shared rounded tile', () => {
     const { container } = render(<SubscriptionBrandMark name="Linear" size="lg" />)
     const img = container.querySelector('img')
     const mark = container.firstElementChild
@@ -47,9 +48,61 @@ describe('SubscriptionBrandMark', () => {
     expect(img).not.toBeNull()
     expect(img).toHaveClass('object-contain')
     expect(img).toHaveClass('p-1.5')
+    expect(mark).toHaveAttribute('data-icon-presentation', 'logo')
+    expect(mark?.className).toContain('rounded-lg')
     expect(mark).toHaveAttribute('style', expect.stringContaining('background-color: transparent'))
-    expect(mark?.className).not.toContain('shadow-')
-    expect(mark?.className).not.toContain('ring-')
+  })
+
+  it('uses the shared logo tile radius for monogram fallbacks', () => {
+    const { container } = render(<SubscriptionBrandMark name="RIZE" size="lg" />)
+    const mark = container.firstElementChild
+
+    expect(container.querySelector('img')).toBeNull()
+    expect(mark).toHaveAttribute('data-icon-presentation', 'monogram')
+    expect(mark?.className).toContain('rounded-lg')
+    expect(mark?.textContent).toMatch(/^[A-Z]{1,2}$/)
+  })
+
+  it('does not full-bleed a dashboard logo just because the link is App Store', () => {
+    const { container } = render(
+      <SubscriptionBrandMark
+        name="Apple Creator Studio"
+        sourceUrl="https://apps.apple.com/cn/app/final-cut-camera/id6473756534"
+        size="lg"
+      />
+    )
+    const img = container.querySelector('img')
+    const mark = container.firstElementChild
+
+    // Until mzstatic artwork resolves, the apple dashboard SVG must stay logo-treated.
+    expect(img).toHaveClass('object-contain')
+    expect(mark).toHaveAttribute('data-icon-presentation', 'logo')
+    expect(mark?.className).toContain('rounded-lg')
+  })
+
+  it('looks up App Store artwork for App Store links and switches to native chrome', async () => {
+    const nativeArtwork =
+      'https://is1-ssl.mzstatic.com/image/thumb/creator-studio.jpg/128x128bb.jpg'
+    appStoreArtworkMocks.lookup.mockResolvedValue(nativeArtwork)
+
+    const { container } = render(
+      <SubscriptionBrandMark
+        name="Apple Creator Studio"
+        sourceUrl="https://apps.apple.com/cn/app/final-cut-camera/id6473756534"
+        size="lg"
+      />
+    )
+
+    await waitFor(() =>
+      expect(container.querySelector('img')).toHaveAttribute('src', nativeArtwork)
+    )
+    expect(appStoreArtworkMocks.lookup).toHaveBeenCalledWith(
+      'https://apps.apple.com/cn/app/final-cut-camera/id6473756534'
+    )
+    const mark = container.firstElementChild
+    expect(container.querySelector('img')).toHaveClass('object-cover')
+    expect(mark).toHaveAttribute('data-icon-presentation', 'native-app-icon')
+    expect(mark?.className).toContain('rounded-lg')
   })
 
   it('replaces a stored Spotify logo with native App Store artwork', async () => {
@@ -72,5 +125,6 @@ describe('SubscriptionBrandMark', () => {
       'https://apps.apple.com/us/app/spotify-music-and-podcasts/id324684580'
     )
     expect(container.querySelector('img')).toHaveClass('object-cover')
+    expect(container.firstElementChild).toHaveAttribute('data-icon-presentation', 'native-app-icon')
   })
 })

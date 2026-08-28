@@ -76,6 +76,9 @@ describe('subscription brand icons', () => {
     expect(getSubscriptionBrandIconUrl('Codex')).toBe(
       'https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/codex-color.svg'
     )
+    expect(getSubscriptionBrandIconUrl('Uber One')).toBe(
+      'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/uber.svg'
+    )
     expect(getSubscriptionBrandIconUrl('Apple Music')).toBe(
       'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/apple-music.svg'
     )
