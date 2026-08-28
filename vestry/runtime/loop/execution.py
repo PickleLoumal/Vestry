@@ -3464,76 +3464,28 @@ def _compile_answer_for_delivery(
     internal_call_ids: Iterable[str] = (),
     document_id: str | None = None,
 ) -> tuple[AttributedAnswer, tuple[AttributionIssue, ...]]:
-    """Compile one answer while preserving a canonical visible fallback."""
+    """Compile one answer under the deterministic attribution contract."""
 
-    try:
-        authoring_resolver = EvidenceAuthoringResolver.from_snapshot(
-            snapshot,
-            internal_tool_names=internal_tool_names,
-            internal_call_ids=internal_call_ids,
-        )
-        authoring = authoring_resolver.normalize_draft(draft)
-        compile_draft = (
-            AnswerAttributor.compile_model_draft
-            if authoring.used_model_references
-            else AnswerAttributor.compile_legacy_markdown
-        )
-        return (
-            compile_draft(
-                raw_markdown=authoring.markdown,
-                evidence=snapshot,
-                visibility=visibility,
-                document_id=document_id,
-            ),
-            authoring.issues,
-        )
-    except Exception as exc:
-        logger.warning(
-            "answer_attribution_compile_degraded",
-            run_id=snapshot.run_id,
-            exception_type=type(exc).__name__,
-            error=str(exc),
-        )
-
-    issue = AttributionIssue(
-        code="ATTRIBUTION_COMPILATION_DEGRADED",
-        severity="error",
-        message=(
-            "Structured source verification could not be completed; affected "
-            "claims remain visible with low confidence."
-        ),
-    )
-    visible_text = EvidenceAuthoringResolver.from_snapshot(
+    authoring_resolver = EvidenceAuthoringResolver.from_snapshot(
         snapshot,
         internal_tool_names=internal_tool_names,
         internal_call_ids=internal_call_ids,
-    ).render_preview(draft)
-    fallback_snapshot = AttributionRunSnapshot(
-        run_id=snapshot.run_id,
-        session_id=snapshot.session_id,
     )
-    try:
-        answer = AnswerAttributor.compile_model_draft(
-            raw_markdown=visible_text or draft,
-            evidence=fallback_snapshot,
+    authoring = authoring_resolver.normalize_draft(draft)
+    compile_draft = (
+        AnswerAttributor.compile_model_draft
+        if authoring.used_model_references
+        else AnswerAttributor.compile_legacy_markdown
+    )
+    return (
+        compile_draft(
+            raw_markdown=authoring.markdown,
+            evidence=snapshot,
             visibility=visibility,
             document_id=document_id,
-        )
-    except Exception as exc:
-        logger.warning(
-            "answer_plain_text_fallback_used",
-            run_id=snapshot.run_id,
-            exception_type=type(exc).__name__,
-            error=str(exc),
-        )
-        answer = AnswerAttributor.from_unverified_text(
-            raw_text=visible_text or draft,
-            evidence=fallback_snapshot,
-            issue=issue,
-            visibility=visibility,
-            document_id=document_id,
-        )
-    return answer, (issue,)
+        ),
+        authoring.issues,
+    )
 
 
 def _dedupe_attribution_issues(
@@ -3573,9 +3525,9 @@ def _verify_compiled_answer(
             exception_type=type(exc).__name__,
             error=str(exc),
         )
-        claim_ids = tuple(
-            claim.claim_id for claim in answer.attribution.claims
-        ) or (None,)
+        claim_ids = tuple(claim.claim_id for claim in answer.attribution.claims) or (
+            None,
+        )
         unavailable_issues = tuple(
             AttributionIssue(
                 code="VERIFICATION_UNAVAILABLE",
@@ -3697,20 +3649,21 @@ class AnswerVerifier:
             raise AttributionContractError(
                 "Agent turn produced no attribution snapshot"
             )
-
+        internal_tool_names = (
+            *self._internal_tool_names,
+            *(call.tool_name for call in agent.tool_calls),
+            *(result.tool_name for result in agent.tool_results),
+        )
+        internal_call_ids = (
+            *(call.call_id for call in agent.tool_calls),
+            *(result.call_id for result in agent.tool_results),
+        )
         answer, authoring_issues = _compile_answer_for_delivery(
             draft=draft,
             snapshot=snapshot,
             visibility=agent.draft_visibility,
-            internal_tool_names=(
-                *self._internal_tool_names,
-                *(call.tool_name for call in agent.tool_calls),
-                *(result.tool_name for result in agent.tool_results),
-            ),
-            internal_call_ids=(
-                *(call.call_id for call in agent.tool_calls),
-                *(result.call_id for result in agent.tool_results),
-            ),
+            internal_tool_names=internal_tool_names,
+            internal_call_ids=internal_call_ids,
         )
         placeholder_issues = _omitted_value_placeholder_issues(draft)
         authoring_issues = _bind_authoring_issues_to_claims(
@@ -3728,8 +3681,7 @@ class AnswerVerifier:
             automation_id = context.request.metadata.get("automation_id")
             if isinstance(automation_id, str) and automation_id.strip():
                 raise AttributionContractError(
-                    "Automation turn completed without its required atomic "
-                    "finalization"
+                    "Automation turn completed without its required atomic finalization"
                 )
             return verified
         if draft != automation_finalization.body_markdown.strip():
@@ -3737,22 +3689,13 @@ class AnswerVerifier:
                 "Automation final answer must match its atomic finalization body"
             )
 
-        publication_tool_names = (
-            *self._internal_tool_names,
-            *(call.tool_name for call in agent.tool_calls),
-            *(result.tool_name for result in agent.tool_results),
-        )
-        publication_call_ids = (
-            *(call.call_id for call in agent.tool_calls),
-            *(result.call_id for result in agent.tool_results),
-        )
         verified_title = _compile_and_verify_publication_field(
             guardian_agent=self._guardian_agent,
             text=automation_finalization.title,
             snapshot=snapshot,
             visibility=agent.draft_visibility,
-            internal_tool_names=publication_tool_names,
-            internal_call_ids=publication_call_ids,
+            internal_tool_names=internal_tool_names,
+            internal_call_ids=internal_call_ids,
             document_id=f"{snapshot.run_id}:publication:title",
         )
         verified_summary = _compile_and_verify_publication_field(
@@ -3760,8 +3703,8 @@ class AnswerVerifier:
             text=automation_finalization.summary,
             snapshot=snapshot,
             visibility=agent.draft_visibility,
-            internal_tool_names=publication_tool_names,
-            internal_call_ids=publication_call_ids,
+            internal_tool_names=internal_tool_names,
+            internal_call_ids=internal_call_ids,
             document_id=f"{snapshot.run_id}:publication:summary",
         )
         field_statuses = {
@@ -3771,19 +3714,11 @@ class AnswerVerifier:
         if not field_statuses.issubset({"passed", "flagged"}):
             return verified
         publication_status = "flagged" if "flagged" in field_statuses else "passed"
-        try:
-            publication = AutomationPublication.from_attributed_fields(
-                title=verified_title.answer,
-                summary=verified_summary.answer,
-                verification_status=publication_status,
-            )
-        except ValueError as exc:
-            logger.warning(
-                "automation_publication_projection_failed",
-                run_id=context.request.run_id,
-                error=str(exc),
-            )
-            return verified
+        publication = AutomationPublication.from_attributed_fields(
+            title=verified_title.answer,
+            summary=verified_summary.answer,
+            verification_status=publication_status,
+        )
         return VerificationOutcome(
             answer=verified.answer,
             record=verified.record,
@@ -3804,7 +3739,6 @@ def _answer_with_validation_issues(
         *_CLAIM_LOCAL_VALIDATION_CODES,
     }
     force_unverifiable_codes = {
-        "ATTRIBUTION_COMPILATION_DEGRADED",
         "VERIFICATION_UNAVAILABLE",
     }
     degrade_by_claim: dict[str, set[str]] = {}
@@ -3880,8 +3814,7 @@ def _bind_authoring_issues_to_claims(
     candidate_claim_ids: list[str] = []
     for predicate in (
         lambda claim: (
-            "…" in claim.claim_text
-            or "value unavailable" in claim.claim_text.lower()
+            "…" in claim.claim_text or "value unavailable" in claim.claim_text.lower()
         ),
         lambda claim: claim.claim_id in bare_quantity_claim_ids,
         lambda claim: bool(parse_visible_quantities(claim.claim_text)),
