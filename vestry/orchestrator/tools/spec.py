@@ -47,6 +47,10 @@ from vestry.application.services.quant_tool_contract import (
 )
 from vestry.domain.financial_scenarios import HISTORICAL_DRAWDOWN_SCENARIOS
 from vestry.orchestrator.ask_user_question import ASK_USER_QUESTION_TOOL_NAME
+from vestry.orchestrator.models import (
+    SCOUT_MAX_TARGET_TICKERS,
+    SCOUT_MAX_TICKER_LENGTH,
+)
 from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
     ResourceClaim,
@@ -1788,8 +1792,16 @@ _MARKET_TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "tickers": {
                     "type": "array",
-                    "items": {"type": "string"},
-                    "description": 'Ticker symbols (e.g. ["TSLA", "NVDA"]).',
+                    "maxItems": SCOUT_MAX_TARGET_TICKERS,
+                    "items": {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": SCOUT_MAX_TICKER_LENGTH,
+                    },
+                    "description": (
+                        'Ticker symbols (e.g. ["TSLA", "NVDA"]); '
+                        f"up to {SCOUT_MAX_TARGET_TICKERS} symbols per call."
+                    ),
                 },
             },
             "required": ["tickers"],

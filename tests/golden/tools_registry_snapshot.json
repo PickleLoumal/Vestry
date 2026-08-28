@@ -2441,7 +2441,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:74f35a204bd98d6c4c061d7870ce4f124d16c8417c51688ae5c4369f27414e9e",
+        "schema_digest": "sha256:a9aae745ff925ac26b8e944cadf1abda35fbc6161ae1a44db8b8589d51eedd31",
         "tool_ref": "market_snapshot@1"
       },
       "display": {
@@ -2482,10 +2482,13 @@
           "additionalProperties": false,
           "properties": {
             "tickers": {
-              "description": "Ticker symbols (e.g. [\"TSLA\", \"NVDA\"]).",
+              "description": "Ticker symbols (e.g. [\"TSLA\", \"NVDA\"]); up to 25 symbols per call.",
               "items": {
+                "maxLength": 32,
+                "minLength": 1,
                 "type": "string"
               },
+              "maxItems": 25,
               "type": "array"
             }
           },
