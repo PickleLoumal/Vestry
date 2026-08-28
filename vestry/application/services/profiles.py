@@ -12,6 +12,9 @@ from sqlalchemy.exc import IntegrityError
 from vestry.config import get_settings
 from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE, normalize_timezone_name
 from vestry.ledger.db import session_scope
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
 
 _PROFILE_RETURNING = """
     id,
@@ -96,6 +99,7 @@ class ProfileService:
 
         if get_settings().is_local_app_runtime:
             await self._claim_local_workspace_owner(normalized_auth_user_id)
+            await self._seed_env_provider_credentials(normalized_auth_user_id)
 
         username = _username_from_email_or_id(email, normalized_auth_user_id)
         try:
@@ -196,6 +200,32 @@ class ProfileService:
                 and existing_auth_user_id != auth_user_id
             ):
                 raise LocalWorkspaceUserConflictError(existing_auth_user_id)
+
+    async def _seed_env_provider_credentials(self, auth_user_id: UUID) -> None:
+        """First-login half of desktop env-key registration (see app startup).
+
+        The startup seeder cannot run before an owner exists, so a fresh
+        install registers environment keys the moment the owner claims the
+        workspace. Best-effort: profile creation must not fail on this.
+        """
+        try:
+            from vestry.runtime.provider_credentials import (
+                register_env_credentials_for_owner,
+            )
+
+            registered = await register_env_credentials_for_owner(str(auth_user_id))
+            if registered:
+                logger.info(
+                    "local_env_provider_credentials_registered",
+                    providers=registered,
+                    stage="workspace_owner_claim",
+                )
+        except Exception as exc:
+            logger.warning(
+                "local_env_provider_credentials_failed",
+                error=str(exc),
+                stage="workspace_owner_claim",
+            )
 
     async def update_avatar_only(
         self,

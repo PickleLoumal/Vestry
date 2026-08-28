@@ -119,6 +119,65 @@ def test_all_local_providers_accept_actor_byok_scope(provider: str) -> None:
 
 
 @pytest.mark.asyncio
+async def test_env_credentials_register_only_missing_providers(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime import provider_credentials as pc
+
+    monkeypatch.setattr(settings, "xai_api_key", "env-xai")
+    monkeypatch.setattr(settings, "grok_api_key", None)
+    monkeypatch.setattr(settings, "gemini_api_key", None)
+    monkeypatch.setattr(settings, "deepseek_api_key", "  ")
+    monkeypatch.setattr(settings, "qwen_api_key", "env-qwen")
+    monkeypatch.setattr(settings, "glm_api_key", None)
+    monkeypatch.setattr(settings, "voyage_api_key", None)
+
+    async def fake_status(owner_user_id: str) -> dict[str, bool]:
+        assert owner_user_id == "owner-1"
+        return {provider: provider == "xai" for provider in pc.USER_MANAGED_PROVIDERS}
+
+    stored: list[tuple[str, str, str]] = []
+
+    async def fake_store(owner_user_id: str, provider: str, secret: str) -> None:
+        stored.append((owner_user_id, provider, secret))
+
+    monkeypatch.setattr(pc, "credential_status", fake_status)
+    monkeypatch.setattr(pc, "store_credential", fake_store)
+
+    registered = await pc.register_env_credentials_for_owner("owner-1")
+
+    # xai stays user-owned (already stored); blank/absent env keys are skipped.
+    assert registered == ["qwen"]
+    assert stored == [("owner-1", "qwen", "env-qwen")]
+
+
+@pytest.mark.asyncio
+async def test_env_credentials_noop_without_any_env_keys(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.runtime import provider_credentials as pc
+
+    for field in (
+        "xai_api_key",
+        "grok_api_key",
+        "gemini_api_key",
+        "deepseek_api_key",
+        "qwen_api_key",
+        "glm_api_key",
+        "voyage_api_key",
+    ):
+        monkeypatch.setattr(settings, field, None)
+
+    async def unexpected(*_args, **_kwargs):
+        raise AssertionError("no credential I/O expected without env keys")
+
+    monkeypatch.setattr(pc, "credential_status", unexpected)
+    monkeypatch.setattr(pc, "store_credential", unexpected)
+
+    assert await pc.register_env_credentials_for_owner("owner-1") == []
+
+
+@pytest.mark.asyncio
 async def test_cached_xai_client_uses_the_current_users_key(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

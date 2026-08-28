@@ -179,6 +179,47 @@ async def clear_credential(owner_user_id: str, provider: str) -> None:
             )
 
 
+def _deployment_env_secrets() -> dict[UserManagedProviderName, str]:
+    """Provider keys configured through the process environment / settings."""
+
+    candidates: dict[UserManagedProviderName, str | None] = {
+        "xai": settings.xai_api_key or settings.grok_api_key,
+        "gemini": settings.gemini_api_key,
+        "deepseek": settings.deepseek_api_key,
+        "qwen": settings.qwen_api_key,
+        "glm": settings.glm_api_key,
+        "voyage": settings.voyage_api_key,
+    }
+    return {
+        provider: value.strip()
+        for provider, value in candidates.items()
+        if value and value.strip()
+    }
+
+
+async def register_env_credentials_for_owner(owner_user_id: str) -> list[str]:
+    """Seed missing stored credentials from environment keys for one owner.
+
+    Bound actor scopes never fall back to environment keys, so an install whose
+    keys only live in the environment would see every provider gated off in the
+    picker while turns fail as disabled. Registering those keys as the owner's
+    stored credentials keeps a single resolution rule (stored credential or
+    nothing). Keys the user already stored are never overwritten.
+    """
+
+    env_secrets = _deployment_env_secrets()
+    if not env_secrets:
+        return []
+    status = await credential_status(owner_user_id)
+    registered: list[str] = []
+    for provider, secret in env_secrets.items():
+        if status.get(provider):
+            continue
+        await store_credential(owner_user_id, provider, secret)
+        registered.append(provider)
+    return registered
+
+
 async def load_actor_provider_credentials(owner_user_id: str) -> dict[str, str]:
     with ledger_owner_scope(owner_user_id):
         async with session_scope() as session:
@@ -274,6 +315,7 @@ __all__ = [
     "normalize_user_managed_provider",
     "provider_credentials_bound",
     "provider_credentials_scope",
+    "register_env_credentials_for_owner",
     "resolve_metered_provider_credential",
     "resolve_provider_api_key",
     "store_credential",

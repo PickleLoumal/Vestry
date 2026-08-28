@@ -10,7 +10,9 @@ import {
   VestrySelectionMenuNavRow,
   VestrySelectionMenuOption,
 } from '@/components/ui/vestry-selection-menu'
+import { useGetProviderCredentialStatusProviderCredentialsGet } from '@/shared/api/generated/endpoints/provider-credentials/provider-credentials'
 import { useState } from 'react'
+import { Link } from 'react-router'
 import {
   CHAT_MODEL_PROVIDERS,
   type ChatModelProvider,
@@ -53,6 +55,18 @@ export function ChatModelEffortPicker({
   const [open, setOpen] = useState(false)
   const [cascade, setCascade] = useState<'model' | 'effort' | null>(null)
 
+  // Catalog presence is not availability: the runtime binds the actor's
+  // stored credentials with no env fallback, so a provider without a stored
+  // key cannot run. Gate options on the same credential status the runtime
+  // resolves from, and refresh it when the menu opens.
+  const credentialStatus = useGetProviderCredentialStatusProviderCredentialsGet({
+    query: { staleTime: 15_000 },
+  })
+  const configured = credentialStatus.data?.configured
+  const providerHasKey = (provider: ChatModelProvider): boolean =>
+    configured == null || configured[provider.provider] !== false
+  const someProviderMissingKey = providers.some((provider) => !providerHasKey(provider))
+
   const currentProvider = providerForChatModel(model, providers)
   const effort = chatModelReasoningEffort(model)
   const effortOptions = effortOptionsForProvider(currentProvider)
@@ -63,6 +77,7 @@ export function ChatModelEffortPicker({
   const handleOpenChange = (next: boolean) => {
     setOpen(next)
     if (!next) setCascade(null)
+    if (next && credentialStatus.isStale) void credentialStatus.refetch()
   }
 
   return (
@@ -103,17 +118,32 @@ export function ChatModelEffortPicker({
           {cascade === 'model' ? (
             <VestrySelectionMenuCascade side="right" style={{ top: 0 }}>
               <VestrySelectionMenuLabel>Model</VestrySelectionMenuLabel>
-              {providers.map((provider) => (
-                <VestrySelectionMenuOption
-                  key={provider.key}
-                  label={provider.label}
-                  selected={currentProvider.key === provider.key}
-                  onSelect={() => {
-                    const nextEffort = coerceEffortForProvider(provider, effort)
-                    onModelChange(chatModelIdForEffort(provider, nextEffort))
-                  }}
-                />
-              ))}
+              {providers.map((provider) => {
+                const hasKey = providerHasKey(provider)
+                return (
+                  <VestrySelectionMenuOption
+                    key={provider.key}
+                    label={provider.label}
+                    selected={currentProvider.key === provider.key}
+                    disabled={!hasKey}
+                    value={hasKey ? undefined : 'No API key'}
+                    className={hasKey ? undefined : 'pointer-events-none text-zinc-400'}
+                    onSelect={() => {
+                      const nextEffort = coerceEffortForProvider(provider, effort)
+                      onModelChange(chatModelIdForEffort(provider, nextEffort))
+                    }}
+                  />
+                )
+              })}
+              {someProviderMissingKey ? (
+                <Link
+                  to="/settings/ai-providers"
+                  className="-mx-2 mt-1 flex h-7 w-[calc(100%+1rem)] items-center rounded-[10px] px-2 text-[12px] font-normal tracking-[-0.01em] text-zinc-500 transition-colors hover:bg-zinc-100/90 hover:text-zinc-900"
+                  onClick={() => handleOpenChange(false)}
+                >
+                  Add API keys in Settings
+                </Link>
+              ) : null}
             </VestrySelectionMenuCascade>
           ) : null}
 
