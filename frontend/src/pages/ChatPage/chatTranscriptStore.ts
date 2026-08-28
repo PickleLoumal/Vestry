@@ -22,6 +22,7 @@ import {
   type PostHocVerificationRecord,
   parsePostHocVerificationRecord,
 } from '@/shared/api/posthocVerification'
+import type { FinancialMissionUpdatedEvent } from '@/shared/api/runtimeEvents'
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type {
@@ -259,10 +260,26 @@ export class ChatTranscriptStore {
   private protectedSessionId: string | null = null
   private readonly maxSessions: number
   private readonly onEvict?: (sessionId: string) => void
+  private readonly onFinancialMissionUpdated?: (
+    sessionId: string,
+    mission: FinancialMissionUpdatedEvent['mission'],
+    globalSeq: number
+  ) => void
 
-  constructor(options: { maxSessions?: number; onEvict?: (sessionId: string) => void } = {}) {
+  constructor(
+    options: {
+      maxSessions?: number
+      onEvict?: (sessionId: string) => void
+      onFinancialMissionUpdated?: (
+        sessionId: string,
+        mission: FinancialMissionUpdatedEvent['mission'],
+        globalSeq: number
+      ) => void
+    } = {}
+  ) {
     this.maxSessions = options.maxSessions ?? DEFAULT_MAX_SESSIONS
     this.onEvict = options.onEvict
+    this.onFinancialMissionUpdated = options.onFinancialMissionUpdated
   }
 
   // ── External-store contract ──────────────────────────────────────────────
@@ -1408,6 +1425,9 @@ export class ChatTranscriptStore {
     answerRevealOrigin: AnswerRevealOrigin = 'live'
   ): void {
     switch (envelope.event.event) {
+      case 'financial_mission_updated':
+        this.onFinancialMissionUpdated?.(sessionId, envelope.event.mission, envelope.globalSeq)
+        return
       case 'work_update':
       case 'work_activity':
       case 'context_window_usage':

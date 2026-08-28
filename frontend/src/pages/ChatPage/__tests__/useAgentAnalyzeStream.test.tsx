@@ -285,6 +285,34 @@ describe('useAgentAnalyzeStream — send', () => {
     })
   })
 
+  it('carries an explicit suggested-task mission intent into canonical turn/start', async () => {
+    const { result } = renderHook(() => useHarness(), { wrapper })
+    await completeInitialReplay()
+
+    await act(async () => {
+      await result.current.analyze.handleSend({
+        query: 'Assess my cash safety for the next 45 days.',
+        mentions: [],
+        financialMissionIntent: {
+          mode: 'required',
+          sourceId: 'cash-safety-45-days',
+          expectedNodes: 3,
+        },
+      })
+    })
+
+    expect(lastOp()).toMatchObject({
+      method: 'turn/start',
+      params: {
+        responsesapiClientMetadata: {
+          financial_mission_mode: 'required',
+          financial_mission_source_id: 'cash-safety-45-days',
+          financial_mission_expected_nodes: '3',
+        },
+      },
+    })
+  })
+
   it('sends the canonical GLM off profile', async () => {
     const { result } = renderHook(
       () => useHarness({ input: 'hello glm', modelPreference: 'glm' }),

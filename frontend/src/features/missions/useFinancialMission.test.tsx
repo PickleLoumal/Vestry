@@ -1,0 +1,206 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { act, renderHook, waitFor } from '@testing-library/react'
+import type { ReactNode } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import type { FinancialMission } from './contracts'
+import {
+  financialMissionKeys,
+  projectFinancialMissionProjection,
+  useFinancialMission,
+} from './useFinancialMission'
+
+const apiMocks = vi.hoisted(() => ({
+  getFinancialMissionBySession: vi.fn(),
+}))
+
+vi.mock('./api', () => apiMocks)
+
+function missionFixture(version: number): FinancialMission {
+  return {
+    id: 'mission-1',
+    user_id: 'user-1',
+    ledger_id: 'ledger-1',
+    origin_session_id: 'session-1',
+    objective: 'Decide whether to repay the mortgage early',
+    status: 'active',
+    version,
+    acceptance_clauses: [
+      {
+        clause_id: 'liquidity',
+        type: 'required_metric',
+        metric_key: 'post_repayment_liquidity',
+        scenario_id: 'repay_now',
+      },
+    ],
+    outcome_evaluation_plan: {
+      schema_version: 1,
+      method: 'all_clauses',
+      clause_ids: ['liquidity'],
+    },
+    active_ledger_revision: 1,
+    token_budget: 20_000,
+    tokens_used: version === 1 ? 1_000 : 2_000,
+    deadline_at: null,
+    created_at: '2026-08-27T00:00:00Z',
+    updated_at: '2026-08-27T00:00:01Z',
+    completed_at: null,
+    nodes: [],
+    edges: [],
+    resources: [],
+  }
+}
+
+function missionProjection(mission: FinancialMission) {
+  const { nodes, edges, resources, ...record } = mission
+  return { mission: record, nodes, edges, resources }
+}
+
+describe('useFinancialMission', () => {
+  it('restores once from REST and then advances from the original Chat stream', async () => {
+    apiMocks.getFinancialMissionBySession.mockResolvedValue(missionFixture(1))
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+
+    const { result } = renderHook(() => useFinancialMission('session-1'), { wrapper })
+
+    await waitFor(() => expect(result.current.mission?.version).toBe(1))
+    act(() => {
+      projectFinancialMissionProjection('session-1', missionProjection(missionFixture(2)), 2)
+    })
+    await waitFor(() => expect(result.current.mission?.version).toBe(2))
+
+    const terminal = { ...missionFixture(3), status: 'completed' as const }
+    const { nodes, edges, resources, ...record } = terminal
+    act(() => {
+      projectFinancialMissionProjection(
+        'session-1',
+        { mission: record, nodes, edges, resources },
+        3
+      )
+    })
+    await waitFor(() =>
+      expect(result.current.mission).toMatchObject({ version: 3, status: 'completed' })
+    )
+    expect(apiMocks.getFinancialMissionBySession).toHaveBeenCalledTimes(1)
+  })
+
+  it('projects accepted Mission Board updates monotonically and rejects another Chat origin', async () => {
+    const sessionId = 'session-projection'
+    apiMocks.getFinancialMissionBySession.mockResolvedValue(null)
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    const { result } = renderHook(() => useFinancialMission(sessionId), { wrapper })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    const current = {
+      ...missionFixture(3),
+      origin_session_id: sessionId,
+      objective: 'Current mission projection',
+    }
+    act(() => {
+      projectFinancialMissionProjection(sessionId, missionProjection(current), 30)
+    })
+    await waitFor(() =>
+      expect(result.current.mission?.objective).toBe('Current mission projection')
+    )
+
+    act(() => {
+      projectFinancialMissionProjection(
+        sessionId,
+        missionProjection({
+          ...missionFixture(2),
+          origin_session_id: sessionId,
+          objective: 'Stale mission projection',
+        }),
+        31
+      )
+      projectFinancialMissionProjection(
+        sessionId,
+        missionProjection({
+          ...missionFixture(3),
+          origin_session_id: sessionId,
+          objective: 'Out-of-order mission projection',
+        }),
+        29
+      )
+      projectFinancialMissionProjection(
+        sessionId,
+        missionProjection({
+          ...missionFixture(4),
+          origin_session_id: 'another-session',
+          objective: 'Wrong Chat projection',
+        }),
+        32
+      )
+    })
+    expect(result.current.mission).toMatchObject({
+      version: 3,
+      objective: 'Current mission projection',
+      origin_session_id: sessionId,
+    })
+
+    act(() => {
+      projectFinancialMissionProjection(
+        sessionId,
+        missionProjection({
+          ...missionFixture(4),
+          origin_session_id: sessionId,
+          objective: 'Query-repaired mission projection',
+        }),
+        33
+      )
+    })
+
+    await waitFor(() =>
+      expect(result.current.mission).toMatchObject({
+        version: 4,
+        objective: 'Query-repaired mission projection',
+        origin_session_id: sessionId,
+      })
+    )
+
+    const replacement = {
+      ...missionFixture(1),
+      id: 'mission-2',
+      origin_session_id: sessionId,
+      objective: 'Newer replacement Mission',
+      updated_at: '2026-08-27T00:00:02Z',
+    }
+    act(() => {
+      projectFinancialMissionProjection(sessionId, missionProjection(replacement), 34)
+      projectFinancialMissionProjection(
+        sessionId,
+        missionProjection({
+          ...missionFixture(99),
+          id: 'mission-older',
+          origin_session_id: sessionId,
+          objective: 'Older different-id Mission',
+          updated_at: '2026-08-27T00:00:00Z',
+        }),
+        35
+      )
+    })
+    await waitFor(() => expect(result.current.mission?.id).toBe('mission-2'))
+
+    act(() => {
+      queryClient.setQueryData(financialMissionKeys.bySession(sessionId), {
+        ...missionFixture(99),
+        objective: 'Late stale REST projection',
+      })
+    })
+    expect(result.current.mission).toMatchObject({
+      id: 'mission-2',
+      version: 1,
+      objective: 'Newer replacement Mission',
+    })
+  })
+})

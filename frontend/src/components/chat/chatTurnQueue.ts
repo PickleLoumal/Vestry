@@ -1,5 +1,22 @@
 import type { ChatMention } from '@/pages/ChatPage/mentions/types'
 
+/**
+ * Explicit user request to run this turn as a Financial Mission.
+ * `sourceId`/`expectedNodes` are optional provenance from an authored
+ * suggested task; a composer-armed mission carries the mode alone.
+ */
+export interface FinancialMissionIntent {
+  mode: 'required'
+  sourceId?: string
+  expectedNodes?: number
+}
+
+export interface ChatTurnSendPayload {
+  query: string
+  mentions: ChatMention[]
+  financialMissionIntent?: FinancialMissionIntent
+}
+
 /** One user submission retained unchanged until its canonical user item commits. */
 export interface ChatTurnSubmission {
   clientUserMessageId: string
@@ -8,6 +25,7 @@ export interface ChatTurnSubmission {
   model: string
   effort: string
   currentRoute?: string | null
+  financialMissionIntent?: FinancialMissionIntent
   createdAt?: number
 }
 

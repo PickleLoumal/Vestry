@@ -1,4 +1,5 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
+import type { ChatTurnSendPayload } from '@/components/chat/chatTurnQueue'
 import { runAutomationNow } from '@/features/automations/api'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { type Dispatch, type SetStateAction, useCallback } from 'react'
@@ -21,7 +22,7 @@ interface UseAgentAnalyzeStreamOptions {
 interface UseAgentAnalyzeStreamResult {
   /** Explicit Stop only — never used for session switches (the run is server-owned). */
   interruptActiveRun: () => Promise<void>
-  handleSend: (payload?: { query: string; mentions: ChatMention[] }) => Promise<void>
+  handleSend: (payload?: ChatTurnSendPayload) => Promise<void>
   handleEditMessage: (messageId: number, newContent: string) => Promise<void>
   handleRegenerate: (messageId: number) => Promise<void>
   handleToolPermissionDecision: (
@@ -91,7 +92,7 @@ export function useAgentAnalyzeStream({
   }, [interruptTurn, sessionId])
 
   const handleSend = useCallback(
-    async (payload?: { query: string; mentions: ChatMention[] }) => {
+    async (payload?: ChatTurnSendPayload) => {
       const query = payload?.query ?? input
       const queryMentions = payload?.mentions ?? mentions
       if (!query.trim()) {
@@ -110,6 +111,9 @@ export function useAgentAnalyzeStream({
         model: selectedModel.providerModel,
         effort: codexEffort(modelPreference),
         currentRoute,
+        ...(payload?.financialMissionIntent
+          ? { financialMissionIntent: payload.financialMissionIntent }
+          : {}),
       })
     },
     [input, mentions, currentRoute, modelPreference, submitTurn, sessionId, setInput, setMentions]

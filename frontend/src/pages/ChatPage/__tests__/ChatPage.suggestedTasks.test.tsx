@@ -40,6 +40,10 @@ vi.mock('@/contexts/UserAuthContext', () => ({
   }),
 }))
 
+vi.mock('@/features/missions', () => ({
+  useFinancialMission: () => ({ mission: null }),
+}))
+
 vi.mock('../TranscriptRow', () => ({
   // biome-ignore lint/style/useNamingConvention: mock must match the component export.
   TranscriptRow: () => null,
@@ -55,18 +59,29 @@ vi.mock('../ChatInput', () => ({
   ChatInput: ({
     input,
     setInput,
+    handleSend,
     composerPlaceholderVariant,
   }: {
     input: string
     setInput: (value: string) => void
+    handleSend: (payload: { query: string; mentions: [] }) => void
     composerPlaceholderVariant?: string
   }) => (
-    <input
-      aria-label="chat-input"
-      data-placeholder-variant={composerPlaceholderVariant}
-      value={input}
-      onChange={(event) => setInput((event.target as HTMLInputElement).value)}
-    />
+    <>
+      <input
+        aria-label="chat-input"
+        data-placeholder-variant={composerPlaceholderVariant}
+        value={input}
+        onChange={(event) => setInput((event.target as HTMLInputElement).value)}
+      />
+      <button
+        type="button"
+        aria-label="send"
+        onClick={() => handleSend({ query: input, mentions: [] })}
+      >
+        send
+      </button>
+    </>
   ),
 }))
 
@@ -98,6 +113,10 @@ const suggestedTaskMocks = vi.hoisted(() => ({
   ]),
 }))
 
+const controllerMocks = vi.hoisted(() => ({
+  handleSend: vi.fn(async () => undefined),
+}))
+
 vi.mock('../suggestedTasks', () => ({
   pickRandomSuggestedTasks: suggestedTaskMocks.pickRandomSuggestedTasks,
 }))
@@ -124,7 +143,7 @@ vi.mock('../useChatPageController', async () => {
         isEditingMessage: false,
         composerFocusKey: 0,
         abortActiveStream: vi.fn(),
-        handleSend: vi.fn(),
+        handleSend: controllerMocks.handleSend,
         handleEditMessage: vi.fn(),
         handleCancelMessageEdit: vi.fn(),
         handleRegenerate: vi.fn(),
@@ -183,5 +202,39 @@ describe('ChatPage empty state composer', () => {
 
     const input = screen.getByLabelText('chat-input') as HTMLInputElement
     expect(input.value).toBe('Full analyst prompt for the indicator calculator.')
+  })
+
+  it('sends an unchanged authored suggestion with explicit Financial Mission intent', () => {
+    controllerMocks.handleSend.mockClear()
+    render(<ChatPage />)
+
+    fireEvent.click(screen.getByText('Build a reusable technical indicator calculator.'))
+    fireEvent.click(screen.getByRole('button', { name: 'send' }))
+
+    expect(controllerMocks.handleSend).toHaveBeenCalledWith({
+      query: 'Full analyst prompt for the indicator calculator.',
+      mentions: [],
+      financialMissionIntent: {
+        mode: 'required',
+        sourceId: 'indicator-calculator',
+        expectedNodes: 2,
+      },
+    })
+  })
+
+  it('does not send Mission intent after the authored suggestion is edited', () => {
+    controllerMocks.handleSend.mockClear()
+    render(<ChatPage />)
+
+    fireEvent.click(screen.getByText('Build a reusable technical indicator calculator.'))
+    fireEvent.change(screen.getByLabelText('chat-input'), {
+      target: { value: 'A changed prompt.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'send' }))
+
+    expect(controllerMocks.handleSend).toHaveBeenCalledWith({
+      query: 'A changed prompt.',
+      mentions: [],
+    })
   })
 })

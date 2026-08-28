@@ -1,5 +1,5 @@
 import { useChatStream } from '@/components/chat/ChatStreamProvider'
-import type { ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
+import type { ChatTurnSendPayload, ChatTurnSubmission } from '@/components/chat/chatTurnQueue'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
@@ -705,7 +705,7 @@ export function useChatPageController({
   )
 
   const handleSend = useCallback(
-    async (payload?: { query: string; mentions: ChatMention[] }) => {
+    async (payload?: ChatTurnSendPayload) => {
       const query = payload?.query ?? input
       const queryMentions = payload?.mentions ?? mentions
       const queuedDraft = queuedEditDraft

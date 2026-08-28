@@ -1,15 +1,23 @@
-import { ArrowUp02Icon, Cancel01Icon, Mic01Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import {
+  ArrowUp02Icon,
+  Cancel01Icon,
+  Mic01Icon,
+  PlusSignIcon,
+  SchoolTieIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { motion, useReducedMotion } from 'framer-motion'
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import type { ChatQueueingPreference, ChatTurnQueueSnapshot } from '@/components/chat/chatTurnQueue'
+import type { FinancialMission } from '@/features/missions'
 import { recordInputToNextPaint } from '@/lib/performanceMetrics'
 import { cn } from '@/lib/utils'
 import { AgentActivityPill, type AgentActivityState } from './AgentActivityPill'
 import { ChatInputQueue } from './ChatInputQueue'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import { ContextWindowIndicator } from './ContextWindowIndicator'
+import { FinancialMissionPlanChip } from './FinancialMissionPlanChip'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
 import { type ChatMention, chatMentionsEqual } from './mentions/types'
 import type { ContextWindowUsage } from './types'
@@ -134,6 +142,47 @@ function useComposerHeightAnimation(enabled: boolean) {
   return { measureRef, height }
 }
 
+function MissionToggle({ armed, onToggle }: { armed: boolean; onToggle?: () => void }) {
+  if (!onToggle) return null
+  return (
+    <button
+      type="button"
+      aria-pressed={armed}
+      aria-label={armed ? 'Send as a regular message' : 'Send as a Financial Mission'}
+      title="Financial Mission"
+      onClick={onToggle}
+      className={cn(
+        'group flex h-7 items-center gap-1.5 rounded-full px-2.5 text-[12px] tracking-tight transition-colors',
+        armed
+          ? 'bg-amber-600/10 text-amber-800 hover:bg-amber-600/15'
+          : 'text-zinc-400 hover:bg-zinc-100 hover:text-zinc-600'
+      )}
+    >
+      <HugeiconsIcon icon={SchoolTieIcon} size={14} strokeWidth={1.6} aria-hidden />
+      <span>Mission</span>
+    </button>
+  )
+}
+
+function ActivityPillRow({
+  agentActivityState,
+  financialMission,
+  isProcessing,
+}: {
+  agentActivityState: AgentActivityState | null
+  financialMission: FinancialMission | null
+  isProcessing: boolean
+}) {
+  return (
+    // Always mounted: each pill animates its own enter/exit via AnimatePresence,
+    // so unmounting this row would cut the exit animation short.
+    <div className="mb-4 flex items-center justify-center gap-2 empty:hidden">
+      <AgentActivityPill state={agentActivityState} />
+      <FinancialMissionPlanChip mission={isProcessing ? financialMission : null} />
+    </div>
+  )
+}
+
 interface ChatInputProps {
   input: string
   setInput: (value: string) => void
@@ -167,8 +216,13 @@ interface ChatInputProps {
   focusMode?: boolean
   /** Live agent phase rendered directly above the composer. */
   agentActivityState?: AgentActivityState | null
+  /** Active Financial Mission for this chat — shown beside the activity pill. */
+  financialMission?: FinancialMission | null
   /** Latest provider-observed usage for the active session context. */
   contextWindowUsage?: ContextWindowUsage | null
+  /** The next send runs as a durable Financial Mission. */
+  missionArmed?: boolean
+  onToggleMission?: () => void
 }
 
 export const ChatInput = memo(function ChatInput({
@@ -200,7 +254,10 @@ export const ChatInput = memo(function ChatInput({
   composerPlaceholder = null,
   focusMode = false,
   agentActivityState = null,
+  financialMission = null,
   contextWindowUsage = null,
+  missionArmed = false,
+  onToggleMission,
 }: ChatInputProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   const prefersReducedMotion = useReducedMotion()
@@ -258,7 +315,11 @@ export const ChatInput = memo(function ChatInput({
   return (
     <div className="pointer-events-none relative flex w-full flex-col items-center">
       <div className="pointer-events-auto absolute inset-x-0 bottom-full z-10 flex justify-center">
-        <AgentActivityPill state={agentActivityState} />
+        <ActivityPillRow
+          agentActivityState={agentActivityState}
+          financialMission={financialMission}
+          isProcessing={isProcessing}
+        />
       </div>
       <div className={cn('pointer-events-auto relative w-full max-w-3xl', containerClassName)}>
         {!focusMode && turnQueue ? (
@@ -362,6 +423,7 @@ export const ChatInput = memo(function ChatInput({
                   event.target.value = ''
                 }}
               />
+              <MissionToggle armed={missionArmed} onToggle={onToggleMission} />
             </div>
 
             {/* Right: Model + Mic + Send */}

@@ -19,6 +19,34 @@ const canonicalTurn = (
   status: ChatTurnWire['status']
 ): CanonicalChatNotification => ({ type, threadId: 'thread-1', turn: turn('turn-1', status) })
 
+const financialMissionProjection = () => ({
+  mission: {
+    id: 'mission-1',
+    user_id: 'user-1',
+    ledger_id: 'ledger-1',
+    origin_session_id: 'thread-1',
+    objective: 'Assess cash safety.',
+    status: 'active',
+    version: 1,
+    acceptance_clauses: [],
+    outcome_evaluation_plan: {
+      schema_version: 1,
+      method: 'all_clauses',
+      clause_ids: [],
+    },
+    active_ledger_revision: 1,
+    token_budget: null,
+    tokens_used: 0,
+    deadline_at: null,
+    created_at: '2026-08-28T00:00:00Z',
+    updated_at: '2026-08-28T00:00:00Z',
+    completed_at: null,
+  },
+  nodes: [],
+  edges: [],
+  resources: [],
+})
+
 const flow = (): CanonicalChatNotification[] => [
   canonicalTurn('turn/started', 'inProgress'),
   {
@@ -621,6 +649,38 @@ describe('ChatTranscriptStore canonical projection', () => {
     expect(
       store.getSnapshot('thread-1').messages[0]?.runTimeline?.map((item) => item.itemId)
     ).toEqual(['work:reviewing', 'work:starting', 'reason-order'])
+  })
+
+  it('projects Mission Board updates identically from live and replay sidecars', () => {
+    const liveProjection = vi.fn()
+    const replayProjection = vi.fn()
+    const live = new ChatTranscriptStore({ onFinancialMissionUpdated: liveProjection })
+    const replay = new ChatTranscriptStore({ onFinancialMissionUpdated: replayProjection })
+    replay.beginReplay('thread-1')
+    live.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    replay.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    const mission = financialMissionProjection()
+    const envelope: RuntimeEnvelope = {
+      globalSeq: 2,
+      event: parseRuntimeStreamEvent({
+        event: 'financial_mission_updated',
+        run_id: 'turn-1',
+        sequence: 1,
+        cause_call_id: 'call-mission-1',
+        mission,
+      }),
+    }
+
+    live.ingestSidecarEnvelope('thread-1', envelope)
+    replay.ingestSidecarEnvelope('thread-1', envelope)
+
+    expect(liveProjection).toHaveBeenCalledWith('thread-1', mission, 2)
+    expect(replayProjection).not.toHaveBeenCalled()
+    expect(live.getSnapshot('thread-1').messages[0]?.runTimeline).toEqual([])
+
+    replay.completeReplay('thread-1', 2)
+    expect(replayProjection).toHaveBeenCalledWith('thread-1', mission, 2)
+    expect(replay.getSnapshot('thread-1').messages[0]?.runTimeline).toEqual([])
   })
 
   it('merges a typed tool result into the canonical call row by call_id', () => {

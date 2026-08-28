@@ -1,4 +1,5 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
+import type { ChatTurnSendPayload, FinancialMissionIntent } from '@/components/chat/chatTurnQueue'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
   APP_SIDEBAR_RESIZE_END_EVENT,
@@ -19,6 +20,7 @@ import {
   retryCsvImport,
   uploadCsvImport,
 } from '@/features/csv-import'
+import { useFinancialMission } from '@/features/missions'
 import { cn } from '@/lib/utils'
 import { createClientTextAnswer } from '@/shared/api/attribution'
 import {
@@ -200,6 +202,7 @@ export default function ChatPage({
     pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT)
   )
   const [appliedSuggestedTask, setAppliedSuggestedTask] = useState<SuggestedTask | null>(null)
+  const [missionArmed, setMissionArmed] = useState(false)
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
   const [composerReservePx, setComposerReservePx] = useState(160)
   const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
@@ -370,6 +373,7 @@ export default function ChatPage({
     scrollContainerRef,
     scrollContentRef,
   } = useChatPageController({ fixedSessionId, onSessionSettled })
+  const { mission } = useFinancialMission(isOnboarding ? null : sessionId)
 
   const applySuggestedTask = useCallback(
     (task: SuggestedTask) => {
@@ -390,6 +394,32 @@ export default function ChatPage({
       setAppliedSuggestedTask(null)
     }
   }, [appliedSuggestedTask, input])
+
+  const handleComposerSend = useCallback(
+    async (payload?: ChatTurnSendPayload) => {
+      const query = payload?.query ?? input
+      const selectedTask = appliedSuggestedTask
+      const financialMissionIntent: FinancialMissionIntent | undefined =
+        selectedTask && query === selectedTask.prompt
+          ? {
+              mode: 'required',
+              sourceId: selectedTask.id,
+              expectedNodes: selectedTask.nodes,
+            }
+          : missionArmed
+            ? { mode: 'required' }
+            : undefined
+
+      setAppliedSuggestedTask(null)
+      setMissionArmed(false)
+      await handleSend({
+        query,
+        mentions: payload?.mentions ?? mentions,
+        ...(financialMissionIntent ? { financialMissionIntent } : {}),
+      })
+    },
+    [appliedSuggestedTask, handleSend, input, mentions, missionArmed]
+  )
 
   const draftUpdateKeysRef = useRef(new Set<string>())
   const showOnboardingIntro = isOnboarding && isEmptySession && Boolean(onboardingIntro)
@@ -1022,7 +1052,7 @@ export default function ChatPage({
             mentions={mentions}
             setMentions={setMentions}
             isProcessing={isProcessing}
-            handleSend={handleSend}
+            handleSend={handleComposerSend}
             onStopGeneration={abortActiveStream}
             turnQueue={turnQueueSnapshot}
             onSteerQueuedTurn={handleSteerQueuedTurn}
@@ -1040,10 +1070,13 @@ export default function ChatPage({
             onModelChange={setModelPreference}
             focusMode={isOnboarding}
             onAddFiles={handleCsvFiles}
+            missionArmed={missionArmed || Boolean(appliedSuggestedTask)}
+            onToggleMission={() => setMissionArmed((current) => !current)}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
             composerPlaceholder={composerPlaceholder}
             agentActivityState={agentActivityState}
+            financialMission={mission}
             contextWindowUsage={contextWindowUsage}
           />
         </div>
