@@ -1,12 +1,13 @@
-import { ArrowDownLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { GoalFundingArchiveDialog } from '@/components/goals/GoalFundingArchiveDialog'
 import {
+  type Goal,
   type GoalFunding,
   type GoalFundsDirection,
   useMoveGoalFunds,
   usePreviewGoalFunds,
+  useSetGoalFundingBalanceInclusion,
 } from '@/components/goals/api'
-import { createGoalCommandIdempotencyKey } from '@/components/goals/goalCommand'
+import { createGoalCommandIdempotencyKey, goalExpectedState } from '@/components/goals/goalCommand'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
 import type {
@@ -21,17 +22,18 @@ import {
   VestrySelectionMenuOption,
   VestrySelectionMenuSeparator,
 } from '@/components/ui/vestry-selection-menu'
-import { MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import { ArrowDown02Icon, ArrowUp02Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 
-type FundedGoalForActions = {
-  id: string
-  lifecycle_state: string
-  definition: { title: string }
+type FundedGoalForActions = Pick<Goal, 'id' | 'lifecycle_state'> & {
+  definition: Pick<Goal['definition'], 'id' | 'title'>
   funding: GoalFunding
 }
+
+const FUNDING_ACTION_BUTTON_CLASS =
+  'h-8 gap-1.5 rounded-full border-zinc-200 bg-white pr-[12.5px] pl-[11px] text-[13px] font-normal text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-950'
 
 function goalFundingAccountOption(funding: GoalFunding): AccountOption {
   return {
@@ -42,6 +44,11 @@ function goalFundingAccountOption(funding: GoalFunding): AccountOption {
     current_balance: Number(funding.current_amount),
     card_network: 'generic',
   }
+}
+
+function fundingActionErrorMessage(error: unknown): string | null {
+  if (!error) return null
+  return error instanceof Error ? error.message : String(error)
 }
 
 export function GoalFundingActions({
@@ -64,6 +71,7 @@ export function GoalFundingActions({
   const transferDirection: GoalFundsDirection = isContribution ? 'contribution' : 'release'
   const previewFunds = usePreviewGoalFunds(goal.id, transferDirection)
   const moveFunds = useMoveGoalFunds(goal.id, transferDirection)
+  const balanceInclusion = useSetGoalFundingBalanceInclusion(goal.id)
 
   if (goal.lifecycle_state === 'archived') return null
   const openTransfer = (direction: GoalFundsDirection) => {
@@ -94,36 +102,83 @@ export function GoalFundingActions({
     setMenuOpen(false)
     action()
   }
+  const toggleBalanceInclusion = () => {
+    setMenuOpen(false)
+    balanceInclusion.mutate({
+      include_account_balance: !goal.funding.include_account_balance,
+      expected_state: goalExpectedState(goal),
+      idempotency_key: createGoalCommandIdempotencyKey('balance-inclusion', goal.id),
+    })
+  }
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Button type="button" size="sm" onClick={() => openTransfer('contribution')}>
-          <HugeiconsIcon icon={ArrowDownLeft01Icon} size={14} strokeWidth={1.7} aria-hidden />
-          Add funds
+      <div className="flex flex-wrap items-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className={FUNDING_ACTION_BUTTON_CLASS}
+          onClick={() => openTransfer('contribution')}
+        >
+          <HugeiconsIcon
+            icon={ArrowDown02Icon}
+            size={16}
+            strokeWidth={1.7}
+            data-icon="inline-start"
+            aria-hidden
+          />
+          Deposit
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          className={FUNDING_ACTION_BUTTON_CLASS}
+          onClick={() => openTransfer('release')}
+        >
+          <HugeiconsIcon
+            icon={ArrowUp02Icon}
+            size={16}
+            strokeWidth={1.7}
+            data-icon="inline-start"
+            aria-hidden
+          />
+          Withdraw
         </Button>
         <Popover open={menuOpen} onOpenChange={setMenuOpen}>
           <PopoverTrigger asChild>
             <Button
               type="button"
-              size="icon-sm"
-              variant="ghost"
-              className="text-zinc-400 hover:text-zinc-900"
+              size="sm"
+              variant="outline"
+              className={FUNDING_ACTION_BUTTON_CLASS}
               aria-label="More funding actions"
             >
-              <HugeiconsIcon icon={MoreHorizontalIcon} size={14} strokeWidth={1.7} aria-hidden />
+              <HugeiconsIcon
+                icon={MoreHorizontalIcon}
+                size={16}
+                strokeWidth={1.7}
+                data-icon="inline-start"
+                aria-hidden
+              />
+              Manage
             </Button>
           </PopoverTrigger>
-          <VestrySelectionMenuContent align="start" sideOffset={6} className="w-40 pt-1 pb-1">
-            <VestrySelectionMenuOption
-              label="Release funds"
-              selected={false}
-              showCheck={false}
-              onSelect={() => runSecondaryAction(() => openTransfer('release'))}
-            />
+          <VestrySelectionMenuContent align="start" sideOffset={6} className="w-48 pt-1 pb-1">
+            {goal.funding.funding_mode === 'existing' ? (
+              <>
+                <VestrySelectionMenuOption
+                  label="Include account balance"
+                  selected={goal.funding.include_account_balance}
+                  disabled={balanceInclusion.isPending}
+                  onSelect={toggleBalanceInclusion}
+                />
+                <VestrySelectionMenuSeparator className="my-1.5" />
+              </>
+            ) : null}
             {onChangeBinding || onRemoveBinding ? (
               <>
-                <VestrySelectionMenuSeparator className="my-1.5" />
                 {onChangeBinding ? (
                   <VestrySelectionMenuOption
                     label="Change binding"
@@ -140,9 +195,9 @@ export function GoalFundingActions({
                     onSelect={() => runSecondaryAction(onRemoveBinding)}
                   />
                 ) : null}
+                <VestrySelectionMenuSeparator className="my-1.5" />
               </>
             ) : null}
-            <VestrySelectionMenuSeparator className="my-1.5" />
             <VestrySelectionMenuOption
               label="Archive"
               selected={false}
@@ -153,6 +208,12 @@ export function GoalFundingActions({
           </VestrySelectionMenuContent>
         </Popover>
       </div>
+
+      {fundingActionErrorMessage(balanceInclusion.error) ? (
+        <p className="w-full text-xs text-red-600" role="alert">
+          {fundingActionErrorMessage(balanceInclusion.error)}
+        </p>
+      ) : null}
 
       <TransactionEditorDialog
         open={transferOpen}

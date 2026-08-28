@@ -8,6 +8,7 @@ const transactionDialogMock = vi.hoisted(() => vi.fn())
 const goalFundsApiMocks = vi.hoisted(() => ({
   preview: vi.fn(),
   move: vi.fn(),
+  setBalanceInclusion: vi.fn(),
 }))
 
 vi.mock('@/components/goals/GoalFundingArchiveDialog', () => ({
@@ -17,6 +18,11 @@ vi.mock('@/components/goals/GoalFundingArchiveDialog', () => ({
 vi.mock('@/components/goals/api', () => ({
   usePreviewGoalFunds: () => ({ mutateAsync: goalFundsApiMocks.preview }),
   useMoveGoalFunds: () => ({ mutateAsync: goalFundsApiMocks.move }),
+  useSetGoalFundingBalanceInclusion: () => ({
+    mutate: goalFundsApiMocks.setBalanceInclusion,
+    isPending: false,
+    error: null,
+  }),
 }))
 
 vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
@@ -31,7 +37,7 @@ import { GoalFundingActions } from './GoalFundingActions'
 const goal = {
   id: 'goal-trip',
   lifecycle_state: 'active',
-  definition: { title: 'Japan trip' },
+  definition: { id: 'goal-definition-1', title: 'Japan trip' },
   funding: {
     binding_revision: 1,
     funding_mode: 'virtual' as const,
@@ -73,6 +79,7 @@ describe('GoalFundingActions', () => {
     transactionDialogMock.mockClear()
     goalFundsApiMocks.preview.mockReset()
     goalFundsApiMocks.move.mockReset()
+    goalFundsApiMocks.setBalanceInclusion.mockReset()
     goalFundsApiMocks.preview.mockResolvedValue({
       write_payload: { goal_id: goal.id, direction: 'contribution' },
     })
@@ -87,15 +94,15 @@ describe('GoalFundingActions', () => {
     )
   }
 
-  it('keeps the primary funding action direct and degrades secondary actions into a menu', () => {
+  it('keeps deposit and withdrawal direct and groups management actions into a menu', () => {
     renderActions()
 
-    expect(screen.getByRole('button', { name: 'Add funds' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Release funds' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Deposit' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'More funding actions' })).toHaveTextContent('Manage')
     expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
-    expect(screen.getByRole('button', { name: 'Release funds' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
   })
 
@@ -113,10 +120,28 @@ describe('GoalFundingActions', () => {
     expect(onRemoveBinding).toHaveBeenCalledOnce()
   })
 
+  it('moves account-balance inclusion into the management menu', () => {
+    renderActions()
+
+    expect(screen.queryByRole('switch', { name: 'Include account balance' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
+    const balanceOption = screen.getByRole('button', { name: 'Include account balance' })
+    expect(balanceOption).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(balanceOption)
+    expect(goalFundsApiMocks.setBalanceInclusion).toHaveBeenCalledWith(
+      expect.objectContaining({
+        include_account_balance: true,
+        expected_state: expect.objectContaining({ goal_id: goal.id }),
+        idempotency_key: expect.stringContaining(`goal:${goal.id}:balance-inclusion:`),
+      })
+    )
+  })
+
   it('opens the shared transfer composer once with the Goal account fixed on the correct side', () => {
     renderActions()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add funds' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deposit' }))
     expect(screen.getByRole('dialog')).toHaveTextContent('Transaction transfer')
     expect(transactionDialogMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -132,8 +157,7 @@ describe('GoalFundingActions', () => {
     )
 
     transactionDialogMock.mock.lastCall?.[0].onOpenChange(false)
-    fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Release funds' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Withdraw' }))
     expect(transactionDialogMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         open: true,
@@ -160,7 +184,7 @@ describe('GoalFundingActions', () => {
 
   it('submits the editable transfer amount through the Goal command owner', async () => {
     renderActions()
-    fireEvent.click(screen.getByRole('button', { name: 'Add funds' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Deposit' }))
 
     const createRequest = transactionDialogMock.mock.lastCall?.[0].createRequest
     await createRequest({

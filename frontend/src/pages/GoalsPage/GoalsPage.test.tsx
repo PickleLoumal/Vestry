@@ -13,7 +13,6 @@ const apiMocks = vi.hoisted(() => ({
   useReviseGoalDefinition: vi.fn(),
   useTransitionGoalLifecycle: vi.fn(),
   useGoalFundingHistory: vi.fn(),
-  useSetGoalFundingBalanceInclusion: vi.fn(),
 }))
 vi.mock('@/components/goals/api', () => ({
   useGoal: apiMocks.useGoal,
@@ -23,7 +22,6 @@ vi.mock('@/components/goals/api', () => ({
   useReviseGoalDefinition: apiMocks.useReviseGoalDefinition,
   useTransitionGoalLifecycle: apiMocks.useTransitionGoalLifecycle,
   useGoalFundingHistory: apiMocks.useGoalFundingHistory,
-  useSetGoalFundingBalanceInclusion: apiMocks.useSetGoalFundingBalanceInclusion,
 }))
 vi.mock('@/components/goals/GoalCreateDialog', () => ({ GoalCreateDialog: () => null }))
 vi.mock('@/components/goals/GoalFundingActions', () => ({
@@ -35,7 +33,8 @@ vi.mock('@/components/goals/GoalFundingActions', () => ({
     onRemoveBinding?: () => void
   }) => (
     <>
-      <button type="button">Add funds</button>
+      <button type="button">Deposit</button>
+      <button type="button">Withdraw</button>
       {onChangeBinding ? (
         <button type="button" onClick={onChangeBinding}>
           Change binding
@@ -232,10 +231,6 @@ describe('Goals library', () => {
       data: { movements: [], availability: 'available' },
       isLoading: false,
       error: null,
-    })
-    apiMocks.useSetGoalFundingBalanceInclusion.mockReturnValue({
-      isPending: false,
-      mutateAsync: vi.fn(),
     })
     apiMocks.useGoals.mockReturnValue({
       data: { goals: [goal], as_of: '2026-08-09' },
@@ -580,22 +575,29 @@ describe('Goals library', () => {
     )
 
     const fundingHeading = screen.getByRole('heading', { name: 'Funding' })
-    expect(fundingHeading.nextElementSibling).toHaveTextContent('汇丰One(3197)')
-    expect(fundingHeading.nextElementSibling).toHaveClass('ms-auto', 'text-right')
-    expect(fundingHeading.nextElementSibling?.querySelector('svg, img')).toBeInTheDocument()
-    expect(fundingHeading.nextElementSibling?.querySelector('span')).toHaveClass('text-zinc-900')
+    expect(fundingHeading.nextElementSibling).toBeNull()
+    const fundingAccountPill = document.querySelector('[data-slot="vestry-account-pill"]')
+    expect(fundingAccountPill).toHaveTextContent('汇丰One(3197)')
+    expect(fundingAccountPill).toHaveClass('w-full', 'max-w-none')
+    expect(fundingAccountPill?.querySelector('svg, img')).toBeInTheDocument()
     expect(screen.queryByText('open ended')).not.toBeInTheDocument()
     expect(screen.queryByText('Existing account · HKD')).not.toBeInTheDocument()
     expect(screen.queryByText('Current funding')).not.toBeInTheDocument()
+    expect(screen.getByText('26.02%')).toHaveClass(
+      'vestry-type-money',
+      '[--vestry-type-money-weight:400]'
+    )
+    expect(screen.queryByText('Target')).not.toBeInTheDocument()
     expect(screen.getByLabelText('28,627.00 HKD')).toBeInTheDocument()
     expect(screen.getByLabelText('110,000.00 HKD')).toBeInTheDocument()
     expect(
       screen.getByRole('progressbar', { name: 'Funding progress for 汇丰One(3197)' })
     ).toHaveAttribute('aria-valuenow', '26')
-    expect(screen.getByRole('button', { name: 'Add funds' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Deposit' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Withdraw' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Change binding' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Remove binding' })).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Include account balance' })).toBeChecked()
+    expect(screen.queryByRole('switch', { name: 'Include account balance' })).not.toBeInTheDocument()
     expect(screen.getByText('Deposit history')).toBeInTheDocument()
     expect(screen.getByText('Primary checking')).toBeInTheDocument()
     expect(screen.queryByText('Goal account')).not.toBeInTheDocument()
