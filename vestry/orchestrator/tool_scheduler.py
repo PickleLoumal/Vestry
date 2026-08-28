@@ -920,7 +920,18 @@ def _handler_failure_outcome(
         "tool_handler_failed",
         tool_name=call.effective_tool_name,
         error_type=type(exc).__name__,
+        error_message=str(exc)[:500],
     )
+    if isinstance(exc, ValueError):
+        # Domain validation authored the message; surfacing it lets the model
+        # correct the request instead of dead-ending on an opaque failure.
+        return ToolOutcome.handler_failed(
+            tool_name=call.effective_tool_name,
+            error_type=type(exc).__name__,
+            read_only=_is_read_only(call),
+            error_code="tool_domain_rejection",
+            summary=f"{call.effective_tool_name} rejected the request: {exc}",
+        )
     return ToolOutcome.handler_failed(
         tool_name=call.effective_tool_name,
         error_type=type(exc).__name__,
