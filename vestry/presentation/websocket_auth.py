@@ -71,7 +71,13 @@ async def authorize_ws(
     if not desktop_startup_token_valid(websocket):
         return False, ""
     authorization = f"Bearer {access_token}" if access_token else None
-    session_cookie = websocket.cookies.get(USER_SESSION_COOKIE_NAME)
+    # An explicit credential must determine the socket identity. Mixing it with
+    # an ambient cookie lets a stale session silently override a fresh token.
+    session_cookie = (
+        None
+        if authorization is not None
+        else websocket.cookies.get(USER_SESSION_COOKIE_NAME)
+    )
     try:
         current_user = await get_current_user(
             authorization=authorization,
