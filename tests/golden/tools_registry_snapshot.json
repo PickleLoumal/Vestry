@@ -1666,14 +1666,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1657a29916ad43148f999f00f6601cbb2356d83e48893f41c209349c3ba1d1c2",
-        "tool_ref": "ledger_credit_card_payment_options_read@2"
+        "tool_ref": "ledger_credit_card_payment_options_read@3"
       },
       "display": {
         "activity_surface": "work",
@@ -1707,7 +1707,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only intake for paying a credit-card statement through chat. Returns exact finalized unpaid statement IDs and eligible asset funding account IDs. Open-cycle forecasts are never returned as payable. Reminder suppression remains visible but does not erase a finalized unpaid obligation. Call this before propose_credit_card_payment; do not guess IDs, currencies, remaining balances, or funding accounts.",
+        "description": "Read-only intake for paying a credit-card statement through chat. Returns exact payable statement IDs and eligible asset funding account IDs. Finalized unpaid statements and the accruing open cycle are both payable; an open-cycle entry (cycle_state='open', obligation_state='forecast') supports mid-cycle prepayment of any amount. Reminder suppression remains visible but does not erase a finalized unpaid obligation. Call this before propose_credit_card_payment; do not guess IDs, currencies, remaining balances, or funding accounts.",
         "name": "ledger_credit_card_payment_options_read",
         "parameters": {
           "additionalProperties": false,
@@ -3928,7 +3928,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact finalized statement_id, card account_id, and asset funding_account_id. Open-cycle forecasts are not payable. The approved amount and statement snapshot are immutable; approval fails if the statement changes. Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. Reconcile treats the approved payment as authoritative and posts a balance correction for the statement variance, so neither an unpaid remainder nor excess card credit carries forward. The proposal creates no ledger transaction until approved.",
+        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact payable statement_id, card account_id, and asset funding_account_id. Finalized statements and the accruing open cycle are both payable; an open-cycle payment is a mid-cycle prepayment against the live forecast. The approved amount and statement snapshot are immutable; approval fails if the statement changes (an open cycle keeps accruing, so approve promptly or refresh options). Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. Reconcile treats the approved payment as authoritative and posts a balance correction for the statement variance, so neither an unpaid remainder nor excess card credit carries forward. The proposal creates no ledger transaction until approved.",
         "name": "propose_credit_card_payment",
         "parameters": {
           "additionalProperties": false,

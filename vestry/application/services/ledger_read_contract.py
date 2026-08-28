@@ -2,13 +2,41 @@
 
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerprint
 from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
+
+
+def _exact_decimal_from_json(value: Any) -> Any:
+    """Accept the JSON string form a mode="json" dump produces for Decimal.
+
+    Tool handlers validate their result once and then dump it to JSON before
+    the runtime re-validates the same payload against this contract. A strict
+    Decimal field would reject its own serialized form, so the contract itself
+    must recognize the exact string round-trip. Floats stay rejected: they are
+    never an exact financial quantity.
+    """
+
+    if isinstance(value, str):
+        try:
+            return Decimal(value)
+        except InvalidOperation as exc:
+            raise ValueError("value is not an exact decimal string") from exc
+    return value
+
+
+ExactDecimal = Annotated[Decimal, BeforeValidator(_exact_decimal_from_json)]
 
 
 class LedgerAccountIdentitySnapshot(BaseModel):
@@ -370,12 +398,12 @@ class LedgerCreditCardPaymentStatement(BaseModel):
     statement_id: str
     closing_date: str
     due_date: str
-    statement_balance: Decimal
-    remaining_due: Decimal
-    minimum_payment_due: Decimal
-    effective_paid_amount: Decimal
-    cycle_state: Literal["naturally_closed", "manually_closed"]
-    obligation_state: Literal["unpaid", "partially_paid"]
+    statement_balance: ExactDecimal
+    remaining_due: ExactDecimal
+    minimum_payment_due: ExactDecimal
+    effective_paid_amount: ExactDecimal
+    cycle_state: Literal["open", "naturally_closed", "manually_closed"]
+    obligation_state: Literal["forecast", "unpaid", "partially_paid"]
     payment_attribution_basis: Literal["effective_fifo_allocated"]
     reminder_state: str
     reminder_reason: str
@@ -398,7 +426,7 @@ class LedgerCreditCardFundingAccount(BaseModel):
     account_id: str
     account_name: str
     currency: str
-    current_balance: Decimal
+    current_balance: ExactDecimal
 
 
 class LedgerCreditCardPaymentQueryScope(BaseModel):

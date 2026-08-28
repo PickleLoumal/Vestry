@@ -651,8 +651,11 @@ _LEDGER_READ_TOOLS: list[dict[str, Any]] = [
         name="ledger_credit_card_payment_options_read",
         description=(
             "Read-only intake for paying a credit-card statement through chat. "
-            "Returns exact finalized unpaid statement IDs and eligible asset funding "
-            "account IDs. Open-cycle forecasts are never returned as payable. Reminder "
+            "Returns exact payable statement IDs and eligible asset funding "
+            "account IDs. Finalized unpaid statements and the accruing open cycle are "
+            "both payable; an open-cycle entry (cycle_state='open', "
+            "obligation_state='forecast') supports mid-cycle prepayment of any amount. "
+            "Reminder "
             "suppression remains visible but does not erase a finalized unpaid obligation. "
             "Call this before propose_credit_card_payment; do not guess IDs, currencies, "
             "remaining balances, or funding accounts."
@@ -2553,7 +2556,7 @@ def _ledger_read_tool_def(
         catalog=ToolCatalogSpec(
             namespace="ledger",
             contract_version=(
-                "2" if name == "ledger_credit_card_payment_options_read" else "1"
+                "3" if name == "ledger_credit_card_payment_options_read" else "1"
             ),
             permission_class="read",
         ),

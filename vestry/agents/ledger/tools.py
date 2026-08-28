@@ -2664,7 +2664,6 @@ def create_default_proposal_service() -> ProposalService:
             ),
             payment_date=date.fromisoformat(str(payload["payment_date"])),
             idempotency_key=str(payload["idempotency_key"]),
-            require_finalized=True,
             approved_payment_amount=Decimal(str(payload["approved_payment_amount"])),
             expected_snapshot_fingerprint=str(payload["expected_snapshot_fingerprint"]),
             expected_card_currency=str(payload["card_currency"]),
@@ -2822,10 +2821,13 @@ def create_ledger_proposal_tools(
             description=(
                 "Prepare one credit-card statement payment for explicit approval. "
                 "Always call ledger_credit_card_payment_options_read first and use its "
-                "exact finalized statement_id, card account_id, and asset funding_account_id. "
-                "Open-cycle forecasts are not payable. The approved amount and statement "
-                "snapshot are immutable; approval fails if the statement changes. Custom "
-                "mode requires custom_amount. "
+                "exact payable statement_id, card account_id, and asset funding_account_id. "
+                "Finalized statements and the accruing open cycle are both payable; an "
+                "open-cycle payment is a mid-cycle prepayment against the live forecast. "
+                "The approved amount and statement "
+                "snapshot are immutable; approval fails if the statement changes (an "
+                "open cycle keeps accruing, so approve promptly or refresh options). "
+                "Custom mode requires custom_amount. "
                 "For cross-currency funding, funding_amount is the exact amount debited in "
                 "the funding account currency and must come from the user, not an estimate. "
                 "Underpayment requires carry or reconcile; overpayment requires overpay or "
@@ -3721,7 +3723,7 @@ def create_ledger_proposal_tools(
         )
         if statement is None:
             raise ValueError(
-                "Statement is not a finalized unpaid payment obligation; read payment "
+                "Statement is not a payable obligation for this card; read payment "
                 "options again"
             )
         funding = next(

@@ -487,7 +487,7 @@ def test_ledger_read_tools_register_as_read_only() -> None:
 
 
 @pytest.mark.asyncio
-async def test_payment_options_separates_finalized_debt_from_open_forecast() -> None:
+async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable() -> None:
     from vestry.application.services.ledger_reads import LedgerReadService
 
     class _Accounts:
@@ -561,9 +561,13 @@ async def test_payment_options_separates_finalized_debt_from_open_forecast() -> 
     ).credit_card_payment_options(account_id="card-1")
 
     statements = result["cards"][0]["payable_statements"]
-    assert [row["statement_id"] for row in statements] == ["closed-1"]
+    assert [row["statement_id"] for row in statements] == ["closed-1", "open-1"]
     assert statements[0]["recommendation_allowed"] is False
     assert statements[0]["payment_eligible"] is True
+    open_cycle = statements[1]
+    assert open_cycle["cycle_state"] == "open"
+    assert open_cycle["obligation_state"] == "forecast"
+    assert open_cycle["payment_eligible"] is True
     assert result["funding_accounts"][0]["account_id"] == "cash-1"
     assert result["scope_fingerprint"] == result["query_scope"]["scope_fingerprint"]
     assert len(statements[0]["payment_snapshot_fingerprint"]) == 64

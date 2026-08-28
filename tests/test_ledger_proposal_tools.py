@@ -592,7 +592,6 @@ async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key
             "decision": None,
             "payment_date": date(2026, 6, 10),
             "idempotency_key": "proposal:credit-card-payment:stable-key",
-            "require_finalized": True,
             "approved_payment_amount": Decimal("900.00"),
             "expected_snapshot_fingerprint": "c" * 64,
             "expected_card_currency": "HKD",

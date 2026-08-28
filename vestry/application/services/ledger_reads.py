@@ -1051,8 +1051,10 @@ class LedgerReadService:
     ) -> dict[str, Any]:
         """Return authoritative inputs for an explicit statement-payment decision.
 
-        Open cycles remain forecasts.  A statement is payment-eligible only when its
-        cycle is finalized and its effective FIFO settlement remainder is positive.
+        A statement is payment-eligible while its effective FIFO settlement
+        remainder is positive, whether the cycle is finalized or still open —
+        an open-cycle payment is a mid-cycle prepayment against the accruing
+        forecast, the same transfer the account detail page performs.
         Reminder suppression is exposed independently and never erases the obligation.
         """
 
