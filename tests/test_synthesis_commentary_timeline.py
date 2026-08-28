@@ -64,6 +64,37 @@ def _resolved_provider():
     )
 
 
+def _financial_mission_projection(
+    mission_id: str,
+    *,
+    objective: str,
+    snapshot_fingerprint: str,
+) -> dict[str, object]:
+    return {
+        "mission": {
+            "id": mission_id,
+            "user_id": "user-1",
+            "ledger_id": "00000000-0000-0000-0000-000000000002",
+            "origin_session_id": "session-commentary-node",
+            "objective": objective,
+            "acceptance_clauses": (),
+            "outcome_evaluation_plan": {"clause_ids": ()},
+            "status": "active",
+            "active_ledger_revision": 1,
+            "token_budget": None,
+            "tokens_used": 0,
+            "deadline_at": None,
+            "version": 1,
+            "completed_at": None,
+            "created_at": "2026-08-28T00:00:00Z",
+            "updated_at": "2026-08-28T00:00:00Z",
+        },
+        "nodes": (),
+        "edges": (),
+        "resources": (),
+    }
+
+
 def _turn_context():
     from vestry.runtime.loop.event_stream import RunEventEmitter
     from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
@@ -77,6 +108,166 @@ def _turn_context():
         ),
         provider=_resolved_provider(),
         emitter=RunEventEmitter(run_id="run-commentary-node"),
+    )
+
+
+@pytest.mark.asyncio
+async def test_financial_mission_board_update_uses_same_turn_accepted_binding(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.mission_tool_names import (
+        FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+        FINANCIAL_MISSION_QUERY_TOOL_NAME,
+    )
+    from vestry.runtime import FinancialMissionUpdatedEvent, ToolResultEvent
+    from vestry.runtime.loop.execution import AgentTurnExecutor
+    from vestry.runtime.loop.model_loop import (
+        RuntimeCompleted,
+        RuntimeTextDelta,
+        RuntimeToolEnd,
+    )
+
+    accepted_mission_id = "00000000-0000-0000-0000-000000000001"
+    previous_mission_id = "00000000-0000-0000-0000-000000000009"
+    accepted_projection = _financial_mission_projection(
+        accepted_mission_id,
+        objective="Analyze my finances",
+        snapshot_fingerprint="sha256:" + "a" * 64,
+    )
+    previous_projection = _financial_mission_projection(
+        previous_mission_id,
+        objective="Previous objective",
+        snapshot_fingerprint="sha256:" + "b" * 64,
+    )
+
+    async def _query(_arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "action": "by_session",
+            "availability": "available",
+            "summary": "Loaded the previous Mission.",
+            "mission": previous_projection,
+        }
+
+    async def _manage(_arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "action": "create",
+            "summary": "Created the current Mission.",
+            "mission": accepted_projection,
+            "event": {"seq": 1},
+        }
+
+    tool_registry = compile_tool_execution_snapshot(
+        ToolRegistry(
+            (
+                ToolDef(
+                    name=FINANCIAL_MISSION_QUERY_TOOL_NAME,
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": False,
+                    },
+                    handler=_query,
+                    description_builder="Query the Mission for this Chat.",
+                    display=ToolDisplaySpec(capability_kind="read"),
+                ),
+                ToolDef(
+                    name=FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": False,
+                    },
+                    handler=_manage,
+                    description_builder="Create the Mission for this Chat.",
+                    display=ToolDisplaySpec(capability_kind="action"),
+                ),
+            )
+        )
+    )
+
+    class _FakeModelToolLoop:
+        def __init__(self, *, tool_registry, **_kwargs: object) -> None:
+            self._handlers = tool_registry.handlers
+
+        async def run(self, **_kwargs: object):
+            query_outcome = await self._handlers[FINANCIAL_MISSION_QUERY_TOOL_NAME](
+                {"action": "by_session"}, call_id="call-mission-query"
+            )
+            yield RuntimeToolEnd(
+                call_id="call-mission-query",
+                tool_name=FINANCIAL_MISSION_QUERY_TOOL_NAME,
+                is_native=False,
+                summary=query_outcome.summary,
+                output=query_outcome.public_payload(),
+                outcome=query_outcome,
+                duration_ms=1,
+            )
+            manage_outcome = await self._handlers[FINANCIAL_MISSION_MANAGE_TOOL_NAME](
+                {
+                    "action": "create",
+                    "objective": "Analyze my finances",
+                    "graph": {"nodes": (), "edges": ()},
+                },
+                call_id="call-mission-create",
+            )
+            yield RuntimeToolEnd(
+                call_id="call-mission-create",
+                tool_name=FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+                is_native=False,
+                summary=manage_outcome.summary,
+                output=manage_outcome.public_payload(),
+                outcome=manage_outcome,
+                duration_ms=2,
+            )
+            yield RuntimeTextDelta(text="Evidence-backed answer.")
+            yield RuntimeCompleted(
+                response_id="resp-final",
+                usage={},
+                final_response_identity=_final_identity("resp-final"),
+            )
+
+    monkeypatch.setattr(
+        "vestry.runtime.loop.execution.ModelToolLoop",
+        _FakeModelToolLoop,
+    )
+    original = _turn_context()
+    context = replace(
+        original,
+        request=replace(
+            original.request,
+            session_id="session-commentary-node",
+            metadata={
+                **dict(original.request.metadata),
+                "financial_mission_mode": "required",
+                "active_ledger_id": "00000000-0000-0000-0000-000000000002",
+            },
+        ),
+    )
+
+    await AgentTurnExecutor(
+        tool_registry=tool_registry,
+        system_prompt_builder=lambda **_: "You are helpful.",
+    )(context)
+
+    mission_timeline = [
+        event
+        for event in context.emitter.events
+        if isinstance(event, ToolResultEvent | FinancialMissionUpdatedEvent)
+    ]
+    assert [type(event) for event in mission_timeline] == [
+        ToolResultEvent,
+        ToolResultEvent,
+        FinancialMissionUpdatedEvent,
+    ]
+    update = mission_timeline[-1]
+    assert isinstance(update, FinancialMissionUpdatedEvent)
+    assert update.node == "mission"
+    assert update.cause_call_id == "call-mission-create"
+    assert update.mission["mission"]["id"] == accepted_mission_id
+    assert all(
+        not isinstance(event, FinancialMissionUpdatedEvent)
+        or event.mission["mission"]["id"] != previous_mission_id
+        for event in context.emitter.events
     )
 
 

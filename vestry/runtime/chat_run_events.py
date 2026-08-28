@@ -284,6 +284,58 @@ class ChatRunEventStore:
 
         await self._lock_run_lifecycle(conn, run_id=run_id)
 
+    async def terminal_record_on_connection(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+    ) -> ChatRunEventRecord | None:
+        """Return the canonical terminal while holding the run lifecycle lock."""
+
+        await self._lock_run_lifecycle(conn, run_id=run_id)
+        terminals = await self._terminal_records_on_connection(conn, run_id=run_id)
+        if len(terminals) > 1:
+            raise ChatRunTerminalInvariantError(
+                f"run {run_id!r} already has multiple durable terminals"
+            )
+        return terminals[0] if terminals else None
+
+    async def latest_financial_mission_update_on_connection(
+        self,
+        conn: asyncpg.Connection,
+        *,
+        run_id: str,
+        session_id: str,
+        user_id: str,
+    ) -> ChatRunEventRecord | None:
+        """Read the accepted Mission projection from the locked original run.
+
+        ``PostgresChatTurnControl`` acquires the run lifecycle lock before its
+        terminal participant calls this helper. Therefore the returned event
+        belongs to the immutable pre-terminal prefix being committed.
+        """
+
+        rows = await conn.fetch(
+            """
+            SELECT global_seq, run_id, session_id, user_id, seq, item_kind,
+                   event, created_at
+            FROM chat_run_events
+            WHERE run_id = $1
+              AND item_kind = $2
+              AND event->>'event' = ANY($3::text[])
+              AND session_id = $4
+              AND user_id = $5
+            ORDER BY global_seq DESC
+            LIMIT 1
+            """,
+            run_id,
+            ITEM_KIND_EMITTED_EVENT,
+            ["financial_mission_updated"],
+            session_id,
+            user_id,
+        )
+        return self.record_from_row(rows[0]) if rows else None
+
     async def commit_terminal(
         self,
         *,

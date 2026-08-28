@@ -1,13 +1,74 @@
 from __future__ import annotations
 
 import copy
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
+from uuid import UUID
 
 from vestry.automation.publication import AutomationFinalizationDraft
 
 ToolReferenceKind = Literal["json_ref", "text_ref"]
+
+
+@dataclass(frozen=True, slots=True)
+class FinancialMissionBinding:
+    """Turn-owned binding to the Mission and the Ledger revision it reads.
+
+    ``ledger_revision`` is ``None`` for a Mission that was created while the
+    revision service was unavailable. Such a Mission still binds the turn —
+    the mutation guard must apply regardless of whether freshness tracking is
+    pinned.
+    """
+
+    mission_id: str
+    ledger_id: str
+    ledger_revision: int | None
+
+    def __post_init__(self) -> None:
+        for field_name in ("mission_id", "ledger_id"):
+            UUID(getattr(self, field_name))
+        if self.ledger_revision is not None and self.ledger_revision < 0:
+            raise ValueError("Financial Mission Ledger revision cannot be negative")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "mission_id": self.mission_id,
+            "ledger_id": self.ledger_id,
+            "ledger_revision": self.ledger_revision,
+        }
+
+    @classmethod
+    def from_dict(cls, payload: dict[str, Any]) -> FinancialMissionBinding:
+        raw_revision = payload["ledger_revision"]
+        return cls(
+            mission_id=str(payload["mission_id"]),
+            ledger_id=str(payload["ledger_id"]),
+            ledger_revision=int(raw_revision) if raw_revision is not None else None,
+        )
+
+
+def financial_mission_binding_from_projection(
+    payload: Mapping[str, Any],
+) -> FinancialMissionBinding | None:
+    """Read the turn binding from one Mission tool projection.
+
+    Returns ``None`` only for a structurally malformed projection.
+    """
+
+    projection = payload.get("mission")
+    mission = projection.get("mission") if isinstance(projection, Mapping) else None
+    if not isinstance(mission, Mapping):
+        return None
+    try:
+        raw_revision = mission["active_ledger_revision"]
+        return FinancialMissionBinding(
+            mission_id=str(mission["id"]),
+            ledger_id=str(mission["ledger_id"]),
+            ledger_revision=int(raw_revision) if raw_revision is not None else None,
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -162,6 +223,7 @@ class ToolRuntimeState:
     # must not restrict the available tool surface.
     active_skills: list[str] = field(default_factory=list)
     automation_finalization: AutomationFinalizationDraft | None = None
+    financial_mission_binding: FinancialMissionBinding | None = None
     _content_replacements: dict[str, ContentReplacementRecord] = field(
         default_factory=dict,
         init=False,
@@ -218,6 +280,7 @@ class ToolRuntimeState:
             or self.invoked_skills
             or self.active_skills
             or self.automation_finalization is not None
+            or self.financial_mission_binding is not None
             or self._content_replacements
             or self._tool_result_refs
         )
@@ -231,6 +294,7 @@ class ToolRuntimeState:
             or self.permission_overrides
             or self.invoked_skills
             or self.automation_finalization is not None
+            or self.financial_mission_binding is not None
             or self._tool_result_refs
             or self._content_replacements
         )
@@ -270,6 +334,14 @@ class ToolRuntimeState:
         ):
             raise ValueError("Automation finalization was already submitted")
         self.automation_finalization = draft
+
+    def bind_financial_mission(self, binding: FinancialMissionBinding) -> None:
+        if (
+            self.financial_mission_binding is not None
+            and self.financial_mission_binding != binding
+        ):
+            raise ValueError("This turn is already bound to another Financial Mission")
+        self.financial_mission_binding = binding
 
     def grant_capability(self, grant: DiscoveredCapability) -> None:
         self.discovered_capabilities[grant.tool_ref] = grant
@@ -360,6 +432,10 @@ class ToolRuntimeState:
             payload["automation_finalization"] = (
                 self.automation_finalization.model_dump(mode="json")
             )
+        if self.financial_mission_binding is not None:
+            payload["financial_mission_binding"] = (
+                self.financial_mission_binding.to_dict()
+            )
         return payload
 
     def to_session_dict(self) -> dict[str, Any] | None:
@@ -369,6 +445,7 @@ class ToolRuntimeState:
             return None
         payload = self.to_dict()
         payload.pop("automation_finalization", None)
+        payload.pop("financial_mission_binding", None)
         return payload
 
     @classmethod
@@ -402,6 +479,12 @@ class ToolRuntimeState:
                 )
                 if isinstance(payload, dict)
                 and isinstance(payload.get("automation_finalization"), dict)
+                else None
+            ),
+            financial_mission_binding=(
+                FinancialMissionBinding.from_dict(payload["financial_mission_binding"])
+                if isinstance(payload, dict)
+                and isinstance(payload.get("financial_mission_binding"), dict)
                 else None
             ),
         )
@@ -494,7 +577,9 @@ def merge_tool_runtime_state_payloads(
 __all__ = [
     "ContentReplacementRecord",
     "DiscoveredCapability",
+    "FinancialMissionBinding",
     "ToolResultRef",
     "ToolRuntimeState",
+    "financial_mission_binding_from_projection",
     "merge_tool_runtime_state_payloads",
 ]

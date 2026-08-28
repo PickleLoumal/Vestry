@@ -1,0 +1,306 @@
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from uuid import UUID, uuid4
+
+import asyncpg
+import pytest
+
+from vestry.config import get_settings
+from vestry.infrastructure.rag.memory import MemoryService
+from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.mission.contracts import (
+    ArchiveFinancialMissionChatTerminal,
+    CreateFinancialMission,
+    FinancialMissionChatTerminalStatus,
+    FinancialMissionEdgeDefinition,
+    FinancialMissionNodeDefinition,
+    FinancialMissionNodeKind,
+    FinancialMissionNodeProgressUpdate,
+    FinancialMissionNodeStatus,
+    FinancialMissionResourceInput,
+    FinancialMissionResourceKind,
+    FinancialMissionStatus,
+    ReplaceFinancialMissionGraph,
+    UpdateFinancialMissionProgress,
+    canonical_payload_sha256,
+)
+from vestry.mission.postgres import PostgresFinancialMissionStore
+
+
+@pytest.fixture
+async def mission_store() -> AsyncIterator[
+    tuple[MemoryService, PostgresFinancialMissionStore, str]
+]:
+    dsn = get_settings().rag_dsn
+    try:
+        connection = await asyncpg.connect(dsn, timeout=3.0)
+        await connection.close()
+    except Exception:
+        pytest.skip("RAG PostgreSQL not available")
+    memory = MemoryService(
+        dsn=dsn,
+        use_voyage_embeddings=False,
+        use_tiered_memory=False,
+    )
+    user_id = f"mission-test-{uuid4().hex[:12]}"
+    try:
+        try:
+            await memory._ready_pool()
+        except Exception:
+            await memory.close()
+            pytest.skip("Financial Mission schema cannot be installed")
+        yield memory, PostgresFinancialMissionStore(memory=memory), user_id
+    finally:
+        with ledger_owner_scope(user_id):
+            async with memory._connection() as connection:
+                await connection.execute(
+                    "DELETE FROM memory.financial_missions WHERE user_id = $1",
+                    user_id,
+                )
+        await memory.close()
+
+
+async def _create_ready_mission(
+    store: PostgresFinancialMissionStore,
+    *,
+    user_id: str,
+    now: datetime,
+    node_count: int,
+    origin_session_id: str = "chat-session",
+) -> UUID:
+    mission_id = uuid4()
+    command = CreateFinancialMission(
+        mission_id=mission_id,
+        user_id=user_id,
+        ledger_id=uuid4(),
+        origin_session_id=origin_session_id,
+        objective="Compare the current financial choices.",
+        active_ledger_revision=0,
+    )
+    graph = ReplaceFinancialMissionGraph(
+        nodes=tuple(
+            FinancialMissionNodeDefinition(
+                node_key=f"node-{index}",
+                kind=FinancialMissionNodeKind.COMPUTE,
+                executor="vestry",
+                title=f"Node {index}",
+                instruction=f"Compute node {index}.",
+            )
+            for index in range(node_count)
+        ),
+        edges=tuple(
+            FinancialMissionEdgeDefinition(
+                prerequisite_node_key=f"node-{index}",
+                dependent_node_key=f"node-{index + 1}",
+            )
+            for index in range(node_count - 1)
+        ),
+    )
+    await store.create_mission(
+        command,
+        command_id=f"create:{mission_id}",
+        command_hash=canonical_payload_sha256({"create": str(mission_id)}),
+        graph=graph,
+        now=now,
+    )
+    return mission_id
+
+
+@pytest.mark.asyncio
+async def test_same_chat_progress_advances_one_running_node_atomically(
+    mission_store,
+) -> None:
+    _memory, store, user_id = mission_store
+    now = datetime(2026, 8, 28, 0, 0, tzinfo=UTC)
+    with ledger_owner_scope(user_id):
+        mission_id = await _create_ready_mission(
+            store,
+            user_id=user_id,
+            now=now,
+            node_count=2,
+        )
+        initial = await store.get_mission(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+        assert initial is not None
+        assert [node.node_key for node in initial.nodes] == ["node-0", "node-1"]
+        assert [node.status for node in initial.nodes] == [
+            FinancialMissionNodeStatus.RUNNING,
+            FinancialMissionNodeStatus.PENDING,
+        ]
+
+        resource_payload = {
+            "metric_key": "cash-safety",
+            "value": "safe",
+        }
+        command = UpdateFinancialMissionProgress(
+            expected_version=initial.mission.version,
+            command_id=f"progress:{mission_id}:node-0",
+            updates=(
+                FinancialMissionNodeProgressUpdate(
+                    node_key="node-0",
+                    status=FinancialMissionNodeStatus.SUCCEEDED,
+                    resources=(
+                        FinancialMissionResourceInput(
+                            kind=FinancialMissionResourceKind.FINDING,
+                            resource_key="cash-safety",
+                            payload=resource_payload,
+                        ),
+                    ),
+                ),
+                FinancialMissionNodeProgressUpdate(
+                    node_key="node-1",
+                    status=FinancialMissionNodeStatus.RUNNING,
+                ),
+            ),
+            tokens_used=25,
+        )
+        command_payload = command.model_dump(mode="json")
+        command_payload.pop("command_id")
+        command_payload.pop("expected_version")
+        commit = await store.update_progress(
+            user_id=user_id,
+            mission_id=mission_id,
+            expected_version=command.expected_version,
+            command_id=command.command_id,
+            command_hash=canonical_payload_sha256(
+                {"operation": "update_progress", "command": command_payload}
+            ),
+            updates=command.updates,
+            tokens_used=command.tokens_used,
+            now=now,
+        )
+
+    snapshot = commit.snapshot
+    node_by_key = {node.node_key: node for node in snapshot.nodes}
+    first = node_by_key["node-0"]
+    second = node_by_key["node-1"]
+    assert first.status == FinancialMissionNodeStatus.SUCCEEDED
+    assert first.executed_input_fingerprint == first.input_fingerprint
+    assert first.output_fingerprint is not None
+    assert second.status == FinancialMissionNodeStatus.RUNNING
+    assert [
+        node.node_key
+        for node in snapshot.nodes
+        if node.status == FinancialMissionNodeStatus.RUNNING
+    ] == ["node-1"]
+    assert snapshot.mission.status == FinancialMissionStatus.ACTIVE
+    assert snapshot.mission.tokens_used == 25
+    assert len(snapshot.resources) == 1
+    resource = snapshot.resources[0]
+    assert resource.node_id == first.id
+    assert resource.kind == FinancialMissionResourceKind.FINDING
+    assert resource.resource_key == "cash-safety"
+    assert resource.payload == resource_payload
+    assert resource.content_hash == canonical_payload_sha256(resource_payload)
+
+
+@pytest.mark.asyncio
+async def test_original_chat_terminal_archives_resources_and_replays_safely(
+    mission_store,
+) -> None:
+    _memory, store, user_id = mission_store
+    now = datetime(2026, 8, 28, 1, 0, tzinfo=UTC)
+    with ledger_owner_scope(user_id):
+        mission_id = await _create_ready_mission(
+            store,
+            user_id=user_id,
+            now=now,
+            node_count=1,
+            origin_session_id="chat-session-1",
+        )
+        initial = await store.get_mission(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+        assert initial is not None
+        assert initial.nodes[0].status == FinancialMissionNodeStatus.RUNNING
+
+        command = ArchiveFinancialMissionChatTerminal(
+            command_id=f"archive:{mission_id}:chat-run-1",
+            origin_session_id="chat-session-1",
+            chat_run_id="chat-run-1",
+            status=FinancialMissionChatTerminalStatus.COMPLETED,
+            document_id="document-1",
+            graph_id="graph-1",
+            artifact_ids=("artifact-1",),
+            usage={"total_tokens": 80},
+            tokens_used=80,
+            resources=(
+                FinancialMissionResourceInput(
+                    kind=FinancialMissionResourceKind.EVIDENCE_LINK,
+                    resource_key="cash-ledger-evidence",
+                    payload={"declared_evidence_key": True},
+                ),
+            ),
+        )
+        command_payload = command.model_dump(mode="json")
+        command_payload.pop("command_id")
+        command_hash = canonical_payload_sha256(
+            {"operation": "archive_chat_terminal", "command": command_payload}
+        )
+        commit = await store.archive_chat_terminal(
+            user_id=user_id,
+            mission_id=mission_id,
+            command_id=command.command_id,
+            command_hash=command_hash,
+            origin_session_id=command.origin_session_id,
+            chat_run_id=command.chat_run_id,
+            status=command.status,
+            document_id=command.document_id,
+            graph_id=command.graph_id,
+            artifact_ids=command.artifact_ids,
+            usage=command.usage,
+            tokens_used=command.tokens_used,
+            resources=command.resources,
+            error=command.error,
+            now=now,
+        )
+        replay = await store.archive_chat_terminal(
+            user_id=user_id,
+            mission_id=mission_id,
+            command_id=command.command_id,
+            command_hash=command_hash,
+            origin_session_id=command.origin_session_id,
+            chat_run_id=command.chat_run_id,
+            status=command.status,
+            document_id=command.document_id,
+            graph_id=command.graph_id,
+            artifact_ids=command.artifact_ids,
+            usage=command.usage,
+            tokens_used=command.tokens_used,
+            resources=command.resources,
+            error=command.error,
+            now=now,
+        )
+
+    snapshot = commit.snapshot
+    assert snapshot.mission.status == FinancialMissionStatus.COMPLETED
+    assert snapshot.mission.tokens_used == 80
+    assert snapshot.mission.completed_at == now
+    assert snapshot.nodes[0].status == FinancialMissionNodeStatus.SUCCEEDED
+    assert (
+        snapshot.nodes[0].executed_input_fingerprint
+        == snapshot.nodes[0].input_fingerprint
+    )
+    assert snapshot.nodes[0].output_fingerprint is not None
+    resources = {item.resource_key: item for item in snapshot.resources}
+    assert set(resources) == {
+        "cash-ledger-evidence",
+        "chat-terminal-marker:chat-run-1",
+        "chat-terminal:chat-run-1",
+    }
+    assert resources["cash-ledger-evidence"].node_id == snapshot.nodes[0].id
+    assert resources["chat-terminal-marker:chat-run-1"].node_id is None
+    assert resources["chat-terminal-marker:chat-run-1"].payload["resolved"] is True
+    assert resources["chat-terminal:chat-run-1"].node_id is None
+    assert resources["chat-terminal:chat-run-1"].payload["artifact_ids"] == [
+        "artifact-1"
+    ]
+    assert replay.already_applied is True
+    assert replay.event.global_seq == commit.event.global_seq
+    assert replay.snapshot.mission.version == snapshot.mission.version
+    assert len(replay.snapshot.resources) == len(snapshot.resources)

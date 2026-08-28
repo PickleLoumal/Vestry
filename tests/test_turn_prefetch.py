@@ -9,7 +9,7 @@ from typing import Any
 
 import pytest
 
-from vestry.runtime.loop.models import TurnRequest, TurnRoute
+from vestry.runtime.loop.models import TurnExecutionKind, TurnRequest, TurnRoute
 from vestry.runtime.loop.prefetch import TurnPrefetch
 from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.skills.models import SkillManifest
@@ -155,6 +155,7 @@ async def test_combined_prefetch_returns_route_and_skills_from_one_request(
     await prefetch.close()
 
     assert plan.route is TurnRoute.AGENTIC
+    assert plan.execution_kind is TurnExecutionKind.CHAT
     assert plan.recommended_skill_ids == ("inv-stock-eval", "fs-dcf-model")
     assert plan.classifier_used is True
     assert plan.classifier_latency_ms is not None
@@ -234,6 +235,7 @@ async def test_invalid_or_failed_classifier_fails_closed_to_agentic(
     await prefetch.close()
 
     assert plan.route is TurnRoute.AGENTIC
+    assert plan.execution_kind is TurnExecutionKind.CHAT
     assert plan.recommended_skill_ids == ()
     assert plan.classifier_used is True
     assert len(client.calls) == 1
@@ -257,6 +259,7 @@ async def test_disabled_classifier_fails_closed_without_provider_request(
     await prefetch.close()
 
     assert plan.route is TurnRoute.AGENTIC
+    assert plan.execution_kind is TurnExecutionKind.CHAT
     assert plan.recommended_skill_ids == ()
     assert client.calls == []
 
@@ -405,11 +408,38 @@ async def test_collect_timeout_cancels_owned_classifier_task(
     plan = await prefetch.collect(timeout=0.01)
 
     assert plan.route is TurnRoute.AGENTIC
+    assert plan.execution_kind is TurnExecutionKind.CHAT
     assert plan.recommended_skill_ids == ()
     assert plan.classifier_used is True
     assert client.started.is_set()
     assert client.cancelled.is_set()
     await prefetch.close()
+
+
+@pytest.mark.asyncio
+async def test_explicit_financial_mission_mode_bypasses_classifier(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _FakeClassifierClient(
+        {"route": "agentic", "skills": [], "execution_kind": "chat"}
+    )
+    slots = _wire_classifier(monkeypatch, client)
+
+    prefetch = TurnPrefetch.start(
+        request=_request(
+            "Assess my cash safety for the next 45 days.",
+            metadata={"financial_mission_mode": "required"},
+        ),
+        provider_registry=object(),
+    )
+    plan = await prefetch.collect()
+    await prefetch.close()
+
+    assert plan.route is TurnRoute.AGENTIC
+    assert plan.execution_kind is TurnExecutionKind.FINANCIAL_MISSION
+    assert plan.classifier_used is False
+    assert slots == []
+    assert client.calls == []
 
 
 @pytest.mark.asyncio

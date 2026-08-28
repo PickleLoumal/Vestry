@@ -14,6 +14,7 @@ from pydantic import (
     JsonValue,
     PlainSerializer,
     StringConstraints,
+    field_validator,
     model_serializer,
     model_validator,
 )
@@ -26,6 +27,7 @@ from vestry.attribution.contracts import (
     AttributionIssue,
     AttributionRunSnapshot,
 )
+from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.automation.publication import AutomationPublication
 from vestry.runtime.json_types import (
     freeze_json_value,
@@ -662,6 +664,64 @@ class ToolResultEvent(RuntimeEventBase):
         return self
 
 
+class EvidenceFrontierUpdatedEvent(RuntimeEventBase):
+    """One durable projection of the run-owned canonical evidence frontier.
+
+    ``added`` contains only evidence first exposed by the causal tool result.
+    Proof availability may advance in a later event without duplicating those
+    items. ``frontier_version`` is the run-local state-transition revision (and
+    therefore advances for proof-only transitions); its one-to-one mapping to
+    the durable run sequence makes live delivery and replay idempotent.
+    ``snapshot_hash`` authenticates the complete canonical
+    ``AttributionRunSnapshot`` at this revision; the final answer graph remains
+    the sole claim-to-evidence publication authority.
+    """
+
+    event: Literal["evidence_frontier_updated"] = "evidence_frontier_updated"
+    frontier_version: int = Field(ge=0)
+    frontier_size: int = Field(ge=0)
+    snapshot_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
+    cause_call_id: str = Field(min_length=1)
+    added: tuple[MaterializedToolEvidence, ...] = ()
+    proof_status: Literal["pending", "available", "missing"]
+    proof_attempts: int = Field(default=0, ge=0)
+    proof_error_type: str | None = Field(default=None, min_length=1)
+
+    @model_validator(mode="after")
+    def validate_frontier_version(self) -> EvidenceFrontierUpdatedEvent:
+        if self.frontier_version != self.sequence:
+            raise ValueError("evidence frontier version must equal its run sequence")
+        if self.proof_status == "pending" and self.proof_attempts != 0:
+            raise ValueError("pending evidence proof cannot report completed attempts")
+        if self.proof_status != "missing" and self.proof_error_type is not None:
+            raise ValueError("proof_error_type belongs only to missing evidence proofs")
+        return self
+
+
+class FinancialMissionUpdatedEvent(RuntimeEventBase):
+    """Durable same-turn projection of the Mission Board control plane."""
+
+    event: Literal["financial_mission_updated"] = "financial_mission_updated"
+    mission: FrozenJsonObject
+    cause_call_id: str | None = Field(default=None, min_length=1)
+
+    @field_validator("mission", mode="before")
+    @classmethod
+    def normalize_mission_projection(cls, value: object) -> object:
+        if isinstance(value, BaseModel):
+            return value.model_dump(mode="json")
+        return value
+
+    @model_validator(mode="after")
+    def validate_mission_projection(self) -> FinancialMissionUpdatedEvent:
+        # Import lazily to keep the runtime event envelope independent of the
+        # Mission persistence package during module initialization.
+        from vestry.mission.contracts import FinancialMissionProjection
+
+        FinancialMissionProjection.model_validate(thaw_json_value(self.mission))
+        return self
+
+
 class VerificationEvent(RuntimeEventBase):
     """Deterministic validation summary for one attributed answer snapshot."""
 
@@ -808,7 +868,32 @@ class ArtifactEvent(RuntimeEventBase):
     artifact: ArtifactPayload
 
 
-class RunCompletedEvent(RuntimeEventBase):
+class _FinancialMissionTerminalEvent(RuntimeEventBase):
+    """Terminal event that may atomically carry its final Mission Board."""
+
+    financial_mission: FrozenJsonObject | None = None
+
+    @field_validator("financial_mission", mode="before")
+    @classmethod
+    def normalize_financial_mission_projection(cls, value: object) -> object:
+        if isinstance(value, BaseModel):
+            return value.model_dump(mode="json")
+        return value
+
+    @model_validator(mode="after")
+    def validate_financial_mission_projection(self) -> _FinancialMissionTerminalEvent:
+        if self.financial_mission is None:
+            return self
+        # Imported lazily to avoid a runtime/mission package initialization cycle.
+        from vestry.mission.contracts import FinancialMissionProjection
+
+        FinancialMissionProjection.model_validate(
+            thaw_json_value(self.financial_mission),
+        )
+        return self
+
+
+class RunCompletedEvent(_FinancialMissionTerminalEvent):
     """Successful terminal envelope."""
 
     event: Literal["run_completed"] = "run_completed"
@@ -830,7 +915,7 @@ class RunCompletedEvent(RuntimeEventBase):
     )
 
 
-class RunFailedEvent(RuntimeEventBase):
+class RunFailedEvent(_FinancialMissionTerminalEvent):
     """Failed terminal envelope."""
 
     event: Literal["run_failed"] = "run_failed"
@@ -864,7 +949,7 @@ class StreamErrorEvent(RuntimeEventBase):
         return self
 
 
-class RunInterruptedEvent(RuntimeEventBase):
+class RunInterruptedEvent(_FinancialMissionTerminalEvent):
     """Interrupted terminal envelope.
 
     Mirrors Codex ``TurnAborted`` projection: interruption is terminal with no
@@ -897,6 +982,8 @@ RuntimeStreamEvent = Annotated[
     | ToolPermissionRequestEvent
     | ToolPermissionResolvedEvent
     | ToolResultEvent
+    | EvidenceFrontierUpdatedEvent
+    | FinancialMissionUpdatedEvent
     | VerificationEvent
     | ReasoningWindowStartedEvent
     | ReasoningDeltaEvent
@@ -923,7 +1010,9 @@ __all__ = [
     "AssistantMessagePhase",
     "AssistantMessageStartedEvent",
     "ContextWindowUsageEvent",
+    "EvidenceFrontierUpdatedEvent",
     "FinalResponseIdentity",
+    "FinancialMissionUpdatedEvent",
     "JsonValue",
     "ProvenanceLocator",
     "ProvenanceRecord",

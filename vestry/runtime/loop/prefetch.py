@@ -13,7 +13,7 @@ from vestry.config import get_settings
 from vestry.infrastructure.ai_usage import ai_usage_scope
 from vestry.infrastructure.clients.response_turn_adapter import extract_response_text
 from vestry.logging import get_logger
-from vestry.runtime.loop.models import TurnRequest, TurnRoute
+from vestry.runtime.loop.models import TurnExecutionKind, TurnRequest, TurnRoute
 from vestry.runtime.skills.constants import ALWAYS_LOADED_SKILL_IDS
 from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
 from vestry.runtime.skills.visibility import visible_skill_manifests
@@ -52,6 +52,7 @@ Return JSON only."""
 @dataclass(frozen=True, slots=True)
 class TurnPlan:
     route: TurnRoute
+    execution_kind: TurnExecutionKind = TurnExecutionKind.CHAT
     recommended_skill_ids: tuple[str, ...] = ()
     classifier_used: bool = False
     classifier_latency_ms: int | None = None
@@ -112,6 +113,7 @@ def _parse_plan(text: str, *, valid_ids: set[str]) -> TurnPlan:
         skills.clear()
     return TurnPlan(
         route=route,
+        execution_kind=TurnExecutionKind.CHAT,
         recommended_skill_ids=tuple(skills),
         classifier_used=True,
     )
@@ -143,15 +145,47 @@ class TurnPrefetch:
         provider_registry: Any,
         activation_context: Mapping[str, Any] | None = None,
     ) -> TurnPrefetch:
+        raw_persisted_kind = request.metadata.get("turn_execution_kind")
+        if isinstance(raw_persisted_kind, str):
+            try:
+                persisted_kind = TurnExecutionKind(raw_persisted_kind)
+            except ValueError as exc:
+                raise ValueError(
+                    "durable turn execution kind is invalid"
+                ) from exc
+            return cls(
+                None,
+                immediate=TurnPlan(
+                    route=TurnRoute.AGENTIC,
+                    execution_kind=persisted_kind,
+                ),
+            )
+        if request.metadata.get("financial_mission_mode") == "required":
+            return cls(
+                None,
+                immediate=TurnPlan(
+                    route=TurnRoute.AGENTIC,
+                    execution_kind=TurnExecutionKind.FINANCIAL_MISSION,
+                    classifier_used=False,
+                    classifier_latency_ms=0,
+                ),
+            )
         # Onboarding is an explicit product route and must never be bypassed by
         # a greeting-shaped first message.
         if request.metadata.get("onboarding_active") is True:
-            return cls(None, immediate=TurnPlan(route=TurnRoute.AGENTIC))
+            return cls(
+                None,
+                immediate=TurnPlan(
+                    route=TurnRoute.AGENTIC,
+                    execution_kind=TurnExecutionKind.CHAT,
+                ),
+            )
         if _certain_direct_route(request.query):
             return cls(
                 None,
                 immediate=TurnPlan(
                     route=TurnRoute.DIRECT,
+                    execution_kind=TurnExecutionKind.CHAT,
                     classifier_used=False,
                     classifier_latency_ms=0,
                 ),
@@ -196,7 +230,10 @@ class TurnPrefetch:
                 provider_registry=provider_registry,
             )
             if not getattr(client, "enabled", False):
-                return TurnPlan(route=TurnRoute.AGENTIC)
+                return TurnPlan(
+                    route=TurnRoute.AGENTIC,
+                    execution_kind=TurnExecutionKind.CHAT,
+                )
             prompt = _catalog_prompt(request.query, manifests)
             raw_user_id = request.metadata.get("user_id") or request.metadata.get(
                 "actor"
@@ -231,6 +268,7 @@ class TurnPrefetch:
             )
             return TurnPlan(
                 route=plan.route,
+                execution_kind=plan.execution_kind,
                 recommended_skill_ids=plan.recommended_skill_ids,
                 classifier_used=True,
                 classifier_latency_ms=max(
@@ -246,6 +284,7 @@ class TurnPrefetch:
             )
             return TurnPlan(
                 route=TurnRoute.AGENTIC,
+                execution_kind=TurnExecutionKind.CHAT,
                 classifier_used=True,
                 classifier_latency_ms=max(
                     0,
@@ -259,7 +298,10 @@ class TurnPrefetch:
         if self._immediate is not None:
             return self._immediate
         if self._task is None:
-            return TurnPlan(route=TurnRoute.AGENTIC)
+            return TurnPlan(
+                route=TurnRoute.AGENTIC,
+                execution_kind=TurnExecutionKind.CHAT,
+            )
         try:
             return await asyncio.wait_for(asyncio.shield(self._task), timeout=timeout)
         except TimeoutError:
@@ -268,7 +310,11 @@ class TurnPrefetch:
             with suppress(asyncio.CancelledError):
                 await self._task
             self._task = None
-            return TurnPlan(route=TurnRoute.AGENTIC, classifier_used=True)
+            return TurnPlan(
+                route=TurnRoute.AGENTIC,
+                execution_kind=TurnExecutionKind.CHAT,
+                classifier_used=True,
+            )
 
     async def close(self) -> None:
         if self._closed:

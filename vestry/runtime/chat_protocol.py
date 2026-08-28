@@ -42,6 +42,8 @@ _SIDECAR_METHODS = {
     "tool_permission_request": "vestry/toolPermission/requested",
     "tool_permission_resolved": "vestry/toolPermission/resolved",
     "tool_result": "vestry/tool/result",
+    "evidence_frontier_updated": "vestry/evidence/frontierUpdated",
+    "financial_mission_updated": "vestry/financialMission/updated",
     "verification": "vestry/verification/updated",
     "answer_document": "vestry/answer/document",
     "artifact": "vestry/artifact/created",
@@ -82,6 +84,7 @@ def _required_final_response_identity(
         ) from exc
     return identity.model_dump(mode="json")
 
+
 def _at_ms(record: ChatRunEventRecord) -> int:
     created_at = record.created_at or datetime.now(UTC)
     return int(created_at.timestamp() * 1000)
@@ -120,6 +123,33 @@ def _sidecar_write(
         offset=offset,
         record_kind="sidecar",
         payload={"method": method, "params": params},
+    )
+
+
+def _terminal_financial_mission_write(
+    record: ChatRunEventRecord,
+    *,
+    offset: int,
+) -> ChatProtocolRecordWrite | None:
+    """Project the Mission state committed atomically with a Chat terminal."""
+
+    projection = record.event.get("financial_mission")
+    if not isinstance(projection, dict):
+        return None
+    return _record_write(
+        record,
+        offset=offset,
+        record_kind="sidecar",
+        payload={
+            "method": "vestry/financialMission/updated",
+            "params": {
+                "run_id": record.run_id,
+                "sequence": record.seq,
+                "node": "mission",
+                "mission": projection,
+                "cause_call_id": None,
+            },
+        },
     )
 
 
@@ -306,6 +336,12 @@ class ChatProtocolProjector:
                         context_only=True,
                     )
                 )
+            mission_write = _terminal_financial_mission_write(
+                record,
+                offset=(2 if event_name in {"run_completed", "run_failed"} else 1),
+            )
+            if mission_write is not None:
+                writes.append(mission_write)
             return tuple(writes)
 
         if event_name == "reasoning_window_started":
@@ -579,9 +615,7 @@ class ChatProtocolProjector:
             return tuple(writes)
         sidecar_method = _SIDECAR_METHODS.get(str(event_name))
         if sidecar_method is not None:
-            return (
-                _sidecar_write(record, offset=0, method=sidecar_method),
-            )
+            return (_sidecar_write(record, offset=0, method=sidecar_method),)
         return ()
 
     async def _item_text(

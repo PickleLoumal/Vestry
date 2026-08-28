@@ -55,6 +55,7 @@ from vestry.presentation.routers import (
     context,
     csv_imports,
     feedback,
+    financial_missions,
     goals,
     health,
     installments,
@@ -121,6 +122,7 @@ USER_DATA_WRITE_PREFIXES = (
     "/budgets",
     "/categories",
     "/feedback",
+    "/financial-missions",
     "/goals",
     "/installments",
     "/ledgers",
@@ -196,6 +198,33 @@ async def _recover_durable_intents_after_ready(session_manager) -> None:
         # historical projection must not make Accounts, Quant, or Goals
         # unavailable during application startup.
         logger.warning("durable_intent_recovery_failed", error=str(exc))
+
+
+async def _run_ledger_invalidation_projector(
+    projector,
+    *,
+    stop: asyncio.Event,
+    poll_interval_seconds: float = 1.0,
+) -> None:
+    """Project Ledger invalidations; Mission analysis stays in the Chat turn."""
+
+    while not stop.is_set():
+        try:
+            await projector.run_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "ledger_invalidation_projector_failed",
+                error=str(exc),
+            )
+        try:
+            await asyncio.wait_for(
+                stop.wait(),
+                timeout=max(0.001, poll_interval_seconds),
+            )
+        except TimeoutError:
+            continue
 
 
 USER_DATA_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
@@ -377,6 +406,7 @@ def create_app() -> FastAPI:
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(automations.router, tags=["Automations"])
     app.include_router(automations.updates_router, tags=["Automations"])
+    app.include_router(financial_missions.router, tags=["Financial Missions"])
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
     app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
@@ -456,6 +486,7 @@ def create_app() -> FastAPI:
             try:
                 from vestry.presentation.dependencies.providers import (
                     get_automation_service,
+                    get_financial_mission_service,
                     get_session_manager,
                 )
 
@@ -503,6 +534,30 @@ def create_app() -> FastAPI:
                             "automation_scheduler_skipped",
                             reason="automation_service_unavailable",
                         )
+
+                    mission_service = get_financial_mission_service()
+                    if mission_service is None:
+                        raise RuntimeError(
+                            "required Financial Mission services are unavailable"
+                        )
+                    from vestry.mission.ledger_invalidation_projector import (
+                        LedgerMissionInvalidationProjector,
+                    )
+
+                    ledger_invalidation_projector = LedgerMissionInvalidationProjector(
+                        consumer=mission_service,
+                    )
+                    app.state.ledger_invalidation_projector = (
+                        ledger_invalidation_projector
+                    )
+                    app.state.ledger_invalidation_projector_stop = asyncio.Event()
+                    app.state.ledger_invalidation_projector_task = asyncio.create_task(
+                        _run_ledger_invalidation_projector(
+                            ledger_invalidation_projector,
+                            stop=app.state.ledger_invalidation_projector_stop,
+                        ),
+                        name="ledger-invalidation-projector",
+                    )
                 else:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
@@ -526,16 +581,12 @@ def create_app() -> FastAPI:
         if settings.runtime_mode == "local_app":
             api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
             if api_port:
-                started_at = os.environ.get(
-                    "VESTRY_DESKTOP_STARTED_AT_MONOTONIC"
-                )
+                started_at = os.environ.get("VESTRY_DESKTOP_STARTED_AT_MONOTONIC")
                 if started_at is not None:
                     with contextlib.suppress(ValueError):
                         elapsed_ms = max(
                             0,
-                            round(
-                                (time.monotonic() - float(started_at)) * 1000
-                            ),
+                            round((time.monotonic() - float(started_at)) * 1000),
                         )
                         print(
                             "VESTRY_DESKTOP_STAGE "
@@ -565,9 +616,7 @@ def create_app() -> FastAPI:
 
             session_manager = getattr(app.state, "session_manager", None)
 
-            durable_recovery_task = getattr(
-                app.state, "durable_recovery_task", None
-            )
+            durable_recovery_task = getattr(app.state, "durable_recovery_task", None)
             if durable_recovery_task is not None and not durable_recovery_task.done():
                 durable_recovery_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -580,6 +629,22 @@ def create_app() -> FastAPI:
             if automation_task is not None:
                 with contextlib.suppress(asyncio.CancelledError):
                     await automation_task
+
+            invalidation_stop = getattr(
+                app.state,
+                "ledger_invalidation_projector_stop",
+                None,
+            )
+            if invalidation_stop is not None:
+                invalidation_stop.set()
+            invalidation_task = getattr(
+                app.state,
+                "ledger_invalidation_projector_task",
+                None,
+            )
+            if invalidation_task is not None:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await invalidation_task
 
             if session_manager is not None:
                 with contextlib.suppress(Exception):

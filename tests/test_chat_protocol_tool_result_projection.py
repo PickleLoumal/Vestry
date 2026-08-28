@@ -7,7 +7,11 @@ import pytest
 
 from vestry.runtime.chat_protocol import ChatProtocolProjector
 from vestry.runtime.chat_run_events import ChatRunEventRecord
-from vestry.runtime.chat_turn_control import ChatTurnControlError
+from vestry.runtime.chat_turn_control import (
+    ChatTurn,
+    ChatTurnControlError,
+    ChatTurnStatus,
+)
 
 
 class _TurnControl:
@@ -22,6 +26,15 @@ class _TurnControl:
     ) -> tuple[Any, ...]:
         self.writes = records
         return ()
+
+    async def get_turn(self, **_kwargs: Any) -> ChatTurn:
+        return ChatTurn(
+            id="turn-1",
+            thread_id="thread-1",
+            status=ChatTurnStatus.INTERRUPTED,
+            kind="regular",
+            client_user_message_id=None,
+        )
 
 
 @pytest.mark.asyncio
@@ -166,8 +179,9 @@ async def test_answer_document_rejects_an_incomplete_final_identity() -> None:
 
 
 @pytest.mark.asyncio
-async def test_generic_tool_result_projects_one_canonical_item_and_detail_sidecar(
-) -> None:
+async def test_generic_tool_result_projects_one_canonical_item_and_detail_sidecar() -> (
+    None
+):
     turn_control = _TurnControl()
     projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
     record = ChatRunEventRecord(

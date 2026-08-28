@@ -71,6 +71,13 @@ class TurnRoute(StrEnum):
     DIRECT = "direct"
 
 
+class TurnExecutionKind(StrEnum):
+    """Runtime-owned execution branch selected during turn admission."""
+
+    CHAT = "chat"
+    FINANCIAL_MISSION = "financial_mission"
+
+
 @dataclass(frozen=True, slots=True)
 class TurnRequest:
     """Immutable admission contract for one Vestry turn.
@@ -244,6 +251,7 @@ class TurnExecutionContext:
     provider: ResolvedProvider
     emitter: RunEventEmitter
     route: TurnRoute = TurnRoute.AGENTIC
+    execution_kind: TurnExecutionKind = TurnExecutionKind.CHAT
     recommended_skill_ids: tuple[str, ...] = ()
     retrieval: RetrievalState | None = None
     tool_runtime_state: Mapping[str, JsonValue] | None = None

@@ -21,11 +21,14 @@ from vestry.attribution.contracts import (
 from vestry.attribution.quantity_parser import parse_visible_quantities
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
+    TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS,
+    TOOL_RESULT_PROOF_RETRY_DELAYS,
     ToolResultProofPersistenceResult,
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
 from vestry.attribution.tool_evidence import (
+    MaterializedToolEvidence,
     observations_to_evidence,
     source_revision_for_tool_result,
 )
@@ -45,6 +48,10 @@ from vestry.ledger.repositories.ledger import (
     LedgerRepository,
 )
 from vestry.logging import get_logger
+from vestry.orchestrator.mission_tool_names import (
+    FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+    FINANCIAL_MISSION_QUERY_TOOL_NAME,
+)
 from vestry.orchestrator.onboarding_runtime import (
     render_onboarding_profile_preferences_prompt,
     render_onboarding_system_prompt,
@@ -76,8 +83,20 @@ from vestry.orchestrator.tool_pool import (
     tool_pool_request_payload,
 )
 from vestry.orchestrator.tool_result_store import FileToolResultStore
-from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
-from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tool_runtime_context import (
+    get_active_tool_runtime_state,
+    reset_active_tool_runtime_state,
+    set_active_tool_runtime_state,
+)
+from vestry.orchestrator.tool_runtime_handlers import (
+    ToolResultProofTaskRegistry,
+    build_runtime_tool_handlers,
+)
+from vestry.orchestrator.tool_runtime_state import (
+    FinancialMissionBinding,
+    ToolRuntimeState,
+    financial_mission_binding_from_projection,
+)
 from vestry.orchestrator.tool_search import tool_search_result_payload
 from vestry.runtime import (
     ArtifactPayload,
@@ -86,6 +105,8 @@ from vestry.runtime import (
     AssistantMessageStartedEvent,
     ChatRunEventStore,
     ContextWindowUsageEvent,
+    EvidenceFrontierUpdatedEvent,
+    FinancialMissionUpdatedEvent,
     ReasoningDeltaEvent,
     ReasoningWindowCompletedEvent,
     ReasoningWindowStartedEvent,
@@ -166,6 +187,7 @@ from vestry.runtime.loop.models import (
     ToolCallRecord,
     ToolResultRecord,
     TurnExecutionContext,
+    TurnExecutionKind,
     TurnRoute,
     VerificationOutcome,
     VerificationRecord,
@@ -196,6 +218,13 @@ from vestry.runtime.transcript_items import (
 )
 
 logger = get_logger(__name__)
+_FINANCIAL_MISSION_PLANNING_MODE = "financial_mission_planning"
+_PROOF_STATUS_DRAIN_TIMEOUT_SECONDS = (
+    (len(TOOL_RESULT_PROOF_RETRY_DELAYS) + 1)
+    * TOOL_RESULT_PROOF_ATTEMPT_TIMEOUT_SECONDS
+    + sum(TOOL_RESULT_PROOF_RETRY_DELAYS)
+    + 0.25
+)
 
 ReportingCurrencyProvider = Callable[
     [str | None, str | None],
@@ -205,6 +234,111 @@ CompactionActivityPublisher = Callable[
     [Literal["started", "completed", "failed"], str, Mapping[str, Any]],
     None,
 ]
+
+
+def _normalized_financial_mission_objective(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    normalized = " ".join(value.split())
+    return normalized or None
+
+
+def _financial_mission_prompt(
+    turn_context: TurnContextSnapshot,
+) -> str:
+    expected_nodes = turn_context.extra_metadata.get("financial_mission_expected_nodes")
+    node_contract = (
+        f"Create exactly {expected_nodes} outcome-oriented nodes."
+        if isinstance(expected_nodes, int) and 1 <= expected_nodes <= 16
+        else "Create the smallest complete outcome-oriented DAG."
+    )
+    source_id = turn_context.extra_metadata.get("financial_mission_source_id")
+    source_note = (
+        f" The authored workflow source id is {source_id!r}."
+        if isinstance(source_id, str) and source_id
+        else ""
+    )
+    return f"""## Runtime-enforced Financial Mission
+
+The user explicitly selected this Financial Mission.{source_note} The Mission
+Board is the durable step/control plane for this same Chat turn. It is not an
+Automation, a background job, or a replacement answer.
+
+1. Your first action must be `financial_mission_query` with
+   `action=\"by_session\"` and no explicit session id.
+2. Reuse an attached Mission only when its objective exactly represents this
+   request and its status is active. If the same Mission is not active, reopen
+   it. A Mission for a different objective does not satisfy this request.
+3. If no matching Mission is attached, call `financial_mission_manage` once
+   with `action=\"create\"`, the user's request as the objective, a complete
+   public acceptance contract, its all-clauses evaluation plan, and the entire
+   acyclic graph. The runtime owns the idempotency command id and pins the
+   final objective to the exact current request. {node_contract}
+4. Use `executor=\"vestry\"`. Every node must declare its evidence and
+   deliverable keys.
+5. Once the Mission result commits, continue the user's full financial analysis
+   in this exact ModelToolLoop. Keep normal commentary and tool calls visible.
+   Read personal financial state with the normal Ledger and Quant tools — a
+   Mission adds no separate read path.
+6. The Mission Board mirrors live progress to the user, so the running node
+   must always be the node you are actually working on. The moment a node's
+   work is done, your next action batch must call `financial_mission_manage`
+   with `action="update_progress"` to mark it succeeded and start the next
+   ready node — before any further analysis tools. Never batch several
+   completed steps into one late report.
+7. Produce the requested evidence-backed financial answer normally. A Mission
+   creation/attachment acknowledgement is never a final answer.
+
+There is no approval or separate finish-planning turn. The plan commit changes
+the available tool surface and execution continues immediately in this turn."""
+
+
+def _resumed_financial_mission_session_query(
+    resume_payload: Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    """Recover a committed by-session result from the durable Chat frontier."""
+
+    if not isinstance(resume_payload, Mapping):
+        return None
+    raw_loop_state = resume_payload.get("loop_state")
+    if not isinstance(raw_loop_state, Mapping):
+        return None
+    raw_response_items = raw_loop_state.get("response_items")
+    if not isinstance(raw_response_items, (list, tuple)):
+        return None
+    query_call_ids = {
+        str(item.get("call_id"))
+        for item in raw_response_items
+        if isinstance(item, Mapping)
+        and item.get("type") == "function_call"
+        and item.get("effective_tool_name") == FINANCIAL_MISSION_QUERY_TOOL_NAME
+        and isinstance(item.get("call_id"), str)
+    }
+    if not query_call_ids:
+        return None
+    raw_outputs = resume_payload.get("prepared_outputs")
+    if not isinstance(raw_outputs, (list, tuple)):
+        return None
+    for item in reversed(raw_outputs):
+        if (
+            not isinstance(item, Mapping)
+            or item.get("type") != "function_call_output"
+            or item.get("call_id") not in query_call_ids
+        ):
+            continue
+        output = item.get("output")
+        try:
+            payload = json.loads(output) if isinstance(output, str) else output
+        except json.JSONDecodeError:
+            continue
+        if (
+            isinstance(payload, dict)
+            and payload.get("action") == "by_session"
+            and payload.get("availability") == "available"
+            and payload.get("error") is not True
+        ):
+            return payload
+    return None
 
 
 def _context_checkpoint_capsule(
@@ -438,6 +572,41 @@ def _artifact_payloads_from_tool_output(output: Any) -> tuple[ArtifactPayload, .
             seen.add(artifact.artifact_id)
             artifacts.append(artifact)
     return tuple(artifacts)
+
+
+def _materialized_evidence_from_tool_output(
+    output: Any,
+) -> tuple[MaterializedToolEvidence, ...]:
+    if not isinstance(output, Mapping):
+        return ()
+    raw_evidence = output.get("evidence")
+    if not isinstance(raw_evidence, list):
+        return ()
+    materialized: list[MaterializedToolEvidence] = []
+    for raw in raw_evidence:
+        if not isinstance(raw, Mapping):
+            continue
+        materialized.append(
+            MaterializedToolEvidence.model_validate_json(
+                json.dumps(
+                    dict(raw),
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+            )
+        )
+    return tuple(materialized)
+
+
+def _attribution_frontier_hash(snapshot: AttributionRunSnapshot) -> str:
+    return stable_payload_sha256(
+        snapshot.model_dump(mode="json", exclude_none=True)
+    ).removeprefix("sha256:")
+
+
+def _observe_proof_status_publisher(task: asyncio.Task[None]) -> None:
+    if not task.cancelled():
+        task.exception()
 
 
 def _account_scope_handlers(
@@ -982,6 +1151,20 @@ class AgentTurnExecutor:
                 context=context,
                 turn_context=turn_context,
             )
+            if (
+                context.execution_kind is TurnExecutionKind.FINANCIAL_MISSION
+                and turn_context.active_ledger_id is None
+            ):
+                reporting_context = dependencies.reporting_context
+                if reporting_context is None:
+                    raise AttributionContractError(
+                        "Financial Mission admission could not resolve the "
+                        "authenticated user's canonical Ledger"
+                    )
+                turn_context = replace(
+                    turn_context,
+                    active_ledger_id=reporting_context.ledger_id,
+                )
             recommended_skill_ids = list(
                 dict.fromkeys(
                     (
@@ -1018,17 +1201,14 @@ class AgentTurnExecutor:
                 or request_tool_pool.model != context.provider.model
             ):
                 raise AttributionContractError(
-                    "Durable tool-pool request belongs to a different provider "
-                    "or model"
+                    "Durable tool-pool request belongs to a different provider or model"
                 )
             tool_registry = compile_tool_snapshot_for_turn(
                 self._tool_registry,
                 request_metadata=turn_context.to_metadata(),
                 request_ctx=request_tool_pool,
             )
-            available_tool_names = _rendered_tool_names(
-                tool_registry.provider_tools()
-            )
+            available_tool_names = _rendered_tool_names(tool_registry.provider_tools())
             available_tool_name_set = set(available_tool_names)
             if is_resume and persisted_tool_pool_request is None:
                 raw_admission = turn_context.extra_metadata.get(
@@ -1203,9 +1383,7 @@ class AgentTurnExecutor:
 
         initial_snapshot = attribution_run.freeze()
         initial_evidence_ids = (
-            frozenset()
-            if is_resume
-            else select_initial_evidence_ids(initial_snapshot)
+            frozenset() if is_resume else select_initial_evidence_ids(initial_snapshot)
         )
         initial_evidence_projection = project_evidence_catalog(
             initial_snapshot,
@@ -1293,6 +1471,7 @@ class AgentTurnExecutor:
                 save_snapshot=self._memory_service.save_tool_result_snapshot,
             )
 
+        source_snapshot_tasks: ToolResultProofTaskRegistry = {}
         runtime_handlers = build_runtime_tool_handlers(
             custom_tool_handlers=dict(tool_registry.handlers),
             attribution_run=attribution_run,
@@ -1303,9 +1482,223 @@ class AgentTurnExecutor:
             intent_run_id=run_id,
             intent_lease_id=intent_lease_id,
             source_snapshot_sink=_persist_source_snapshot,
+            source_snapshot_tasks=source_snapshot_tasks,
             snapshot_user_id=checkpoint_user_id,
             snapshot_ledger_id=turn_context.active_ledger_id,
         )
+        mission_planning_binding: FinancialMissionBinding | None = None
+        if tool_registry.request.mode == _FINANCIAL_MISSION_PLANNING_MODE:
+            query_handler = runtime_handlers.get(FINANCIAL_MISSION_QUERY_TOOL_NAME)
+            manage_handler = runtime_handlers.get(FINANCIAL_MISSION_MANAGE_TOOL_NAME)
+            if query_handler is None or manage_handler is None:
+                raise AttributionContractError(
+                    "Financial Mission planning tools are unavailable"
+                )
+            mission_query_completed = False
+            mission_query_terminal: Literal["create", "reopen", "attached"] = "create"
+            mission_to_reopen: tuple[str, int] | None = None
+            expected_nodes = turn_context.extra_metadata.get(
+                "financial_mission_expected_nodes"
+            )
+            # Single objective the runtime owns for this planning turn: the
+            # normalized current request, clamped to the Mission contract limit.
+            planning_objective = (
+                _normalized_financial_mission_objective(context.request.query) or ""
+            )[:4_000]
+            planning_command_id = (
+                "admission:"
+                + stable_payload_sha256(
+                    {
+                        "session_id": turn_context.session_id,
+                        "source_id": turn_context.extra_metadata.get(
+                            "financial_mission_source_id"
+                        ),
+                        "objective": context.request.query,
+                    }
+                )[7:]
+            )
+
+            def _apply_mission_session_query(payload: Mapping[str, Any]) -> None:
+                nonlocal mission_query_completed
+                nonlocal mission_query_terminal
+                nonlocal mission_to_reopen
+                nonlocal mission_planning_binding
+                mission_query_completed = True
+                mission_query_terminal = "create"
+                mission_to_reopen = None
+                projection = payload.get("mission")
+                mission = (
+                    projection.get("mission")
+                    if isinstance(projection, Mapping)
+                    else None
+                )
+                objective = (
+                    mission.get("objective") if isinstance(mission, Mapping) else None
+                )
+                same_objective = (
+                    _normalized_financial_mission_objective(objective)
+                    == planning_objective
+                )
+                if not same_objective or not isinstance(mission, Mapping):
+                    return
+                if mission.get("origin_session_id") != turn_context.session_id:
+                    raise AttributionContractError(
+                        "The attached Financial Mission crossed its Chat boundary"
+                    )
+                status = mission.get("status")
+                if status == "active":
+                    binding = financial_mission_binding_from_projection(payload)
+                    if binding is None:
+                        raise AttributionContractError(
+                            "The attached Financial Mission projection is malformed"
+                        )
+                    mission_query_terminal = "attached"
+                    mission_planning_binding = binding
+                    active_state = get_active_tool_runtime_state()
+                    if active_state is not None:
+                        active_state.bind_financial_mission(binding)
+                    return
+                mission_id = mission.get("id")
+                version = mission.get("version")
+                if isinstance(mission_id, str) and isinstance(version, int):
+                    mission_query_terminal = "reopen"
+                    mission_to_reopen = (mission_id, version)
+
+            restored_session_query = _resumed_financial_mission_session_query(
+                resume_payload if isinstance(resume_payload, Mapping) else None
+            )
+            if restored_session_query is not None:
+                _apply_mission_session_query(restored_session_query)
+
+            async def _mission_query_handler(
+                arguments: dict[str, Any],
+                *,
+                call_id: str,
+            ) -> Any:
+                if mission_planning_binding is not None:
+                    return await query_handler(arguments, call_id=call_id)
+                result = await query_handler(arguments, call_id=call_id)
+                if arguments.get("action") == "by_session" and result.succeeded:
+                    payload = result.canonical_payload()
+                    if isinstance(payload, Mapping):
+                        _apply_mission_session_query(payload)
+                return result
+
+            async def _mission_manage_handler(
+                arguments: dict[str, Any],
+                *,
+                call_id: str,
+            ) -> Any:
+                nonlocal mission_planning_binding
+                if mission_planning_binding is not None:
+                    return await manage_handler(arguments, call_id=call_id)
+                if not mission_query_completed:
+                    raise ValueError(
+                        "Query the Financial Mission attached to this Chat before "
+                        "creating one"
+                    )
+                action = arguments.get("action")
+                if action != mission_query_terminal or action == "attached":
+                    raise ValueError(
+                        "Financial Mission planning action does not match the "
+                        "authoritative session lookup"
+                    )
+                owned_arguments = dict(arguments)
+                if action == "create":
+                    # The runtime pins the objective to the current request (and
+                    # owns the idempotency id), so a model paraphrase can never
+                    # fail the objective-equality contract.
+                    owned_arguments["objective"] = planning_objective
+                    owned_arguments["command_id"] = planning_command_id
+                elif action == "reopen" and mission_to_reopen is not None:
+                    mission_id, version = mission_to_reopen
+                    owned_arguments.update(
+                        {
+                            "mission_id": mission_id,
+                            "expected_version": version,
+                            "command_id": f"admission-reopen:{mission_id}:{version}",
+                        }
+                    )
+                else:
+                    raise ValueError(
+                        "Financial Mission planning has no valid durable mutation"
+                    )
+                if action == "create" and isinstance(expected_nodes, int):
+                    raw_graph = owned_arguments.get("graph")
+                    raw_nodes = (
+                        raw_graph.get("nodes")
+                        if isinstance(raw_graph, Mapping)
+                        else None
+                    )
+                    if (
+                        not isinstance(raw_nodes, (list, tuple))
+                        or len(raw_nodes) != expected_nodes
+                    ):
+                        raise ValueError(
+                            "The authored Financial Mission requires exactly "
+                            f"{expected_nodes} graph nodes"
+                        )
+                result = await manage_handler(owned_arguments, call_id=call_id)
+                payload = result.canonical_payload() if result.succeeded else None
+                if (
+                    isinstance(payload, Mapping)
+                    and payload.get("action") == action
+                    and payload.get("mission") is not None
+                    and payload.get("event") is not None
+                ):
+                    projection = payload.get("mission")
+                    mission = (
+                        projection.get("mission")
+                        if isinstance(projection, Mapping)
+                        else None
+                    )
+                    if (
+                        not isinstance(mission, Mapping)
+                        or mission.get("origin_session_id") != turn_context.session_id
+                        or _normalized_financial_mission_objective(
+                            mission.get("objective")
+                        )
+                        != planning_objective
+                    ):
+                        raise AttributionContractError(
+                            "Financial Mission planning committed outside the current "
+                            "Chat objective"
+                        )
+                    binding = financial_mission_binding_from_projection(payload)
+                    if binding is None:
+                        raise AttributionContractError(
+                            "Financial Mission planning committed a malformed "
+                            "Mission projection"
+                        )
+                    if (
+                        action == "reopen"
+                        and mission_to_reopen is not None
+                        and binding.mission_id != mission_to_reopen[0]
+                    ):
+                        raise AttributionContractError(
+                            "Financial Mission reopen changed the accepted Mission"
+                        )
+                    mission_planning_binding = binding
+                    # Bind immediately so later calls inside this same scheduler
+                    # turn observe the Mission without waiting for the
+                    # between-turn runtime-state refresh.
+                    active_state = get_active_tool_runtime_state()
+                    if active_state is not None:
+                        active_state.bind_financial_mission(binding)
+                return result
+
+            runtime_handlers[FINANCIAL_MISSION_QUERY_TOOL_NAME] = (
+                mark_runtime_tool_handler_wrapper(
+                    _mission_query_handler,
+                    origin=query_handler,
+                )
+            )
+            runtime_handlers[FINANCIAL_MISSION_MANAGE_TOOL_NAME] = (
+                mark_runtime_tool_handler_wrapper(
+                    _mission_manage_handler,
+                    origin=manage_handler,
+                )
+            )
         raw_tool_runtime_state = (
             thaw_json_object(context.tool_runtime_state)
             if context.tool_runtime_state is not None
@@ -1335,8 +1728,7 @@ class AgentTurnExecutor:
                 else None
             ),
             requires_tool_free_finalization_for_unphased_text=(
-                context.provider.capabilities
-                .requires_tool_free_finalization_for_unphased_text
+                context.provider.capabilities.requires_tool_free_finalization_for_unphased_text
             ),
         )
         publish_work_activity(
@@ -1447,6 +1839,13 @@ class AgentTurnExecutor:
             "parallel_tool_calls": self._parallel_tool_calls,
             "pending_input_source": context.pending_input_source,
         }
+        if tool_registry.request.mode == _FINANCIAL_MISSION_PLANNING_MODE:
+            loop_kwargs.update(
+                {
+                    "planning_gate_binding": lambda: mission_planning_binding,
+                    "block_final_until_planning_complete": True,
+                }
+            )
         if (
             context.provider.name is ProviderName.GLM
             and turn_context.provider_options is not None
@@ -1645,11 +2044,120 @@ class AgentTurnExecutor:
         answer_visibility: Literal["user", "transient"] = "user"
         assistant_raw_chunks: dict[str, list[str]] = {}
         assistant_output_indices: dict[str, int] = {}
+        published_evidence_ids = {
+            item.evidence_id for item in initial_snapshot.evidence
+        }
+        announced_proof_call_ids: set[str] = set()
+        proof_status_publishers: dict[str, asyncio.Task[None]] = {}
+
+        def _publish_evidence_frontier(
+            *,
+            cause_call_id: str,
+            added: tuple[MaterializedToolEvidence, ...],
+            proof_status: Literal["pending", "available", "missing"],
+            proof_attempts: int = 0,
+            proof_error_type: str | None = None,
+        ) -> None:
+            snapshot = attribution_run.freeze()
+            # ``frontier_version`` is the run-local state-transition revision,
+            # not an evidence-count revision. Proof completion therefore
+            # advances it even when the canonical snapshot hash is unchanged.
+            context.emitter.emit(
+                EvidenceFrontierUpdatedEvent,
+                node=phase_node,
+                frontier_version=context.emitter.next_sequence,
+                frontier_size=len(snapshot.evidence),
+                snapshot_hash=_attribution_frontier_hash(snapshot),
+                cause_call_id=cause_call_id,
+                added=added,
+                proof_status=proof_status,
+                proof_attempts=proof_attempts,
+                proof_error_type=proof_error_type,
+            )
+
+        async def _publish_completed_proof(
+            *,
+            cause_call_id: str,
+            proof_task: asyncio.Task[ToolResultProofPersistenceResult],
+        ) -> None:
+            # Shield the process-owned proof write from turn cancellation. Its
+            # own retry contract supplies the strict upper bound.
+            result = await asyncio.shield(proof_task)
+            if context.emitter.closed:
+                return
+            _publish_evidence_frontier(
+                cause_call_id=cause_call_id,
+                added=(),
+                proof_status=result.status,
+                proof_attempts=result.attempts,
+                proof_error_type=result.last_error_type,
+            )
+
+        async def _drain_proof_status_publishers() -> None:
+            if not proof_status_publishers:
+                return
+            publishers = tuple(proof_status_publishers.items())
+            try:
+                async with asyncio.timeout(_PROOF_STATUS_DRAIN_TIMEOUT_SECONDS):
+                    results = await asyncio.gather(
+                        *(task for _, task in publishers),
+                        return_exceptions=True,
+                    )
+            except TimeoutError:
+                timed_out_call_ids = tuple(
+                    cause_call_id
+                    for cause_call_id, task in publishers
+                    if task.cancelled() or not task.done()
+                )
+                for _, task in publishers:
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(
+                    *(task for _, task in publishers),
+                    return_exceptions=True,
+                )
+                for cause_call_id in timed_out_call_ids:
+                    if context.emitter.closed:
+                        break
+                    _publish_evidence_frontier(
+                        cause_call_id=cause_call_id,
+                        added=(),
+                        proof_status="missing",
+                        proof_error_type="ProofStatusDrainTimeout",
+                    )
+                return
+
+            for (cause_call_id, _), result in zip(
+                publishers,
+                results,
+                strict=True,
+            ):
+                if not isinstance(result, BaseException):
+                    continue
+                logger.warning(
+                    "evidence_proof_status_publication_failed",
+                    run_id=run_id,
+                    call_id=cause_call_id,
+                    exception_type=type(result).__name__,
+                    error=str(result),
+                )
+                if not context.emitter.closed:
+                    _publish_evidence_frontier(
+                        cause_call_id=cause_call_id,
+                        added=(),
+                        proof_status="missing",
+                        proof_error_type=type(result).__name__,
+                    )
+
         analysis_started_at = time.perf_counter()
         publish_work_activity("starting_analysis", "started")
         analysis_started_completed = False
         gen = loop.run(**loop_kwargs)
         loop_error: Exception | None = None
+        # The runtime state is ambient for the whole agent loop — buffering,
+        # scheduling, handlers, and projectors all observe the same object —
+        # so claims builders see Mission bindings committed in earlier turns.
+        runtime_state_token = set_active_tool_runtime_state(tool_runtime_state)
         try:
             async for event in gen:
                 if not analysis_started_completed:
@@ -1675,9 +2183,7 @@ class AgentTurnExecutor:
                     continue
 
                 if isinstance(event, RuntimeWebSearchActivity):
-                    instance_id = (
-                        f"{event.provider_turn}:{event.provider_item_id}"
-                    )
+                    instance_id = f"{event.provider_turn}:{event.provider_item_id}"
                     if event.status == "started":
                         web_search_activity_started_at[instance_id] = (
                             time.perf_counter()
@@ -1982,6 +2488,105 @@ class AgentTurnExecutor:
                             else None
                         ),
                     )
+                    if (
+                        event.outcome.succeeded
+                        and event.tool_name
+                        in {
+                            FINANCIAL_MISSION_QUERY_TOOL_NAME,
+                            FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+                        }
+                        and isinstance(event.output, Mapping)
+                    ):
+                        accepted_binding = mission_planning_binding
+                        if accepted_binding is None and (
+                            is_resume
+                            or tool_registry.request.mode == "financial_mission"
+                        ):
+                            accepted_binding = (
+                                tool_runtime_state.financial_mission_binding
+                            )
+                        candidate_binding = financial_mission_binding_from_projection(
+                            event.output
+                        )
+                        if (
+                            accepted_binding is not None
+                            and candidate_binding is not None
+                            and candidate_binding.mission_id
+                            == accepted_binding.mission_id
+                        ):
+                            # Parse the durable domain projection before it enters
+                            # the Chat event stream. The runtime event owns live and
+                            # replay delivery; it does not start another execution.
+                            from vestry.mission.contracts import (
+                                FinancialMissionProjection,
+                            )
+
+                            projection = FinancialMissionProjection.model_validate(
+                                event.output.get("mission")
+                            )
+                            context.emitter.emit(
+                                FinancialMissionUpdatedEvent,
+                                node="mission",
+                                mission=projection,
+                                cause_call_id=event.call_id,
+                            )
+                    materialized_evidence = _materialized_evidence_from_tool_output(
+                        event.output
+                    )
+                    added_evidence = tuple(
+                        evidence
+                        for evidence in materialized_evidence
+                        if evidence.item.evidence_id not in published_evidence_ids
+                    )
+                    published_evidence_ids.update(
+                        evidence.item.evidence_id for evidence in added_evidence
+                    )
+                    cause_call_ids = {
+                        evidence.item.origin_call_id
+                        for evidence in materialized_evidence
+                    }
+                    cause_call_id = (
+                        next(iter(cause_call_ids))
+                        if len(cause_call_ids) == 1
+                        else event.call_id
+                    )
+                    proof_task = source_snapshot_tasks.get(cause_call_id)
+                    if (
+                        materialized_evidence
+                        and cause_call_id not in announced_proof_call_ids
+                    ):
+                        announced_proof_call_ids.add(cause_call_id)
+                        if proof_task is None:
+                            _publish_evidence_frontier(
+                                cause_call_id=cause_call_id,
+                                added=added_evidence,
+                                proof_status="missing",
+                                proof_error_type="ProofTaskUnavailable",
+                            )
+                        elif proof_task.done():
+                            proof_result = proof_task.result()
+                            _publish_evidence_frontier(
+                                cause_call_id=cause_call_id,
+                                added=added_evidence,
+                                proof_status=proof_result.status,
+                                proof_attempts=proof_result.attempts,
+                                proof_error_type=proof_result.last_error_type,
+                            )
+                        else:
+                            _publish_evidence_frontier(
+                                cause_call_id=cause_call_id,
+                                added=added_evidence,
+                                proof_status="pending",
+                            )
+                            publisher = asyncio.create_task(
+                                _publish_completed_proof(
+                                    cause_call_id=cause_call_id,
+                                    proof_task=proof_task,
+                                ),
+                                name=(f"vestry-proof-status:{run_id}:{cause_call_id}"),
+                            )
+                            publisher.add_done_callback(_observe_proof_status_publisher)
+                            proof_status_publishers[cause_call_id] = publisher
                     tool_results.append(
                         ToolResultRecord(
                             call_id=event.call_id,
@@ -2014,6 +2619,9 @@ class AgentTurnExecutor:
         finally:
             with suppress(RuntimeError):
                 await gen.aclose()
+            reset_active_tool_runtime_state(runtime_state_token)
+
+        await _drain_proof_status_publishers()
 
         if loop_error is not None:
             raise loop_error
@@ -2462,9 +3070,7 @@ class AgentTurnExecutor:
 
         latest_checkpoint = transcript_store.latest_context_checkpoint()
         previous_capsule = (
-            latest_checkpoint.capsule
-            if latest_checkpoint is not None
-            else None
+            latest_checkpoint.capsule if latest_checkpoint is not None else None
         )
         capsule = _context_checkpoint_capsule(
             context=context,
@@ -2483,9 +3089,7 @@ class AgentTurnExecutor:
                 else None
             ),
             previous_window_id=(
-                previous_capsule.window_id
-                if previous_capsule is not None
-                else None
+                previous_capsule.window_id if previous_capsule is not None else None
             ),
         )
         checkpoint = result.checkpoint.model_copy(update={"capsule": capsule})
@@ -2588,8 +3192,7 @@ class AgentTurnExecutor:
         async for event in ModelToolLoop(
             client=context.provider.client,
             requires_tool_free_finalization_for_unphased_text=(
-                context.provider.capabilities
-                .requires_tool_free_finalization_for_unphased_text
+                context.provider.capabilities.requires_tool_free_finalization_for_unphased_text
             ),
         ).run(
             model=provider_model or context.provider.model,
@@ -2739,6 +3342,9 @@ class AgentTurnExecutor:
         if profile_preferences_prompt:
             base_prompt += f"\n\n{profile_preferences_prompt}"
 
+        if execution_snapshot.request.mode == _FINANCIAL_MISSION_PLANNING_MODE:
+            base_prompt += "\n\n" + _financial_mission_prompt(turn_context)
+
         automation_id = execution_snapshot.request.automation_id
         if automation_id is None:
             automation_id = turn_context.extra_metadata.get("automation_id")
@@ -2776,9 +3382,7 @@ class AgentTurnExecutor:
                 )
             terminal_tool = execution_snapshot.automation_terminal_tool
             if terminal_tool is None:
-                base_prompt += (
-                    f"\n\n{AUTOMATION_PUBLICATION_SYSTEM_PROMPT.rstrip()}"
-                )
+                base_prompt += f"\n\n{AUTOMATION_PUBLICATION_SYSTEM_PROMPT.rstrip()}"
             else:
                 base_prompt += (
                     "\n\n## Automation terminal tool protocol\n\n"

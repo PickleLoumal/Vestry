@@ -47,6 +47,7 @@ from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef
@@ -999,6 +1000,61 @@ async def _execute_ws_request(
         params = request.params
         profile = resolve_chat_turn_model(params.model, params.effort)
         transport_metadata = dict(params.responsesapi_client_metadata or {})
+        financial_mission_metadata: dict[str, str | int] = {}
+        active_ledger_id = transport_metadata.get("active_ledger_id")
+        financial_mission_mode = transport_metadata.get("financial_mission_mode")
+        if financial_mission_mode is not None:
+            if financial_mission_mode != "required":
+                raise _WsRequestError(
+                    code=-32602,
+                    message="financial_mission_mode must be 'required'",
+                )
+            # Optional provenance: authored suggested tasks carry their id so the
+            # planning prompt and idempotency key can reference the workflow.
+            source_id = transport_metadata.get("financial_mission_source_id")
+            expected_nodes_raw = transport_metadata.get(
+                "financial_mission_expected_nodes"
+            )
+            expected_nodes: int | None = None
+            if expected_nodes_raw is not None:
+                try:
+                    expected_nodes = int(expected_nodes_raw)
+                except (TypeError, ValueError) as exc:
+                    raise _WsRequestError(
+                        code=-32602,
+                        message="financial_mission_expected_nodes must be an integer",
+                    ) from exc
+                if not 1 <= expected_nodes <= 16:
+                    raise _WsRequestError(
+                        code=-32602,
+                        message=(
+                            "financial_mission_expected_nodes must be between 1 and 16"
+                        ),
+                    )
+            reporting_context = await LedgerRepository(
+                owner_user_id=actor
+            ).find_existing_reporting_context()
+            if reporting_context is None:
+                raise _WsRequestError(
+                    code=-32603,
+                    message="Financial Mission requires an existing Ledger",
+                )
+            # The authenticated owner-scoped canonical Ledger is authoritative.
+            # Do not accept an arbitrary client-provided Ledger for a Mission.
+            active_ledger_id = reporting_context.ledger_id
+            financial_mission_metadata = {
+                "financial_mission_mode": "required",
+                **(
+                    {"financial_mission_source_id": source_id}
+                    if source_id is not None
+                    else {}
+                ),
+                **(
+                    {"financial_mission_expected_nodes": expected_nodes}
+                    if expected_nodes is not None
+                    else {}
+                ),
+            }
         mentions = await _resolve_chat_mentions(params.input, actor=actor)
         input_items = _canonical_chat_input_items(params.input, mentions)
         query_parts = [item.text for item in params.input if item.type == "text"]
@@ -1015,7 +1071,7 @@ async def _execute_ws_request(
                 provider_model=profile.provider_model,
                 provider_options=provider_options_for_chat_model_mode(profile.id),
                 current_route=transport_metadata.get("current_route"),
-                active_ledger_id=transport_metadata.get("active_ledger_id"),
+                active_ledger_id=active_ledger_id,
                 enable_web_search=transport_metadata.get("enable_web_search") == "true",
                 mentions=mentions,
                 run_id=run_id,
@@ -1024,6 +1080,7 @@ async def _execute_ws_request(
                     "model_profile_id": profile.id,
                     "client_user_message_id": params.client_user_message_id,
                     "client_sent_at_ms": transport_metadata.get("client_sent_at_ms"),
+                    **financial_mission_metadata,
                 },
                 client_user_message_id=params.client_user_message_id,
                 input_items=input_items,

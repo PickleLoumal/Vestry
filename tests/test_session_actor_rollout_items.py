@@ -1765,7 +1765,7 @@ async def test_session_actor_persists_provider_visible_run_started_input() -> No
 
 
 @pytest.mark.asyncio
-async def test_session_actor_forwards_glm_provider_options_to_coordinator() -> None:
+async def test_financial_mission_forwards_exact_turn_model_to_coordinator() -> None:
     store = _FakeStore()
     coordinator = _FakeCoordinator()
     actor = SessionActor(
@@ -1782,15 +1782,25 @@ async def test_session_actor_forwards_glm_provider_options_to_coordinator() -> N
             query="use glm",
             actor="dev-token",
             user_id="dev-token",
-            provider="glm",
-            provider_model="glm-5.2",
-            provider_options={"thinking": True},
+            provider="deepseek",
+            provider_model="deepseek-v4-flash",
+            provider_options={"thinking": True, "reasoning_effort": "high"},
+            runtime_metadata={
+                "financial_mission_mode": "required",
+                "model_profile_id": "deepseek-v4-flash-effort-high",
+            },
         ),
     )
 
-    assert coordinator.calls[0]["provider"] == "glm"
-    assert coordinator.calls[0]["provider_model"] == "glm-5.2"
-    assert coordinator.calls[0]["provider_options"] == {"thinking": True}
+    assert coordinator.calls[0]["provider"] == "deepseek"
+    assert coordinator.calls[0]["provider_model"] == "deepseek-v4-flash"
+    assert coordinator.calls[0]["provider_options"] == {
+        "thinking": True,
+        "reasoning_effort": "high",
+    }
+    assert coordinator.calls[0]["_runtime_metadata"]["financial_mission_mode"] == (
+        "required"
+    )
 
 
 @pytest.mark.asyncio

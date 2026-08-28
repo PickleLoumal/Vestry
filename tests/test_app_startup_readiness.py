@@ -8,6 +8,19 @@ from vestry.presentation import app as app_module
 from vestry.presentation.dependencies import providers
 
 
+class _IdleFinancialMissionService:
+    async def get_mission_by_origin_session(self, **_kwargs):
+        return None
+
+
+class _IdleLedgerMissionInvalidationProjector:
+    def __init__(self, **_kwargs) -> None:
+        return None
+
+    async def run_once(self) -> int:
+        return 0
+
+
 class _ReadyAutomationUpdateBus:
     async def verify_transport(self) -> None:
         return None
@@ -106,6 +119,16 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     monkeypatch.setattr(providers, "get_automation_service", lambda: None)
     monkeypatch.setattr(
         providers,
+        "get_financial_mission_service",
+        _IdleFinancialMissionService,
+    )
+    monkeypatch.setattr(
+        "vestry.mission.ledger_invalidation_projector."
+        "LedgerMissionInvalidationProjector",
+        _IdleLedgerMissionInvalidationProjector,
+    )
+    monkeypatch.setattr(
+        providers,
         "get_turn_coordinator",
         lambda: type("TurnCoordinatorProbe", (), {})(),
     )
@@ -121,10 +144,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         assert application.state.startup_complete is True
         assert session_manager.release_recovery.is_set() is False
         startup_output = capsys.readouterr().out
-        assert (
-            "VESTRY_DESKTOP_STAGE stage=app_ready elapsed_ms=2500"
-            in startup_output
-        )
+        assert "VESTRY_DESKTOP_STAGE stage=app_ready elapsed_ms=2500" in startup_output
         assert "VESTRY_DESKTOP_READY port=8642" in startup_output
     finally:
         session_manager.release_recovery.set()
@@ -133,3 +153,4 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         recovery_task = getattr(application.state, "durable_recovery_task", None)
         if recovery_task is not None:
             await recovery_task
+        await application.router.on_shutdown[-1]()

@@ -17,6 +17,10 @@ from vestry.ledger.business_date import (
     ledger_business_date,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.orchestrator.mission_tool_names import (
+    FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+    FINANCIAL_MISSION_QUERY_TOOL_NAME,
+)
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tools_automation import AUTOMATION_FINALIZE_TOOL_NAME
@@ -523,6 +527,15 @@ class TurnContextSnapshot:
         automation_id = _normalize_optional_str(
             self.extra_metadata.get("automation_id")
         )
+        financial_mission = (
+            self.extra_metadata.get("financial_mission_mode") == "required"
+            or self.extra_metadata.get("turn_execution_kind")
+            == "financial_mission"
+        )
+        if automation_id is not None and financial_mission:
+            raise ValueError(
+                "a turn cannot be both an Automation and a Financial Mission"
+            )
         enabled_tool_names = _coerce_string_tuple(
             self.extra_metadata.get("automation_enabled_tool_names")
         )
@@ -535,6 +548,11 @@ class TurnContextSnapshot:
             if self.web_search_enabled:
                 system_tool_names.extend(_AUTOMATION_WEB_TOOL_NAMES)
             enabled_tool_names = tuple(dict.fromkeys(system_tool_names))
+        elif financial_mission:
+            enabled_tool_names = (
+                FINANCIAL_MISSION_QUERY_TOOL_NAME,
+                FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+            )
         raw_grants = self.extra_metadata.get("automation_grants")
         grants = (
             normalize_automation_grants(
@@ -561,7 +579,15 @@ class TurnContextSnapshot:
             provider=self.provider,
             model=self.provider_model,
             route="vestry_loop",
-            mode="automation" if automation_id else "chat",
+            mode=(
+                "automation"
+                if automation_id
+                else (
+                    "financial_mission_planning"
+                    if financial_mission
+                    else "chat"
+                )
+            ),
             enabled_tool_names=frozenset(enabled_tool_names),
             automation_id=automation_id,
             automation_user_id=self.user_id if automation_id else None,
@@ -612,6 +638,7 @@ class TurnContextSnapshot:
                 automation_attempt_id=_normalize_optional_str(
                     self.extra_metadata.get("automation_attempt_id")
                 ),
+                active_ledger_id=self.active_ledger_id,
                 provider=self.provider,
                 provider_model=self.provider_model,
                 model_profile_id=_normalize_optional_str(

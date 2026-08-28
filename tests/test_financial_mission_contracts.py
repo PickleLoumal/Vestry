@@ -1,0 +1,463 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
+
+from vestry.mission.contracts import (
+    CreateFinancialMission,
+    FinancialMission,
+    FinancialMissionEdge,
+    FinancialMissionNode,
+    FinancialMissionNodeDefinition,
+    FinancialMissionNodeEffectiveState,
+    FinancialMissionNodeKind,
+    FinancialMissionNodeProgressUpdate,
+    FinancialMissionNodeStatus,
+    FinancialMissionOutcomeEvaluationPlan,
+    FinancialMissionResource,
+    FinancialMissionResourceKind,
+    FinancialMissionSnapshot,
+    FinancialMissionStatus,
+    ReplaceFinancialMissionGraph,
+    RequiredMetricClause,
+    UpdateFinancialMissionProgress,
+    canonical_payload_sha256,
+    derive_node_effective_states,
+    financial_mission_id_for_command,
+    node_execution_is_current,
+)
+from vestry.mission.postgres import PostgresFinancialMissionStore
+from vestry.mission.schema import FINANCIAL_MISSION_SCHEMA_SQL
+
+
+def test_graph_contract_rejects_cycles() -> None:
+    nodes = tuple(
+        FinancialMissionNodeDefinition(
+            node_key=key,
+            kind=FinancialMissionNodeKind.COMPUTE,
+            executor="vestry",
+            title=key,
+            instruction=f"Compute {key}.",
+        )
+        for key in ("a", "b")
+    )
+    with pytest.raises(ValidationError, match="acyclic"):
+        ReplaceFinancialMissionGraph.model_validate(
+            {
+                "nodes": [item.model_dump(mode="json") for item in nodes],
+                "edges": [
+                    {
+                        "prerequisite_node_key": "a",
+                        "dependent_node_key": "b",
+                    },
+                    {
+                        "prerequisite_node_key": "b",
+                        "dependent_node_key": "a",
+                    },
+                ],
+            }
+        )
+
+
+def test_create_identity_includes_the_origin_session() -> None:
+    first = financial_mission_id_for_command(
+        user_id="user-1",
+        origin_session_id="session-a",
+        command_id="create-1",
+    )
+    assert first == financial_mission_id_for_command(
+        user_id="user-1",
+        origin_session_id="session-a",
+        command_id="create-1",
+    )
+    assert first != financial_mission_id_for_command(
+        user_id="user-1",
+        origin_session_id="session-b",
+        command_id="create-1",
+    )
+
+
+def test_node_resource_satisfies_acceptance_only_when_producer_is_current() -> None:
+    now = datetime(2026, 8, 28, tzinfo=UTC)
+    mission_id = uuid4()
+    node_id = uuid4()
+    current_fingerprint = canonical_payload_sha256({"input": 1})
+    mission = FinancialMission(
+        id=mission_id,
+        user_id="user-1",
+        ledger_id=uuid4(),
+        origin_session_id="session-a",
+        objective="Compare choices.",
+        acceptance_clauses=(
+            RequiredMetricClause(clause_id="metric", metric_key="npv"),
+        ),
+        outcome_evaluation_plan=FinancialMissionOutcomeEvaluationPlan(
+            clause_ids=("metric",)
+        ),
+        status=FinancialMissionStatus.ACTIVE,
+        active_ledger_revision=1,
+        token_budget=None,
+        tokens_used=0,
+        deadline_at=None,
+        version=3,
+        completed_at=None,
+        created_at=now,
+        updated_at=now,
+    )
+    node = FinancialMissionNode(
+        id=node_id,
+        mission_id=mission_id,
+        user_id="user-1",
+        node_key="compute",
+        kind=FinancialMissionNodeKind.COMPUTE,
+        executor="vestry",
+        title="Compute",
+        instruction="Compute NPV.",
+        spec={},
+        status=FinancialMissionNodeStatus.SUCCEEDED,
+        position=0,
+        input_fingerprint=current_fingerprint,
+        executed_input_fingerprint=current_fingerprint,
+        executed_ledger_revision=1,
+        output_fingerprint=canonical_payload_sha256({"output": 1}),
+        last_error=None,
+        created_at=now,
+        updated_at=now,
+    )
+    resource = FinancialMissionResource(
+        id=uuid4(),
+        mission_id=mission_id,
+        user_id="user-1",
+        node_id=node_id,
+        kind=FinancialMissionResourceKind.FINDING,
+        resource_key="metric:npv:base",
+        payload={"metric_key": "npv", "scenario_id": None},
+        content_hash=canonical_payload_sha256({"npv": 10}),
+        created_version=3,
+        updated_version=3,
+        created_at=now,
+        updated_at=now,
+    )
+    snapshot = FinancialMissionSnapshot(
+        mission=mission,
+        nodes=(node,),
+        resources=(resource,),
+    )
+    assert PostgresFinancialMissionStore._evaluate_acceptance(snapshot).satisfied
+
+    for stale_node in (
+        node.model_copy(update={"status": FinancialMissionNodeStatus.RUNNING}),
+        node.model_copy(
+            update={"input_fingerprint": canonical_payload_sha256({"input": 2})}
+        ),
+    ):
+        stale = snapshot.model_copy(update={"nodes": (stale_node,)})
+        assert not PostgresFinancialMissionStore._evaluate_acceptance(stale).satisfied
+
+
+def test_mission_scoped_resource_requires_an_explicit_scope_marker() -> None:
+    now = datetime(2026, 8, 28, tzinfo=UTC)
+    mission_id = uuid4()
+    mission = FinancialMission(
+        id=mission_id,
+        user_id="user-1",
+        ledger_id=uuid4(),
+        origin_session_id="session-a",
+        objective="Compare choices.",
+        acceptance_clauses=(
+            RequiredMetricClause(clause_id="metric", metric_key="npv"),
+        ),
+        outcome_evaluation_plan=FinancialMissionOutcomeEvaluationPlan(
+            clause_ids=("metric",)
+        ),
+        status=FinancialMissionStatus.ACTIVE,
+        active_ledger_revision=1,
+        token_budget=None,
+        tokens_used=0,
+        deadline_at=None,
+        version=3,
+        completed_at=None,
+        created_at=now,
+        updated_at=now,
+    )
+    resource = FinancialMissionResource(
+        id=uuid4(),
+        mission_id=mission_id,
+        user_id="user-1",
+        node_id=None,
+        kind=FinancialMissionResourceKind.FINDING,
+        resource_key="metric:npv:base",
+        payload={"metric_key": "npv", "scenario_id": None},
+        content_hash=canonical_payload_sha256({"npv": 10}),
+        created_version=3,
+        updated_version=3,
+        created_at=now,
+        updated_at=now,
+    )
+    snapshot = FinancialMissionSnapshot(mission=mission, resources=(resource,))
+    assert not PostgresFinancialMissionStore._evaluate_acceptance(snapshot).satisfied
+
+    scoped = snapshot.model_copy(
+        update={
+            "resources": (
+                resource.model_copy(
+                    update={
+                        "payload": {
+                            "scope": "mission",
+                            "metric_key": "npv",
+                            "scenario_id": None,
+                        }
+                    }
+                ),
+            )
+        }
+    )
+    assert PostgresFinancialMissionStore._evaluate_acceptance(scoped).satisfied
+
+
+def test_progress_contract_allows_one_atomic_node_handoff() -> None:
+    progress = UpdateFinancialMissionProgress(
+        expected_version=3,
+        command_id="progress-1",
+        updates=(
+            FinancialMissionNodeProgressUpdate(
+                node_key="classify",
+                status=FinancialMissionNodeStatus.SUCCEEDED,
+            ),
+            FinancialMissionNodeProgressUpdate(
+                node_key="rank",
+                status=FinancialMissionNodeStatus.RUNNING,
+            ),
+        ),
+    )
+    assert tuple(item.status for item in progress.updates) == (
+        FinancialMissionNodeStatus.SUCCEEDED,
+        FinancialMissionNodeStatus.RUNNING,
+    )
+
+    with pytest.raises(ValidationError, match="at most one running node"):
+        UpdateFinancialMissionProgress(
+            expected_version=3,
+            command_id="progress-2",
+            updates=(
+                FinancialMissionNodeProgressUpdate(
+                    node_key="classify",
+                    status=FinancialMissionNodeStatus.RUNNING,
+                ),
+                FinancialMissionNodeProgressUpdate(
+                    node_key="rank",
+                    status=FinancialMissionNodeStatus.RUNNING,
+                ),
+            ),
+        )
+
+
+def test_local_and_cloud_schema_expose_the_five_table_contract() -> None:
+    migration = Path(
+        "supabase/migrations/20260828000100_financial_mission_runtime.sql"
+    ).read_text()
+    tables = (
+        "financial_missions",
+        "financial_mission_nodes",
+        "financial_mission_edges",
+        "financial_mission_resources",
+        "financial_mission_events",
+    )
+    for table in tables:
+        assert f"memory.{table}" in FINANCIAL_MISSION_SCHEMA_SQL
+        assert f"memory.{table}" in migration
+    assert FINANCIAL_MISSION_SCHEMA_SQL.count("CREATE TABLE IF NOT EXISTS") == 5
+    assert migration.count("CREATE TABLE IF NOT EXISTS") == 5
+    assert (
+        "CREATE TABLE IF NOT EXISTS memory.financial_mission_attempts"
+        not in FINANCIAL_MISSION_SCHEMA_SQL
+    )
+    assert (
+        "CREATE TABLE IF NOT EXISTS memory.financial_mission_attempts" not in migration
+    )
+    for sql in (FINANCIAL_MISSION_SCHEMA_SQL, migration):
+        assert "DROP TABLE memory.financial_mission_attempts CASCADE" in sql
+        assert "DROP COLUMN IF EXISTS attempt_count" in sql
+        assert "DROP COLUMN IF EXISTS attempt_id" in sql
+        assert "DROP COLUMN IF EXISTS max_parallelism" in sql
+        assert "DROP COLUMN IF EXISTS next_evaluation_at" in sql
+        assert (
+            "CREATE UNIQUE INDEX IF NOT EXISTS "
+            "idx_financial_mission_nodes_one_running" in sql
+        )
+        assert "WHERE status = 'running'" in sql
+    # The frozen Ledger copy is gone: both schemas must drop its columns and
+    # the triplet constraint that only made sense while it existed.
+    for sql in (FINANCIAL_MISSION_SCHEMA_SQL, migration):
+        assert "ADD COLUMN IF NOT EXISTS active_ledger_revision" in sql
+        assert "DROP CONSTRAINT IF EXISTS financial_missions_snapshot_triplet" in sql
+        assert "DROP COLUMN IF EXISTS active_snapshot_id" in sql
+        assert "DROP COLUMN IF EXISTS snapshot_sync_pending" in sql
+        assert "'capture_snapshot', 'research'" not in sql
+        assert "WHERE kind = 'capture_snapshot'" in sql
+    # Freshness is a node-level execution fact, not a rewritten fingerprint,
+    # so both schemas carry the column and backfill succeeded rows.
+    for sql in (FINANCIAL_MISSION_SCHEMA_SQL, migration):
+        assert "ADD COLUMN IF NOT EXISTS executed_ledger_revision" in sql
+        assert (
+            "financial_mission_nodes_executed_revision_non_negative" in sql
+        ), "the executed revision needs its own non-negative guard"
+        assert "SET executed_ledger_revision = mission.active_ledger_revision" in sql
+    assert (
+        "status IN ('active', 'blocked', 'completed', 'failed', 'cancelled')"
+        in migration
+    )
+    assert "DROP POLICY IF EXISTS financial_missions_owner_all" in migration
+    runtime_grant_tail = (
+        "memory.financial_mission_resources\n            TO vestry_memory"
+    )
+    assert runtime_grant_tail in migration
+    assert "ENABLE ROW LEVEL SECURITY" in FINANCIAL_MISSION_SCHEMA_SQL
+    assert "ENABLE ROW LEVEL SECURITY" in migration
+
+
+def test_pinned_ledger_revision_is_optional_and_never_negative() -> None:
+    unpinned = CreateFinancialMission(
+        user_id="user-1",
+        ledger_id=uuid4(),
+        objective="Compare choices.",
+    )
+    assert unpinned.active_ledger_revision is None
+
+    with pytest.raises(ValidationError, match="greater than or equal to 0"):
+        CreateFinancialMission(
+            user_id="user-1",
+            ledger_id=uuid4(),
+            objective="Compare choices.",
+            active_ledger_revision=-1,
+        )
+
+
+def _succeeded_node(
+    *,
+    node_key: str = "compute",
+    executed_ledger_revision: int | None = 4,
+    node_id: object | None = None,
+) -> FinancialMissionNode:
+    now = datetime(2026, 8, 28, tzinfo=UTC)
+    fingerprint = canonical_payload_sha256({"node": node_key})
+    return FinancialMissionNode(
+        id=node_id or uuid4(),
+        mission_id=uuid4(),
+        user_id="user-1",
+        node_key=node_key,
+        kind=FinancialMissionNodeKind.COMPUTE,
+        executor="vestry",
+        title=node_key,
+        instruction=f"Compute {node_key}.",
+        spec={},
+        status=FinancialMissionNodeStatus.SUCCEEDED,
+        position=0,
+        input_fingerprint=fingerprint,
+        executed_input_fingerprint=fingerprint,
+        executed_ledger_revision=executed_ledger_revision,
+        output_fingerprint=canonical_payload_sha256({"output": node_key}),
+        last_error=None,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def test_node_identity_is_independent_of_the_pinned_ledger_revision() -> None:
+    definitions = {
+        key: FinancialMissionNodeDefinition(
+            node_key=key,
+            kind=FinancialMissionNodeKind.COMPUTE,
+            executor="vestry",
+            title=key,
+            instruction=f"Compute {key}.",
+        )
+        for key in ("read", "compare")
+    }
+    edge_pairs = {("read", "compare")}
+    mission = FinancialMission(
+        id=uuid4(),
+        user_id="user-1",
+        ledger_id=uuid4(),
+        origin_session_id="session-a",
+        objective="Compare choices.",
+        acceptance_clauses=(),
+        outcome_evaluation_plan=FinancialMissionOutcomeEvaluationPlan(),
+        status=FinancialMissionStatus.ACTIVE,
+        active_ledger_revision=1,
+        token_budget=None,
+        tokens_used=0,
+        deadline_at=None,
+        version=1,
+        completed_at=None,
+        created_at=datetime(2026, 8, 28, tzinfo=UTC),
+        updated_at=datetime(2026, 8, 28, tzinfo=UTC),
+    )
+    derive = PostgresFinancialMissionStore._derive_graph_fingerprints
+    at_revision_one = derive(
+        mission=mission,
+        definitions=definitions,
+        edge_pairs=edge_pairs,
+        existing={},
+    )
+    at_revision_nine = derive(
+        mission=mission.model_copy(update={"active_ledger_revision": 9}),
+        definitions=definitions,
+        edge_pairs=edge_pairs,
+        existing={},
+    )
+    assert at_revision_one == at_revision_nine, (
+        "a Ledger write must not restate node identity; otherwise every "
+        "succeeded step is rewritten as never-run"
+    )
+
+
+def test_execution_currency_compares_revisions_without_erasing_the_run() -> None:
+    node = _succeeded_node(executed_ledger_revision=4)
+
+    assert node_execution_is_current(node, ledger_revision=4)
+    assert node_execution_is_current(node, ledger_revision=3)
+    assert not node_execution_is_current(node, ledger_revision=5)
+    # An unpinned Mission has no Ledger position to fall behind.
+    assert node_execution_is_current(node, ledger_revision=None)
+    # A step that never ran against a revision cannot claim currency.
+    assert not node_execution_is_current(
+        node.model_copy(update={"executed_ledger_revision": None}),
+        ledger_revision=5,
+    )
+    # Semantic identity still governs on its own.
+    assert not node_execution_is_current(
+        node.model_copy(
+            update={"input_fingerprint": canonical_payload_sha256({"node": "other"})}
+        ),
+        ledger_revision=4,
+    )
+
+
+def test_a_ledger_write_marks_succeeded_steps_stale_not_pending() -> None:
+    first = _succeeded_node(node_key="read", executed_ledger_revision=4)
+    second = _succeeded_node(node_key="compare", executed_ledger_revision=4)
+    edges = (
+        FinancialMissionEdge(
+            mission_id=first.mission_id,
+            user_id="user-1",
+            prerequisite_node_id=first.id,
+            dependent_node_id=second.id,
+            created_at=first.created_at,
+        ),
+    )
+    nodes = (first, second)
+
+    fresh = derive_node_effective_states(nodes, edges, ledger_revision=4)
+    assert set(fresh.values()) == {FinancialMissionNodeEffectiveState.SUCCEEDED}
+
+    stale = derive_node_effective_states(nodes, edges, ledger_revision=7)
+    assert set(stale.values()) == {FinancialMissionNodeEffectiveState.STALE}
+    for node in nodes:
+        assert node.executed_input_fingerprint == node.input_fingerprint, (
+            "staleness must not erase the record that the step ran"
+        )

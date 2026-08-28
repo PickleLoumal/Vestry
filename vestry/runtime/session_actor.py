@@ -45,6 +45,7 @@ from vestry.runtime.chat_run_events import (
 )
 from vestry.runtime.chat_turn_control import (
     TURN_ABORTED_CONTEXT_MARKER,
+    ChatTerminalCommitParticipant,
     ChatTurn,
     ChatTurnControl,
     ChatTurnControlError,
@@ -3062,6 +3063,7 @@ class SessionManager:
         event_store: ChatRunEventStore,
         proposal_service: Any | None = None,
         event_listener: ChatRunEventListener | None = None,
+        terminal_commit_participant: ChatTerminalCommitParticipant | None = None,
         automation_heartbeat: AutomationHeartbeat | None = None,
         automation_heartbeat_interval_seconds: float = 60.0,
         grace_seconds: float = _DEFAULT_GRACE_SECONDS,
@@ -3079,7 +3081,11 @@ class SessionManager:
         self._eviction_interval = eviction_interval_seconds
         event_memory = getattr(event_store, "_memory", None)
         self._turn_control: ChatTurnControl = (
-            PostgresChatTurnControl(memory=event_memory, event_store=event_store)
+            PostgresChatTurnControl(
+                memory=event_memory,
+                event_store=event_store,
+                terminal_commit_participant=terminal_commit_participant,
+            )
             if event_memory is not None
             else InMemoryChatTurnControl(
                 intent_store=NullDurableIntentCheckpointStore(),

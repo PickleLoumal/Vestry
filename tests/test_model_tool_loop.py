@@ -997,6 +997,166 @@ def _tool_snapshot(
     )
 
 
+@pytest.mark.asyncio
+async def test_financial_mission_commit_continues_same_turn_with_full_catalog() -> None:
+    from vestry.orchestrator.tool_pool import ToolPoolRequest
+    from vestry.orchestrator.tool_runtime_state import (
+        FinancialMissionBinding,
+        ToolRuntimeState,
+    )
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeCompleted,
+        RuntimeTextDelta,
+    )
+
+    planning_complete = asyncio.Event()
+    accepted_binding = FinancialMissionBinding(
+        mission_id="00000000-0000-0000-0000-000000000001",
+        ledger_id="00000000-0000-0000-0000-000000000002",
+        ledger_revision=1,
+    )
+
+    @_runtime_tool_handler
+    async def _query(_arguments: dict[str, object]) -> dict[str, object]:
+        return {
+            "action": "by_session",
+            "mission": {
+                "mission": {
+                    "id": "00000000-0000-0000-0000-000000000009",
+                    "ledger_id": "00000000-0000-0000-0000-000000000002",
+                    "active_ledger_revision": 1,
+                }
+            },
+        }
+
+    @_runtime_tool_handler
+    async def _manage(_arguments: dict[str, object]) -> dict[str, object]:
+        planning_complete.set()
+        return {
+            "action": "create",
+            "mission": {
+                "mission": {
+                    "id": "00000000-0000-0000-0000-000000000001",
+                    "ledger_id": "00000000-0000-0000-0000-000000000002",
+                    "active_ledger_revision": 1,
+                }
+            },
+        }
+
+    @_runtime_tool_handler
+    async def _analysis(_arguments: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("the provider should answer without another tool call")
+
+    client = _FakeResponsesClient(
+        streams=[
+            [
+                ResponseToolCall(
+                    call_id="call-mission-query",
+                    tool_name="financial_mission_query",
+                    arguments="{}",
+                ),
+                ResponseCompleted(response_id="resp-query", usage={}),
+            ],
+            [
+                ResponseToolCall(
+                    call_id="call-mission-create",
+                    tool_name="financial_mission_manage",
+                    arguments="{}",
+                ),
+                ResponseCompleted(response_id="resp-create", usage={}),
+            ],
+            [
+                ResponseTextDelta(text="Evidence-backed financial answer."),
+                ResponseCompleted(response_id="resp-final", usage={}),
+            ],
+        ]
+    )
+    runtime_state = ToolRuntimeState()
+    loop = ModelToolLoop(
+        client=client,
+        tool_registry=_tool_snapshot(
+            {
+                "financial_mission_query": _query,
+                "financial_mission_manage": _manage,
+                "read_financial_data": _analysis,
+            },
+            request=ToolPoolRequest(
+                route="vestry_loop",
+                mode="financial_mission_planning",
+                enabled_tool_names=frozenset(
+                    {
+                        "financial_mission_query",
+                        "financial_mission_manage",
+                    }
+                ),
+            ),
+        ),
+        tool_runtime_state=runtime_state,
+    )
+
+    events = [
+        event
+        async for event in loop.run(
+            model="deepseek-v4-flash",
+            input=[{"role": "user", "content": "Analyse my cash position."}],
+            extra_body={
+                "provider_options": {
+                    "thinking": True,
+                    "reasoning_effort": "high",
+                }
+            },
+            planning_gate_binding=(
+                lambda: accepted_binding if planning_complete.is_set() else None
+            ),
+            block_final_until_planning_complete=True,
+        )
+    ]
+
+    assert len(client.create_calls) == 3
+    assert [call["model"] for call in client.create_calls] == [
+        "deepseek-v4-flash",
+        "deepseek-v4-flash",
+        "deepseek-v4-flash",
+    ]
+    assert [call["extra_body"]["provider_options"] for call in client.create_calls] == [
+        {"thinking": True, "reasoning_effort": "high"},
+        {"thinking": True, "reasoning_effort": "high"},
+        {"thinking": True, "reasoning_effort": "high"},
+    ]
+    assert [
+        tool["name"]
+        for tool in client.create_calls[0]["tools"]  # type: ignore[index]
+    ] == ["financial_mission_query", "financial_mission_manage"]
+    assert client.create_calls[0]["parallel_tool_calls"] is False
+    assert client.create_calls[1]["previous_response_id"] == "resp-query"
+    assert [
+        tool["name"]
+        for tool in client.create_calls[1]["tools"]  # type: ignore[index]
+    ] == ["financial_mission_query", "financial_mission_manage"]
+    assert client.create_calls[1]["parallel_tool_calls"] is False
+    assert client.create_calls[2]["previous_response_id"] == "resp-create"
+    assert {
+        tool["name"]
+        for tool in client.create_calls[2]["tools"]  # type: ignore[index]
+    } == {
+        "financial_mission_query",
+        "financial_mission_manage",
+        "read_financial_data",
+    }
+    assert client.create_calls[2]["parallel_tool_calls"] is True
+    assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
+        "Evidence-backed financial answer."
+    ]
+    assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1
+    assert isinstance(events[-1], RuntimeCompleted)
+    assert events[-1].response_id == "resp-final"
+    assert runtime_state.financial_mission_binding is not None
+    assert runtime_state.financial_mission_binding.mission_id == (
+        "00000000-0000-0000-0000-000000000001"
+    )
+
+
 @pytest.mark.parametrize(
     ("provider", "model"),
     (
