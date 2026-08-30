@@ -38,6 +38,19 @@ _SELECT_STATE = text(
     """
 )
 
+_SELECT_STATE_FOR_UPDATE = text(
+    """
+    SELECT owner_user_id, status, current_step, session_id, steps,
+           locale, welcome_completed, profile_focus,
+           applying_step, apply_token, apply_started_at,
+           completion_entity_ids_by_type, initial_health_snapshot,
+           created_at, updated_at, completed_at
+    FROM user_onboarding
+    WHERE owner_user_id = :owner_user_id
+    FOR UPDATE
+    """
+)
+
 
 class PostgresOnboardingRepository:
     async def get(self, owner_user_id: str) -> OnboardingState | None:
@@ -100,7 +113,11 @@ class PostgresOnboardingRepository:
     async def save_welcome(self, *, owner_user_id: str, locale: str) -> OnboardingState:
         with ledger_owner_scope(owner_user_id):
             async with session_scope() as session:
-                current = await self._get_in_session(session, owner_user_id)
+                current = await self._get_in_session(
+                    session,
+                    owner_user_id,
+                    for_update=True,
+                )
                 if current is None:
                     raise LookupError("onboarding state not found")
                 stage = current.stage(OnboardingStep.BASELINE)
@@ -573,9 +590,11 @@ class PostgresOnboardingRepository:
         self,
         session,
         owner_user_id: str,
+        *,
+        for_update: bool = False,
     ) -> OnboardingState | None:
         result = await session.execute(
-            _SELECT_STATE,
+            _SELECT_STATE_FOR_UPDATE if for_update else _SELECT_STATE,
             {"owner_user_id": owner_user_id},
         )
         row = result.mappings().first()
