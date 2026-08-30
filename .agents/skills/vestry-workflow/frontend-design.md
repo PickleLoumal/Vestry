@@ -1510,6 +1510,26 @@ target, the endpoint circles, and one continuous connecting band.
 The journal is a dense activity stream. Filtering, transaction identity, and
 amount hierarchy must remain legible without turning every row into a card.
 
+- Category-led transaction rows reuse `SubscriptionBrandMark size="sm"` outer
+  geometry exactly: a `24×24px` 1:1 rounded square (`rounded-md`) with a cool
+  gray-blue surface (`#EEF3F6`) and the resolved category glyph at `12px` in
+  muted steel blue (`#4B6F86`). This deliberately adapts the
+  reference's colored icon disc to Vestry's light theme without using a generic
+  saturated SaaS blue; do not copy its dark canvas or orange palette.
+  Subscription brands use native artwork when a canonical App Store source is
+  known; do not substitute a generic vendor glyph when that artwork is
+  available. Their presentation is deterministic identity metadata, never a
+  runtime inspection of SVG paths or colors: `app_store` and explicitly
+  registered native artwork render full bleed; brand logos and favicons use
+  fixed optical padding. The brand-mark wrapper owns only size, radius, clipping,
+  and alignment—no white tile, border, ring, or shadow. Do not restore
+  per-vendor full-bleed URL markers or caller-level chrome overrides.
+  Transfers/FX, installments, and reconciliation use the same
+  `24×24px` rounded-square geometry and `12px` glyph scale as categories, with
+  distinct muted semantic surfaces rather than bare gray icons. Current pairs:
+  transfer `#EEF2F8`/`#506B95`, installment `#F3EFF7`/`#766887`, and
+  reconciliation `#F3F1EA`/`#7A6E4F`.
+
 ### Business-tag filtering
 
 - Business tags are one dropdown selection, not a row of tabs competing with
