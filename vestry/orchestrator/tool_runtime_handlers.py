@@ -364,7 +364,16 @@ def _tool_failure_outcome(
         "tool_handler_failed",
         tool_name=tool_name,
         error_type=type(exc).__name__,
+        error_message=str(exc)[:500],
     )
+    if isinstance(exc, ValueError):
+        return ToolOutcome.handler_failed(
+            tool_name=tool_name,
+            error_type=type(exc).__name__,
+            read_only=read_only,
+            error_code="tool_domain_rejection",
+            summary=f"{tool_name} rejected the request: {exc}",
+        )
     return ToolOutcome.handler_failed(
         tool_name=tool_name,
         error_type=type(exc).__name__,
