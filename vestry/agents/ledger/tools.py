@@ -11,7 +11,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from difflib import SequenceMatcher
 from typing import Any
 
@@ -76,6 +76,7 @@ from vestry.ledger.currencies import (
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import AccountModel, CategoryModel
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
+from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.proposal_store import PostgresProposalStore
@@ -484,8 +485,10 @@ def _build_transaction_display_details(
         "category_display": category_line,
         "tags_display": tags_line,
         "posting_date_display": date_line,
-        "original_amount": resolved.get("amount"),
-        "original_currency": str(resolved.get("currency") or ""),
+        "original_amount": resolved.get("original_amount", resolved.get("amount")),
+        "original_currency": str(
+            resolved.get("original_currency") or resolved.get("currency") or ""
+        ),
         "settled_amount": resolved.get("settled_amount"),
         "settled_currency": resolved.get("settled_currency"),
         "transfer_fee_amount": resolved.get("fx_fee_amount"),
@@ -493,7 +496,76 @@ def _build_transaction_display_details(
     }
 
 
-def _normalize_cross_currency_transfer_settlement(
+def _transaction_occurred_on(resolved: Mapping[str, Any]) -> date:
+    return date.fromisoformat(
+        str(resolved.get("date") or resolved.get("transaction_date") or "")
+    )
+
+
+async def _apply_foreign_purchase_settlement(
+    resolved: dict[str, Any],
+    *,
+    original_amount: Decimal,
+    original_currency: str,
+    settlement_currency: str,
+) -> dict[str, Any]:
+    """Fill account-currency settlement the same way the manual write path does."""
+
+    keep_explicit_settled = resolved.get("settled_amount") is not None
+    occurred_at = _transaction_occurred_on(resolved)
+    next_payload = dict(resolved)
+    next_payload["amount"] = float(original_amount)
+    next_payload["currency"] = original_currency
+    next_payload["original_amount"] = float(original_amount)
+    next_payload["original_currency"] = original_currency
+
+    if keep_explicit_settled:
+        settled_currency = (
+            str(resolved.get("settled_currency") or settlement_currency).strip().upper()
+        )
+        if settled_currency != settlement_currency:
+            raise ValueError("settled_currency must match the paying account currency")
+        settled_amount = validate_currency_amount_precision(
+            Decimal(str(resolved["settled_amount"])),
+            settlement_currency,
+        )
+        if settled_amount <= 0:
+            raise ValueError("settled_amount must be positive")
+        executed_rate = (settled_amount / original_amount).quantize(
+            Decimal("0.0000000001"),
+            rounding=ROUND_HALF_UP,
+        )
+        fx_rate_source = "actual_received_amount"
+    else:
+        try:
+            executed_rate = await LedgerFxService().get_rate(
+                original_currency,
+                settlement_currency,
+                as_of=occurred_at,
+            )
+        except MissingFxRatesError as exc:
+            raise ValueError(
+                "No ledger FX rate for "
+                f"{original_currency}/{settlement_currency} on "
+                f"{occurred_at.isoformat()}. Pass settled_amount in "
+                f"{settlement_currency} (the amount posted to the paying account)."
+            ) from exc
+        settled_amount = quantize_currency_amount(
+            original_amount * executed_rate,
+            settlement_currency,
+        )
+        fx_rate_source = "fx_rates"
+
+    next_payload["settled_amount"] = float(settled_amount)
+    next_payload["settled_currency"] = settlement_currency
+    next_payload["executed_fx_rate"] = float(executed_rate)
+    next_payload["fx_rate_source"] = fx_rate_source
+    if str(next_payload.get("type") or "").strip().lower() == "expense":
+        next_payload["entry_kind"] = "foreign_purchase"
+    return next_payload
+
+
+async def _normalize_cross_currency_transfer_settlement(
     resolved: dict[str, Any],
     *,
     accounts: list[dict[str, Any]],
@@ -532,17 +604,20 @@ def _normalize_cross_currency_transfer_settlement(
     )
 
     normalized = dict(resolved)
+    provided_currency = str(resolved.get("currency") or source_currency).upper()
+    original_amount = validate_currency_amount_precision(
+        Decimal(str(resolved.get("amount"))),
+        provided_currency,
+    )
     if source_currency:
-        provided_currency = str(resolved.get("currency") or source_currency).upper()
-        if provided_currency != source_currency:
+        if transaction_type == "transfer" and provided_currency != source_currency:
             raise ValueError("currency must match the source account currency")
-        normalized["currency"] = source_currency
-        normalized["amount"] = float(
-            validate_currency_amount_precision(
-                Decimal(str(resolved.get("amount"))),
-                source_currency,
-            )
-        )
+        if transaction_type == "transfer":
+            normalized["currency"] = source_currency
+            normalized["amount"] = float(original_amount)
+        else:
+            normalized["currency"] = provided_currency
+            normalized["amount"] = float(original_amount)
 
     if transaction_type != "transfer":
         if (
@@ -550,6 +625,13 @@ def _normalize_cross_currency_transfer_settlement(
             or resolved.get("fx_fee_currency") is not None
         ):
             raise ValueError("Transfer fee fields are only valid for transfers")
+        if source_currency and provided_currency != source_currency:
+            return await _apply_foreign_purchase_settlement(
+                normalized,
+                original_amount=original_amount,
+                original_currency=provided_currency,
+                settlement_currency=source_currency,
+            )
         return normalized
 
     if not destination_id:
@@ -1580,7 +1662,7 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
     resolved_arguments, accounts, _categories = await _resolve_transaction_references(
         payload
     )
-    resolved_arguments = _normalize_cross_currency_transfer_settlement(
+    resolved_arguments = await _normalize_cross_currency_transfer_settlement(
         resolved_arguments,
         accounts=accounts,
     )
@@ -2954,6 +3036,11 @@ def create_ledger_proposal_tools(
                 "for a system-managed virtual Goal account or try to supply internal Goal "
                 "source fields; use propose_goal_funds_transfer for Goal contributions and "
                 "releases so their provenance is preserved. "
+                "For expense or income whose currency differs from the paying account, "
+                "pass the original charge amount and currency; the ledger FX-converts to "
+                "the account currency the same way the manual bookkeeping form does. "
+                "If the user stated the bank's posted account-currency amount, pass it as "
+                "settled_amount with settled_currency. "
                 "For a transfer whose account currencies differ, settled_amount is the actual "
                 "amount received in the destination account and settled_currency is that account's "
                 "currency. If the user did not provide it, call ask_user_question first; do not "
@@ -2985,17 +3072,29 @@ def create_ledger_proposal_tools(
                                     "enum": ["expense", "income", "transfer"],
                                 },
                                 "amount": {"type": "number"},
-                                "currency": {"type": "string"},
+                                "currency": {
+                                    "type": "string",
+                                    "description": (
+                                        "Original/charge currency. For expense or income this may "
+                                        "differ from the paying account currency; the ledger converts "
+                                        "to the account currency."
+                                    ),
+                                },
                                 "settled_amount": {
                                     "type": "number",
                                     "description": (
-                                        "Actual amount received by the destination account. "
-                                        "Required only for cross-currency transfers."
+                                        "Account-currency amount after FX. Required for cross-currency "
+                                        "transfers (actual amount received). Optional for foreign "
+                                        "expense or income: the amount posted to the paying account. "
+                                        "If omitted, ledger FX converts the original amount."
                                     ),
                                 },
                                 "settled_currency": {
                                     "type": "string",
-                                    "description": "Destination account currency for settled_amount.",
+                                    "description": (
+                                        "Currency of settled_amount: destination account for transfers, "
+                                        "paying account for foreign expense or income."
+                                    ),
                                 },
                                 "description": {"type": "string"},
                                 "date": {"type": "string"},
@@ -3037,6 +3136,11 @@ def create_ledger_proposal_tools(
                 "system-managed virtual Goal account or try to supply internal Goal source "
                 "fields; use propose_goal_funds_transfer for Goal contributions and releases "
                 "so their provenance is preserved. "
+                "For expense or income whose currency differs from the paying account, "
+                "pass the original charge amount and currency; the ledger FX-converts to "
+                "the account currency the same way the manual bookkeeping form does. "
+                "If the user stated the bank's posted account-currency amount, pass it as "
+                "settled_amount with settled_currency. "
                 "For a transfer whose source and destination account currencies differ, settled_amount "
                 "must be the actual amount received in the destination account and settled_currency must "
                 "be the destination account currency. If it is missing, call ask_user_question first. "
@@ -3050,17 +3154,29 @@ def create_ledger_proposal_tools(
                         "enum": ["expense", "income", "transfer"],
                     },
                     "amount": {"type": "number"},
-                    "currency": {"type": "string"},
+                    "currency": {
+                        "type": "string",
+                        "description": (
+                            "Original/charge currency. For expense or income this may "
+                            "differ from the paying account currency; the ledger converts "
+                            "to the account currency."
+                        ),
+                    },
                     "settled_amount": {
                         "type": "number",
                         "description": (
-                            "Actual amount received by the destination account. "
-                            "Required only for cross-currency transfers."
+                            "Account-currency amount after FX. Required for cross-currency "
+                            "transfers (actual amount received). Optional for foreign "
+                            "expense or income: the amount posted to the paying account. "
+                            "If omitted, ledger FX converts the original amount."
                         ),
                     },
                     "settled_currency": {
                         "type": "string",
-                        "description": "Destination account currency for settled_amount.",
+                        "description": (
+                            "Currency of settled_amount: destination account for transfers, "
+                            "paying account for foreign expense or income."
+                        ),
                     },
                     "description": {"type": "string"},
                     "date": {"type": "string"},
@@ -3580,7 +3696,7 @@ def create_ledger_proposal_tools(
             accounts,
             categories,
         ) = await _resolve_transaction_references(txn_arguments)
-        resolved_arguments = _normalize_cross_currency_transfer_settlement(
+        resolved_arguments = await _normalize_cross_currency_transfer_settlement(
             resolved_arguments,
             accounts=accounts,
         )

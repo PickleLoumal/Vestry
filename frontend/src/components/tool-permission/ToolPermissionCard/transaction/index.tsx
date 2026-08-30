@@ -39,6 +39,7 @@ export type InvoiceLineMeta = {
   tagsApplicable: boolean
   dateLabel: string
   amountDisplay: string
+  settledDisplay?: string
   amountNumeric: number | null
   currency: string | null
   transactionType: TransactionType | 'other'
@@ -240,6 +241,15 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
         .map((part) => part.trim())
         .filter(Boolean)
     }
+    const settledAmt = typeof payload.settled_amount === 'number' ? payload.settled_amount : null
+    const settledCur =
+      typeof payload.settled_currency === 'string' && payload.settled_currency.trim().length > 0
+        ? payload.settled_currency.trim()
+        : ''
+    const showSettled =
+      settledAmt !== null &&
+      settledCur.length > 0 &&
+      (settledCur !== cur || (amt !== null && settledAmt !== amt))
     return {
       description: itemPrimarySummary(item),
       descriptionNote: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
@@ -247,6 +257,9 @@ export const buildInvoiceLineMeta = (item: ProposalItemView): InvoiceLineMeta =>
       tagsApplicable,
       dateLabel: meta.dateDisplay,
       amountDisplay: amt !== null ? signedAmountDisplay(amt, cur, txnType as TransactionType) : '—',
+      settledDisplay: showSettled
+        ? signedAmountDisplay(settledAmt, settledCur, txnType as TransactionType)
+        : undefined,
       amountNumeric: amt,
       currency: cur,
       transactionType:
@@ -493,6 +506,11 @@ export function TransactionProposalTable({
                 >
                   <div className="flex flex-col items-end gap-1">
                     <AmountWithCurrency value={line.amountDisplay} />
+                    {line.settledDisplay ? (
+                      <span className="text-[11px] tabular-nums text-muted-foreground">
+                        <AmountWithCurrency value={line.settledDisplay} />
+                      </span>
+                    ) : null}
                     {accountNode ? (
                       <span className="flex max-w-full justify-end overflow-hidden">
                         {accountNode}

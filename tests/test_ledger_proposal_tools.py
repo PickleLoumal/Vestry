@@ -1447,6 +1447,174 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
 
 
 @pytest.mark.asyncio
+async def test_propose_transaction_converts_foreign_expense_to_account_currency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    source_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    accounts = [{"id": source_id, "name": "Visa Gold", "currency_code": "HKD"}]
+
+    async def _resolve(args):
+        return dict(args), accounts, []
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    class _Fx:
+        async def get_rate(self, from_currency, to_currency, **_kwargs):
+            assert from_currency == "USD"
+            assert to_currency == "HKD"
+            return Decimal("7.8")
+
+    monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _resolve)
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "LedgerFxService", _Fx)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=ProposalService(
+            store=InMemoryProposalStore(),
+            executors={"create_transaction": lambda _payload: None},
+        ),
+    )
+
+    result = await registry.handlers["propose_transaction"](
+        {
+            "type": "expense",
+            "amount": 17.74,
+            "currency": "USD",
+            "description": "GitHub 开发费用",
+            "date": "2026-08-29",
+            "source_account_id": source_id,
+            "tags": ["Daily Expenses"],
+        },
+        session_id="sess-fx-expense",
+        actor="dev-token",
+    )
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    details = result["proposal_group"]["items"][0]["current_revision"]["details"]
+    assert payload["amount"] == 17.74
+    assert payload["currency"] == "USD"
+    assert payload["original_amount"] == 17.74
+    assert payload["original_currency"] == "USD"
+    assert payload["settled_amount"] == 138.37
+    assert payload["settled_currency"] == "HKD"
+    assert payload["entry_kind"] == "foreign_purchase"
+    assert payload["fx_rate_source"] == "fx_rates"
+    assert details["original_amount"] == 17.74
+    assert details["original_currency"] == "USD"
+    assert details["settled_amount"] == 138.37
+    assert details["settled_currency"] == "HKD"
+
+
+@pytest.mark.asyncio
+async def test_propose_transaction_keeps_user_posted_foreign_expense_amount(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.orchestrator.tools import create_all_tools
+
+    source_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    accounts = [{"id": source_id, "name": "Visa Gold", "currency_code": "HKD"}]
+
+    async def _resolve(args):
+        return dict(args), accounts, []
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    class _Fx:
+        async def get_rate(self, *_args, **_kwargs):
+            raise AssertionError("explicit settled amount must not fetch FX")
+
+    monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _resolve)
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "LedgerFxService", _Fx)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=ProposalService(
+            store=InMemoryProposalStore(),
+            executors={"create_transaction": lambda _payload: None},
+        ),
+    )
+
+    result = await registry.handlers["propose_transaction"](
+        {
+            "type": "expense",
+            "amount": 17.74,
+            "currency": "USD",
+            "settled_amount": 139.12,
+            "settled_currency": "HKD",
+            "description": "GitHub 开发费用",
+            "date": "2026-08-29",
+            "source_account_id": source_id,
+            "tags": ["Daily Expenses"],
+        },
+        session_id="sess-fx-expense-posted",
+        actor="dev-token",
+    )
+    payload = result["proposal_group"]["items"][0]["current_revision"]["payload"]
+    assert payload["settled_amount"] == 139.12
+    assert payload["settled_currency"] == "HKD"
+    assert payload["fx_rate_source"] == "actual_received_amount"
+
+
+@pytest.mark.asyncio
+async def test_propose_transaction_asks_for_posted_amount_when_fx_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+    from vestry.application.services.proposals import ProposalService
+    from vestry.application.services.proposals_store import InMemoryProposalStore
+    from vestry.ledger.repositories.fx import MissingFxRatesError
+    from vestry.orchestrator.tools import create_all_tools
+
+    source_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+    accounts = [{"id": source_id, "name": "Visa Gold", "currency_code": "HKD"}]
+
+    async def _resolve(args):
+        return dict(args), accounts, []
+
+    async def _noop(*_args, **_kwargs) -> None:
+        return None
+
+    class _Fx:
+        async def get_rate(self, *_args, **_kwargs):
+            raise MissingFxRatesError([{"from": "USD", "to": "HKD"}])
+
+    monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _resolve)
+    monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
+    monkeypatch.setattr(ledger_tools, "LedgerFxService", _Fx)
+    registry = create_all_tools(
+        quant_agent=SimpleNamespace(),
+        proposal_service=ProposalService(
+            store=InMemoryProposalStore(),
+            executors={"create_transaction": lambda _payload: None},
+        ),
+    )
+
+    with pytest.raises(ValueError, match="Pass settled_amount in HKD"):
+        await registry.handlers["propose_transaction"](
+            {
+                "type": "expense",
+                "amount": 17.74,
+                "currency": "USD",
+                "description": "GitHub 开发费用",
+                "date": "2026-08-29",
+                "source_account_id": source_id,
+                "tags": ["Daily Expenses"],
+            },
+            session_id="sess-fx-missing",
+            actor="dev-token",
+        )
+
+
+@pytest.mark.asyncio
 async def test_budget_get_plan_reads_effective_plan(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

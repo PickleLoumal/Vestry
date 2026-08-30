@@ -16,9 +16,10 @@ quantity, scope, and state semantics instead of redefining the common runtime.
 7. [Budget tool contract](#budget-tool-contract)
 8. [Credit-card payment contract](#credit-card-payment-contract)
 9. [Financial formula rules](#financial-formula-rules)
-10. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
-11. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
-12. [Review checklist](#review-checklist)
+10. [Foreign expense settlement](#foreign-expense-settlement)
+11. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
+12. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
+13. [Review checklist](#review-checklist)
 
 ## One Analysis Scope
 
@@ -250,6 +251,21 @@ approval contract in `tool-contracts.md`.
   Convert it to a source-preserving alias first.
 - Historical Dream/profile evidence never auto-binds as current ledger truth;
   require an explicit handle and preserve its authority class.
+
+## Foreign Expense Settlement
+
+Chat `propose_transaction` / `propose_transactions` and the manual create form
+share one write path: original charge currency may differ from the paying
+account currency.
+
+- `amount` / `currency` are the original charge (USD 17.74 on an HKD card).
+- The ledger FX-converts to the paying account currency and stores
+  `settled_amount` / `settled_currency`, matching REST `_payload_with_automatic_fx`.
+- An explicit user-supplied posted amount is `settled_amount`; do not overwrite it
+  with a market estimate.
+- Transfers still require the actual received amount. Do not auto-FX a transfer.
+- Domain `ValueError` from this validation must reach the model as
+  `tool_domain_rejection` with the authored message, not a generic execution failure.
 
 ## Duplicate Transactions And Reconciliation
 

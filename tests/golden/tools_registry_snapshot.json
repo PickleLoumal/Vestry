@@ -6062,7 +6062,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:ebd662da470f55bdc3593c4e8c5b527aa044bfc25f1abb01eee63e1598fb73f7",
+        "schema_digest": "sha256:5992f2f61e8b5bcdf8c68458848efdb2d55face335606af84d5110ef5f277b51",
         "tool_ref": "propose_transaction@1"
       },
       "display": {
@@ -6095,7 +6095,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
+        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For expense or income whose currency differs from the paying account, pass the original charge amount and currency; the ledger FX-converts to the account currency the same way the manual bookkeeping form does. If the user stated the bank's posted account-currency amount, pass it as settled_amount with settled_currency. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
         "name": "propose_transaction",
         "parameters": {
           "additionalProperties": false,
@@ -6108,6 +6108,7 @@
               "type": "string"
             },
             "currency": {
+              "description": "Original/charge currency. For expense or income this may differ from the paying account currency; the ledger converts to the account currency.",
               "type": "string"
             },
             "date": {
@@ -6125,11 +6126,11 @@
               "type": "string"
             },
             "settled_amount": {
-              "description": "Actual amount received by the destination account. Required only for cross-currency transfers.",
+              "description": "Account-currency amount after FX. Required for cross-currency transfers (actual amount received). Optional for foreign expense or income: the amount posted to the paying account. If omitted, ledger FX converts the original amount.",
               "type": "number"
             },
             "settled_currency": {
-              "description": "Destination account currency for settled_amount.",
+              "description": "Currency of settled_amount: destination account for transfers, paying account for foreign expense or income.",
               "type": "string"
             },
             "source_account_id": {
@@ -6174,7 +6175,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:adfe895f31d713d29abf41e1ff21e70b083a5a03774bd0f37658d13f6662dcd0",
+        "schema_digest": "sha256:b0a1a7afb35560450c3d004abe4d82c845c56ec403aac9e8aaa8db3d8aae4556",
         "tool_ref": "propose_transactions@1"
       },
       "display": {
@@ -6207,7 +6208,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, on its own line as a standalone paragraph, and keep any relative wording consistent with that position.",
+        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For expense or income whose currency differs from the paying account, pass the original charge amount and currency; the ledger FX-converts to the account currency the same way the manual bookkeeping form does. If the user stated the bank's posted account-currency amount, pass it as settled_amount with settled_currency. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, on its own line as a standalone paragraph, and keep any relative wording consistent with that position.",
         "name": "propose_transactions",
         "parameters": {
           "additionalProperties": false,
@@ -6223,6 +6224,7 @@
                     "type": "string"
                   },
                   "currency": {
+                    "description": "Original/charge currency. For expense or income this may differ from the paying account currency; the ledger converts to the account currency.",
                     "type": "string"
                   },
                   "date": {
@@ -6235,11 +6237,11 @@
                     "type": "string"
                   },
                   "settled_amount": {
-                    "description": "Actual amount received by the destination account. Required only for cross-currency transfers.",
+                    "description": "Account-currency amount after FX. Required for cross-currency transfers (actual amount received). Optional for foreign expense or income: the amount posted to the paying account. If omitted, ledger FX converts the original amount.",
                     "type": "number"
                   },
                   "settled_currency": {
-                    "description": "Destination account currency for settled_amount.",
+                    "description": "Currency of settled_amount: destination account for transfers, paying account for foreign expense or income.",
                     "type": "string"
                   },
                   "source_account_id": {

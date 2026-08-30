@@ -6,6 +6,8 @@ export const TRANSACTION_FIELDS: readonly ProposalFieldConfig[] = [
   { key: 'type', label: 'Type', kind: 'select', options: ['expense', 'income', 'transfer'] },
   { key: 'amount', label: 'Amount', kind: 'number' },
   { key: 'currency', label: 'Currency', kind: 'text' },
+  { key: 'settled_amount', label: 'Settled amount', kind: 'number' },
+  { key: 'settled_currency', label: 'Settled currency', kind: 'text' },
   { key: 'date', label: 'Date', kind: 'date' },
   { key: 'source_account_id', label: 'Source Account', kind: 'text' },
   { key: 'destination_account_id', label: 'Destination Account', kind: 'text' },

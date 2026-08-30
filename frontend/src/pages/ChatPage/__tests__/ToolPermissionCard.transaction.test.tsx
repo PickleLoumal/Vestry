@@ -174,6 +174,28 @@ describe('ToolPermissionCard.transaction', () => {
     expect(descriptionCell).not.toHaveTextContent('•••• 3197')
   })
 
+  it('shows the ledger FX settlement under a foreign-currency expense', () => {
+    const proposalGroup = buildProposalGroup(['固定支出'])
+    proposalGroup.items[0].current_revision.payload.amount = 17.74
+    proposalGroup.items[0].current_revision.payload.currency = 'USD'
+    proposalGroup.items[0].current_revision.payload.settled_amount = 138.37
+    proposalGroup.items[0].current_revision.payload.settled_currency = 'HKD'
+
+    render(
+      <ToolPermissionCard
+        proposalGroup={proposalGroup}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+        onEditProposalGroupItem={vi.fn()}
+      />
+    )
+
+    expect(screen.getByLabelText('-17.74 USD')).toBeInTheDocument()
+    expect(screen.getByLabelText('-138.37 HKD')).toBeInTheDocument()
+  })
+
   it('stretches the memo footer content instead of centering it', () => {
     render(
       <ToolPermissionCard
