@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
+from vestry.automation.session_identity import is_automation_attempt_run_id
 from vestry.ledger.business_date import actor_timezone_scope
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
@@ -2689,8 +2690,8 @@ class SessionActor:
                     # marked retryable: the automation bridge reads the flag
                     # and requeues one brand-new attempt from admission.
                     # Interactive sessions stay fail-closed for the user.
-                    is_automation_attempt = state.run_id.startswith(
-                        "automation-attempt:"
+                    is_automation_attempt = is_automation_attempt_run_id(
+                        state.run_id
                     )
                     logger.error(
                         "session_actor_intent_checkpoint_corrupt",
