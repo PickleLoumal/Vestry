@@ -12,9 +12,6 @@ from sqlalchemy.exc import IntegrityError
 from vestry.config import get_settings
 from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE, normalize_timezone_name
 from vestry.ledger.db import session_scope
-from vestry.logging import get_logger
-
-logger = get_logger(__name__)
 
 _PROFILE_RETURNING = """
     id,
@@ -208,24 +205,11 @@ class ProfileService:
         install registers environment keys the moment the owner claims the
         workspace. Best-effort: profile creation must not fail on this.
         """
-        try:
-            from vestry.runtime.provider_credentials import (
-                register_env_credentials_for_owner,
-            )
+        from vestry.runtime.provider_credentials import seed_env_credentials_for_owner
 
-            registered = await register_env_credentials_for_owner(str(auth_user_id))
-            if registered:
-                logger.info(
-                    "local_env_provider_credentials_registered",
-                    providers=registered,
-                    stage="workspace_owner_claim",
-                )
-        except Exception as exc:
-            logger.warning(
-                "local_env_provider_credentials_failed",
-                error=str(exc),
-                stage="workspace_owner_claim",
-            )
+        await seed_env_credentials_for_owner(
+            str(auth_user_id), stage="workspace_owner_claim"
+        )
 
     async def update_avatar_only(
         self,
