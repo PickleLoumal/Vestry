@@ -272,6 +272,29 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 
 ### Budgeting workspace
 
+- The app-toolbar monthly-budget hover stays a compact summary: `Budget used`
+  and `Savings rate` use restrained `20px` values, and the only visible
+  values directly beneath those two metrics are their signed percentage
+  changes. Omit explanatory sentences, saved-amount narration, the redundant
+  Budget position summary, and its repeated linear strip; keep Actual /
+  Expected / Projected and daily-budget detail rows. Those two primary
+  percentages render through the Overview KPI
+  `vestry-type-money` role at weight `400` and tracking `-0.02em`; only their
+  size is locally reduced to `20px`.
+- Place a compact segmented utilization ring directly to the left of the
+  `Budget used` percentage. It has no decorative wrapper and shares the linear
+  `KpiTickStrip` actual / expected / projected / deficit colors and progress
+  ratios. Use a compact `24px`, sparse 16-segment rhythm with slightly longer,
+  heavier radial ticks rather than a dense gear-like ring; align the signed
+  change beneath the percentage, not beneath the ring.
+- Keep the toolbar budget hover as one continuous surface with no internal
+  separators. Removing a hairline also removes the margin and padding band that
+  existed only to frame it; use the normal row/section gap instead of leaving
+  separator-shaped blank space.
+- The trigger and card share one explicit hover/focus disclosure owner. Keep
+  the card open through a short delayed close while the pointer crosses the
+  visual gap, and cancel that close when the card is entered. Do not emulate
+  this interaction with transparent pseudo-element hit bridges.
 - Load historical utilization through one `/budgets/plan/history` request for
   the selected month range. Do not issue one plan request per bar.
 - A month without a saved plan may display real spending under an explicit
@@ -2590,6 +2613,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Electron titlebar and toolbar display-only surfaces remain draggable; only exact hover, click, focus, or selection targets opt out with `electron-no-drag`.
 - [ ] Categories is primary Core Ledger navigation; Settings redirects and no category/CSV tree DnD or drag handle remains.
 - [ ] Budget history uses one batched request, explicit assumed-plan identity, completed-month averages, keyboard-selectable bars, and scrollable month menus.
+- [ ] The app-toolbar budget hover uses compact `20px` Budget used / Savings rate values with the Overview KPI `vestry-type-money` weight/tracking, places an unwrapped segmented ring with matching budget-strip semantics to the left of Budget used, shows only signed percentage changes directly beneath the values, omits the redundant Budget position + repeated linear strip, preserves Actual / Expected / Projected and Daily budget, has no internal separators or separator-reserved spacing, and owns pointer/focus disclosure state with delayed close instead of a transparent hit-bridge patch.
 - [ ] Accounts KPI row is Net worth · Cash · Liabilities · Accounts (not Burn / Runway).
 - [ ] KPI strips use the shared `MetricCard` KPI variant, have no empty bottom gap, and render money through `MoneyParts`.
 - [ ] Money outside metric cards—top bars, account balances, table cells, comparisons, and zero values—also renders through `MoneyParts`.
