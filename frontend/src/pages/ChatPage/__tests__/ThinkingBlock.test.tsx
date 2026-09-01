@@ -181,6 +181,37 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText(/"net_worth"/)).not.toBeInTheDocument()
   })
 
+  it('tags tool-row layout changes for Working jump diagnostics', async () => {
+    const user = userEvent.setup()
+    const beginLayoutChange = vi.fn()
+    const finishLayoutChange = vi.fn()
+    render(
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <ToolActivityRow
+          step={{
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Completed diagnostic_tool',
+            metadata: { tool: 'diagnostic_tool', status: 'success' },
+          }}
+          details={{
+            status: 'success',
+            arguments: {},
+            summary: 'Diagnostic result',
+            output: { value: 1 },
+          }}
+        />
+      </ChatScrollLayoutProvider>
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed diagnostic_tool/ }))
+
+    expect(beginLayoutChange).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'tool-row', action: 'expand' })
+    )
+    expect(finishLayoutChange).toHaveBeenCalledTimes(1)
+  })
+
   it('renders formula outputs as named user-facing results', async () => {
     const user = userEvent.setup()
     render(
@@ -819,12 +850,20 @@ describe('ThinkingBlock', () => {
 
     expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
     expect(beginLayoutChange).toHaveBeenCalledTimes(1)
+    expect(beginLayoutChange).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ source: 'working', action: 'expand' })
+    )
     expect(finishLayoutChange).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
     expect(beginLayoutChange).toHaveBeenCalledTimes(2)
+    expect(beginLayoutChange).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ source: 'working', action: 'collapse' })
+    )
     expect(finishLayoutChange).toHaveBeenCalledTimes(2)
   })
 
@@ -927,6 +966,14 @@ describe('ThinkingBlock', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
     expect(beginLayoutChange).toHaveBeenCalledTimes(2)
+    expect(beginLayoutChange).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ source: 'working', action: 'collapse' })
+    )
+    expect(beginLayoutChange).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ source: 'working', action: 'expand' })
+    )
     expect(finishLayoutChange).toHaveBeenCalledTimes(2)
   })
 
@@ -961,6 +1008,9 @@ describe('ThinkingBlock', () => {
       'false'
     )
     expect(beginLayoutChange).toHaveBeenCalledTimes(1)
+    expect(beginLayoutChange).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'working', action: 'auto-collapse' })
+    )
     expect(finishLayoutChange).toHaveBeenCalledTimes(1)
   })
 

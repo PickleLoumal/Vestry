@@ -1,5 +1,5 @@
 import { setAppSidebarResizing } from '@/components/layout/appSidebarResizeLifecycle'
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import type { RefObject } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { messageLayoutSignature, useChatScroll } from '../useChatScroll'
@@ -113,6 +113,37 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
 
     expect(commentaryGrew).not.toBe(initial)
     expect(toolCompleted).not.toBe(initial)
+  })
+
+  it('invalidates the layout signature when a question moves from pending to answered', () => {
+    const pendingQuestion = {
+      id: 2,
+      role: 'strategist',
+      isLoading: true,
+      toolPermissions: [{ callId: 'call-question', status: 'pending' }],
+      runTimeline: [
+        {
+          kind: 'ask_question',
+          callId: 'call-question',
+          permission: { callId: 'call-question', status: 'pending' },
+        },
+      ],
+    }
+    const answeredQuestion = {
+      ...pendingQuestion,
+      toolPermissions: [{ callId: 'call-question', status: 'allowed' }],
+      runTimeline: [
+        {
+          kind: 'ask_question',
+          callId: 'call-question',
+          permission: { callId: 'call-question', status: 'allowed' },
+        },
+      ],
+    }
+
+    expect(messageLayoutSignature(answeredQuestion)).not.toBe(
+      messageLayoutSignature(pendingQuestion)
+    )
   })
 
   it('invalidates the layout signature when a typed answer document is committed', () => {
@@ -285,6 +316,61 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     nowSpy.mockRestore()
   })
 
+  it('releases bottom follow on the first upward pixel inside the bottom tolerance', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        container.scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 1200,
+      scrollTop: 600,
+      clientHeight: 600,
+    })
+    const tailSpacer = document.createElement('div')
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1, role: 'strategist', content: 'settled answer' }],
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+
+    nowSpy.mockReturnValue(1_300)
+    act(() => {
+      result.current.handleUserScrollIntent({ type: 'wheel', deltaY: -2 })
+      container.scrollTop = 595
+      result.current.handleScroll()
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(595)
+
+    setScrollMetrics(container, {
+      scrollHeight: 1300,
+      scrollTop: 595,
+      clientHeight: 600,
+    })
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'strategist', content: 'settled answer' },
+        { id: 2, role: 'strategist', content: 'late transcript update' },
+      ],
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(595)
+    nowSpy.mockRestore()
+  })
+
   it('does not collapse the anchored layout when the user scrolls at the pinned max-scroll position', () => {
     const scrollTo = vi.fn((options: ScrollToOptions) => {
       if (typeof options.top === 'number') {
@@ -337,6 +423,63 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(container.scrollTop).toBe(300)
     expect(tailSpacer.style.height).toBe('300px')
 
+    nowSpy.mockRestore()
+  })
+
+  it('releases an active-turn pin on a small upward wheel from its synthetic bottom', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        container.scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 900,
+      scrollTop: 300,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    tailSpacer.style.height = '300px'
+    mockAnchorContentGeometry(container, activeMessage, 348)
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1, role: 'user' }],
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+
+    nowSpy.mockReturnValue(1_300)
+    act(() => {
+      result.current.handleUserScrollIntent({ type: 'wheel', deltaY: -2 })
+      container.scrollTop = 295
+      result.current.handleScroll()
+    })
+
+    setScrollMetrics(container, {
+      scrollHeight: 1000,
+      scrollTop: 295,
+      clientHeight: 600,
+    })
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user' },
+        { id: 2, role: 'strategist', content: 'stream growth after user moved upward' },
+      ],
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(295)
     nowSpy.mockRestore()
   })
 
@@ -780,7 +923,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     nowSpy.mockRestore()
   })
 
-  it('preserves the viewport across an interactive layout change and stays paused afterward', () => {
+  it('preserves the viewport across an interactive layout change and stays paused afterward', async () => {
     const scrollTo = vi.fn((options: ScrollToOptions) => {
       if (typeof options.top === 'number') {
         ;(container as { scrollTop: number }).scrollTop = options.top
@@ -795,6 +938,17 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     })
     const activeMessage = document.createElement('div')
     const tailSpacer = document.createElement('div')
+    const viewportContent = document.createElement('div')
+    vi.spyOn(viewportContent, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 900,
+      right: 100,
+      width: 100,
+      height: 900,
+      x: 0,
+      y: 0,
+    } as DOMRect)
     tailSpacer.style.height = '300px'
     mockAnchorContentGeometry(container, activeMessage, 348)
 
@@ -810,10 +964,16 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     assignRef(result.current.scrollContainerRef, container)
     assignRef(result.current.activeMessageRef, activeMessage)
     assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.scrollViewportContentRef(viewportContent)
 
     act(() => {
       result.current.beginLayoutChange()
     })
+
+    // The scroll range is frozen before the disclosure starts shrinking. This
+    // prevents Chromium from clamping scrollTop during the animation and then
+    // visibly snapping back in the completion callback.
+    expect(viewportContent.style.minHeight).toBe('900px')
 
     // Collapsing content can clamp the native scroll position before React's
     // layout effects run. The scroll owner must restore both geometry and view.
@@ -822,10 +982,15 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       scrollTop: 100,
       clientHeight: 600,
     })
+    Object.defineProperty(container, 'scrollHeight', {
+      configurable: true,
+      get: () => 400 + Number.parseFloat(tailSpacer.style.height || '0'),
+    })
     act(() => {
       result.current.finishLayoutChange()
     })
 
+    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
     expect(tailSpacer.style.height).toBe('500px')
     expect(container.scrollTop).toBe(300)
 
@@ -839,6 +1004,358 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       chatHistory: [
         { id: 1, role: 'user' },
         { id: 2, role: 'strategist', content: 'increment' },
+      ],
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(300)
+  })
+
+  it('anchors an older turn disclosure to its own trigger instead of the latest turn', async () => {
+    let transcriptHeight = 1600
+    let latestTurnContentTop = 1300
+    const oldTurnTriggerContentTop = 1000
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        container.scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    Object.defineProperties(container, {
+      scrollHeight: {
+        configurable: true,
+        get: () => transcriptHeight + Number.parseFloat(tailSpacer.style.height || '0'),
+      },
+      scrollTop: {
+        configurable: true,
+        writable: true,
+        value: 900,
+      },
+      clientHeight: {
+        configurable: true,
+        value: 600,
+      },
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    const viewportContent = document.createElement('div')
+    const oldTurnTrigger = document.createElement('button')
+    oldTurnTrigger.setAttribute('aria-controls', 'old-turn-working-panel')
+    document.body.append(oldTurnTrigger)
+
+    vi.spyOn(container, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 600,
+      right: 100,
+      width: 100,
+      height: 600,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    vi.spyOn(activeMessage, 'getBoundingClientRect').mockImplementation(() => {
+      const top = latestTurnContentTop - container.scrollTop
+      return {
+        top,
+        left: 0,
+        bottom: top + 40,
+        right: 100,
+        width: 100,
+        height: 40,
+        x: 0,
+        y: top,
+      } as DOMRect
+    })
+    vi.spyOn(oldTurnTrigger, 'getBoundingClientRect').mockImplementation(() => {
+      const top = oldTurnTriggerContentTop - container.scrollTop
+      return {
+        top,
+        left: 0,
+        bottom: top + 32,
+        right: 100,
+        width: 100,
+        height: 32,
+        x: 0,
+        y: top,
+      } as DOMRect
+    })
+    vi.spyOn(viewportContent, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: 0,
+          left: 0,
+          bottom: transcriptHeight,
+          right: 100,
+          width: 100,
+          height: transcriptHeight,
+          x: 0,
+          y: 0,
+        }) as DOMRect
+    )
+    tailSpacer.style.height = '300px'
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1, role: 'user' }],
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.scrollViewportContentRef(viewportContent)
+
+    act(() => {
+      result.current.beginLayoutChange({
+        source: 'working',
+        action: 'expand',
+        targetId: 'old-turn-working-panel',
+      })
+      transcriptHeight += 200
+      latestTurnContentTop += 200
+      result.current.finishLayoutChange()
+    })
+
+    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
+    expect(container.scrollTop).toBe(900)
+
+    scrollTo.mockClear()
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user' },
+        { id: 2, role: 'strategist', content: 'stream update after older turn expanded' },
+      ],
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(900)
+    oldTurnTrigger.remove()
+  })
+
+  it('settles overlapping layout changes through one self-healing release window', async () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 900,
+      scrollTop: 300,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    const viewportContent = document.createElement('div')
+    vi.spyOn(viewportContent, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 900,
+      right: 100,
+      width: 100,
+      height: 900,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    tailSpacer.style.height = '300px'
+    mockAnchorContentGeometry(container, activeMessage, 348)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1, role: 'user' }],
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.scrollViewportContentRef(viewportContent)
+
+    act(() => {
+      result.current.requestScrollToActiveMessage()
+      result.current.beginLayoutChange()
+      result.current.beginLayoutChange()
+    })
+
+    expect(viewportContent.style.minHeight).toBe('900px')
+
+    act(() => {
+      result.current.finishLayoutChange()
+    })
+
+    expect(viewportContent.style.minHeight).toBe('900px')
+    expect(tailSpacer.style.height).toBe('300px')
+
+    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
+
+    scrollTo.mockClear()
+    setScrollMetrics(container, {
+      scrollHeight: 950,
+      scrollTop: container.scrollTop,
+      clientHeight: 600,
+    })
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user' },
+        { id: 2, role: 'strategist', content: 'stream update after parallel tools' },
+      ],
+    })
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    expect(container.scrollTop).toBe(300)
+  })
+
+  it('lets a downward wheel take ownership during a disclosure animation', async () => {
+    const container = document.createElement('div')
+    setScrollMetrics(container, {
+      scrollHeight: 1200,
+      scrollTop: 300,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    const viewportContent = document.createElement('div')
+    vi.spyOn(viewportContent, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 1200,
+      right: 100,
+      width: 100,
+      height: 1200,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    tailSpacer.style.height = '300px'
+    mockAnchorContentGeometry(container, activeMessage, 348)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1, role: 'user' }],
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.scrollViewportContentRef(viewportContent)
+
+    act(() => {
+      result.current.requestScrollToActiveMessage()
+      result.current.beginLayoutChange()
+      result.current.handleUserScrollIntent({ type: 'wheel', deltaY: 120 })
+      container.scrollTop = 400
+      result.current.handleScroll()
+    })
+
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user' },
+        { id: 2, role: 'strategist', content: 'stream update' },
+      ],
+    })
+
+    expect(container.scrollTop).toBe(400)
+    expect(tailSpacer.style.height).toBe('300px')
+
+    act(() => {
+      result.current.finishLayoutChange()
+    })
+
+    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
+    expect(container.scrollTop).toBe(400)
+  })
+
+  it('does not turn an active-turn anchor into bottom follow at the synthetic max during disclosure', async () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') {
+        ;(container as { scrollTop: number }).scrollTop = options.top
+      }
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, {
+      scrollHeight: 900,
+      scrollTop: 300,
+      clientHeight: 600,
+    })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    const viewportContent = document.createElement('div')
+    vi.spyOn(viewportContent, 'getBoundingClientRect').mockReturnValue({
+      top: 0,
+      left: 0,
+      bottom: 900,
+      right: 100,
+      width: 100,
+      height: 900,
+      x: 0,
+      y: 0,
+    } as DOMRect)
+    tailSpacer.style.height = '300px'
+    mockAnchorContentGeometry(container, activeMessage, 348)
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      {
+        initialProps: {
+          chatHistory: [{ id: 1, role: 'user' }],
+        },
+      }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.scrollViewportContentRef(viewportContent)
+
+    act(() => {
+      result.current.requestScrollToActiveMessage()
+      result.current.beginLayoutChange()
+      result.current.handleUserScrollIntent({ type: 'wheel', deltaY: 120 })
+      setScrollMetrics(container, {
+        scrollHeight: 1000,
+        scrollTop: 400,
+        clientHeight: 600,
+      })
+      result.current.handleScroll()
+    })
+
+    expect(tailSpacer.style.height).toBe('300px')
+    scrollTo.mockClear()
+
+    act(() => {
+      result.current.finishLayoutChange()
+    })
+    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
+    expect(tailSpacer.style.height).toBe('200px')
+
+    act(() => {
+      result.current.handleUserScrollIntent({ type: 'wheel', deltaY: -120 })
+      container.scrollTop = 300
+      result.current.handleScroll()
+    })
+    expect(activeMessage.getBoundingClientRect().top).toBe(48)
+
+    setScrollMetrics(container, {
+      scrollHeight: 1100,
+      scrollTop: container.scrollTop,
+      clientHeight: 600,
+    })
+    rerender({
+      chatHistory: [
+        { id: 1, role: 'user' },
+        { id: 2, role: 'strategist', content: 'stream update' },
       ],
     })
 
@@ -933,7 +1450,7 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     nowSpy.mockRestore()
   })
 
-  it('does not pause auto-follow when a resumed scroll is clamped at the bottom', () => {
+  it('keeps active-turn follow when a resumed scroll is clamped to the synthetic bottom', () => {
     const scrollTo = vi.fn((options: ScrollToOptions) => {
       if (typeof options.top === 'number') {
         ;(container as { scrollTop: number }).scrollTop = options.top
@@ -1017,8 +1534,8 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       isProcessing: true,
     })
 
-    expect(scrollTo).toHaveBeenLastCalledWith({ top: 5969, behavior: 'auto' })
-    expect(container.scrollTop).toBe(5969)
+    expect(scrollTo).toHaveBeenLastCalledWith({ top: 5968, behavior: 'auto' })
+    expect(container.scrollTop).toBe(5968)
 
     nowSpy.mockRestore()
   })

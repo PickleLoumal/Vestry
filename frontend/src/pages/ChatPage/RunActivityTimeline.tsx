@@ -9,8 +9,9 @@ import {
 import type { MaterializedToolEvidence } from '@/shared/api/attribution'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
-import { Fragment, useId, useState } from 'react'
+import { Fragment, useId, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
+import { useChatScrollLayoutChange, useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure, DeferredCommentaryHeader } from './CommentaryDisclosure'
 import { StreamingAgentMessage } from './StreamingAgentMessage'
 import { isRenderableRunTimelineItem } from './chatStreamUtils'
@@ -37,10 +38,12 @@ type ToolGroupMode = 'parallel' | 'consecutive'
 
 type TimelineDisclosureGroupProps = {
   children: ReactNode
+  collapsible?: boolean
   expanded: boolean
   header: ReactNode
   label: string
   onToggle: () => void
+  onAnimationComplete: () => void
   panelId: string
   timelineKind: 'tool_group' | 'work_activity_group'
   consecutiveGroupId?: string
@@ -339,7 +342,7 @@ const appendTool = (segments: TimelineSegment[], item: ToolTimelineItem) => {
   })
 }
 
-const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
+const buildTimelineSegments = (items: RunTimelineItem[], active: boolean): TimelineSegment[] => {
   const segments: TimelineSegment[] = []
   const toolsByCallId = new Map(
     items
@@ -368,7 +371,7 @@ const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
       return [segment]
     }
     if (segment.mode === 'consecutive') {
-      return segment.tools.length === 1 ? [{ kind: 'item', item: segment.tools[0] }] : [segment]
+      return [segment]
     }
     if (segment.tools.length >= segment.size) {
       return [segment]
@@ -377,6 +380,9 @@ const buildTimelineSegments = (items: RunTimelineItem[]): TimelineSegment[] => {
     // Once a later timeline boundary exists, or every visible member is terminal,
     // no further visible member can legitimately join this segment.
     const isSealed = index < segments.length - 1 || segment.tools.every(isToolTimelineItemTerminal)
+    if (active) {
+      return isSealed ? [{ ...segment, size: segment.tools.length }] : [segment]
+    }
     if (!isSealed) {
       return [segment]
     }
@@ -400,56 +406,60 @@ const activeTimelineSegmentIndex = (segments: TimelineSegment[], active: boolean
 
 const TimelineDisclosureGroup = ({
   children,
+  collapsible = true,
   consecutiveGroupId,
   expanded,
   header,
   label,
   onToggle,
+  onAnimationComplete,
   panelId,
   parallelGroupId,
   testId,
   timelineKind,
-}: TimelineDisclosureGroupProps) => (
-  <section
-    className="vcw-activity-group"
-    data-run-timeline-item={timelineKind}
-    data-parallel-tool-group={parallelGroupId}
-    data-consecutive-tool-group={consecutiveGroupId}
-    data-testid={testId}
-  >
-    <button
-      type="button"
-      data-work-status-text
-      className="vcw-group-header vestry-type-normal group"
-      aria-expanded={expanded}
-      aria-controls={panelId}
-      aria-label={label}
-      onClick={onToggle}
+}: TimelineDisclosureGroupProps) => {
+  return (
+    <section
+      className="vcw-activity-group"
+      data-run-timeline-item={timelineKind}
+      data-parallel-tool-group={parallelGroupId}
+      data-consecutive-tool-group={consecutiveGroupId}
+      data-testid={testId}
     >
-      {header}
-    </button>
+      {collapsible ? (
+        <button
+          type="button"
+          data-work-status-text
+          className="vcw-group-header vestry-type-normal group"
+          aria-expanded={expanded}
+          aria-controls={panelId}
+          aria-label={label}
+          onClick={onToggle}
+        >
+          {header}
+        </button>
+      ) : (
+        <div data-work-status-text className="vcw-group-header vestry-type-normal">
+          {header}
+        </div>
+      )}
 
-    <CommentaryDisclosure
-      id={panelId}
-      open={expanded}
-      innerClassName="vcw-activity-body-inner"
-      scrollFade
-    >
-      {children}
-    </CommentaryDisclosure>
-  </section>
-)
+      {collapsible ? (
+        <CommentaryDisclosure
+          id={panelId}
+          open={expanded}
+          innerClassName="vcw-activity-body-inner"
+          scrollFade
+          onAnimationComplete={onAnimationComplete}
+        >
+          {children}
+        </CommentaryDisclosure>
+      ) : null}
+    </section>
+  )
+}
 
-const ToolGroup = ({
-  mode,
-  groupId,
-  size,
-  tools,
-  renderItem,
-  isActive,
-  settled,
-  timelineActive,
-}: {
+type ToolGroupProps = {
   mode: ToolGroupMode
   groupId: string
   size: number
@@ -458,9 +468,19 @@ const ToolGroup = ({
   isActive: boolean
   settled: boolean
   timelineActive: boolean
-}) => {
+}
+
+const GroupedTools = ({
+  mode,
+  groupId,
+  size,
+  tools,
+  renderItem,
+  isActive,
+  settled,
+  timelineActive,
+}: ToolGroupProps) => {
   const panelId = useId()
-  const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const groupRunning =
     (mode === 'parallel' && tools.length < size) ||
     tools.some((item) => !isToolTimelineItemTerminal(item))
@@ -468,12 +488,19 @@ const ToolGroup = ({
   // call. Once a later timeline segment seals the group, completion owns the
   // default collapsed state. An explicit user choice always wins.
   const autoExpanded = groupRunning || !settled
-  const expanded = userExpanded ?? autoExpanded
   const activeTool = latestRunningTool(tools)
   const summaryParts = summarizeTools(tools, size, groupRunning)
   const summaryLabel = activeTool
     ? activeToolLabel(activeTool).label
     : toolGroupSummaryLabel(summaryParts)
+  const disclosure = useCoordinatedDisclosure({
+    autoExpanded,
+    source: 'timeline-group',
+    targetId: panelId,
+    label: summaryLabel,
+    timelineKind: 'tool_group',
+  })
+  const expanded = disclosure.expanded
   const chevron = (
     <span aria-hidden="true" className={`vcw-chevron${expanded ? ' is-expanded' : ''}`}>
       <ChevronRightIcon />
@@ -498,7 +525,8 @@ const ToolGroup = ({
         </DeferredCommentaryHeader>
       }
       label={summaryLabel}
-      onToggle={() => setUserExpanded((current) => !(current ?? autoExpanded))}
+      onToggle={disclosure.toggle}
+      onAnimationComplete={disclosure.finishLayoutChange}
       panelId={panelId}
       parallelGroupId={mode === 'parallel' ? groupId : undefined}
       testId={`${mode}-tool-group-${groupId}`}
@@ -525,6 +553,40 @@ const ToolGroup = ({
   )
 }
 
+const ToolGroup = (props: ToolGroupProps) => {
+  const { mode, groupId, tools, renderItem, isActive, timelineActive } = props
+  const shouldGroup = mode === 'parallel' || tools.length > 1
+  const [grouped, setGrouped] = useState(shouldGroup)
+  const topologyChange = useChatScrollLayoutChange()
+
+  useLayoutEffect(() => {
+    if (grouped === shouldGroup) return
+    topologyChange.beginLayoutChange({
+      source: 'timeline-group',
+      action: shouldGroup ? 'auto-expand' : 'auto-collapse',
+      targetId: `tool-group:${groupId}`,
+      label: shouldGroup ? 'Tool group created' : 'Tool group removed',
+      timelineKind: 'tool_group',
+    })
+    setGrouped(shouldGroup)
+    requestAnimationFrame(topologyChange.finishLayoutChange)
+  }, [groupId, grouped, shouldGroup, topologyChange])
+
+  if (!grouped) {
+    const item = tools[0]
+    if (!item) return null
+    const renderedTool = renderItem(item, {
+      isActive,
+      timelineActive,
+      leadingVisual: <ToolCapabilityIcon capability={resolveToolCapability(item)} marker="child" />,
+    })
+    if (renderedTool == null) return null
+    return <div data-run-timeline-item="tool">{renderedTool}</div>
+  }
+
+  return <GroupedTools {...props} />
+}
+
 const WorkActivityGroup = ({
   items,
   renderItem,
@@ -539,11 +601,17 @@ const WorkActivityGroup = ({
   timelineActive: boolean
 }) => {
   const panelId = useId()
-  const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const groupRunning = items.some((item) => item.status === 'started')
   const autoExpanded = groupRunning || !settled
-  const expanded = userExpanded ?? autoExpanded
   const summaryLabel = groupRunning ? 'Preparing model analysis' : 'Prepared model analysis'
+  const disclosure = useCoordinatedDisclosure({
+    autoExpanded,
+    source: 'timeline-group',
+    targetId: panelId,
+    label: summaryLabel,
+    timelineKind: 'work_activity_group',
+  })
+  const expanded = disclosure.expanded
   const chevron = (
     <span aria-hidden="true" className={`vcw-chevron${expanded ? ' is-expanded' : ''}`}>
       <ChevronRightIcon />
@@ -573,7 +641,8 @@ const WorkActivityGroup = ({
       expanded={expanded}
       header={header}
       label={summaryLabel}
-      onToggle={() => setUserExpanded((current) => !(current ?? autoExpanded))}
+      onToggle={disclosure.toggle}
+      onAnimationComplete={disclosure.finishLayoutChange}
       panelId={panelId}
       testId="work-activity-group"
       timelineKind="work_activity_group"
@@ -739,7 +808,7 @@ export const RunActivityTimeline = ({
     return null
   }
 
-  const segments = buildTimelineSegments(renderableItems)
+  const segments = buildTimelineSegments(renderableItems, active)
   const activeSegmentIndex = activeTimelineSegmentIndex(segments, active)
 
   return (

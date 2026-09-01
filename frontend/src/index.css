@@ -1190,6 +1190,7 @@ input[type="number"] {
   max-height: 224px;
   min-width: 0;
   flex-direction: column;
+  padding-top: var(--conversation-grouped-item-gap);
   overflow-x: hidden;
   overflow-y: auto;
 }

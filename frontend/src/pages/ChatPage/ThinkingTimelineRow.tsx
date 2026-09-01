@@ -1,7 +1,8 @@
 import { Shimmer } from '@/components/ai-elements/shimmer'
 import { ChevronRightIcon } from '@/components/ui/Icons'
 import { motion, useReducedMotion } from 'framer-motion'
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useId, useLayoutEffect, useRef } from 'react'
+import { useCoordinatedDisclosure } from './ChatScrollLayoutContext'
 import {
   COMMENTARY_DISCLOSURE_EASE,
   CommentaryDisclosure,
@@ -42,7 +43,6 @@ export const ThinkingTimelineRow = ({
   item: ThinkingItem
   runActive?: boolean
 }) => {
-  const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
   const panelId = useId()
   const shouldReduceMotion = useReducedMotion()
   const scrollContainerRef = useRef<HTMLDivElement>(null)
@@ -55,15 +55,22 @@ export const ThinkingTimelineRow = ({
   const live = !completed && runActive
   const reasoningText = item.text
   const hasText = Boolean(reasoningText.trim())
-  const expanded = userExpanded ?? live
+  const disclosure = useCoordinatedDisclosure({
+    autoExpanded: live,
+    source: 'thinking-row',
+    targetId: panelId,
+    label: live ? 'Thinking' : completedLabel(item),
+    timelineKind: 'thinking',
+  })
+  const expanded = disclosure.expanded
   const verticalFade = useVerticalScrollFade(scrollContainerRef, expanded)
 
   // Auto-collapse when the window seals, unless the user pinned it open.
   useLayoutEffect(() => {
     if (completed) {
-      setUserExpanded((current) => (current === true ? current : null))
+      disclosure.clearClosedUserOverride()
     }
-  }, [completed])
+  }, [completed, disclosure.clearClosedUserOverride])
 
   useLayoutEffect(() => {
     const container = scrollContainerRef.current
@@ -120,7 +127,7 @@ export const ThinkingTimelineRow = ({
     <div className="py-0" data-thinking-timeline-row data-thinking-active={live ? 'true' : 'false'}>
       <button
         type="button"
-        onClick={() => setUserExpanded((current) => !(current ?? live))}
+        onClick={disclosure.toggle}
         aria-expanded={expanded}
         aria-controls={panelId}
         data-work-status-text
@@ -150,7 +157,11 @@ export const ThinkingTimelineRow = ({
           <ChevronRightIcon className="h-3 w-3" strokeWidth={1.5} />
         </motion.span>
       </button>
-      <CommentaryDisclosure id={panelId} open={expanded}>
+      <CommentaryDisclosure
+        id={panelId}
+        open={expanded}
+        onAnimationComplete={disclosure.finishLayoutChange}
+      >
         <div
           ref={scrollContainerRef}
           data-thinking-scroll-container

@@ -225,6 +225,7 @@ export function useChatPageController({
   const chatHistory = snapshot.messages
   const contextWindowUsage = snapshot.contextWindowUsage
   const isProcessing = snapshot.isProcessing
+  const activeRunId = snapshot.activeRunId
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
   const isSessionHistoryLoading = !historyReady
@@ -422,6 +423,7 @@ export function useChatPageController({
     messagesEndRef,
     tailSpacerRef,
     scrollContainerRef,
+    scrollViewportContentRef,
     scrollContentRef,
     handleScroll,
     handleUserScrollIntent,
@@ -1204,6 +1206,7 @@ export function useChatPageController({
     sessionRefreshTrigger,
     chatHistory,
     isProcessing,
+    activeRunId,
     turnQueueSnapshot,
     isSessionHistoryLoading,
     isEmptySession,
@@ -1239,6 +1242,7 @@ export function useChatPageController({
     messagesEndRef,
     tailSpacerRef,
     scrollContainerRef,
+    scrollViewportContentRef,
     scrollContentRef,
   }
 }

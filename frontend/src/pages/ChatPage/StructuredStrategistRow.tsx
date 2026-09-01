@@ -312,6 +312,10 @@ const ThinkingSection = memo(function ThinkingSection({
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
   const hasCanonicalAnswer = Boolean(msg.document && msg.attribution)
   const turnComplete = isTurnComplete(msg)
+  const hasAnswerStarted = Boolean(
+    msg.answerItemId && (hasCanonicalAnswer || msg.content.trim().length > 0)
+  )
+  const workComplete = turnComplete || hasAnswerStarted
 
   if (runTimeline.length > 0) {
     const hasPendingInteraction = runTimeline.some((item) =>
@@ -328,17 +332,17 @@ const ThinkingSection = memo(function ThinkingSection({
         liveEvidence={msg.liveEvidence}
         messageScopeId={messageScopeId ?? `message-${msg.id}`}
         startTime={startTime}
-        isComplete={turnComplete}
+        isComplete={workComplete}
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
         renderRunItem={renderRunItem}
-        collapseOnComplete={turnComplete && !hasPendingInteraction && hasVisibleCompletion}
+        collapseOnComplete={workComplete && !hasPendingInteraction && hasVisibleCompletion}
       />
     )
   }
 
-  if (!turnComplete && (msg.isLoading || msg.streamComplete === false || hasWorkUpdate)) {
+  if (!workComplete && (msg.isLoading || msg.streamComplete === false || hasWorkUpdate)) {
     return (
       <ThinkingBlock
         steps={thinkingSteps}
@@ -357,11 +361,11 @@ const ThinkingSection = memo(function ThinkingSection({
       <ThinkingBlock
         steps={NO_THINKING_STEPS}
         startTime={startTime}
-        isComplete={turnComplete}
+        isComplete={workComplete}
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
-        collapseOnComplete={turnComplete && (hasCanonicalAnswer || msg.content.trim().length > 0)}
+        collapseOnComplete={workComplete && (hasCanonicalAnswer || msg.content.trim().length > 0)}
       />
     )
   }
@@ -370,7 +374,7 @@ const ThinkingSection = memo(function ThinkingSection({
     <ThinkingBlock
       steps={thinkingSteps}
       startTime={startTime}
-      isComplete={turnComplete}
+      isComplete={workComplete}
       reasoningText={msg.reasoningText}
       completedDurationMs={msg.durationMs ?? null}
       usage={msg.usage}
@@ -1181,6 +1185,18 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
               />
             )
           }
+
+          // The completed dynamic tool call owns the modern result surface
+          // (`Completed Clarification`). Keep this permission row only as a
+          // fallback for older persisted sessions that have no tool result.
+          const hasCanonicalToolResult = runTimeline.some(
+            (candidate) =>
+              candidate.kind === 'tool' &&
+              candidate.callId === permission.callId &&
+              candidate.display?.interaction_kind === 'question' &&
+              candidate.display.result_surface === 'interaction'
+          )
+          if (hasCanonicalToolResult) return null
 
           const action =
             permission.status === 'denied'

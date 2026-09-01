@@ -4,13 +4,23 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
+  useState,
 } from 'react'
 
 export interface ChatScrollLayoutCoordinator {
-  beginLayoutChange: () => void
+  beginLayoutChange: (change?: ChatScrollLayoutChange) => void
   finishLayoutChange: () => void
+}
+
+export interface ChatScrollLayoutChange {
+  source: 'working' | 'tool-row' | 'timeline-group' | 'thinking-row' | 'unknown'
+  action: 'expand' | 'collapse' | 'auto-expand' | 'auto-collapse' | 'unknown'
+  targetId?: string
+  label?: string
+  timelineKind?: string
 }
 
 const NOOP_COORDINATOR: ChatScrollLayoutCoordinator = {
@@ -42,12 +52,15 @@ export const useChatScrollLayoutChange = () => {
   const coordinator = useContext(ChatScrollLayoutContext)
   const pendingRef = useRef(false)
 
-  const beginLayoutChange = useCallback(() => {
-    if (!pendingRef.current) {
-      pendingRef.current = true
-      coordinator.beginLayoutChange()
-    }
-  }, [coordinator])
+  const beginLayoutChange = useCallback(
+    (change?: ChatScrollLayoutChange) => {
+      if (!pendingRef.current) {
+        pendingRef.current = true
+        coordinator.beginLayoutChange(change)
+      }
+    },
+    [coordinator]
+  )
 
   const finishLayoutChange = useCallback(() => {
     if (!pendingRef.current) return
@@ -68,5 +81,77 @@ export const useChatScrollLayoutChange = () => {
   return useMemo(
     () => ({ beginLayoutChange, finishLayoutChange }),
     [beginLayoutChange, finishLayoutChange]
+  )
+}
+
+/**
+ * Owns a disclosure whose default open state changes with streamed runtime
+ * data. A derived `open={running}` prop changes DOM height without giving the
+ * transcript a chance to preserve its scroll range. This hook turns both
+ * automatic lifecycle changes and explicit clicks into the same coordinated
+ * state transition.
+ */
+export const useCoordinatedDisclosure = ({
+  autoExpanded,
+  source,
+  targetId,
+  label,
+  timelineKind,
+}: {
+  autoExpanded: boolean
+  source: ChatScrollLayoutChange['source']
+  targetId: string
+  label: string
+  timelineKind?: string
+}) => {
+  const layoutChange = useChatScrollLayoutChange()
+  const [userExpanded, setUserExpanded] = useState<boolean | null>(null)
+  const [expanded, setExpanded] = useState(autoExpanded)
+  const desiredExpanded = userExpanded ?? autoExpanded
+
+  const beginTransition = useCallback(
+    (nextExpanded: boolean, automatic: boolean) => {
+      layoutChange.beginLayoutChange({
+        source,
+        action: automatic
+          ? nextExpanded
+            ? 'auto-expand'
+            : 'auto-collapse'
+          : nextExpanded
+            ? 'expand'
+            : 'collapse',
+        targetId,
+        label,
+        timelineKind,
+      })
+    },
+    [label, layoutChange, source, targetId, timelineKind]
+  )
+
+  useLayoutEffect(() => {
+    if (expanded === desiredExpanded) return
+    beginTransition(desiredExpanded, true)
+    setExpanded(desiredExpanded)
+  }, [beginTransition, desiredExpanded, expanded])
+
+  const toggle = useCallback(() => {
+    const nextExpanded = !expanded
+    beginTransition(nextExpanded, false)
+    setUserExpanded(nextExpanded)
+    setExpanded(nextExpanded)
+  }, [beginTransition, expanded])
+
+  const clearClosedUserOverride = useCallback(() => {
+    setUserExpanded((current) => (current === true ? current : null))
+  }, [])
+
+  return useMemo(
+    () => ({
+      expanded,
+      toggle,
+      finishLayoutChange: layoutChange.finishLayoutChange,
+      clearClosedUserOverride,
+    }),
+    [clearClosedUserOverride, expanded, layoutChange.finishLayoutChange, toggle]
   )
 }

@@ -3719,7 +3719,12 @@ export const ToolActivityRow = ({
           <button
             type="button"
             onClick={() => {
-              layoutChange.beginLayoutChange()
+              layoutChange.beginLayoutChange({
+                source: 'tool-row',
+                action: isExpanded ? 'collapse' : 'expand',
+                targetId: panelId,
+                label: headerAriaLabel,
+              })
               setIsExpanded((expanded) => !expanded)
             }}
             aria-expanded={isExpanded}
@@ -3985,7 +3990,12 @@ const ThinkingBlockComponent = ({
   const hasContent = hasTimelineContent
   useLayoutEffect(() => {
     if (!isComplete || !collapseOnComplete || !isExpandedRef.current) return
-    layoutChange.beginLayoutChange()
+    layoutChange.beginLayoutChange({
+      source: 'working',
+      action: 'auto-collapse',
+      targetId: panelId,
+      label: 'Working timeline completed',
+    })
     setIsExpanded(false)
     if (!hasContent) layoutChange.finishLayoutChange()
   }, [collapseOnComplete, hasContent, isComplete, layoutChange])
@@ -4073,7 +4083,12 @@ const ThinkingBlockComponent = ({
         <button
           type="button"
           onClick={() => {
-            layoutChange.beginLayoutChange()
+            layoutChange.beginLayoutChange({
+              source: 'working',
+              action: isExpanded ? 'collapse' : 'expand',
+              targetId: panelId,
+              label: isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel,
+            })
             setIsExpanded((expanded) => !expanded)
           }}
           aria-expanded={isExpanded}

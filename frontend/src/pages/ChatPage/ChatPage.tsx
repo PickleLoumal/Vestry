@@ -349,6 +349,7 @@ export default function ChatPage({
     messagesEndRef,
     tailSpacerRef,
     scrollContainerRef,
+    scrollViewportContentRef,
     scrollContentRef,
   } = useChatPageController({ fixedSessionId, onSessionSettled })
   const { mission, missionRunId } = useFinancialMission(isOnboarding ? null : sessionId)
@@ -851,9 +852,12 @@ export default function ChatPage({
     [handleToolPermissionDecision]
   )
 
-  const handleTranscriptScrollIntent = useCallback(() => {
-    handleUserScrollIntent()
-  }, [handleUserScrollIntent])
+  const handleTranscriptScrollIntent = useCallback(
+    (event: { type: string; deltaY?: number }) => {
+      handleUserScrollIntent({ type: event.type, deltaY: event.deltaY })
+    },
+    [handleUserScrollIntent]
+  )
 
   useEffect(() => {
     if (isOnboarding) {
@@ -1262,22 +1266,23 @@ export default function ChatPage({
                   >
                     <ChatScrollLayoutProvider coordinator={scrollLayoutCoordinator}>
                       <div
-                        ref={scrollContentRef}
+                        ref={scrollViewportContentRef}
                         className={cn(
                           'px-8 pt-12 md:px-16',
                           showOnboardingIntro && 'flex min-h-full items-center pt-0'
                         )}
-                        style={{
-                          paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
-                        }}
                       >
                         <div
+                          ref={scrollContentRef}
                           className={cn(
                             'mx-auto w-full',
                             showOnboardingIntro
                               ? 'flex max-w-5xl items-center justify-center'
                               : 'max-w-3xl'
                           )}
+                          style={{
+                            paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
+                          }}
                         >
                           {showOnboardingIntro ? (
                             <motion.section
@@ -1347,8 +1352,8 @@ export default function ChatPage({
                             </div>
                           )}
                           <div ref={messagesEndRef} />
-                          <div ref={tailSpacerRef} aria-hidden />
                         </div>
+                        <div ref={tailSpacerRef} aria-hidden />
                       </div>
                     </ChatScrollLayoutProvider>
                   </div>
