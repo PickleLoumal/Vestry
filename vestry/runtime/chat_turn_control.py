@@ -443,7 +443,7 @@ class PostgresChatTurnControl:
     ) -> ChatTurnAdmission:
         if checkpoint.phase != "admitted" or checkpoint.frontier_index != 0:
             raise ValueError("turn admission requires admitted frontier zero")
-        serialized = checkpoint.model_dump(mode="json", exclude_none=True)
+        serialized = checkpoint.storage_payload()
         checkpoint_payload = json.dumps(
             serialized,
             ensure_ascii=False,
