@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
@@ -198,6 +198,55 @@ describe('AppLayout desktop sidebar peek', () => {
       'aria-hidden',
       'true'
     )
+  })
+
+  it('keeps the floating sidebar header controls interactive', async () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const { container } = render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={['/quant']}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/quant" element={<div>Overview route</div>} />
+              <Route path="/settings/profile" element={<div>Profile route</div>} />
+            </Route>
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Collapse sidebar' })[0])
+    await waitFor(() => {
+      expect(container.querySelector('[data-app-sidebar-peek-layer]')).not.toBeNull()
+    })
+    fireEvent.pointerMove(window, { clientX: 4 })
+
+    const panel = container.querySelector<HTMLElement>('[data-app-sidebar-peek]')
+    const layer = container.querySelector<HTMLElement>('[data-app-sidebar-peek-layer]')
+    if (!panel) throw new Error('Expected the floating sidebar panel')
+    if (!layer) throw new Error('Expected the floating sidebar layer')
+    await waitFor(() => expect(panel).toHaveAttribute('aria-hidden', 'false'))
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'Account menu (Vestry Demo)' }))
+    expect(screen.getByRole('link', { name: 'Settings' })).toBeInTheDocument()
+    expect(layer).toHaveAttribute('data-app-sidebar-peek-portal-active', 'true')
+    expect(layer).toHaveClass('z-[40]')
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    fireEvent.pointerMove(window, { clientX: 4 })
+    await waitFor(() => expect(panel).toHaveAttribute('aria-hidden', 'false'))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Search Vestry' }))
+    expect(screen.getByPlaceholderText('Search Vestry')).toBeInTheDocument()
+    expect(layer).toHaveClass('z-[40]')
+    fireEvent.keyDown(document, { key: 'Escape' })
+
+    fireEvent.pointerMove(window, { clientX: 4 })
+    await waitFor(() => expect(panel).toHaveAttribute('aria-hidden', 'false'))
+    fireEvent.click(within(panel).getByRole('button', { name: 'Add transaction' }))
+    expect(screen.getByTestId('transaction-editor-dialog')).toBeInTheDocument()
+    expect(layer).toHaveClass('z-[40]')
   })
 
   it('keeps the collapsed titlebar trigger outside the Electron drag region', async () => {
