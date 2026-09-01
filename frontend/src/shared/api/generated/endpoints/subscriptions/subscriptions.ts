@@ -30,8 +30,6 @@ import type {
   LookupSubscriptionAppStoreUrlSubscriptionsAppStoreLookupGetParams,
   ReadSubscriptionsSummarySubscriptionsReadSummaryGetParams,
   SubscriptionAppStoreLookupResponse,
-  SubscriptionAutoPostResponse,
-  SubscriptionAutoPostRunRequest,
   SubscriptionCreateRequest,
   SubscriptionDeleteResponse,
   SubscriptionListResponse,
@@ -1183,97 +1181,6 @@ export const useResumeSubscriptionSubscriptionsSubscriptionIdResumePost = <
 > => {
   const mutationOptions =
     getResumeSubscriptionSubscriptionsSubscriptionIdResumePostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary Run Subscription Auto Post
- */
-export const getRunSubscriptionAutoPostSubscriptionsAutoPostRunPostUrl = () => {
-  return `/subscriptions/auto-post/run`
-}
-
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPost = async (
-  subscriptionAutoPostRunRequest: SubscriptionAutoPostRunRequest,
-  options?: RequestInit
-): Promise<SubscriptionAutoPostResponse> => {
-  return customFetch<SubscriptionAutoPostResponse>(
-    getRunSubscriptionAutoPostSubscriptionsAutoPostRunPostUrl(),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(subscriptionAutoPostRunRequest),
-    }
-  )
-}
-
-export const getRunSubscriptionAutoPostSubscriptionsAutoPostRunPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof runSubscriptionAutoPostSubscriptionsAutoPostRunPost>>,
-    TError,
-    { data: SubscriptionAutoPostRunRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof runSubscriptionAutoPostSubscriptionsAutoPostRunPost>>,
-  TError,
-  { data: SubscriptionAutoPostRunRequest },
-  TContext
-> => {
-  const mutationKey = ['runSubscriptionAutoPostSubscriptionsAutoPostRunPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof runSubscriptionAutoPostSubscriptionsAutoPostRunPost>>,
-    { data: SubscriptionAutoPostRunRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return runSubscriptionAutoPostSubscriptionsAutoPostRunPost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type RunSubscriptionAutoPostSubscriptionsAutoPostRunPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof runSubscriptionAutoPostSubscriptionsAutoPostRunPost>>
->
-export type RunSubscriptionAutoPostSubscriptionsAutoPostRunPostMutationBody =
-  SubscriptionAutoPostRunRequest
-export type RunSubscriptionAutoPostSubscriptionsAutoPostRunPostMutationError = HTTPValidationError
-
-/**
- * @summary Run Subscription Auto Post
- */
-export const useRunSubscriptionAutoPostSubscriptionsAutoPostRunPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof runSubscriptionAutoPostSubscriptionsAutoPostRunPost>>,
-      TError,
-      { data: SubscriptionAutoPostRunRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof runSubscriptionAutoPostSubscriptionsAutoPostRunPost>>,
-  TError,
-  { data: SubscriptionAutoPostRunRequest },
-  TContext
-> => {
-  const mutationOptions =
-    getRunSubscriptionAutoPostSubscriptionsAutoPostRunPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

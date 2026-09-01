@@ -5,5 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { JsonValue } from './jsonValue'
 
-export type SubscriptionAutoPostFailureOccurrenceKey = string | null
+export type FinancialMissionNodeProjectionSpec = { [key: string]: JsonValue }

@@ -17,7 +17,6 @@ export const CsvImportRowReadinessBlockerResponseCode = {
   same_transfer_account: 'same_transfer_account',
   missing_category: 'missing_category',
   category_type_mismatch: 'category_type_mismatch',
-  source_parent_category_requires_leaf: 'source_parent_category_requires_leaf',
   fx_settlement: 'fx_settlement',
   ledger_rejected: 'ledger_rejected',
   recurring_type: 'recurring_type',

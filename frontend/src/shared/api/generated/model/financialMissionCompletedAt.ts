@@ -6,10 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type RunInstallmentAutoPostInstallmentsAutoPostPostParams = {
-  /**
-   * @minimum 1
-   * @maximum 500
-   */
-  batch_size?: number
-}
+export type FinancialMissionCompletedAt = string | null

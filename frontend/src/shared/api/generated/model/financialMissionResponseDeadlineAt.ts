@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type InstallmentAutoPostItemNextDueDate = string | null
+export type FinancialMissionResponseDeadlineAt = string | null

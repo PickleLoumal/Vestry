@@ -6,6 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface SubscriptionAutoPostRunRequest {
-  as_of: string
-}
+export type FinancialMissionListResponseNextCursor = string | null

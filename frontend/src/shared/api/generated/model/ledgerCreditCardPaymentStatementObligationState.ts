@@ -11,6 +11,7 @@ export type LedgerCreditCardPaymentStatementObligationState =
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const LedgerCreditCardPaymentStatementObligationState = {
+  forecast: 'forecast',
   unpaid: 'unpaid',
   partially_paid: 'partially_paid',
 } as const

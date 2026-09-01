@@ -23,7 +23,6 @@ import type {
 
 import type {
   HTTPValidationError,
-  InstallmentAutoPostResponse,
   InstallmentCreateRequest,
   InstallmentListResponse,
   InstallmentPayRequest,
@@ -33,7 +32,6 @@ import type {
   InstallmentResponse,
   InstallmentUpdateRequest,
   ListInstallmentsInstallmentsGetParams,
-  RunInstallmentAutoPostInstallmentsAutoPostPostParams,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -534,107 +532,6 @@ export const usePayInstallmentInstallmentsInstallmentIdPayPost = <
   TContext
 > => {
   const mutationOptions = getPayInstallmentInstallmentsInstallmentIdPayPostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary Run Installment Auto Post
- */
-export const getRunInstallmentAutoPostInstallmentsAutoPostPostUrl = (
-  params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams
-) => {
-  const normalizedParams = new URLSearchParams()
-
-  Object.entries(params || {}).forEach(([key, value]) => {
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : value.toString())
-    }
-  })
-
-  const stringifiedParams = normalizedParams.toString()
-
-  return stringifiedParams.length > 0
-    ? `/installments/auto-post?${stringifiedParams}`
-    : `/installments/auto-post`
-}
-
-export const runInstallmentAutoPostInstallmentsAutoPostPost = async (
-  params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams,
-  options?: RequestInit
-): Promise<InstallmentAutoPostResponse> => {
-  return customFetch<InstallmentAutoPostResponse>(
-    getRunInstallmentAutoPostInstallmentsAutoPostPostUrl(params),
-    {
-      ...options,
-      method: 'POST',
-    }
-  )
-}
-
-export const getRunInstallmentAutoPostInstallmentsAutoPostPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
-    TError,
-    { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
-  TError,
-  { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams },
-  TContext
-> => {
-  const mutationKey = ['runInstallmentAutoPostInstallmentsAutoPostPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
-    { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams }
-  > = (props) => {
-    const { params } = props ?? {}
-
-    return runInstallmentAutoPostInstallmentsAutoPostPost(params)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type RunInstallmentAutoPostInstallmentsAutoPostPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>
->
-
-export type RunInstallmentAutoPostInstallmentsAutoPostPostMutationError = HTTPValidationError
-
-/**
- * @summary Run Installment Auto Post
- */
-export const useRunInstallmentAutoPostInstallmentsAutoPostPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
-      TError,
-      { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof runInstallmentAutoPostInstallmentsAutoPostPost>>,
-  TError,
-  { params?: RunInstallmentAutoPostInstallmentsAutoPostPostParams },
-  TContext
-> => {
-  const mutationOptions = getRunInstallmentAutoPostInstallmentsAutoPostPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
