@@ -15,6 +15,17 @@ if [[ "$RENDERER_PATH" != /* ]]; then
   RENDERER_PATH="/${RENDERER_PATH}"
 fi
 
+# Electron's single-instance lock is acquired only after the renderer starts.
+# Own the complete dev runtime first so a duplicate launch cannot create a
+# second Vite optimizer or a second renderer against the same persisted auth.
+if [[ "${VESTRY_DESKTOP_DEV_RUNTIME_LOCKED:-}" != "1" ]]; then
+  exec bash \
+    "$SCRIPT_DIR/with-dev-runtime-lock.sh" \
+    "$DATA_HOME/dev-runtime.lock" \
+    "$SCRIPT_DIR/dev.sh" \
+    "$@"
+fi
+
 vite_pid=""
 
 kill_api_port_listeners() {
