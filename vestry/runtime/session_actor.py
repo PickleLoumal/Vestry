@@ -1968,6 +1968,12 @@ class SessionActor:
                 raise RuntimeError(
                     "Claimed tool continuation belongs to a different run"
                 )
+            # Recovery can fail while validating or taking over the private
+            # checkpoint.  Seed the synthetic-terminal emitter from the
+            # already-persisted public stream before either operation so the
+            # failure terminal cannot collide with run_started or the blocker.
+            turn_seq = await self._next_seq_for_run(run_id)
+            self._next_abort_seq = turn_seq
             if await self._has_terminal_event(run_id):
                 repair = getattr(
                     self._coordinator,
@@ -2021,8 +2027,6 @@ class SessionActor:
                 lease_id=intent_lease_id,
                 continuation_call_id=op.call_id,
             )
-            turn_seq = await self._next_seq_for_run(run_id)
-            self._next_abort_seq = turn_seq
             self._active_run_id = run_id
             with (
                 ledger_owner_scope(owner_id),
@@ -2643,12 +2647,16 @@ class SessionActor:
                     )
                     continue
                 if await self._has_unresolved_tool_permission(run_id):
-                    logger.info(
-                        "session_actor_reconcile_pending_permission_preserved",
+                    # The private durable continuation is written before the
+                    # public blocker.  Seeing only the public request after a
+                    # restart means recovery is impossible; preserving it
+                    # leaves a clickable question attached to a run that no
+                    # backend worker can ever resume.
+                    logger.warning(
+                        "session_actor_reconcile_orphaned_permission_interrupted",
                         session_id=self.session_id,
                         run_id=run_id,
                     )
-                    continue
                 self._next_abort_seq = await self._next_seq_for_run(run_id)
                 await self._emit_aborted(run_id, reason="server_restart")
 

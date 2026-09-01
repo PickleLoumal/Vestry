@@ -2025,6 +2025,73 @@ async def test_session_actor_runs_detached_tool_permission_continuation() -> Non
 
 
 @pytest.mark.asyncio
+async def test_permission_recovery_failure_uses_next_persisted_sequence() -> None:
+    run_id = "run-corrupt-permission-recovery"
+    call_id = "call-corrupt-permission-recovery"
+
+    class CorruptIntentStore(_FakeContinuationIntentStore):
+        async def claim_for_tool_continuation(self, **_kwargs: Any) -> object:
+            raise RuntimeError("Stored durable intent checkpoint schema is invalid")
+
+    store = _FakeStore()
+    await store.append_batch(
+        run_id=run_id,
+        session_id="session-corrupt-permission-recovery",
+        user_id="dev-token",
+        events=[
+            RunStartedEvent(
+                run_id=run_id,
+                sequence=0,
+                input="Ask a question.",
+                thread_id="session-corrupt-permission-recovery",
+            ),
+            ToolPermissionRequestEvent(
+                run_id=run_id,
+                sequence=1,
+                call_id=call_id,
+                tool_name="ask_user_question",
+                arguments={},
+                reason="User input required.",
+            ),
+        ],
+    )
+    coordinator = _FakeContinuationCoordinator(run_id=run_id)
+    actor = SessionActor(
+        "session-corrupt-permission-recovery",
+        owner_user_id="dev-token",
+        coordinator=coordinator,  # type: ignore[arg-type]
+        event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=CorruptIntentStore(),  # type: ignore[arg-type]
+    )
+    await _admit_control_turn(
+        actor,
+        run_id=run_id,
+        query="Ask a question.",
+    )
+
+    await actor._run_tool_permission_continuation(
+        ToolPermissionOp(
+            kind="tool_permission",
+            call_id=call_id,
+            approved=True,
+            actor="dev-token",
+            user_id="dev-token",
+            run_id=run_id,
+            recovery=True,
+        )
+    )
+
+    persisted_events = [
+        event for _run_id, _session_id, batch in store.batches for event in batch
+    ]
+    assert [event.sequence for event in persisted_events] == [0, 1, 2]
+    assert isinstance(persisted_events[-1], RunFailedEvent)
+    assert persisted_events[-1].error.message == (
+        "Stored durable intent checkpoint schema is invalid"
+    )
+
+
+@pytest.mark.asyncio
 async def test_tool_permission_dispatch_rejects_failed_durable_resolution() -> None:
     class FailedPermissionCoordinator(_FakeCoordinator):
         async def resolve_tool_permission(self, **_kwargs: Any):
@@ -2146,7 +2213,7 @@ async def test_live_turn_permission_race_does_not_queue_duplicate_continuation()
 
 
 @pytest.mark.asyncio
-async def test_reconcile_preserves_run_with_unresolved_tool_permission() -> None:
+async def test_reconcile_interrupts_orphaned_unresolved_tool_permission() -> None:
     store = _FakeStore()
     run_id = "automation-attempt:pending-1"
     store.running_ids = [run_id]
@@ -2177,13 +2244,16 @@ async def test_reconcile_preserves_run_with_unresolved_tool_permission() -> None
         coordinator=_FakeCoordinator(),  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
     )
+    await _admit_control_turn(actor, run_id=run_id, query="Run Dream.")
 
     await actor._reconcile_running_turns()
 
     persisted_events = [
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]
-    assert not any(event.event == "run_failed" for event in persisted_events)
+    assert isinstance(persisted_events[-1], RunInterruptedEvent)
+    assert persisted_events[-1].sequence == 2
+    assert persisted_events[-1].reason == "server_restart"
 
 
 @pytest.mark.asyncio

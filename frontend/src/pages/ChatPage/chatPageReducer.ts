@@ -9,6 +9,7 @@ import type { ArtifactPayload } from '@/shared/api/streaming'
 import {
   appendThinkingSteps,
   mergeRunTimelineItems,
+  resolveTimelineToolPermission,
   settleRunningRunTimelineTools,
   upsertProposalGroups,
   upsertToolPermissions,
@@ -118,6 +119,28 @@ const updateMessageById = (
 
 const removeLoadingMessage = (state: ChatHistoryState, messageId: number): ChatHistoryState =>
   state.filter((message) => message.id !== messageId || !message.isLoading)
+
+const clearPendingInteractions = (message: ChatMessage): ChatMessage => {
+  const storedPermissionsByCallId = new Map(
+    (message.toolPermissions ?? []).map((permission) => [permission.callId, permission] as const)
+  )
+  const runTimeline = (message.runTimeline ?? []).flatMap((item): RunTimelineItem[] => {
+    if (item.kind !== 'ask_question' && item.kind !== 'permission') return [item]
+    const permission = resolveTimelineToolPermission(
+      item.permission,
+      storedPermissionsByCallId.get(item.callId)
+    )
+    return permission.status === 'pending' ? [] : [{ ...item, permission }]
+  })
+
+  return {
+    ...message,
+    toolPermissions: (message.toolPermissions ?? []).filter(
+      (permission) => permission.status !== 'pending'
+    ),
+    runTimeline,
+  }
+}
 
 const writeRevealOrigin = (
   message: ChatMessage,
@@ -332,12 +355,15 @@ export const chatPageReducer = (
       }))
 
     case 'set_message_streaming_state':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        isLoading: action.isLoading,
-        streamComplete: action.streamComplete,
-        ...(action.streamComplete ? { answerRevealOrigin: 'immediate' as const } : {}),
-      }))
+      return updateMessageById(state, action.messageId, (message) => {
+        const nextMessage = {
+          ...message,
+          isLoading: action.isLoading,
+          streamComplete: action.streamComplete,
+          ...(action.streamComplete ? { answerRevealOrigin: 'immediate' as const } : {}),
+        }
+        return action.streamComplete ? clearPendingInteractions(nextMessage) : nextMessage
+      })
 
     case 'set_message_turn_timing':
       return updateMessageById(state, action.messageId, (message) => ({
@@ -505,12 +531,14 @@ export const chatPageReducer = (
       }))
 
     case 'mark_stream_complete':
-      return updateMessageById(state, action.messageId, (message) => ({
-        ...message,
-        streamComplete: true,
-        isLoading: false,
-        answerRevealOrigin: 'immediate',
-      }))
+      return updateMessageById(state, action.messageId, (message) =>
+        clearPendingInteractions({
+          ...message,
+          streamComplete: true,
+          isLoading: false,
+          answerRevealOrigin: 'immediate',
+        })
+      )
 
     case 'merge_session_state': {
       const { feedbackVotes, proposalGroups, postHocVerifications } = action
