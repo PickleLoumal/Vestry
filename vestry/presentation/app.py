@@ -32,6 +32,7 @@ from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     actor_timezone_scope,
 )
+from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import configure_logging, get_logger
@@ -113,7 +114,7 @@ if TYPE_CHECKING:
 # Initialize logging system immediately
 configure_logging()
 logger = get_logger(__name__)
-AUTO_POST_INTERVAL_SECONDS = 3600
+RECURRING_AUTO_POST_INTERVAL_SECONDS = 3600
 USER_DATA_WRITE_PREFIXES = (
     "/accounts",
     "/agents",
@@ -267,63 +268,85 @@ async def _run_ledger_invalidation_projector(
 USER_DATA_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-async def _run_subscription_auto_post_once() -> dict[str, object]:
-    owner_user_ids = tuple(settings.subscription_auto_post_owner_user_ids)
-    if settings.supabase_url and not owner_user_ids:
-        logger.info(
-            "subscription_auto_post_skipped",
-            reason="owner_user_ids_not_configured_for_supabase_rls",
-        )
-        return {
-            "posted_count": 0,
-            "failure_count": 0,
-            "owners_processed": 0,
-            "owners": [],
-        }
+async def _run_recurring_auto_post_for_owner(
+    *,
+    owner_user_id: str | None,
+) -> dict[str, object]:
+    source_results: dict[str, object] = {}
+    posted_count = 0
+    failure_count = 0
+    repositories = (
+        ("subscriptions", LedgerSubscriptionRepository),
+        ("installments", LedgerInstallmentRepository),
+    )
+    for source, repository_type in repositories:
+        try:
+            result = await repository_type(
+                owner_user_id=owner_user_id,
+            ).run_auto_post()
+        except Exception as exc:
+            failure_count += 1
+            source_results[source] = {"error": str(exc)}
+            logger.warning(
+                "recurring_auto_post_source_failed",
+                source=source,
+                owner_user_id=owner_user_id,
+                error=str(exc),
+            )
+            continue
 
-    if not owner_user_ids:
+        source_posted_count = int(result.get("posted_count", 0) or 0)
+        source_failure_count = int(result.get("failure_count", 0) or 0)
+        posted_count += source_posted_count
+        failure_count += source_failure_count
+        source_results[source] = result
+
+    return {
+        "owner_user_id": owner_user_id,
+        "posted_count": posted_count,
+        "failure_count": failure_count,
+        "sources": source_results,
+    }
+
+
+async def _run_recurring_auto_post_once() -> dict[str, object]:
+    if not settings.supabase_url:
         with actor_timezone_scope(DEFAULT_LEDGER_TIMEZONE):
-            result = await LedgerSubscriptionRepository().run_auto_post()
+            result = await _run_recurring_auto_post_for_owner(owner_user_id=None)
         return {
             "posted_count": int(result.get("posted_count", 0) or 0),
             "failure_count": int(result.get("failure_count", 0) or 0),
             "owners_processed": 1,
-            "owners": [{"owner_user_id": None, "result": result}],
+            "owners": [result],
         }
 
     posted_count = 0
     failure_count = 0
     owner_results: list[dict[str, object]] = []
     profile_service = ProfileService()
+    owner_user_ids = await profile_service.list_active_ledger_owner_ids()
     for owner_user_id in owner_user_ids:
         try:
             owner_tz = await profile_service.get_timezone(owner_user_id)
             with ledger_owner_scope(owner_user_id), actor_timezone_scope(owner_tz):
-                result = await LedgerSubscriptionRepository(
+                result = await _run_recurring_auto_post_for_owner(
                     owner_user_id=owner_user_id,
-                ).run_auto_post()
+                )
             owner_posted_count = int(result.get("posted_count", 0) or 0)
             owner_failure_count = int(result.get("failure_count", 0) or 0)
             posted_count += owner_posted_count
             failure_count += owner_failure_count
-            owner_results.append(
-                {
-                    "owner_user_id": owner_user_id,
-                    "posted_count": owner_posted_count,
-                    "failure_count": owner_failure_count,
-                    "result": result,
-                }
-            )
+            owner_results.append(result)
             if owner_posted_count > 0:
                 logger.info(
-                    "subscription_auto_post_owner_applied",
+                    "recurring_auto_post_owner_applied",
                     owner_user_id=owner_user_id,
                     posted_count=owner_posted_count,
                 )
         except Exception as exc:
             failure_count += 1
             logger.warning(
-                "subscription_auto_post_owner_failed",
+                "recurring_auto_post_owner_failed",
                 owner_user_id=owner_user_id,
                 error=str(exc),
             )
@@ -344,25 +367,25 @@ async def _run_subscription_auto_post_once() -> dict[str, object]:
     }
 
 
-async def _subscription_auto_post_loop() -> None:
-    """Periodically auto-post due subscriptions on canonical ledger."""
+async def _recurring_auto_post_loop() -> None:
+    """Periodically post due subscription and installment occurrences."""
     while True:
         try:
-            result = await _run_subscription_auto_post_once()
+            result = await _run_recurring_auto_post_once()
             if result.get("posted_count", 0) > 0:
                 logger.info(
-                    "subscription_auto_post_applied",
+                    "recurring_auto_post_applied",
                     posted_count=result.get("posted_count", 0),
                 )
             if result.get("failure_count", 0) > 0:
                 logger.warning(
-                    "subscription_auto_post_completed_with_failures",
+                    "recurring_auto_post_completed_with_failures",
                     failure_count=result.get("failure_count", 0),
                 )
         except Exception as exc:
-            logger.warning("subscription_auto_post_failed", error=str(exc))
+            logger.warning("recurring_auto_post_failed", error=str(exc))
 
-        await asyncio.sleep(AUTO_POST_INTERVAL_SECONDS)
+        await asyncio.sleep(RECURRING_AUTO_POST_INTERVAL_SECONDS)
 
 
 def create_app() -> FastAPI:
@@ -513,12 +536,13 @@ def create_app() -> FastAPI:
             if automation_updates is None:
                 raise RuntimeError("Automation update transport is unavailable")
             await automation_updates.verify_transport()
-            if settings.subscription_auto_post_enabled:
-                app.state.subscription_auto_post_task = asyncio.create_task(
-                    _subscription_auto_post_loop()
+            if settings.recurring_auto_post_enabled:
+                app.state.recurring_auto_post_task = asyncio.create_task(
+                    _recurring_auto_post_loop(),
+                    name="recurring-auto-post",
                 )
             else:
-                logger.info("subscription_auto_post_skipped", reason="disabled")
+                logger.info("recurring_auto_post_skipped", reason="disabled")
             await _start_feedback_notification_worker(app)
             # VES-168: start the resident WS session-manager eviction loop.
             try:
@@ -644,7 +668,7 @@ def create_app() -> FastAPI:
         app.state.rag_schema_ok = False
         logger.info("shutdown_cleanup_begin")
         try:
-            task = getattr(app.state, "subscription_auto_post_task", None)
+            task = getattr(app.state, "recurring_auto_post_task", None)
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):

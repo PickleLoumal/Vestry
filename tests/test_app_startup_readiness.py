@@ -97,7 +97,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         return True
 
     monkeypatch.setattr(app_module.settings, "runtime_mode", "local_app")
-    monkeypatch.setattr(app_module.settings, "subscription_auto_post_enabled", False)
+    monkeypatch.setattr(app_module.settings, "recurring_auto_post_enabled", False)
     monkeypatch.setenv("VESTRY_DESKTOP_API_PORT", "8642")
     monkeypatch.setenv("VESTRY_DESKTOP_STARTED_AT_MONOTONIC", "10.0")
     monkeypatch.setattr(app_module.time, "monotonic", lambda: 12.5)

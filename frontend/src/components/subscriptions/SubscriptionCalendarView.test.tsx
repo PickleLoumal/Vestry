@@ -120,7 +120,7 @@ describe('SubscriptionCalendarView', () => {
     )
 
     expect(screen.getByRole('button', { name: /24 May, 2 charges/ })).toBeInTheDocument()
-    expect(screen.getByLabelText('Auto-post enabled')).toBeInTheDocument()
+    expect(screen.getByLabelText('Automatic posting enabled')).toBeInTheDocument()
     expect(screen.queryByText('Paid')).not.toBeInTheDocument()
     expect(screen.queryByText('Pending')).not.toBeInTheDocument()
     expect(screen.queryByText('Auto-post')).not.toBeInTheDocument()

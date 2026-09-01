@@ -131,7 +131,7 @@ export function SubscriptionPreviewDialog({
                     : 'bg-zinc-100 text-zinc-600'
                 )}
               >
-                {subscription.auto_post ? 'Auto-post' : 'Manual'}
+                {subscription.auto_post ? 'Automatic posting' : 'Manual posting'}
               </span>
               <span
                 className={cn(

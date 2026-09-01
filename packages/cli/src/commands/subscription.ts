@@ -79,7 +79,7 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
     "sub <action> [resourceId]",
     "Manage subscriptions",
     (command) => scheduleOptions(command
-      .positional("action", { choices: ["list", "create", "update", "pause", "resume", "delete", "auto-post"] as const })
+      .positional("action", { choices: ["list", "create", "update", "pause", "resume", "delete"] as const })
       .positional("resourceId", { type: "string", describe: "Subscription ID" })
       .option("id", { type: "string", describe: "Subscription ID" })
       .option("ledger-id", { type: "string", describe: "Ledger ID" })
@@ -119,10 +119,6 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
             auto_post: argv.autoPost ?? false
           };
           output(argv, await api.post("/subscriptions", { body }));
-          return;
-        }
-        if (action === "auto-post") {
-          output(argv, await api.post("/subscriptions/auto-post/run", { body: { as_of: asOf } }));
           return;
         }
         const subscriptionId = requireValue((argv.resourceId as string | undefined) ?? (argv.id as string | undefined), "Missing required subscription ID.");

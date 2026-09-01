@@ -41,19 +41,19 @@ Confirm that the subscription is:
 
 - active;
 - configured for auto-post;
-- due on or before the run date;
+- due on or before the current ledger-local date;
 - associated with a valid ledger account;
 - not already represented by a paid occurrence.
 
 For cross-currency subscriptions, verify that Vestry can obtain an occurrence-date FX rate for the billing and account currencies.
 
-Run auto-post again only after checking whether a transaction was already created. Repeated runs are idempotent for exact recognized occurrences, but a manually entered charge that does not match the canonical occurrence date can still leave the schedule open.
+Check whether a transaction was already created before changing the schedule. Recurring passes are idempotent for exact recognized occurrences, but a manually entered charge that does not match the canonical occurrence date can still leave the schedule open.
 
-## Auto-post processed more than the open subscription
+## Several subscriptions posted together
 
-This is expected behavior. **Run auto-post** invokes the ledger-wide subscription posting pass, including when selected from a subscription detail page.
+This is expected behavior. The recurring lifecycle is ledger-wide and can post every eligible due subscription and installment for the owner during the same pass.
 
-Review the returned count and every affected transaction. The action is not scoped to the currently displayed subscription.
+Review every affected transaction. Automatic posting is not scoped to the subscription page you most recently viewed.
 
 ## Only some due charges posted
 

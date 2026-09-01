@@ -422,17 +422,6 @@ class InstallmentLifecycle:
             payment_date=payment_date,
         )
 
-    async def auto_post(
-        self,
-        *,
-        as_of: date | None = None,
-        batch_size: int = 100,
-    ) -> dict[str, Any]:
-        return await self._repository.run_auto_post(
-            as_of=as_of,
-            batch_size=batch_size,
-        )
-
 
 def _required_date(value: Any, *, field_name: str) -> date:
     parsed = _optional_date(value)

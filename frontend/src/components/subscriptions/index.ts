@@ -21,7 +21,6 @@ export {
   useCreateSubscription,
   useUpdateSubscription,
   useDeleteSubscription,
-  useRunAutoPost,
 } from './api'
 export {
   FREQUENCY_LABEL,

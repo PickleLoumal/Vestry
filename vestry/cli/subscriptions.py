@@ -242,15 +242,3 @@ def delete_subscription(
     if not deleted:
         fail("Subscription not found.")
     echo_json({"success": True, "message": "Subscription deleted."})
-
-
-@app.command("auto-post")
-def auto_post_subscriptions(
-    as_of: date = typer.Option(..., "--as-of", click_type=DATE_TYPE),
-    ledger_id: str | None = typer.Option(None, "--ledger-id"),
-) -> None:
-    """Run subscription auto-posting through an explicit business date."""
-    try:
-        echo_json(run(_repo(ledger_id).run_auto_post(as_of=as_of)))
-    except Exception as exc:
-        fail("Failed to run subscription auto-post.", details=str(exc))

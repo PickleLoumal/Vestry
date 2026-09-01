@@ -60,6 +60,23 @@ class LocalWorkspaceUserConflictError(RuntimeError):
 class ProfileService:
     """Read and update product profiles keyed by Supabase Auth user id."""
 
+    async def list_active_ledger_owner_ids(self) -> list[str]:
+        """Return active profile owners that already have a canonical ledger."""
+        async with session_scope() as session:
+            rows = await session.execute(
+                text(
+                    """
+                    SELECT profile.auth_user_id
+                    FROM user_profiles AS profile
+                    JOIN ledgers AS ledger
+                      ON ledger.owner_user_id = profile.auth_user_id::text
+                    WHERE profile.is_active IS TRUE
+                    ORDER BY profile.auth_user_id
+                    """
+                )
+            )
+            return [str(value) for value in rows.scalars().all()]
+
     async def get_by_auth_user_id(self, auth_user_id: str | UUID) -> UserProfile | None:
         async with session_scope() as session:
             row = await session.execute(

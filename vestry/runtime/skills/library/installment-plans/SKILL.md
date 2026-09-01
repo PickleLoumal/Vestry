@@ -66,7 +66,7 @@ If any required field is missing, collect it professionally before calling the t
 - Vestry derives canonical principal, total fee, total repayment, and the ordinary cash payment. The final period absorbs only the minor-unit rounding remainder.
 - If the user gives a purchase/signing date instead of the first due date, collect `first_due_date` separately rather than reusing it as `start_date`.
 - When a source transaction or statement conversion already represents the purchase, Vestry enforces `exclude_from_budget=true` and `exclude_from_ei=true` for later principal payments to prevent double counting. An unlinked manual plan keeps scheduled payments in budget and expense/income reporting. Finance fees remain separately recognized expenses.
-- `auto_post=true` makes due periods eligible when the user runs installment auto-post. Do not describe it as an independent background scheduler.
+- `auto_post=true` makes every due period eligible for Vestry's recurring background posting lifecycle. There is no user-triggered auto-post step.
 
 ## Ask-user gate
 

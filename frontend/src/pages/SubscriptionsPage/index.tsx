@@ -12,7 +12,6 @@ import {
   daysUntil,
   normalizeMonthlyAmount,
   summarizeConvertedSubscriptionPeriod,
-  useRunAutoPost,
   useSubscriptions,
 } from '@/components/subscriptions'
 import { useAccountsForType } from '@/components/transactions/api'
@@ -27,14 +26,10 @@ import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
 import type { AccountOption, SubscriptionResponse } from '@/shared/api/generated/model'
-import { Calendar03Icon, FlashIcon, Loading03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { Calendar03Icon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactNode, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router'
-
-function todayISO(timeZone: string): string {
-  return getLocalDateKey(new Date(), timeZone)
-}
 
 type FilterMode = 'all' | 'active' | 'due-soon' | 'paused'
 
@@ -49,7 +44,7 @@ function StatusNote({
   tone,
   children,
 }: {
-  tone: 'danger' | 'success' | 'warning'
+  tone: 'danger' | 'warning'
   children: ReactNode
 }) {
   return (
@@ -59,7 +54,6 @@ function StatusNote({
         className={cn(
           'mt-[5px] size-1.5 shrink-0 rounded-full',
           tone === 'danger' && 'bg-rose-500',
-          tone === 'success' && 'bg-emerald-500',
           tone === 'warning' && 'bg-amber-500'
         )}
       />
@@ -151,8 +145,6 @@ export function SubscriptionsPage() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [editing, setEditing] = useState<SubscriptionResponse | null>(null)
   const [filter, setFilter] = useState<FilterMode>('active')
-  const [actionError, setActionError] = useState<string | null>(null)
-  const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   const asOf = getLocalDateKey(today, timezone)
   const { data, isLoading, isError } = useSubscriptions(false, asOf)
@@ -160,7 +152,6 @@ export function SubscriptionsPage() {
   const { currency: reportingCurrency, isLoading: reportingCurrencyLoading } =
     useReportingCurrency()
   const pageLoading = isLoading || reportingCurrencyLoading || !reportingCurrency
-  const runAutoPost = useRunAutoPost()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
 
   const subscriptions = useMemo(() => data?.items ?? [], [data])
@@ -179,9 +170,21 @@ export function SubscriptionsPage() {
     [subscriptions, filter, today]
   )
 
-  const overdueCount = useMemo(() => {
+  const nonAutoPostOverdueCount = useMemo(() => {
     return subscriptions.filter(
-      (sub) => sub.active && classifyDue(daysUntil(sub.next_due_date, today)) === 'overdue'
+      (sub) =>
+        sub.active &&
+        !sub.auto_post &&
+        classifyDue(daysUntil(sub.next_due_date, today)) === 'overdue'
+    ).length
+  }, [subscriptions, today])
+
+  const autoPostOverdueCount = useMemo(() => {
+    return subscriptions.filter(
+      (sub) =>
+        sub.active &&
+        sub.auto_post &&
+        classifyDue(daysUntil(sub.next_due_date, today)) === 'overdue'
     ).length
   }, [subscriptions, today])
 
@@ -213,80 +216,32 @@ export function SubscriptionsPage() {
   const isEmpty = subscriptions.length === 0
 
   const openCreate = () => {
-    setActionError(null)
-    setSuccessMessage(null)
     setEditing(null)
     setIsFormOpen(true)
   }
 
   const openEdit = (subscription: SubscriptionResponse) => {
-    setActionError(null)
-    setSuccessMessage(null)
     setEditing(subscription)
     setIsFormOpen(true)
   }
 
-  const handleAutoPost = async () => {
-    try {
-      setActionError(null)
-      const result = await runAutoPost.mutateAsync({ as_of: todayISO(timezone) })
-      setSuccessMessage(
-        result.posted_count > 0
-          ? `${result.posted_count} subscription ${result.posted_count === 1 ? 'charge' : 'charges'} posted automatically.`
-          : 'No subscription charges were due for auto-post.'
-      )
-    } catch {
-      setSuccessMessage(null)
-      setActionError('Auto-post failed. Please try again.')
-    }
-  }
-
   const headerActions = (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={handleAutoPost}
-        disabled={runAutoPost.isPending}
-        aria-busy={runAutoPost.isPending}
-        className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground"
-      >
-        {runAutoPost.isPending ? (
-          <>
-            <HugeiconsIcon
-              icon={Loading03Icon}
-              size={14}
-              strokeWidth={1.7}
-              className="animate-spin"
-              aria-hidden
-            />
-            Posting…
-          </>
-        ) : (
-          <>
-            <HugeiconsIcon icon={FlashIcon} size={14} strokeWidth={1.7} aria-hidden />
-            Run auto-post
-          </>
-        )}
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={openCreate}
-        className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
-      >
-        <HugeiconsIcon
-          icon={PlusSignIcon}
-          size={14}
-          strokeWidth={1.8}
-          className="shrink-0 text-zinc-500"
-          aria-hidden
-        />
-        New subscription
-      </Button>
-    </>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={openCreate}
+      className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+    >
+      <HugeiconsIcon
+        icon={PlusSignIcon}
+        size={14}
+        strokeWidth={1.8}
+        className="shrink-0 text-zinc-500"
+        aria-hidden
+      />
+      New subscription
+    </Button>
   )
 
   return (
@@ -298,24 +253,32 @@ export function SubscriptionsPage() {
           className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Subscriptions"
         >
-          {(actionError || isError || successMessage || (!isError && overdueCount > 0)) && (
+          {(isError || (!isError && (nonAutoPostOverdueCount > 0 || autoPostOverdueCount > 0))) && (
             <div className="flex flex-col gap-2" aria-label="Subscription status">
-              {(actionError || isError) && (
+              {isError && (
                 <StatusNote tone="danger">
-                  {actionError ?? 'Failed to load subscriptions. Please refresh and retry.'}
+                  Failed to load subscriptions. Please refresh and retry.
                 </StatusNote>
               )}
 
-              {!actionError && !isError && successMessage && (
-                <StatusNote tone="success">{successMessage}</StatusNote>
-              )}
-
-              {!isError && overdueCount > 0 && (
+              {!isError && nonAutoPostOverdueCount > 0 && (
                 <StatusNote tone="warning">
                   <span className="font-medium text-zinc-900">
-                    {overdueCount} overdue {overdueCount === 1 ? 'subscription' : 'subscriptions'}.
+                    {nonAutoPostOverdueCount} overdue{' '}
+                    {nonAutoPostOverdueCount === 1 ? 'subscription has' : 'subscriptions have'}
+                    automatic posting off.
                   </span>{' '}
-                  Run auto-post or update the schedule from the row.
+                  Enable automatic posting or update the schedule from the row.
+                </StatusNote>
+              )}
+
+              {!isError && autoPostOverdueCount > 0 && (
+                <StatusNote tone="warning">
+                  <span className="font-medium text-zinc-900">
+                    {autoPostOverdueCount} automatic{' '}
+                    {autoPostOverdueCount === 1 ? 'charge is' : 'charges are'} still overdue.
+                  </span>{' '}
+                  Vestry will retry automatically; check the account or schedule if this persists.
                 </StatusNote>
               )}
             </div>

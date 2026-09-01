@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 import { customFetch } from '@/shared/api/fetcher'
 import type {
-  InstallmentAutoPostResponse,
   InstallmentCreateRequest,
   InstallmentListResponse,
   InstallmentPreviewRequest,
@@ -72,21 +71,6 @@ export function useUpdateInstallment() {
       customFetch<InstallmentResponse>(`/installments/${installmentId}`, {
         method: 'PATCH',
         body: data,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: installmentKeys.all })
-      void invalidateLedgerDerivedQueries(queryClient)
-    },
-  })
-}
-
-export function useRunInstallmentAutoPost() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: () =>
-      customFetch<InstallmentAutoPostResponse>('/installments/auto-post', {
-        method: 'POST',
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: installmentKeys.all })

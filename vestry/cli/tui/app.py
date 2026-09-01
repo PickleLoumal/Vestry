@@ -327,8 +327,7 @@ class VestryApp(App[None]):
             category_matches = [
                 category
                 for category in await repo.get_categories()
-                if category.get("is_leaf")
-                and category.get("type") == tx_type
+                if category.get("type") == tx_type
                 and normalized_category
                 in {
                     str(category.get("name") or "").strip().casefold(),
@@ -337,7 +336,7 @@ class VestryApp(App[None]):
             ]
             if len(category_matches) != 1:
                 self._write_line(
-                    "[#ef4444]Category must resolve to one leaf path.[/]"
+                    "[#ef4444]Category must resolve to one category path.[/]"
                 )
                 return
             category_id = str(category_matches[0]["id"])

@@ -10,7 +10,6 @@ import {
   normalizeMonthlyAmount,
   normalizeYearlyAmount,
   useDeleteSubscription,
-  useRunAutoPost,
   useSubscriptionChargeStats,
   useSubscriptions,
 } from '@/components/subscriptions'
@@ -34,10 +33,6 @@ import type { CategoryResponse, SubscriptionResponse } from '@/shared/api/genera
 import { CircleSlash, Loader2, Pencil, Trash2, TrendingUp, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
-
-function todayISO(timeZone: string): string {
-  return getLocalDateKey(new Date(), timeZone)
-}
 
 /* ────────────────────────── helpers ────────────────────────── */
 
@@ -72,13 +67,11 @@ export function SubscriptionDetailPage() {
   const [isFormOpen, setIsFormOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [successMessage, setSuccessMessage] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useSubscriptions(false, asOf)
   const { data: accountsData } = useAccountsForType('expense')
   const { data: categoriesData } = useListCategoriesCategoriesGet()
   const deleteSubscription = useDeleteSubscription()
-  const runAutoPost = useRunAutoPost()
 
   const subscription: SubscriptionResponse | null = useMemo(() => {
     return data?.items.find((s) => s.id === id) ?? null
@@ -113,26 +106,10 @@ export function SubscriptionDetailPage() {
         id: subscription.id,
         expectedVersion: subscription.version,
       })
-      setSuccessMessage(null)
       setDeleteOpen(false)
       navigate('/subscriptions')
     } catch {
       setActionError('Delete failed. Please try again.')
-    }
-  }
-
-  const handleAutoPost = async () => {
-    try {
-      setActionError(null)
-      const result = await runAutoPost.mutateAsync({ as_of: todayISO(timezone) })
-      setSuccessMessage(
-        result.posted_count > 0
-          ? `${result.posted_count} subscription ${result.posted_count === 1 ? 'charge' : 'charges'} posted automatically.`
-          : 'No subscription charges were due for auto-post.'
-      )
-    } catch {
-      setSuccessMessage(null)
-      setActionError('Auto-post failed. Please try again.')
     }
   }
 
@@ -246,27 +223,6 @@ export function SubscriptionDetailPage() {
         type="button"
         variant="ghost"
         size="sm"
-        onClick={handleAutoPost}
-        disabled={runAutoPost.isPending}
-        aria-busy={runAutoPost.isPending}
-        className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground"
-      >
-        {runAutoPost.isPending ? (
-          <>
-            <Loader2 data-icon="inline-start" className="animate-spin" />
-            Posting…
-          </>
-        ) : (
-          <>
-            <Zap data-icon="inline-start" className="size-3.5" />
-            Run auto-post
-          </>
-        )}
-      </Button>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
         onClick={() => setIsFormOpen(true)}
         className="h-8 px-2.5 text-[13px] font-medium shadow-none"
       >
@@ -305,15 +261,6 @@ export function SubscriptionDetailPage() {
             <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-700">
               <AlertTitle>Request failed</AlertTitle>
               <AlertDescription>{actionError}</AlertDescription>
-            </Alert>
-          )}
-
-          {!actionError && successMessage && (
-            <Alert className="border-emerald-200 bg-emerald-50/70 text-emerald-900">
-              <AlertTitle className="text-sm">Updated</AlertTitle>
-              <AlertDescription className="text-xs text-emerald-800/80">
-                {successMessage}
-              </AlertDescription>
             </Alert>
           )}
 
@@ -380,7 +327,7 @@ export function SubscriptionDetailPage() {
                               : 'bg-zinc-100 text-zinc-600'
                           )}
                         >
-                          {subscription.auto_post ? 'Auto-post' : 'Manual'}
+                          {subscription.auto_post ? 'Automatic posting' : 'Manual posting'}
                         </span>
                         <span
                           className={cn(
@@ -482,8 +429,10 @@ export function SubscriptionDetailPage() {
                 {Math.abs(days)} {Math.abs(days) === 1 ? 'day' : 'days'} overdue
               </AlertTitle>
               <AlertDescription className="text-xs text-rose-800/80">
-                Next charge was due {formatAbsoluteDate(subscription.next_due_date)}. Run auto-post
-                or edit the schedule to bring this current.
+                Next charge was due {formatAbsoluteDate(subscription.next_due_date)}.{' '}
+                {subscription.auto_post
+                  ? 'Vestry will retry automatically; check the account or schedule if this persists.'
+                  : 'Enable automatic posting or edit the schedule to bring this current.'}
               </AlertDescription>
             </Alert>
           )}

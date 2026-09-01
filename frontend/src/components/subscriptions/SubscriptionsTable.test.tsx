@@ -56,7 +56,7 @@ describe('SubscriptionsTable', () => {
     expect(screen.getByText('•••• 4242')).toBeInTheDocument()
     expect(screen.getByText('in 7 d')).toBeInTheDocument()
     expect(screen.queryByText(/Jul 20/)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Auto-post enabled')).toBeInTheDocument()
+    expect(screen.getByLabelText('Automatic posting enabled')).toBeInTheDocument()
     expect(screen.queryByText('auto-post')).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByText('Figma'))

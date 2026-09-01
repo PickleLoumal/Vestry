@@ -10,7 +10,6 @@ from vestry.application.services.installments import (
 )
 from vestry.presentation.dependencies.auth import get_current_user
 from vestry.presentation.schemas.installments import (
-    InstallmentAutoPostResponse,
     InstallmentCreateRequest,
     InstallmentListResponse,
     InstallmentPayRequest,
@@ -129,15 +128,3 @@ async def pay_installment(
             else "Installment payment recorded"
         ),
     )
-
-
-@router.post(
-    "/auto-post",
-    response_model=InstallmentAutoPostResponse,
-    dependencies=[Depends(get_current_user)],
-)
-async def run_installment_auto_post(
-    batch_size: int = Query(default=100, ge=1, le=500),
-) -> InstallmentAutoPostResponse:
-    result = await _lifecycle().auto_post(batch_size=batch_size)
-    return InstallmentAutoPostResponse.model_validate(result)
