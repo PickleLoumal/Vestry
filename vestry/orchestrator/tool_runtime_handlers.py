@@ -512,13 +512,9 @@ def build_runtime_tool_handlers(
                 raise ValueError("runtime tool handler requires a non-empty call_id")
             tool_def = defs_by_name[_name]
             read_only = (
-                tool_def.is_read_only
-                if _read_only is None
-                else bool(_read_only)
+                tool_def.is_read_only if _read_only is None else bool(_read_only)
             )
-            completion_resolver = (
-                tool_def.results.automation_completion_resolver
-            )
+            completion_resolver = tool_def.results.automation_completion_resolver
             if completion_resolver is not None:
                 runtime_state = get_active_tool_runtime_state()
                 if runtime_state is None:
@@ -786,12 +782,9 @@ def build_runtime_tool_handlers(
 
             output = outcome.canonical_payload()
 
-            if (
-                outcome.succeeded
-                and (
-                    tool_def.evidence.extractors
-                    or tool_def.results.validate_materialized_output is not None
-                )
+            if outcome.succeeded and (
+                tool_def.evidence.extractors
+                or tool_def.results.validate_materialized_output is not None
             ):
                 assert isinstance(output, dict)
                 try:
@@ -819,8 +812,8 @@ def build_runtime_tool_handlers(
             ):
                 assert isinstance(output, dict)
                 try:
-                    materialized_output = (
-                        tool_def.results.validate_materialized_output(output)
+                    materialized_output = tool_def.results.validate_materialized_output(
+                        output
                     )
                     if materialized_output is not None:
                         if hasattr(materialized_output, "model_dump"):

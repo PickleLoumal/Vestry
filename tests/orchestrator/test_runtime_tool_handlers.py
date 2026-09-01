@@ -752,8 +752,9 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
 
 
 @pytest.mark.asyncio
-async def test_formula_handler_accepts_authorized_display_decimal_and_canonicalizes_it(
-) -> None:
+async def test_formula_handler_accepts_authorized_display_decimal_and_canonicalizes_it() -> (
+    None
+):
     from vestry.attribution.contracts import EvidenceDraft
     from vestry.attribution.run import AttributionRun
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
