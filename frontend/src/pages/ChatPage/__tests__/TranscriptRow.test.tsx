@@ -41,7 +41,7 @@ describe('SteeringUserMessageBubble', () => {
   })
 
   it('shares the same bubble primitive with ordinary user messages', () => {
-    render(
+    const { container } = render(
       <TranscriptRow
         msg={{
           id: 1,
@@ -53,6 +53,11 @@ describe('SteeringUserMessageBubble', () => {
     )
 
     const bubble = screen.getByText('Original question').closest('[data-user-message-bubble]')
+    const row = bubble?.parentElement?.parentElement?.parentElement
+    const content = container.querySelector('[data-user-message-content]')
+
+    expect(row).toHaveClass('flex', 'w-full', 'min-w-0', 'justify-end')
+    expect(content).toHaveClass('flex', 'w-full', 'min-w-0', 'flex-col', 'items-end')
     expect(bubble).toHaveClass(
       'vestry-user-message-bubble',
       'max-w-[77%]',

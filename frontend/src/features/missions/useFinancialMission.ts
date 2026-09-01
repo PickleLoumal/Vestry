@@ -6,6 +6,12 @@ import { type FinancialMission, FinancialMissionProjectionSchema } from './contr
 interface OrderedMissionProjection {
   mission: FinancialMission
   globalSeq: number
+  runId: string
+}
+
+interface FinancialMissionQueryData {
+  mission: FinancialMission | null
+  missionRunId: string | null
 }
 
 const registeredQueryClients = new Map<QueryClient, number>()
@@ -53,12 +59,12 @@ function compareOrderedProjection(
 }
 
 function preferNewerMission(
-  current: FinancialMission | null | undefined,
-  candidate: FinancialMission | null | undefined
-): FinancialMission | null {
-  if (!candidate) return current ?? null
-  if (!current) return candidate
-  return compareMissionSelection(candidate, current) > 0 ? candidate : current
+  current: FinancialMissionQueryData | undefined,
+  candidate: FinancialMissionQueryData | undefined
+): FinancialMissionQueryData {
+  if (!candidate?.mission) return current ?? { mission: null, missionRunId: null }
+  if (!current?.mission) return candidate
+  return compareMissionSelection(candidate.mission, current.mission) > 0 ? candidate : current
 }
 
 function applyProjectionToClient(
@@ -67,14 +73,17 @@ function applyProjectionToClient(
   update: OrderedMissionProjection
 ): boolean {
   const queryKey = financialMissionKeys.bySession(sessionId)
-  const current = queryClient.getQueryData<FinancialMission | null>(queryKey)
+  const current = queryClient.getQueryData<FinancialMissionQueryData>(queryKey)
   const orders = appliedOrderByClient.get(queryClient) ?? new Map()
   const previousOrder = orders.get(sessionId)
 
-  if (current && compareMissionSelection(update.mission, current) < 0) return false
+  if (current?.mission && compareMissionSelection(update.mission, current.mission) < 0) return false
   if (previousOrder && compareOrderedProjection(update, previousOrder) <= 0) return false
 
-  queryClient.setQueryData(queryKey, update.mission)
+  queryClient.setQueryData<FinancialMissionQueryData>(queryKey, {
+    mission: update.mission,
+    missionRunId: update.runId,
+  })
   orders.set(sessionId, update)
   appliedOrderByClient.set(queryClient, orders)
   return true
@@ -83,12 +92,13 @@ function applyProjectionToClient(
 function projectFinancialMission(
   sessionId: string,
   mission: FinancialMission,
-  globalSeq: number
+  globalSeq: number,
+  runId: string
 ): boolean {
   if (mission.origin_session_id !== sessionId) return false
 
   const previous = latestProjectionBySession.get(sessionId)
-  const update = { mission, globalSeq }
+  const update = { mission, globalSeq, runId }
   if (previous && compareOrderedProjection(update, previous) <= 0) return false
   latestProjectionBySession.set(sessionId, update)
   for (const queryClient of registeredQueryClients.keys()) {
@@ -101,11 +111,12 @@ function projectFinancialMission(
 export function projectFinancialMissionProjection(
   sessionId: string,
   projection: unknown,
-  globalSeq: number
+  globalSeq: number,
+  runId: string
 ): boolean {
   const parsed = FinancialMissionProjectionSchema.safeParse(projection)
   if (!parsed.success) return false
-  return projectFinancialMission(sessionId, parsed.data, globalSeq)
+  return projectFinancialMission(sessionId, parsed.data, globalSeq, runId)
 }
 
 export function useFinancialMission(sessionId: string | null) {
@@ -128,8 +139,13 @@ export function useFinancialMission(sessionId: string | null) {
     queryKey: financialMissionKeys.bySession(sessionId ?? ''),
     queryFn: async ({ signal }) => {
       const mission = await getFinancialMissionBySession(sessionId ?? '', signal)
-      const projected = latestProjectionBySession.get(sessionId ?? '')?.mission
-      return preferNewerMission(projected, mission)
+      const projected = latestProjectionBySession.get(sessionId ?? '')
+      return preferNewerMission(
+        projected
+          ? { mission: projected.mission, missionRunId: projected.runId }
+          : undefined,
+        { mission, missionRunId: null }
+      )
     },
     enabled: Boolean(sessionId),
     retry: false,
@@ -138,10 +154,11 @@ export function useFinancialMission(sessionId: string | null) {
     structuralSharing: (current, candidate) => preferNewerMission(current, candidate),
   })
 
-  const mission = missionQuery.data ?? null
+  const mission = missionQuery.data?.mission ?? null
 
   return {
     mission,
+    missionRunId: missionQuery.data?.missionRunId ?? null,
     isLoading: missionQuery.isLoading,
     isRefreshing: missionQuery.isFetching,
     error: missionQuery.error ?? null,

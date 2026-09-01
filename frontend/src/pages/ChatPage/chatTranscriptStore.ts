@@ -12,6 +12,7 @@
  * {@link ChatTranscriptStore.subscribe} / {@link ChatTranscriptStore.getSnapshot}.
  */
 
+import type { ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import {
   isChatSessionAttentionEvent,
   isChatTerminalAttentionStatus,
@@ -102,6 +103,7 @@ interface ActiveTurn {
   hasStartedThinking: boolean
   submittedPrompt?: string
   submittedMentions?: ChatMention[]
+  submittedImages?: ChatImageAttachment[]
   thinkingThrottle: { add: (chunk: ThinkingTimelineEvent) => void; flush: () => void }
   timelineThrottle: { add: (item: RunTimelineItem) => void; flush: () => void }
 }
@@ -197,12 +199,14 @@ export interface ActiveRunMeta {
   hasStartedThinking: boolean
   submittedPrompt?: string
   submittedMentions?: ChatMention[]
+  submittedImages?: ChatImageAttachment[]
 }
 
 export interface StartLocalTurnInput {
   requestId: string
   query: string
   mentions?: ChatMention[]
+  images?: ChatImageAttachment[]
 }
 
 const DEFAULT_MAX_SESSIONS = 4
@@ -263,7 +267,8 @@ export class ChatTranscriptStore {
   private readonly onFinancialMissionUpdated?: (
     sessionId: string,
     mission: FinancialMissionUpdatedEvent['mission'],
-    globalSeq: number
+    globalSeq: number,
+    runId: string
   ) => void
 
   constructor(
@@ -273,7 +278,8 @@ export class ChatTranscriptStore {
       onFinancialMissionUpdated?: (
         sessionId: string,
         mission: FinancialMissionUpdatedEvent['mission'],
-        globalSeq: number
+        globalSeq: number,
+        runId: string
       ) => void
     } = {}
   ) {
@@ -423,7 +429,7 @@ export class ChatTranscriptStore {
     this.dispatchSilent(
       sessionId,
       chatPageActions.appendUserMessage(
-        buildUserMessage(userMessageId, input.query, input.mentions, input.requestId)
+        buildUserMessage(userMessageId, input.query, input.mentions, input.requestId, input.images)
       )
     )
     this.dispatchSilent(
@@ -443,6 +449,7 @@ export class ChatTranscriptStore {
       hasStartedThinking: false,
       submittedPrompt: input.query,
       submittedMentions: input.mentions,
+      submittedImages: input.images,
       thinkingThrottle: this.makeThrottle(sessionId, loadingMessageId),
       timelineThrottle: this.makeTimelineThrottle(sessionId, loadingMessageId),
     }
@@ -552,6 +559,7 @@ export class ChatTranscriptStore {
       hasStartedThinking: run.hasStartedThinking,
       submittedPrompt: run.submittedPrompt,
       submittedMentions: run.submittedMentions,
+      submittedImages: run.submittedImages,
     }
   }
 
@@ -586,7 +594,15 @@ export class ChatTranscriptStore {
       .filter((item): item is Extract<typeof item, { type: 'mention' }> => item.type === 'mention')
       .map((item) => chatMentionFromPath(item.name, item.path))
       .filter((mention): mention is ChatMention => mention !== null)
-    if (!text && mentions.length === 0) return false
+    const images: ChatImageAttachment[] = message.item.content
+      .filter((item): item is Extract<typeof item, { type: 'image' }> => item.type === 'image')
+      .map((item, index) => ({
+        id: `${message.item.id}:image:${index}`,
+        name: `Image ${index + 1}`,
+        url: item.url,
+        detail: item.detail ?? 'high',
+      }))
+    if (!text && mentions.length === 0 && images.length === 0) return false
 
     const current = this.snapshots.get(sessionId) ?? EMPTY_SESSION_SNAPSHOT
     const activeRun = runtime.activeRun
@@ -629,6 +645,7 @@ export class ChatTranscriptStore {
           serverUserMessageId: message.item.id,
           content: canonicalContent,
           mentions: mentions.length > 0 ? mentions : undefined,
+          images: images.length > 0 ? images : undefined,
           status: 'accepted',
         })
       )
@@ -647,6 +664,7 @@ export class ChatTranscriptStore {
           ...localMessage,
           content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
           mentions: mentions.length > 0 ? mentions : undefined,
+          images: images.length > 0 ? images : undefined,
           interactionId: message.turnId,
         }
       }
@@ -676,6 +694,7 @@ export class ChatTranscriptStore {
           serverUserMessageId: message.item.id,
           content: text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
           mentions: mentions.length > 0 ? mentions : undefined,
+          images: images.length > 0 ? images : undefined,
           status: 'accepted',
         })
       )
@@ -688,7 +707,8 @@ export class ChatTranscriptStore {
         messageId,
         text || mentions.map((mention) => `@${mention.label_snapshot}`).join(' '),
         mentions,
-        message.item.clientId ?? undefined
+        message.item.clientId ?? undefined,
+        images
       ),
       interactionId: message.turnId,
     }
@@ -1426,7 +1446,12 @@ export class ChatTranscriptStore {
   ): void {
     switch (envelope.event.event) {
       case 'financial_mission_updated':
-        this.onFinancialMissionUpdated?.(sessionId, envelope.event.mission, envelope.globalSeq)
+        this.onFinancialMissionUpdated?.(
+          sessionId,
+          envelope.event.mission,
+          envelope.globalSeq,
+          envelope.event.run_id
+        )
         return
       case 'work_update':
       case 'work_activity':

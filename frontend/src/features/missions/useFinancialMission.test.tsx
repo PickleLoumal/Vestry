@@ -56,6 +56,31 @@ function missionProjection(mission: FinancialMission) {
 }
 
 describe('useFinancialMission', () => {
+  it('exposes the run that produced the visible Mission projection', async () => {
+    const sessionId = 'session-run-ownership'
+    apiMocks.getFinancialMissionBySession.mockResolvedValue(null)
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    const { result } = renderHook(() => useFinancialMission(sessionId), { wrapper })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    act(() => {
+      projectFinancialMissionProjection(
+        sessionId,
+        missionProjection({ ...missionFixture(1), origin_session_id: sessionId }),
+        1,
+        'run-current'
+      )
+    })
+
+    await waitFor(() => expect(result.current.mission?.id).toBe('mission-1'))
+    expect(result.current.missionRunId).toBe('run-current')
+  })
+
   it('restores once from REST and then advances from the original Chat stream', async () => {
     apiMocks.getFinancialMissionBySession.mockResolvedValue(missionFixture(1))
 
@@ -70,7 +95,12 @@ describe('useFinancialMission', () => {
 
     await waitFor(() => expect(result.current.mission?.version).toBe(1))
     act(() => {
-      projectFinancialMissionProjection('session-1', missionProjection(missionFixture(2)), 2)
+      projectFinancialMissionProjection(
+        'session-1',
+        missionProjection(missionFixture(2)),
+        2,
+        'run-1'
+      )
     })
     await waitFor(() => expect(result.current.mission?.version).toBe(2))
 
@@ -80,7 +110,8 @@ describe('useFinancialMission', () => {
       projectFinancialMissionProjection(
         'session-1',
         { mission: record, nodes, edges, resources },
-        3
+        3,
+        'run-1'
       )
     })
     await waitFor(() =>
@@ -107,7 +138,7 @@ describe('useFinancialMission', () => {
       objective: 'Current mission projection',
     }
     act(() => {
-      projectFinancialMissionProjection(sessionId, missionProjection(current), 30)
+      projectFinancialMissionProjection(sessionId, missionProjection(current), 30, 'run-current')
     })
     await waitFor(() =>
       expect(result.current.mission?.objective).toBe('Current mission projection')
@@ -121,7 +152,8 @@ describe('useFinancialMission', () => {
           origin_session_id: sessionId,
           objective: 'Stale mission projection',
         }),
-        31
+        31,
+        'run-current'
       )
       projectFinancialMissionProjection(
         sessionId,
@@ -130,7 +162,8 @@ describe('useFinancialMission', () => {
           origin_session_id: sessionId,
           objective: 'Out-of-order mission projection',
         }),
-        29
+        29,
+        'run-current'
       )
       projectFinancialMissionProjection(
         sessionId,
@@ -139,7 +172,8 @@ describe('useFinancialMission', () => {
           origin_session_id: 'another-session',
           objective: 'Wrong Chat projection',
         }),
-        32
+        32,
+        'run-current'
       )
     })
     expect(result.current.mission).toMatchObject({
@@ -156,7 +190,8 @@ describe('useFinancialMission', () => {
           origin_session_id: sessionId,
           objective: 'Query-repaired mission projection',
         }),
-        33
+        33,
+        'run-current'
       )
     })
 
@@ -176,7 +211,12 @@ describe('useFinancialMission', () => {
       updated_at: '2026-08-27T00:00:02Z',
     }
     act(() => {
-      projectFinancialMissionProjection(sessionId, missionProjection(replacement), 34)
+      projectFinancialMissionProjection(
+        sessionId,
+        missionProjection(replacement),
+        34,
+        'run-replacement'
+      )
       projectFinancialMissionProjection(
         sessionId,
         missionProjection({
@@ -186,15 +226,19 @@ describe('useFinancialMission', () => {
           objective: 'Older different-id Mission',
           updated_at: '2026-08-27T00:00:00Z',
         }),
-        35
+        35,
+        'run-replacement'
       )
     })
     await waitFor(() => expect(result.current.mission?.id).toBe('mission-2'))
 
     act(() => {
       queryClient.setQueryData(financialMissionKeys.bySession(sessionId), {
-        ...missionFixture(99),
-        objective: 'Late stale REST projection',
+        mission: {
+          ...missionFixture(99),
+          objective: 'Late stale REST projection',
+        },
+        missionRunId: null,
       })
     })
     expect(result.current.mission).toMatchObject({

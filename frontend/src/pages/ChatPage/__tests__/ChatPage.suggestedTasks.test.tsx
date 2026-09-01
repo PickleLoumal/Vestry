@@ -61,11 +61,15 @@ vi.mock('../ChatInput', () => ({
     setInput,
     handleSend,
     composerPlaceholderVariant,
+    missionArmed,
+    onMissionArmedChange,
   }: {
     input: string
     setInput: (value: string) => void
     handleSend: (payload: { query: string; mentions: [] }) => void
     composerPlaceholderVariant?: string
+    missionArmed?: boolean
+    onMissionArmedChange?: (armed: boolean) => void
   }) => (
     <>
       <input
@@ -81,6 +85,11 @@ vi.mock('../ChatInput', () => ({
       >
         send
       </button>
+      {missionArmed ? (
+        <button type="button" onClick={() => onMissionArmedChange?.(false)}>
+          Clear Mission
+        </button>
+      ) : null}
     </>
   ),
 }))
@@ -214,6 +223,7 @@ describe('ChatPage empty state composer', () => {
     expect(controllerMocks.handleSend).toHaveBeenCalledWith({
       query: 'Full analyst prompt for the indicator calculator.',
       mentions: [],
+      images: [],
       financialMissionIntent: {
         mode: 'required',
         sourceId: 'indicator-calculator',
@@ -235,6 +245,25 @@ describe('ChatPage empty state composer', () => {
     expect(controllerMocks.handleSend).toHaveBeenCalledWith({
       query: 'A changed prompt.',
       mentions: [],
+      images: [],
+    })
+  })
+
+  it('clears an authored suggestion Mission without clearing its composer text', () => {
+    controllerMocks.handleSend.mockClear()
+    render(<ChatPage />)
+
+    fireEvent.click(screen.getByText('Build a reusable technical indicator calculator.'))
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Mission' }))
+
+    expect(screen.getByLabelText('chat-input')).toHaveValue(
+      'Full analyst prompt for the indicator calculator.'
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'send' }))
+    expect(controllerMocks.handleSend).toHaveBeenCalledWith({
+      query: 'Full analyst prompt for the indicator calculator.',
+      mentions: [],
+      images: [],
     })
   })
 })

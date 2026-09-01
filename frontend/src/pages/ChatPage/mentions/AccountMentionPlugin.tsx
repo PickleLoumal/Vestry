@@ -8,10 +8,9 @@ import {
   CodexCommandMenuList,
 } from '@/components/codex/CodexCommandMenu'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { VestrySelectionMenuLabel } from '@/components/ui/vestry-selection-menu'
 import { VESTRY_PLUGINS, type VestryPlugin } from '@/pages/PluginsPage/catalog'
 import { type AccountResponse, useListAccountsAccountsGet } from '@/shared/api'
-import { CreditCardIcon } from '@hugeicons/core-free-icons'
+import { Attachment01Icon, CreditCardIcon, SchoolTieIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { useQueryClient } from '@tanstack/react-query'
@@ -29,14 +28,19 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'reac
 import { $createAccountMentionNode } from './AccountMentionNode'
 import { type ChatMention, mentionFromAccount, mentionFromPlugin } from './types'
 
-type TriggerState = {
+type TypedTriggerState = {
+  kind: 'typed'
   nodeKey: NodeKey
   startOffset: number
   endOffset: number
   query: string
 }
 
+type TriggerState = TypedTriggerState | { kind: 'manual'; query: '' }
+
 type MentionCandidate =
+  | { kind: 'add-files' }
+  | { kind: 'add-mission' }
   | { kind: 'plugin'; plugin: VestryPlugin }
   | { kind: 'account'; account: AccountResponse }
 
@@ -128,7 +132,10 @@ function findMentionTrigger(
 
 // Lexical helper naming convention uses a `$` prefix for editor-state mutations.
 // biome-ignore lint/style/useNamingConvention: Match Lexical helper naming.
-export function $insertChatMentionAtTrigger(trigger: TriggerState, mention: ChatMention): boolean {
+export function $insertChatMentionAtTrigger(
+  trigger: TypedTriggerState,
+  mention: ChatMention
+): boolean {
   const node = $getNodeByKey(trigger.nodeKey)
   if (!$isTextNode(node)) {
     return false
@@ -154,12 +161,31 @@ export function $insertChatMentionAtTrigger(trigger: TriggerState, mention: Chat
   return true
 }
 
+// Lexical helper naming convention uses a `$` prefix for editor-state mutations.
+// biome-ignore lint/style/useNamingConvention: Match Lexical helper naming.
+function $insertChatMentionAtSelection(mention: ChatMention): boolean {
+  const selection = $getSelection()
+  if (!$isRangeSelection(selection) || !selection.isCollapsed()) return false
+
+  const mentionNode = $createAccountMentionNode(mention)
+  const trailingNode = $createTextNode(' ')
+  selection.insertNodes([mentionNode, trailingNode])
+  trailingNode.select(1, 1)
+  return true
+}
+
 export function ChatMentionPlugin({
   disabled,
   dropUp = false,
+  openRequestKey = 0,
+  onAddFiles,
+  onEnableMission,
 }: {
   disabled: boolean
   dropUp?: boolean
+  openRequestKey?: number
+  onAddFiles?: () => void
+  onEnableMission?: () => void
 }) {
   const [editor] = useLexicalComposerContext()
   const queryClient = useQueryClient()
@@ -169,6 +195,14 @@ export function ChatMentionPlugin({
   const [activeIndex, setActiveIndex] = useState(-1)
   /** Menu bounds relative to the Lexical composer's `relative` wrapper. */
   const [menuPosition, setMenuPosition] = useState({ left: 0, top: 0, width: 0 })
+
+  useEffect(() => {
+    if (disabled || openRequestKey <= 0) return
+    editor.focus(() => {
+      setTrigger({ kind: 'manual', query: '' })
+      setActiveIndex(0)
+    })
+  }, [disabled, editor, openRequestKey])
 
   const accountCandidates = useMemo(() => {
     const needle = trigger?.query.trim().toLowerCase() ?? ''
@@ -194,11 +228,19 @@ export function ChatMentionPlugin({
 
   const candidates = useMemo<MentionCandidate[]>(
     () => [
+      ...(trigger?.kind === 'manual'
+        ? [
+            { kind: 'add-files' as const },
+            ...(onEnableMission ? [{ kind: 'add-mission' as const }] : []),
+          ]
+        : []),
       ...pluginCandidates.map((plugin) => ({ kind: 'plugin' as const, plugin })),
       ...accountCandidates.map((account) => ({ kind: 'account' as const, account })),
     ],
-    [accountCandidates, pluginCandidates]
+    [accountCandidates, onEnableMission, pluginCandidates, trigger?.kind]
   )
+
+  const manualCandidateCount = trigger?.kind === 'manual' ? 1 + Number(Boolean(onEnableMission)) : 0
 
   useLayoutEffect(() => {
     if (!trigger || disabled) {
@@ -264,6 +306,7 @@ export function ChatMentionPlugin({
           return
         }
         setTrigger({
+          kind: 'typed',
           nodeKey: node.getKey(),
           startOffset: match.startOffset,
           endOffset: anchor.offset,
@@ -279,7 +322,8 @@ export function ChatMentionPlugin({
       if (!trigger) return
       const mention = mentionFromAccount(account)
       editor.update(() => {
-        $insertChatMentionAtTrigger(trigger, mention)
+        if (trigger.kind === 'typed') $insertChatMentionAtTrigger(trigger, mention)
+        else $insertChatMentionAtSelection(mention)
       })
       void queryClient.prefetchQuery({
         queryKey: accountPreviewQueryKey(account.id),
@@ -294,7 +338,9 @@ export function ChatMentionPlugin({
     (plugin: VestryPlugin) => {
       if (!trigger) return
       editor.update(() => {
-        $insertChatMentionAtTrigger(trigger, mentionFromPlugin(plugin))
+        const mention = mentionFromPlugin(plugin)
+        if (trigger.kind === 'typed') $insertChatMentionAtTrigger(trigger, mention)
+        else $insertChatMentionAtSelection(mention)
       })
       setTrigger(null)
     },
@@ -303,10 +349,16 @@ export function ChatMentionPlugin({
 
   const insertCandidate = useCallback(
     (candidate: MentionCandidate) => {
-      if (candidate.kind === 'plugin') insertPlugin(candidate.plugin)
+      if (candidate.kind === 'add-files') {
+        setTrigger(null)
+        onAddFiles?.()
+      } else if (candidate.kind === 'add-mission') {
+        setTrigger(null)
+        onEnableMission?.()
+      } else if (candidate.kind === 'plugin') insertPlugin(candidate.plugin)
       else insertAccount(candidate.account)
     },
-    [insertAccount, insertPlugin]
+    [insertAccount, insertPlugin, onAddFiles, onEnableMission]
   )
 
   useEffect(() => {
@@ -341,41 +393,85 @@ export function ChatMentionPlugin({
       }}
     >
       <CodexCommandMenuList>
-        {pluginCandidates.length > 0 ? (
-          <section aria-label="Plugins">
-            <div className="px-2 pt-1 [&_p]:!text-[13px]">
-              <VestrySelectionMenuLabel>Plugins</VestrySelectionMenuLabel>
+        {trigger.kind === 'manual' ? (
+          <section aria-label="Add">
+            <div className="sticky top-0 z-10 bg-white px-2 py-1 text-[14px] leading-5 text-zinc-400">
+              Add
             </div>
-            {pluginCandidates.map((plugin, index) => (
+            <CodexCommandMenuItem
+              icon={
+                <HugeiconsIcon
+                  icon={Attachment01Icon}
+                  size={17}
+                  strokeWidth={1.7}
+                  className="shrink-0 text-zinc-900"
+                  aria-hidden
+                />
+              }
+              title="Files and folders"
+              selected={activeIndex === 0}
+              data-mention-row="add-files"
+              onMouseEnter={() => setActiveIndex(0)}
+              onClick={() => insertCandidate({ kind: 'add-files' })}
+            />
+            {onEnableMission ? (
               <CodexCommandMenuItem
-                key={`plugin:${plugin.id}`}
                 icon={
-                  <img
-                    src={plugin.logo}
-                    alt=""
-                    aria-hidden="true"
-                    className="size-4 rounded-[4px] object-contain"
+                  <HugeiconsIcon
+                    icon={SchoolTieIcon}
+                    size={16}
+                    strokeWidth={1.65}
+                    className="shrink-0 text-zinc-900"
+                    aria-hidden
                   />
                 }
-                title={plugin.name}
-                description={plugin.description}
-                className="opacity-100"
-                descriptionClassName="text-left tracking-normal"
-                selected={index === activeIndex}
-                data-mention-row={`plugin:${plugin.id}`}
-                onMouseEnter={() => setActiveIndex(index)}
-                onClick={() => insertPlugin(plugin)}
+                title="Mission"
+                description="Set a financial mission to keep pursuing"
+                selected={activeIndex === 1}
+                data-mention-row="add-mission"
+                onMouseEnter={() => setActiveIndex(1)}
+                onClick={() => insertCandidate({ kind: 'add-mission' })}
               />
-            ))}
+            ) : null}
+          </section>
+        ) : null}
+        {pluginCandidates.length > 0 ? (
+          <section aria-label="Plugins">
+            <div className="sticky top-0 z-10 bg-white px-2 pb-1 pt-2 text-[14px] leading-5 text-zinc-400">
+              Plugins
+            </div>
+            {pluginCandidates.map((plugin, pluginIndex) => {
+              const index = manualCandidateCount + pluginIndex
+              return (
+                <CodexCommandMenuItem
+                  key={`plugin:${plugin.id}`}
+                  icon={
+                    <img
+                      src={plugin.logo}
+                      alt=""
+                      aria-hidden="true"
+                      className="size-4 rounded-[4px] object-contain"
+                    />
+                  }
+                  title={plugin.name}
+                  description={plugin.description}
+                  descriptionClassName="tracking-normal"
+                  selected={index === activeIndex}
+                  data-mention-row={`plugin:${plugin.id}`}
+                  onMouseEnter={() => setActiveIndex(index)}
+                  onClick={() => insertPlugin(plugin)}
+                />
+              )
+            })}
           </section>
         ) : null}
         {accountCandidates.length > 0 ? (
           <section aria-label="Accounts">
-            <div className="px-2 pt-1 [&_p]:!text-[13px]">
-              <VestrySelectionMenuLabel>Accounts</VestrySelectionMenuLabel>
+            <div className="sticky top-0 z-10 bg-white px-2 pb-1 pt-2 text-[14px] leading-5 text-zinc-400">
+              Accounts
             </div>
             {accountCandidates.map((account, accountIndex) => {
-              const index = pluginCandidates.length + accountIndex
+              const index = manualCandidateCount + pluginCandidates.length + accountIndex
               return (
                 <CodexCommandMenuItem
                   key={`account:${account.id}`}
@@ -404,8 +500,9 @@ export function ChatMentionPlugin({
                       />
                     </span>
                   }
-                  className="text-zinc-900 opacity-100"
-                  descriptionClassName="tracking-normal text-zinc-900"
+                  descriptionPosition="trailing"
+                  className="text-zinc-900"
+                  descriptionClassName="text-[14px] tracking-normal text-zinc-900"
                   selected={index === activeIndex}
                   data-mention-row={`account:${account.id}`}
                   onMouseEnter={() => setActiveIndex(index)}

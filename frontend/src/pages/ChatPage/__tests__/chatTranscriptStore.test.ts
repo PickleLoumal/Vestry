@@ -674,12 +674,12 @@ describe('ChatTranscriptStore canonical projection', () => {
     live.ingestSidecarEnvelope('thread-1', envelope)
     replay.ingestSidecarEnvelope('thread-1', envelope)
 
-    expect(liveProjection).toHaveBeenCalledWith('thread-1', mission, 2)
+    expect(liveProjection).toHaveBeenCalledWith('thread-1', mission, 2, 'turn-1')
     expect(replayProjection).not.toHaveBeenCalled()
     expect(live.getSnapshot('thread-1').messages[0]?.runTimeline).toEqual([])
 
     replay.completeReplay('thread-1', 2)
-    expect(replayProjection).toHaveBeenCalledWith('thread-1', mission, 2)
+    expect(replayProjection).toHaveBeenCalledWith('thread-1', mission, 2, 'turn-1')
     expect(replay.getSnapshot('thread-1').messages[0]?.runTimeline).toEqual([])
   })
 

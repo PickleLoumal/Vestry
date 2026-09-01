@@ -18,7 +18,6 @@ import {
   approveCsvImport,
   getCsvImport,
   retryCsvImport,
-  uploadCsvImport,
 } from '@/features/csv-import'
 import { useFinancialMission } from '@/features/missions'
 import { cn } from '@/lib/utils'
@@ -262,28 +261,6 @@ export default function ChatPage({
     }
   }, [csvImportSession, rememberCsvImportSession])
 
-  const handleCsvFiles = useCallback(
-    async (files: FileList) => {
-      const file = files[0] ?? files.item?.(0)
-      if (!file || csvActionPending) return
-      if (!file.name.toLocaleLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
-        setCsvImportError('Choose a transaction CSV file.')
-        return
-      }
-      setCsvActionPending(true)
-      setCsvImportError(null)
-      try {
-        const next = await uploadCsvImport(file)
-        rememberCsvImportSession(next)
-      } catch (error: unknown) {
-        setCsvImportError(error instanceof Error ? error.message : 'Unable to upload this CSV')
-      } finally {
-        setCsvActionPending(false)
-      }
-    },
-    [csvActionPending, rememberCsvImportSession]
-  )
-
   const handleCsvApprove = useCallback(async () => {
     if (!csvImportSession || csvActionPending) return
     const keyScope = `${csvImportSession.id}:${csvImportSession.version}`
@@ -336,6 +313,7 @@ export default function ChatPage({
     chatHistory,
     contextWindowUsage,
     isProcessing,
+    activeRunId,
     turnQueueSnapshot,
     isSessionHistoryLoading,
     isEmptySession,
@@ -373,7 +351,7 @@ export default function ChatPage({
     scrollContainerRef,
     scrollContentRef,
   } = useChatPageController({ fixedSessionId, onSessionSettled })
-  const { mission } = useFinancialMission(isOnboarding ? null : sessionId)
+  const { mission, missionRunId } = useFinancialMission(isOnboarding ? null : sessionId)
 
   const applySuggestedTask = useCallback(
     (task: SuggestedTask) => {
@@ -415,6 +393,7 @@ export default function ChatPage({
       await handleSend({
         query,
         mentions: payload?.mentions ?? mentions,
+        images: payload?.images ?? [],
         ...(financialMissionIntent ? { financialMissionIntent } : {}),
       })
     },
@@ -618,6 +597,7 @@ export default function ChatPage({
     for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
       const message = chatHistory[messageIndex]
       if (!message || message.role !== 'strategist') continue
+      if (message.streamComplete === true || message.isLoading !== true) continue
       const permissions = message.toolPermissions ?? []
       const permissionsByCallId = new Map(
         permissions.map((permission) => [permission.callId, permission] as const)
@@ -654,10 +634,15 @@ export default function ChatPage({
     }
     return null
   }, [chatHistory])
+  const activeInteractionRunId = pendingQuestion?.message.interactionId ?? activeRunId
+  const activeTurnMission =
+    missionRunId !== null && missionRunId === activeInteractionRunId ? mission : null
+  const showFinancialMissionStep = isProcessing && activeTurnMission !== null
   const pendingToolPermission = useMemo(() => {
     for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
       const message = chatHistory[messageIndex]
       if (!message || message.role !== 'strategist') continue
+      if (message.streamComplete === true || message.isLoading !== true) continue
       const permissions = message.toolPermissions ?? []
       const permissionsByCallId = new Map(
         permissions.map((permission) => [permission.callId, permission] as const)
@@ -925,7 +910,8 @@ export default function ChatPage({
             <div
               data-testid="pending-question-dock"
               className={cn(
-                'mx-auto mb-2 max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
+                'mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
+                showFinancialMissionStep ? 'mb-14' : 'mb-2',
                 isOnboarding ? 'max-w-[30rem]' : 'max-w-[700px]'
               )}
             >
@@ -1069,14 +1055,16 @@ export default function ChatPage({
             model={modelPreference}
             onModelChange={setModelPreference}
             focusMode={isOnboarding}
-            onAddFiles={handleCsvFiles}
             missionArmed={missionArmed || Boolean(appliedSuggestedTask)}
-            onToggleMission={() => setMissionArmed((current) => !current)}
+            onMissionArmedChange={(armed) => {
+              setMissionArmed(armed)
+              if (!armed) setAppliedSuggestedTask(null)
+            }}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
             composerPlaceholder={composerPlaceholder}
             agentActivityState={agentActivityState}
-            financialMission={mission}
+            financialMission={activeTurnMission}
             contextWindowUsage={contextWindowUsage}
           />
         </div>

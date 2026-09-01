@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
+import { MemoryRouter } from 'react-router'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 import { ChatInput } from '../ChatInput'
-import { ACCOUNT_MENTION_KEY_COMMAND_PRIORITY } from '../mentions/AccountMentionPlugin'
+import { CHAT_MENTION_KEY_COMMAND_PRIORITY } from '../mentions/AccountMentionPlugin'
 
 vi.mock('@/shared/api', () => ({
   useListAccountsAccountsGet: () => ({ data: { data: [] } }),
@@ -46,9 +47,11 @@ function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInpu
 
   const queryClient = new QueryClient()
   render(
-    <QueryClientProvider client={queryClient}>
-      <ChatInput {...props} />
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={queryClient}>
+        <ChatInput {...props} />
+      </QueryClientProvider>
+    </MemoryRouter>
   )
   return props
 }
@@ -68,9 +71,11 @@ describe('ChatInput', () => {
     }
     const appliedText = 'Review my subscriptions and identify the easiest savings.'
     const view = render(
-      <QueryClientProvider client={queryClient}>
-        <ChatInput {...baseProps} />
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatInput {...baseProps} />
+        </QueryClientProvider>
+      </MemoryRouter>
     )
     const textbox = screen
       .getByText('Ask a follow-up')
@@ -78,9 +83,11 @@ describe('ChatInput', () => {
 
     textbox.focus()
     view.rerender(
-      <QueryClientProvider client={queryClient}>
-        <ChatInput {...baseProps} input={appliedText} />
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatInput {...baseProps} input={appliedText} />
+        </QueryClientProvider>
+      </MemoryRouter>
     )
 
     await waitFor(() => expect(textbox).toHaveTextContent(appliedText))
@@ -123,7 +130,7 @@ describe('ChatInput', () => {
   })
 
   it('handles account mention keys before the send-on-enter command', () => {
-    expect(ACCOUNT_MENTION_KEY_COMMAND_PRIORITY).toBe(COMMAND_PRIORITY_CRITICAL)
+    expect(CHAT_MENTION_KEY_COMMAND_PRIORITY).toBe(COMMAND_PRIORITY_CRITICAL)
   })
 
   it('queues active-turn input without conflating it with Stop', () => {
@@ -302,19 +309,94 @@ describe('ChatInput', () => {
     expect(screen.queryByRole('button', { name: 'Disable web search' })).not.toBeInTheDocument()
   })
 
-  it('passes a selected CSV file to the conversational import flow', () => {
-    const onAddFiles = vi.fn()
-    renderChatInput({ onAddFiles })
-    const file = new File(['Date,Amount\n2026-07-01,-42'], 'statement.csv', {
-      type: 'text/csv',
-    })
+  it('opens the existing mention picker from the plus button without a CSV input', async () => {
+    const onMissionArmedChange = vi.fn()
+    const props = renderChatInput({ input: '', onMissionArmedChange })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Add files' }))
-    fireEvent.change(screen.getByLabelText('Select a CSV file'), {
-      target: { files: [file] },
-    })
+    expect(screen.queryByRole('button', { name: 'Clear Mission' })).toBeNull()
 
-    expect(onAddFiles).toHaveBeenCalledOnce()
-    expect(onAddFiles.mock.calls[0][0][0]).toBe(file)
+    fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
+
+    expect(await screen.findByRole('listbox', { name: 'Mention' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Add' })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Files and folders/ })).toBeInTheDocument()
+    expect(screen.getByRole('option', { name: /Mission/ })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Plugins' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Select a CSV file')).toBeNull()
+    expect(document.querySelector('input[type="file"]')).toBeNull()
+
+    fireEvent.click(
+      within(screen.getByRole('region', { name: 'Plugins' })).getAllByRole('option')[0]
+    )
+    await waitFor(() =>
+      expect(props.setMentions).toHaveBeenCalledWith([expect.objectContaining({ type: 'plugin' })])
+    )
+  })
+
+  it('enables Mission from Add and renders only the removable Codex-style footer indicator', async () => {
+    const onMissionArmedChange = vi.fn()
+    const queryClient = new QueryClient()
+    const baseProps: React.ComponentProps<typeof ChatInput> = {
+      input: '',
+      setInput: vi.fn(),
+      mentions: [],
+      setMentions: vi.fn(),
+      isProcessing: false,
+      handleSend: vi.fn(),
+      model: 'reasoning',
+      onModelChange: vi.fn(),
+      onMissionArmedChange,
+    }
+    const view = render(
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatInput {...baseProps} />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Mission/ }))
+    expect(onMissionArmedChange).toHaveBeenCalledWith(true)
+
+    view.rerender(
+      <MemoryRouter>
+        <QueryClientProvider client={queryClient}>
+          <ChatInput {...baseProps} missionArmed />
+        </QueryClientProvider>
+      </MemoryRouter>
+    )
+
+    const clearMission = screen.getByRole('button', { name: 'Clear Mission' })
+    expect(clearMission).toHaveTextContent('Mission')
+    expect(clearMission).toHaveClass('h-7', 'rounded-full', 'px-2', 'text-[14px]')
+    expect(clearMission.previousElementSibling).toHaveClass('h-4', 'w-px')
+    fireEvent.click(clearMission)
+    expect(onMissionArmedChange).toHaveBeenLastCalledWith(false)
+  })
+
+  it('adds a desktop image from the mention menu and sends an image-only turn', async () => {
+    const handleSend = vi.fn()
+    const onModelChange = vi.fn()
+    const image = {
+      id: 'image-1',
+      name: 'statement.png',
+      url: 'data:image/png;base64,iVBORw0KGgo=',
+      detail: 'high' as const,
+    }
+    Object.defineProperty(window, 'vestryDesktop', {
+      configurable: true,
+      value: { pickChatImages: vi.fn().mockResolvedValue([image]) },
+    })
+    renderChatInput({ input: '', handleSend, onModelChange })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add files or mentions' }))
+    fireEvent.click(await screen.findByRole('option', { name: /Files and folders/ }))
+
+    expect(await screen.findByRole('img', { name: 'statement.png' })).toBeInTheDocument()
+    expect(onModelChange).toHaveBeenCalledWith('deepseek-v4-flash-vision-exp-effort-low')
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(handleSend).toHaveBeenCalledWith({ query: '', mentions: [], images: [image] })
+    Reflect.deleteProperty(window, 'vestryDesktop')
   })
 })
