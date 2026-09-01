@@ -37,6 +37,7 @@ from vestry.runtime.transcript_items import (
     ModelRolloutItem,
     ModelWebSearchCallItem,
     is_contextual_user_message,
+    model_message_text,
     model_visible_answer_text,
     provider_input_from_response_items,
     validate_response_item,
@@ -351,7 +352,20 @@ def _safe_provider_history(
         content = message.get("content")
         if role not in {"user", "assistant"} or is_contextual_user_message(message):
             continue
-        if not isinstance(content, str) or not content:
+        structured_user_content = (
+            role == "user"
+            and isinstance(content, list)
+            and bool(content)
+            and all(
+                isinstance(part, dict)
+                and part.get("type") in {"input_text", "input_image"}
+                for part in content
+            )
+        )
+        if not (
+            (isinstance(content, str) and bool(content))
+            or structured_user_content
+        ):
             continue
         clean: dict[str, Any] = {"role": role, "content": content}
         if role == "assistant" and message.get("phase") in {
@@ -374,11 +388,13 @@ class ContextAssembler:
         query: str,
         transcript_store: TranscriptStore,
         include_web_search_calls: bool = False,
+        current_user_message: dict[str, Any] | None = None,
     ) -> None:
         self._system_prompt = system_prompt
         self._query = query
         self._store = transcript_store
         self._include_web_search_calls = include_web_search_calls
+        self._current_user_message = current_user_message
 
     def assemble(self) -> ContextSnapshot:
         provider_input: list[dict[str, Any]] = [
@@ -391,7 +407,10 @@ class ContextAssembler:
         )
         provider_input.extend(history)
         component_labels.extend(history_labels)
-        if self._query:
+        if self._current_user_message is not None:
+            provider_input.append(dict(self._current_user_message))
+            component_labels.append("current_query")
+        elif self._query:
             provider_input.append({"role": "user", "content": self._query})
             component_labels.append("current_query")
         return ContextSnapshot.capture(
@@ -449,10 +468,15 @@ def _items_to_turns(items: Sequence[ModelRolloutItem]) -> list[ConversationTurn]
         if not isinstance(item, ModelResponseItem):
             continue
         if item.role == "user":
-            pending_user = item.content
+            pending_user = model_message_text(item.content)
             continue
         if item.role == "assistant" and item.phase != "commentary" and pending_user:
-            pairs.append(ConversationTurn(user=pending_user, assistant=item.content))
+            pairs.append(
+                ConversationTurn(
+                    user=pending_user,
+                    assistant=model_message_text(item.content),
+                )
+            )
             pending_user = None
     return pairs
 

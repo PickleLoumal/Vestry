@@ -11,9 +11,17 @@ export interface FinancialMissionIntent {
   expectedNodes?: number
 }
 
+export interface ChatImageAttachment {
+  id: string
+  name: string
+  url: string
+  detail: 'auto' | 'low' | 'high' | 'original'
+}
+
 export interface ChatTurnSendPayload {
   query: string
   mentions: ChatMention[]
+  images?: ChatImageAttachment[]
   financialMissionIntent?: FinancialMissionIntent
 }
 
@@ -22,6 +30,7 @@ export interface ChatTurnSubmission {
   clientUserMessageId: string
   query: string
   mentions: ChatMention[]
+  images?: ChatImageAttachment[]
   model: string
   effort: string
   currentRoute?: string | null
@@ -106,6 +115,7 @@ const emptyThreadQueue = (): ThreadQueueState => ({
 const copySubmission = (submission: ChatTurnSubmission): ChatTurnSubmission => ({
   ...submission,
   mentions: submission.mentions.map((mention) => ({ ...mention })),
+  images: (submission.images ?? []).map((image) => ({ ...image })),
   createdAt: submission.createdAt ?? Date.now(),
 })
 

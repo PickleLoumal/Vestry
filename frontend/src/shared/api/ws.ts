@@ -92,6 +92,11 @@ export type ChatClientRequest =
 export type ChatUserInput =
   | { type: 'text'; text: string; textElements?: Record<string, unknown>[] }
   | { type: 'mention'; name: string; path: string }
+  | {
+      type: 'image'
+      url: string
+      detail?: 'auto' | 'low' | 'high' | 'original'
+    }
 
 export interface ChatTurnWire {
   id: string

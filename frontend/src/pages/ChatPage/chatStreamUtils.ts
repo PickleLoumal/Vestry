@@ -1093,13 +1093,15 @@ export const buildUserMessage = (
   messageId: number,
   query: string,
   mentions?: ChatMention[],
-  clientUserMessageId?: string
+  clientUserMessageId?: string,
+  images?: import('@/components/chat/chatTurnQueue').ChatImageAttachment[]
 ): ChatMessage => ({
   id: messageId,
   role: 'user',
   content: query,
   ...(clientUserMessageId ? { clientUserMessageId } : {}),
   mentions: mentions && mentions.length > 0 ? mentions : undefined,
+  images: images && images.length > 0 ? images : undefined,
   timestamp: getTimeCode(),
 })
 

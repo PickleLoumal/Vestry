@@ -1853,17 +1853,21 @@ async def test_financial_mission_forwards_exact_turn_model_to_coordinator() -> N
             actor="dev-token",
             user_id="dev-token",
             provider="deepseek",
-            provider_model="deepseek-v4-flash",
+            provider_model="deepseek-v4-flash-vision-exp",
             provider_options={"thinking": True, "reasoning_effort": "high"},
             runtime_metadata={
                 "financial_mission_mode": "required",
-                "model_profile_id": "deepseek-v4-flash-effort-high",
+                "model_profile_id": (
+                    "deepseek-v4-flash-vision-exp-effort-high"
+                ),
             },
         ),
     )
 
     assert coordinator.calls[0]["provider"] == "deepseek"
-    assert coordinator.calls[0]["provider_model"] == "deepseek-v4-flash"
+    assert coordinator.calls[0]["provider_model"] == (
+        "deepseek-v4-flash-vision-exp"
+    )
     assert coordinator.calls[0]["provider_options"] == {
         "thinking": True,
         "reasoning_effort": "high",

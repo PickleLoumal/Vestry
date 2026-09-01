@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import { DESKTOP_NAVIGATION_CHANNELS, type DesktopNavigationState } from './navigation'
 import type { MenuBarSnapshot } from './menu-bar-content'
+import { DESKTOP_NAVIGATION_CHANNELS, type DesktopNavigationState } from './navigation'
 import type { DesktopUpdateStatus } from './update-status'
 
 export type { DesktopNavigationState } from './navigation'
@@ -39,6 +39,13 @@ export interface DesktopPerformanceSnapshot {
 export interface DesktopBackupResult {
   status: 'saved' | 'restored' | 'cancelled'
   filename?: string
+}
+
+export interface DesktopChatImage {
+  id: string
+  name: string
+  url: string
+  detail: 'high'
 }
 
 export interface DesktopMenuBarPreferences {
@@ -124,6 +131,8 @@ const api = {
 
   restoreDataBackup: (passphrase: string): Promise<DesktopBackupResult> =>
     ipcRenderer.invoke('data-backup:restore', passphrase),
+
+  pickChatImages: (): Promise<DesktopChatImage[]> => ipcRenderer.invoke('chat:images:pick'),
 
   getNavigationState: (): Promise<DesktopNavigationState> =>
     ipcRenderer.invoke(DESKTOP_NAVIGATION_CHANNELS.getState),

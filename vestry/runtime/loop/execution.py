@@ -213,6 +213,7 @@ from vestry.runtime.transcript_items import (
     ContextCheckpointCapsule,
     contextual_user_message,
     provider_input_from_response_items,
+    provider_message_content_from_chat_input,
     response_item_from_message,
     validate_response_item,
 )
@@ -799,6 +800,22 @@ def _retrieval_state_from_context(
     context: TurnExecutionContext,
 ) -> RetrievalState | None:
     return context.retrieval
+
+
+def _current_user_provider_message(
+    turn_context: TurnContextSnapshot,
+    *,
+    fallback_query: str,
+) -> dict[str, Any]:
+    """Project admitted Codex user input into one Responses message."""
+
+    return {
+        "role": "user",
+        "content": provider_message_content_from_chat_input(
+            turn_context.input_items,
+            fallback_text=fallback_query,
+        ),
+    }
 
 
 async def _build_transcript_store(
@@ -1771,6 +1788,10 @@ class AgentTurnExecutor:
                 dict(raw_loop_state) if isinstance(raw_loop_state, Mapping) else None
             )
         elif is_direct:
+            current_user_message = _current_user_provider_message(
+                turn_context,
+                fallback_query=context.request.query,
+            )
             loop_input = [
                 {"role": "system", "content": system_prompt},
                 *(
@@ -1783,11 +1804,7 @@ class AgentTurnExecutor:
                     if initial_evidence_catalog
                     else []
                 ),
-                *(
-                    [{"role": "user", "content": context.request.query}]
-                    if context.request.query
-                    else []
-                ),
+                *([current_user_message] if context.request.query else []),
             ]
         else:
             # Non-resume path: ContextAssembler owns loop_input assembly. It
@@ -1820,6 +1837,10 @@ class AgentTurnExecutor:
                 system_prompt=system_prompt,
                 query=context.request.query,
                 transcript_store=transcript_store,
+                current_user_message=_current_user_provider_message(
+                    turn_context,
+                    fallback_query=context.request.query,
+                ),
                 include_web_search_calls=(
                     context.provider.capabilities.supports_web_search_call_replay
                 ),

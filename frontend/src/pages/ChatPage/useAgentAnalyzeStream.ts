@@ -95,7 +95,8 @@ export function useAgentAnalyzeStream({
     async (payload?: ChatTurnSendPayload) => {
       const query = payload?.query ?? input
       const queryMentions = payload?.mentions ?? mentions
-      if (!query.trim()) {
+      const images = payload?.images ?? []
+      if (!query.trim() && images.length === 0) {
         return
       }
 
@@ -108,6 +109,7 @@ export function useAgentAnalyzeStream({
         clientUserMessageId: requestId,
         query,
         mentions: queryMentions,
+        images,
         model: selectedModel.providerModel,
         effort: codexEffort(modelPreference),
         currentRoute,

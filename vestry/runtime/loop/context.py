@@ -105,6 +105,37 @@ def _sanitize_chat_mentions(
     return tuple(out)
 
 
+def _sanitize_chat_input_items(
+    items: Iterable[Mapping[str, Any]] | None,
+) -> tuple[dict[str, JsonValue], ...]:
+    """Retain only admitted Codex-shaped user input for execution and resume."""
+
+    if items is None:
+        return ()
+    out: list[dict[str, JsonValue]] = []
+    for raw in items:
+        if not isinstance(raw, Mapping):
+            continue
+        item_type = raw.get("type")
+        if item_type == "text":
+            text = raw.get("text")
+            if isinstance(text, str):
+                out.append({"type": "text", "text": text})
+            continue
+        if item_type == "mention":
+            name = raw.get("name")
+            path = raw.get("path")
+            if isinstance(name, str) and isinstance(path, str):
+                out.append({"type": "mention", "name": name, "path": path})
+            continue
+        if item_type == "image":
+            url = raw.get("url")
+            detail = raw.get("detail", "high")
+            if isinstance(url, str) and detail in {"auto", "low", "high", "original"}:
+                out.append({"type": "image", "url": url, "detail": detail})
+    return tuple(out)
+
+
 def _mentioned_account_ids(
     mentions: Iterable[Mapping[str, object]],
 ) -> tuple[str, ...]:
@@ -186,6 +217,7 @@ class TurnContextSnapshot:
     current_route: str | None = None
     active_ledger_id: str | None = None
     mentions: tuple[dict[str, JsonValue], ...] = ()
+    input_items: tuple[dict[str, JsonValue], ...] = ()
     mentioned_account_ids: tuple[str, ...] = ()
     web_search_enabled: bool = False
     tool_runtime_state: dict[str, JsonValue] | None = None
@@ -257,6 +289,7 @@ class TurnContextSnapshot:
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
         mentions: Iterable[Mapping[str, Any]] | None = None,
+        input_items: Iterable[Mapping[str, Any]] | None = None,
         surface: str = "agents.ws.turn_start",
         tool_runtime_state: Mapping[str, Any] | None = None,
         extra_metadata: Mapping[str, Any] | None = None,
@@ -283,6 +316,7 @@ class TurnContextSnapshot:
             current_route=_normalize_optional_str(current_route),
             active_ledger_id=_normalize_optional_str(active_ledger_id),
             mentions=sanitized_mentions,
+            input_items=_sanitize_chat_input_items(input_items),
             mentioned_account_ids=_mentioned_account_ids(sanitized_mentions),
             web_search_enabled=bool(enable_web_search),
             tool_runtime_state=_coerce_json_object(tool_runtime_state),
@@ -371,6 +405,12 @@ class TurnContextSnapshot:
         mentioned_account_ids = _coerce_string_tuple(
             metadata.get("mentioned_account_ids")
         ) or _mentioned_account_ids(sanitized_mentions)
+        raw_input_items = metadata.get("input_items")
+        sanitized_input_items = (
+            _sanitize_chat_input_items(raw_input_items)
+            if isinstance(raw_input_items, (list, tuple))
+            else ()
+        )
         known_keys = {
             "session_id",
             "actor",
@@ -383,6 +423,7 @@ class TurnContextSnapshot:
             "current_route",
             "active_ledger_id",
             "mentions",
+            "input_items",
             "mentioned_account_ids",
             "web_search_enabled",
             "tool_runtime_state",
@@ -420,6 +461,7 @@ class TurnContextSnapshot:
             current_route=_normalize_optional_str(metadata.get("current_route")),
             active_ledger_id=_normalize_optional_str(metadata.get("active_ledger_id")),
             mentions=sanitized_mentions,
+            input_items=sanitized_input_items,
             mentioned_account_ids=mentioned_account_ids,
             web_search_enabled=_normalize_bool(
                 metadata.get("web_search_enabled")
@@ -471,6 +513,8 @@ class TurnContextSnapshot:
             metadata["provider_options"] = dict(self.provider_options)
         if self.mentions and self._metadata_key_allowed("mentions"):
             metadata["mentions"] = [dict(mention) for mention in self.mentions]
+        if self.input_items and self._metadata_key_allowed("input_items"):
+            metadata["input_items"] = [dict(item) for item in self.input_items]
         if self.mentioned_account_ids and self._metadata_key_allowed(
             "mentioned_account_ids"
         ):

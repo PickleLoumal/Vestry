@@ -232,6 +232,14 @@ class ChatTurnControl(Protocol):
         turn_id: str,
     ) -> tuple[ChatRunEventRecord, ...]: ...
 
+    async def initial_input_items(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[dict[str, Any], ...]: ...
+
     async def get_turn(
         self,
         *,
@@ -619,6 +627,26 @@ class PostgresChatTurnControl:
                 seqs=(0,),
             )
         return tuple(records)
+
+    async def initial_input_items(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[dict[str, Any], ...]:
+        async with self._memory._connection() as conn:
+            raw = await conn.fetchval(
+                """
+                SELECT input FROM chat_turn_inputs
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                  AND ordinal = 0 AND state = 'committed'
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+        return _json_object_array(raw)
 
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
         async with self._memory._connection() as conn:
@@ -1727,6 +1755,25 @@ class InMemoryChatTurnControl:
                 seqs=(0,),
             )
             return tuple(records)
+
+    async def initial_input_items(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[dict[str, Any], ...]:
+        async with self._lock:
+            inputs = self._inputs.get((user_id, thread_id, turn_id), ())
+            initial = next(
+                (
+                    item
+                    for item in inputs
+                    if item.ordinal == 0 and item.state == "committed"
+                ),
+                None,
+            )
+            return tuple(dict(item) for item in initial.input) if initial else ()
 
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
         async with self._lock:

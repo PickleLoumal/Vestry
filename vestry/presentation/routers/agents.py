@@ -13,6 +13,8 @@ Chat runtime:
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import time
 import uuid
@@ -746,6 +748,15 @@ class _WsRequestError(Exception):
 
 
 _MAX_USER_INPUT_TEXT_CHARS = 1 << 20
+_MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024
+_MAX_CHAT_IMAGES = 4
+_DEEPSEEK_VISION_MODEL = "deepseek-v4-flash-vision-exp"
+_IMAGE_DATA_URL_PREFIXES = {
+    "image/png": b"\x89PNG\r\n\x1a\n",
+    "image/jpeg": b"\xff\xd8\xff",
+    "image/gif": b"GIF8",
+    "image/webp": b"RIFF",
+}
 
 
 def _validate_codex_user_input_limit(items: list[Any]) -> None:
@@ -768,6 +779,48 @@ def _validate_codex_user_input_limit(items: list[Any]) -> None:
             "actual_chars": actual_chars,
         },
     )
+
+
+def _canonical_image_data_url(value: str) -> str:
+    header, separator, payload = value.partition(",")
+    if (
+        not separator
+        or not header.startswith("data:")
+        or not header.endswith(";base64")
+    ):
+        raise _WsRequestError(
+            code=-32602,
+            message="image input must be a base64 data URL",
+        )
+    mime = header.removeprefix("data:").removesuffix(";base64").lower()
+    signature = _IMAGE_DATA_URL_PREFIXES.get(mime)
+    if signature is None:
+        raise _WsRequestError(
+            code=-32602,
+            message="image input must be PNG, JPEG, GIF, or WebP",
+        )
+    try:
+        decoded = base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise _WsRequestError(
+            code=-32602,
+            message="image input contains invalid base64 data",
+        ) from exc
+    if not decoded or len(decoded) > _MAX_CHAT_IMAGE_BYTES:
+        raise _WsRequestError(
+            code=-32602,
+            message=f"image input must be between 1 and {_MAX_CHAT_IMAGE_BYTES} bytes",
+        )
+    if mime == "image/webp":
+        valid_signature = decoded.startswith(signature) and decoded[8:12] == b"WEBP"
+    else:
+        valid_signature = decoded.startswith(signature)
+    if not valid_signature:
+        raise _WsRequestError(
+            code=-32602,
+            message="image input bytes do not match the declared media type",
+        )
+    return f"data:{mime};base64,{base64.b64encode(decoded).decode('ascii')}"
 
 
 async def _resolve_chat_mentions(
@@ -892,6 +945,12 @@ def _canonical_chat_input_items(
                 "name": mention["label_snapshot"],
                 "path": f"{mention['type']}://{mention['id']}",
             }
+        elif dumped.get("type") == "image":
+            dumped = {
+                "type": "image",
+                "url": _canonical_image_data_url(dumped["url"]),
+                "detail": dumped.get("detail", "high"),
+            }
         canonical.append(dumped)
     if mention_index != len(mentions):
         raise AssertionError("resolved mention count does not match Chat input")
@@ -999,6 +1058,18 @@ async def _execute_ws_request(
 
         params = request.params
         profile = resolve_chat_turn_model(params.model, params.effort)
+        image_count = sum(item.type == "image" for item in params.input)
+        if image_count > _MAX_CHAT_IMAGES:
+            raise _WsRequestError(
+                code=-32602,
+                message=f"a Chat turn accepts at most {_MAX_CHAT_IMAGES} images",
+            )
+        if image_count and profile.provider_model != _DEEPSEEK_VISION_MODEL:
+            raise _WsRequestError(
+                code=-32602,
+                message="image input requires DeepSeek V4 Flash Vision",
+                data={"requiredModel": _DEEPSEEK_VISION_MODEL},
+            )
         transport_metadata = dict(params.responsesapi_client_metadata or {})
         financial_mission_metadata: dict[str, str | int] = {}
         active_ledger_id = transport_metadata.get("active_ledger_id")
@@ -1061,6 +1132,8 @@ async def _execute_ws_request(
         query = "\n".join(query_parts)
         if not query:
             query = " ".join(f"@{mention['label_snapshot']}" for mention in mentions)
+        if not query and image_count:
+            query = "Analyze the attached image."
         submission = actor_handle.submit(
             TurnStartOp(
                 kind="turn/start",
@@ -1093,6 +1166,20 @@ async def _execute_ws_request(
     if isinstance(request, TurnSteerRequestModel):
         _validate_codex_user_input_limit(request.params.input)
         params = request.params
+        image_count = sum(item.type == "image" for item in params.input)
+        if image_count > _MAX_CHAT_IMAGES:
+            raise _WsRequestError(
+                code=-32602,
+                message=f"a Chat turn accepts at most {_MAX_CHAT_IMAGES} images",
+            )
+        if image_count:
+            runtime_config = await actor_handle.thread_runtime_config()
+            if runtime_config.get("model") != _DEEPSEEK_VISION_MODEL:
+                raise _WsRequestError(
+                    code=-32602,
+                    message="image input requires DeepSeek V4 Flash Vision",
+                    data={"requiredModel": _DEEPSEEK_VISION_MODEL},
+                )
         if not params.expected_turn_id:
             raise _WsRequestError(
                 code=-32600,

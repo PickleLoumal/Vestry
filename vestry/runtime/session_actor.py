@@ -86,6 +86,7 @@ from vestry.runtime.run_usage import run_usage_registry
 from vestry.runtime.transcript_items import (
     ModelRolloutItem,
     model_visible_answer_text,
+    provider_message_content_from_chat_input,
     response_item_from_message,
     validate_response_item,
 )
@@ -1127,6 +1128,7 @@ class SessionActor:
             active_ledger_id=op.active_ledger_id,
             enable_web_search=op.enable_web_search,
             mentions=op.mentions,
+            input_items=op.input_items,
             surface=op.surface,
             extra_metadata=runtime_metadata,
         ).to_resume_snapshot()
@@ -1234,6 +1236,7 @@ class SessionActor:
                         await self._commit_terminal(
                             run_id=run_id,
                             query=op.query,
+                            input_items=op.input_items,
                             events=turn_events,
                             terminal=event,
                         )
@@ -1248,6 +1251,7 @@ class SessionActor:
                         await self._commit_terminal(
                             run_id=run_id,
                             query=op.query,
+                            input_items=op.input_items,
                             events=turn_events,
                             terminal=event,
                         )
@@ -1494,6 +1498,7 @@ class SessionActor:
             "current_route": op.current_route,
             "active_ledger_id": op.active_ledger_id,
             "enable_web_search": op.enable_web_search,
+            "input_items": [dict(item) for item in op.input_items],
             "_run_id": op.run_id,
             "_runtime_metadata": op.runtime_metadata,
             "_preparation_started_at_ns": op.received_at_ns,
@@ -1528,6 +1533,7 @@ class SessionActor:
         *,
         run_id: str,
         query: str,
+        input_items: tuple[dict[str, Any], ...] = (),
         events: list[RuntimeStreamEvent],
     ) -> list[ModelRolloutItem]:
         completed = next(
@@ -1558,7 +1564,10 @@ class SessionActor:
         return [
             response_item_from_message(
                 role="user",
-                content=provider_visible_query,
+                content=provider_message_content_from_chat_input(
+                    input_items,
+                    fallback_text=provider_visible_query,
+                ),
                 run_id=run_id,
             ),
             *internal_items,
@@ -1579,10 +1588,23 @@ class SessionActor:
         *,
         run_id: str,
         query: str,
+        input_items: tuple[dict[str, Any], ...] = (),
         events: list[RuntimeStreamEvent],
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
     ) -> None:
         await self._flush(run_id)
+        if not input_items:
+            load_initial_input = getattr(
+                self._turn_control,
+                "initial_input_items",
+                None,
+            )
+            if callable(load_initial_input):
+                input_items = await load_initial_input(
+                    user_id=self.owner_user_id,
+                    thread_id=self.session_id,
+                    turn_id=run_id,
+                )
         self._assistant_delta_items_seen = {
             identity
             for identity in self._assistant_delta_items_seen
@@ -1598,6 +1620,7 @@ class SessionActor:
             items = self._completed_response_items(
                 run_id=run_id,
                 query=provider_visible_query,
+                input_items=input_items,
                 events=events,
             )
         elif isinstance(terminal, RunInterruptedEvent):
@@ -1611,7 +1634,10 @@ class SessionActor:
                     [
                         response_item_from_message(
                             role="user",
-                            content=provider_visible_query,
+                            content=provider_message_content_from_chat_input(
+                                input_items,
+                                fallback_text=provider_visible_query,
+                            ),
                             run_id=run_id,
                         )
                     ]

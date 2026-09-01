@@ -3,6 +3,7 @@
 // Import OpenAPI-generated types
 import type { ChatResponse } from '@/shared/api'
 
+import type { ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import type {
   AnswerDocument,
   AttributionGraphSnapshot,
@@ -83,6 +84,7 @@ export type RunTimelineItem =
       serverUserMessageId?: string
       content: string
       mentions?: ChatMention[]
+      images?: ChatImageAttachment[]
       status: 'pending' | 'accepted'
     }
   | {
@@ -197,6 +199,7 @@ export interface ChatMessage {
   /** Stable Codex client identity used to reconcile optimistic user items. */
   clientUserMessageId?: string
   mentions?: ChatMention[]
+  images?: ChatImageAttachment[]
   timestamp: string
   interactionId?: string
   ref?: string
