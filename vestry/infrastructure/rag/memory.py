@@ -291,6 +291,12 @@ class MemoryService:
 
             if await migrate_automation_model_modes(self):
                 logger.info("automation_model_mode_hardcut_completed")
+            from vestry.infrastructure.rag.deepseek_flash_vision_migration import (
+                migrate_deepseek_flash_vision,
+            )
+
+            if await migrate_deepseek_flash_vision(self):
+                logger.info("deepseek_flash_vision_hardcut_completed")
             from vestry.infrastructure.rag.responses_loop_state_migration import (
                 migrate_responses_loop_state_v10,
             )

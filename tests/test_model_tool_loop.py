@@ -1098,7 +1098,7 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
     events = [
         event
         async for event in loop.run(
-            model="deepseek-v4-flash",
+            model="deepseek-v4-flash-vision-exp",
             input=[{"role": "user", "content": "Analyse my cash position."}],
             extra_body={
                 "provider_options": {
@@ -1115,9 +1115,9 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
 
     assert len(client.create_calls) == 3
     assert [call["model"] for call in client.create_calls] == [
-        "deepseek-v4-flash",
-        "deepseek-v4-flash",
-        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp",
+        "deepseek-v4-flash-vision-exp",
+        "deepseek-v4-flash-vision-exp",
     ]
     assert [call["extra_body"]["provider_options"] for call in client.create_calls] == [
         {"thinking": True, "reasoning_effort": "high"},
@@ -3011,7 +3011,7 @@ async def test_deepseek_hotel_budget_frontier_recovers_after_tool_failure_and_ds
             ),
             requires_tool_free_finalization_for_unphased_text=True,
         ).run(
-            model="deepseek-v4-flash",
+            model="deepseek-v4-flash-vision-exp",
             input=[
                 {
                     "role": "user",

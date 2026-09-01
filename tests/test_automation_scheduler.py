@@ -260,8 +260,10 @@ async def test_scheduler_expands_canonical_deepseek_low_without_glm_aliasing() -
             instruction_snapshot="Summarize recent activity.",
             config_snapshot={
                 "provider": "deepseek",
-                "model": "deepseek-v4-flash",
-                "options": {"mode": "deepseek-v4-flash-effort-low"},
+                "model": "deepseek-v4-flash-vision-exp",
+                "options": {
+                    "mode": "deepseek-v4-flash-vision-exp-effort-low"
+                },
             },
             grants_snapshot=(),
             trigger_evidence_snapshot=(),
@@ -288,9 +290,9 @@ async def test_scheduler_expands_canonical_deepseek_low_without_glm_aliasing() -
 
     assert request is not None
     assert request.provider == "deepseek"
-    assert request.model == "deepseek-v4-flash"
+    assert request.model == "deepseek-v4-flash-vision-exp"
     assert request.options == {
-        "mode": "deepseek-v4-flash-effort-low",
+        "mode": "deepseek-v4-flash-vision-exp-effort-low",
         "thinking": True,
         "reasoning_effort": "low",
     }
@@ -302,7 +304,7 @@ async def test_scheduler_expands_canonical_deepseek_low_without_glm_aliasing() -
     (
         {},
         {"mode": "deepseek-v4-pro-effort-low"},
-        {"mode": "deepseek-v4-flash-effort-medium"},
+        {"mode": "deepseek-v4-flash-vision-exp-effort-medium"},
         {"mode": "not-a-mode"},
     ),
 )
@@ -322,7 +324,7 @@ async def test_scheduler_durably_fails_invalid_canonical_model_config(
             instruction_snapshot="Summarize recent activity.",
             config_snapshot={
                 "provider": "deepseek",
-                "model": "deepseek-v4-flash",
+                "model": "deepseek-v4-flash-vision-exp",
                 "options": options,
             },
             grants_snapshot=(),

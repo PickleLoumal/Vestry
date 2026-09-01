@@ -17,6 +17,8 @@ from typing import Literal
 
 ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen"]
 
+_DEEPSEEK_FLASH_MODEL = "deepseek-v4-flash-vision-exp"
+
 
 class ModelSlot(StrEnum):
     """Stable ids for every product LLM surface.
@@ -93,7 +95,7 @@ MODEL_OPTIONS: tuple[ModelOption, ...] = (
     ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
-    ModelOption("deepseek", "deepseek-v4-flash", "DeepSeek V4 Flash"),
+    ModelOption("deepseek", _DEEPSEEK_FLASH_MODEL, "DeepSeek V4 Flash Vision"),
     ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
     ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
@@ -121,7 +123,7 @@ _SETTINGS_MODEL_KEYS = _keys_for(
     ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
-    ModelOption("deepseek", "deepseek-v4-flash", "DeepSeek V4 Flash"),
+    ModelOption("deepseek", _DEEPSEEK_FLASH_MODEL, "DeepSeek V4 Flash Vision"),
     ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
     ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
@@ -202,9 +204,9 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             title="Onboarding",
             description="Powers the guided setup conversation.",
             default_provider="deepseek",
-            default_model="deepseek-v4-flash",
+            default_model=_DEEPSEEK_FLASH_MODEL,
             allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="deepseek-v4-flash-effort-high",
+            default_mode="deepseek-v4-flash-vision-exp-effort-high",
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_PARSE,

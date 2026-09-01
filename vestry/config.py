@@ -202,9 +202,9 @@ class Settings(BaseSettings):
         description="UTF-8 byte budget for DeepSeek function declarations.",
     )
     deepseek_model: str = Field(
-        default="deepseek-v4-flash",
+        default="deepseek-v4-flash-vision-exp",
         validation_alias=AliasChoices("deepseek_model", "DEEPSEEK_MODEL"),
-        description="Default DeepSeek V4 model",
+        description="Default DeepSeek V4 Flash multimodal model",
     )
     deepseek_reasoning_model: str = Field(
         default="deepseek-v4-pro",
