@@ -32,7 +32,7 @@ vi.mock('@/components/transactions/TransactionEditorDialog', () => ({
   },
 }))
 
-import { GoalFundingActions } from './GoalFundingActions'
+import { GoalFundingActions, GoalFundingManagementMenu } from './GoalFundingActions'
 
 const goal = {
   id: 'goal-trip',
@@ -121,9 +121,16 @@ describe('GoalFundingActions', () => {
   })
 
   it('moves account-balance inclusion into the management menu', () => {
-    renderActions()
+    renderActions({
+      goal: {
+        ...goal,
+        funding: { ...goal.funding, funding_mode: 'existing' },
+      },
+    })
 
-    expect(screen.queryByRole('switch', { name: 'Include account balance' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('switch', { name: 'Include account balance' })
+    ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
     const balanceOption = screen.getByRole('button', { name: 'Include account balance' })
     expect(balanceOption).toHaveAttribute('aria-pressed', 'false')
@@ -132,10 +139,35 @@ describe('GoalFundingActions', () => {
     expect(goalFundsApiMocks.setBalanceInclusion).toHaveBeenCalledWith(
       expect.objectContaining({
         include_account_balance: true,
-        expected_state: expect.objectContaining({ goal_id: goal.id }),
+        expected_state: expect.objectContaining({
+          lifecycle_state: goal.lifecycle_state,
+          funding_binding_revision: goal.funding.binding_revision,
+        }),
         idempotency_key: expect.stringContaining(`goal:${goal.id}:balance-inclusion:`),
       })
     )
+  })
+
+  it('supports moving the original management menu to a custom trigger', () => {
+    const onChangeBinding = vi.fn()
+    const onRemoveBinding = vi.fn()
+    render(
+      <MemoryRouter>
+        <GoalFundingManagementMenu
+          goal={goal}
+          onChangeBinding={onChangeBinding}
+          onRemoveBinding={onRemoveBinding}
+          trigger={<button type="button">Funding account</button>}
+        />
+        <GoalFundingActions goal={goal} showManagementMenu={false} />
+      </MemoryRouter>
+    )
+
+    expect(screen.queryByRole('button', { name: 'More funding actions' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Funding account' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove binding' }))
+    expect(onRemoveBinding).toHaveBeenCalledOnce()
+    expect(onChangeBinding).not.toHaveBeenCalled()
   })
 
   it('opens the shared transfer composer once with the Goal account fixed on the correct side', () => {

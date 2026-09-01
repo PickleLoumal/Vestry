@@ -22,32 +22,37 @@ vi.mock('@/components/goals/api', () => ({
   useReviseGoalDefinition: apiMocks.useReviseGoalDefinition,
   useTransitionGoalLifecycle: apiMocks.useTransitionGoalLifecycle,
   useGoalFundingHistory: apiMocks.useGoalFundingHistory,
+  useSetGoalFundingBalanceInclusion: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }))
 vi.mock('@/components/goals/GoalCreateDialog', () => ({ GoalCreateDialog: () => null }))
-vi.mock('@/components/goals/GoalFundingActions', () => ({
-  GoalFundingActions: ({
-    onChangeBinding,
-    onRemoveBinding,
-  }: {
-    onChangeBinding?: () => void
-    onRemoveBinding?: () => void
-  }) => (
-    <>
-      <button type="button">Deposit</button>
-      <button type="button">Withdraw</button>
-      {onChangeBinding ? (
-        <button type="button" onClick={onChangeBinding}>
-          Change binding
-        </button>
-      ) : null}
-      {onRemoveBinding ? (
-        <button type="button" onClick={onRemoveBinding}>
-          Remove binding
-        </button>
-      ) : null}
-    </>
-  ),
-}))
+vi.mock('@/components/goals/GoalFundingActions', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/goals/GoalFundingActions')>()
+  return {
+    ...actual,
+    GoalFundingActions: ({
+      onChangeBinding,
+      onRemoveBinding,
+    }: {
+      onChangeBinding?: () => void
+      onRemoveBinding?: () => void
+    }) => (
+      <>
+        <button type="button">Deposit</button>
+        <button type="button">Withdraw</button>
+        {onChangeBinding ? (
+          <button type="button" onClick={onChangeBinding}>
+            Change binding
+          </button>
+        ) : null}
+        {onRemoveBinding ? (
+          <button type="button" onClick={onRemoveBinding}>
+            Remove binding
+          </button>
+        ) : null}
+      </>
+    ),
+  }
+})
 vi.mock('@/components/goals/GoalFundingBindingDialog', () => ({
   GoalFundingBindingDialog: () => null,
 }))
@@ -578,7 +583,38 @@ describe('Goals library', () => {
     expect(fundingHeading.nextElementSibling).toBeNull()
     const fundingAccountPill = document.querySelector('[data-slot="vestry-account-pill"]')
     expect(fundingAccountPill).toHaveTextContent('汇丰One(3197)')
-    expect(fundingAccountPill).toHaveClass('w-full', 'max-w-none')
+    expect(fundingAccountPill).toHaveClass(
+      'max-w-full',
+      'rounded-none',
+      'border-0',
+      'bg-transparent'
+    )
+    expect(fundingAccountPill).not.toHaveClass('w-full', 'rounded-full', 'border-zinc-200/70')
+    expect(fundingAccountPill).toHaveStyle({
+      paddingBlock: '0px',
+      paddingInlineStart: '0px',
+      paddingInlineEnd: '0px',
+    })
+    const fundingAccountMenuTrigger = screen.getByRole('button', {
+      name: 'Funding account 汇丰One(3197) menu',
+    })
+    expect(fundingAccountMenuTrigger).toHaveClass(
+      'cursor-pointer',
+      'rounded-full',
+      'hover:bg-zinc-100',
+      'data-[state=open]:bg-zinc-100'
+    )
+    expect(fundingAccountMenuTrigger).toHaveAttribute('aria-expanded', 'false')
+    fireEvent.click(fundingAccountMenuTrigger)
+    expect(fundingAccountMenuTrigger).toHaveAttribute('aria-expanded', 'true')
+    const fundingAccountMenu = screen.getByRole('dialog', { name: 'Funding account actions' })
+    expect(
+      within(fundingAccountMenu).getByRole('button', { name: 'Include account balance' })
+    ).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Change binding' })).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Remove binding' })).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Archive' })).toBeVisible()
+    fireEvent.click(fundingAccountMenuTrigger)
     expect(fundingAccountPill?.querySelector('svg, img')).toBeInTheDocument()
     expect(screen.queryByText('open ended')).not.toBeInTheDocument()
     expect(screen.queryByText('Existing account · HKD')).not.toBeInTheDocument()
@@ -597,7 +633,9 @@ describe('Goals library', () => {
     expect(screen.getByRole('button', { name: 'Withdraw' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Change binding' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Remove binding' })).toBeInTheDocument()
-    expect(screen.queryByRole('switch', { name: 'Include account balance' })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole('switch', { name: 'Include account balance' })
+    ).not.toBeInTheDocument()
     expect(screen.getByText('Deposit history')).toBeInTheDocument()
     expect(screen.getByText('Primary checking')).toBeInTheDocument()
     expect(screen.queryByText('Goal account')).not.toBeInTheDocument()

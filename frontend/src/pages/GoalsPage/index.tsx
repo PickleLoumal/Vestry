@@ -3,7 +3,10 @@ import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { BudgetPaceTickStrip } from '@/components/budgeting/MonthlyPaceCard'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { GoalCreateDialog } from '@/components/goals/GoalCreateDialog'
-import { GoalFundingActions } from '@/components/goals/GoalFundingActions'
+import {
+  GoalFundingActions,
+  GoalFundingManagementMenu,
+} from '@/components/goals/GoalFundingActions'
 import {
   type GoalFundingBindingAction,
   GoalFundingBindingDialog,
@@ -1081,6 +1084,7 @@ function GoalFundingControls({
         goal={{ ...goal, funding }}
         onChangeBinding={() => onBindingAction('rebind')}
         onRemoveBinding={virtualFundsNeedRelease ? undefined : () => onBindingAction('unbind')}
+        showManagementMenu={false}
       />
       {virtualFundsNeedRelease ? (
         <p className="w-full text-xs leading-5 text-zinc-500">
@@ -1088,6 +1092,48 @@ function GoalFundingControls({
         </p>
       ) : null}
     </>
+  )
+}
+
+function GoalFundingAccountControl({
+  goal,
+  funding,
+  virtualFundsNeedRelease,
+  onBindingAction,
+}: {
+  goal: Goal
+  funding: GoalFunding
+  virtualFundsNeedRelease: boolean
+  onBindingAction: (action: GoalFundingBindingAction) => void
+}) {
+  const accountIdentity = (
+    <VestryAccountPill
+      variant="account"
+      size="inline"
+      accountName={funding.funding_account.name}
+      className="max-w-full rounded-none border-0 bg-transparent"
+      style={{ paddingBlock: 0, paddingInlineStart: 0, paddingInlineEnd: 0 }}
+      textClassName="max-w-none"
+    />
+  )
+
+  if (goal.lifecycle_state === 'archived') return accountIdentity
+
+  return (
+    <GoalFundingManagementMenu
+      goal={{ ...goal, funding }}
+      onChangeBinding={() => onBindingAction('rebind')}
+      onRemoveBinding={virtualFundsNeedRelease ? undefined : () => onBindingAction('unbind')}
+      trigger={
+        <button
+          type="button"
+          aria-label={`Funding account ${funding.funding_account.name} menu`}
+          className="group -m-1.5 inline-flex min-w-0 max-w-full cursor-pointer rounded-full p-1.5 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-100"
+        >
+          {accountIdentity}
+        </button>
+      }
+    />
   )
 }
 
@@ -1125,12 +1171,11 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
       </header>
       <div className="rounded-[16px] border border-zinc-200 bg-white px-4 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
         {funding ? (
-          <VestryAccountPill
-            variant="account"
-            size="inline"
-            accountName={funding.funding_account.name}
-            className="w-full max-w-none"
-            textClassName="max-w-none"
+          <GoalFundingAccountControl
+            goal={goal}
+            funding={funding}
+            virtualFundsNeedRelease={virtualFundsNeedRelease}
+            onBindingAction={setBindingAction}
           />
         ) : null}
         <div
