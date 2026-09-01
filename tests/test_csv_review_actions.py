@@ -99,7 +99,7 @@ def test_classify_action_projects_complete_transfer_fix_used_on_accept() -> None
     )
 
 
-def test_category_action_clears_the_parent_requires_leaf_issue() -> None:
+def test_category_action_discards_a_legacy_leaf_only_issue() -> None:
     row = CsvImportRow(
         id=uuid4(),
         row_number=11,

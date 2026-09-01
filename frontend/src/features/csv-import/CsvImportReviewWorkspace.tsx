@@ -2,10 +2,7 @@ import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignment
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { ConfidenceMeter, type MatchConfidence } from '@/components/common'
-import {
-  CategoryTreeChildConnector,
-  CategoryTreeMarker,
-} from '@/components/common/CategoryTreeBranch'
+import { CategoryTreeMarker } from '@/components/common/CategoryTreeBranch'
 import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyDisplayParts, MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
@@ -120,7 +117,6 @@ import {
   updateCsvImportRowDecisions,
   updateCsvImportRowSettlement,
 } from './api'
-import { subcategoryRefineOptions } from './categoryRefine'
 import { subscribeCsvReviewResolution } from './reviewResolutionStream'
 import { rowReadiness } from './rowReadiness'
 import {
@@ -665,7 +661,6 @@ const BLOCKER_FIELDS: Record<string, string> = {
   same_transfer_account: 'counter_account',
   missing_category: 'category',
   category_type_mismatch: 'category',
-  source_parent_category_requires_leaf: 'category',
   fx_settlement: 'settlement',
 }
 
@@ -2027,12 +2022,6 @@ function RowDetail({
     ? readinessBlockers.filter((blocker) => blocker.code !== 'missing_category')
     : readinessBlockers
   const categoryIssue = !transfer ? fieldFlag(reasons, categoryBlockers, 'category') : undefined
-  // Ledger is_leaf decides whether refine is offered — not path length.
-  // See subcategoryRefineOptions.
-  const subcategoryOptions = useMemo(
-    () => subcategoryRefineOptions(row.category, categoryOptions),
-    [categoryOptions, row.category]
-  )
   const openSettlementEditor = () => {
     setSettlementCurrency(row.settled_currency ?? row.currency ?? '')
     setSettlementAmount(
@@ -2578,119 +2567,48 @@ function RowDetail({
           ) : categoryPresent && row.category ? (
             <div className="flex w-full min-w-0 items-start gap-2">
               <div className="min-w-0 flex-1">
-                {subcategoryOptions.length > 0 ? (
-                  // Non-leaf parent: force tree layout so "+ Add subcategory"
-                  // sits on the child branch (path is often a single segment).
-                  <div className="px-1">
-                    <div className="flex min-h-7 items-center gap-2 text-[13px] text-zinc-700">
-                      <CategoryPicker
-                        value={row.category.id ?? ''}
-                        categories={categoryOptions}
-                        allowClear={false}
-                        disabled={pending}
-                        onValueChange={(categoryId) => {
-                          const category = categoryOptions.find((item) => item.id === categoryId)
-                          if (!category) return
-                          onAssignEntity('category', {
-                            id: category.id,
-                            name: category.name,
-                            path: category.full_path || category.name,
-                            type: String(category.type),
-                          })
-                        }}
-                        trigger={
-                          <MetaFilledPill
-                            label={row.category.name}
-                            leading={
-                              <span className="flex size-4 shrink-0 items-center justify-center">
-                                <CategoryTreeMarker
-                                  color={defaultColorForName(row.category.name)}
-                                  group
-                                />
-                              </span>
-                            }
-                            aria-label={`Change category for row ${row.row_number}`}
-                            disabled={pending}
-                          />
-                        }
-                      />
-                    </div>
-                    <div className="relative mt-1.5 flex min-h-7 items-center gap-2 pl-[26px] text-[13px] text-zinc-700">
-                      <CategoryTreeChildConnector
-                        isLast
-                        showEndMask={false}
-                        connectorClassName="left-[7.5px] top-1/2 h-3.5 w-2 -translate-y-full rounded-bl-[8px]"
-                      />
-                      <CategoryPicker
-                        value=""
-                        categories={subcategoryOptions}
-                        allowClear={false}
-                        disabled={pending}
-                        onValueChange={(categoryId) => {
-                          const category = subcategoryOptions.find((item) => item.id === categoryId)
-                          if (!category) return
-                          onAssignEntity('category', {
-                            id: category.id,
-                            name: category.name,
-                            path: category.full_path || category.name,
-                            type: String(category.type),
-                          })
-                        }}
-                        trigger={
-                          <DashedAddPill
-                            label="Add subcategory"
-                            aria-label={`Choose a subcategory for row ${row.row_number}`}
-                            disabled={pending}
-                          />
-                        }
-                      />
-                    </div>
-                  </div>
-                ) : (
-                  <CategoryPathPreview
-                    category={row.category}
-                    parentTestId="csv-category-parent-pill"
-                    leafSlot={
-                      <CategoryPicker
-                        value={row.category.id ?? ''}
-                        categories={categoryOptions}
-                        allowClear={false}
-                        disabled={pending}
-                        onValueChange={(categoryId) => {
-                          const category = categoryOptions.find((item) => item.id === categoryId)
-                          if (!category) return
-                          onAssignEntity('category', {
-                            id: category.id,
-                            name: category.name,
-                            path: category.full_path || category.name,
-                            type: String(category.type),
-                          })
-                        }}
-                        trigger={
-                          <MetaFilledPill
-                            label={
-                              row.category.path?.length
-                                ? row.category.path[row.category.path.length - 1] ||
-                                  row.category.name
-                                : row.category.name
-                            }
-                            leading={
-                              <span className="flex size-4 shrink-0 items-center justify-center">
-                                <CategoryTreeMarker
-                                  color={defaultColorForName(
-                                    row.category.path?.at(-1) || row.category.name
-                                  )}
-                                />
-                              </span>
-                            }
-                            aria-label={`Change category for row ${row.row_number}`}
-                            disabled={pending}
-                          />
-                        }
-                      />
-                    }
-                  />
-                )}
+                <CategoryPathPreview
+                  category={row.category}
+                  parentTestId="csv-category-parent-pill"
+                  leafSlot={
+                    <CategoryPicker
+                      value={row.category.id ?? ''}
+                      categories={categoryOptions}
+                      allowClear={false}
+                      disabled={pending}
+                      onValueChange={(categoryId) => {
+                        const category = categoryOptions.find((item) => item.id === categoryId)
+                        if (!category) return
+                        onAssignEntity('category', {
+                          id: category.id,
+                          name: category.name,
+                          path: category.full_path || category.name,
+                          type: String(category.type),
+                        })
+                      }}
+                      trigger={
+                        <MetaFilledPill
+                          label={
+                            row.category.path?.length
+                              ? row.category.path[row.category.path.length - 1] || row.category.name
+                              : row.category.name
+                          }
+                          leading={
+                            <span className="flex size-4 shrink-0 items-center justify-center">
+                              <CategoryTreeMarker
+                                color={defaultColorForName(
+                                  row.category.path?.at(-1) || row.category.name
+                                )}
+                              />
+                            </span>
+                          }
+                          aria-label={`Change category for row ${row.row_number}`}
+                          disabled={pending}
+                        />
+                      }
+                    />
+                  }
+                />
               </div>
               {categoryIssue ? (
                 <FieldIssueIcon message={categoryIssue.message} blocker={categoryIssue.blocker} />

@@ -2367,6 +2367,7 @@ def _custom_tool_def(
         description_builder=description,
         catalog=ToolCatalogSpec(
             contract_version={
+                "bookkeeping_suggest_defaults": "2",
                 "cashflow_project_runway": "2",
                 "risk_analyze_drawdown": "2",
                 "valuation_prepay_vs_invest": "2",
@@ -2480,6 +2481,11 @@ def _bookkeeping_suggest_tool_def(
             result_summary=_result_summary,
         ),
         evidence=_evidence_spec_for_tool(name),
+        catalog=ToolCatalogSpec(
+            namespace="proposal",
+            contract_version="2",
+            permission_class="read",
+        ),
     )
 
 
@@ -2726,7 +2732,10 @@ def _proposal_tool_def(
                 "propose_goal_funding_binding_change": "2",
                 "propose_goal_funds_transfer": "2",
                 "propose_goal_archive": "2",
-                "propose_subscription_change": "2",
+                "propose_installment": "2",
+                "propose_subscription_change": "3",
+                "propose_transaction": "2",
+                "propose_transactions": "2",
             }.get(name, "1"),
             permission_class="write",
             open_input_schema_paths=(

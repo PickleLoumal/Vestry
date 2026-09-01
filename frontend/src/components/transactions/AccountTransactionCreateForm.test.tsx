@@ -327,7 +327,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(parseTransactionDateInput('07-06-26')).toBeUndefined()
   })
 
-  it('creates an expense with the local date, account currency, leaf category ID, and no implicit tag', async () => {
+  it('creates an expense with the local date, account currency, category ID, and no implicit tag', async () => {
     const user = userEvent.setup()
     const { onCreated } = renderForm({
       initialCategoryId: 'cat-coffee',
@@ -542,12 +542,12 @@ describe('AccountTransactionCreateForm', () => {
     )
   })
 
-  it('opens category children in a right-hand submenu and writes only the selected leaf path', async () => {
+  it('allows selecting a parent category from the same submenu as its children', async () => {
     const user = userEvent.setup()
     renderForm({ initialCategoryId: 'cat-dining' })
 
-    expect(screen.getByRole('button', { name: 'Category: Choose category' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Category: Choose category' }))
+    expect(screen.getByRole('button', { name: 'Category: Dining' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Category: Dining' }))
 
     const workParent = screen.getByRole('button', { name: /^Work/ })
     expect(workParent).toHaveAttribute('aria-expanded', 'false')
@@ -558,13 +558,13 @@ describe('AccountTransactionCreateForm', () => {
     await waitFor(() => {
       expect(workParent).toHaveAttribute('aria-expanded', 'true')
     })
-    const submenu = screen.getByLabelText('Choose Work subcategory')
-    fireEvent.click(within(submenu).getByRole('button', { name: 'Work / Coffee' }))
+    const submenu = screen.getByLabelText('Choose Work category')
+    fireEvent.click(within(submenu).getByRole('button', { name: 'Work' }))
 
-    expect(screen.getByRole('button', { name: 'Category: Work / Coffee' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Category: Work' })).toBeInTheDocument()
   })
 
-  it('searches leaf categories by full path without requiring submenu navigation', async () => {
+  it('searches categories by full path without requiring submenu navigation', async () => {
     const user = userEvent.setup()
     renderForm()
 

@@ -3165,12 +3165,11 @@ describe('CsvImportReviewWorkspace', () => {
     })
   })
 
-  it('narrows the Add subcategory picker to direct leaves of the parent category', async () => {
+  it('treats a parent assignment as complete without a required-child control', async () => {
     const session = makeSession()
     vi.mocked(getCsvImportRows).mockResolvedValue(
       page([
         makeRow({
-          // Non-leaf ledger parent → refine entry point (is_leaf, not path length).
           category: { id: 'category-1', name: 'Dining', path: ['Dining'] },
         }),
       ])
@@ -3180,33 +3179,12 @@ describe('CsvImportReviewWorkspace', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: 'Review row 1: Coffee' }))
     const sidebar = screen.getByRole('complementary', { name: 'Selected CSV row' })
-    fireEvent.click(
-      await within(sidebar).findByRole('button', { name: 'Choose a subcategory for row 1' })
-    )
-
-    expect(await screen.findByRole('button', { name: 'Dining / Dinner out' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Expenses / Travel' })).not.toBeInTheDocument()
-  })
-
-  it('does not offer Add subcategory when the assigned category is a leaf', async () => {
-    const session = makeSession()
-    vi.mocked(getCsvImportRows).mockResolvedValue(
-      page([
-        makeRow({
-          // Single-segment path, but ledger marks this as a leaf — no refine UI.
-          category: { id: 'category-2', name: 'Travel', path: ['Travel'] },
-        }),
-      ])
-    )
-
-    render(<CsvImportReviewWorkspace session={session} onSessionChange={vi.fn()} />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Review row 1: Coffee' }))
-    const sidebar = screen.getByRole('complementary', { name: 'Selected CSV row' })
-    expect(await within(sidebar).findByText('Travel')).toBeInTheDocument()
     expect(
       within(sidebar).queryByRole('button', { name: 'Choose a subcategory for row 1' })
     ).not.toBeInTheDocument()
+    expect(
+      await within(sidebar).findByRole('button', { name: 'Change category for row 1' })
+    ).toHaveTextContent('Dining')
   })
 
   it('keeps the parent category as a non-interactive pill when a leaf is assigned', async () => {

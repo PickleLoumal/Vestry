@@ -359,7 +359,7 @@ def test_same_currency_transfer_rejects_a_hidden_amount_difference() -> None:
 
 
 @pytest.mark.asyncio
-async def test_category_writer_rejects_a_non_leaf_category() -> None:
+async def test_category_writer_accepts_a_parent_category() -> None:
     ledger_id = uuid4()
     category_id = uuid4()
 
@@ -369,16 +369,14 @@ async def test_category_writer_rejects_a_non_leaf_category() -> None:
             assert key == category_id
             return SimpleNamespace(id=key, ledger_id=ledger_id, type="expense")
 
-        async def scalar(self, _statement):
-            return uuid4()
+    resolved = await LedgerTransactionModule()._resolve_category_id(
+        session=Session(),
+        ledger_id=ledger_id,
+        transaction_type="expense",
+        category_id=str(category_id),
+    )
 
-    with pytest.raises(ValueError, match="leaf category"):
-        await LedgerTransactionModule()._resolve_category_id(
-            session=Session(),
-            ledger_id=ledger_id,
-            transaction_type="expense",
-            category_id=str(category_id),
-        )
+    assert resolved == str(category_id)
 
 
 @pytest.mark.asyncio

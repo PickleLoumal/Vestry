@@ -723,14 +723,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "proposal",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:476a40ab8e7ba663201e6001b8d5cd097501ccc2ed1612761b68ae597499395b",
-        "tool_ref": "bookkeeping_suggest_defaults@1"
+        "tool_ref": "bookkeeping_suggest_defaults@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5408,14 +5408,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:a9a0696042c316c8533ee49b2820e1e18a68cd5f2ba1d63f46a5f77af24e5ade",
-        "tool_ref": "propose_installment@1"
+        "schema_digest": "sha256:828aa8aa30af1250fcd799bf92a4c99a82ed774ab6dea7f857085e8c621a0cee",
+        "tool_ref": "propose_installment@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5475,6 +5475,7 @@
               "type": "boolean"
             },
             "category_id": {
+              "description": "Canonical parent or child expense category id.",
               "type": "string"
             },
             "conversion_context": {
@@ -5578,14 +5579,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:6e7dd5971683187dd47303b62847033f52f09d6015057f5cd20d31d95b7af216",
-        "tool_ref": "propose_subscription_change@2"
+        "schema_digest": "sha256:afd267f8d09307b03cbfacbd6230167f2b301c103e77138bb05343dcd1dc3982",
+        "tool_ref": "propose_subscription_change@3"
       },
       "display": {
         "activity_surface": "work",
@@ -5650,6 +5651,7 @@
                     "type": "boolean"
                   },
                   "category_id": {
+                    "description": "Canonical parent or child expense category id.",
                     "type": "string"
                   },
                   "currency": {
@@ -5671,6 +5673,7 @@
                         "type": "boolean"
                       },
                       "category_id": {
+                        "description": "Canonical parent or child expense category id.",
                         "type": [
                           "string",
                           "null"
@@ -6056,14 +6059,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:5992f2f61e8b5bcdf8c68458848efdb2d55face335606af84d5110ef5f277b51",
-        "tool_ref": "propose_transaction@1"
+        "schema_digest": "sha256:34980e64d0c2bbb256a04377a1de4108f36625ec09b28bcf89e4b4312776fab5",
+        "tool_ref": "propose_transaction@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6104,7 +6107,7 @@
               "type": "number"
             },
             "category_id": {
-              "description": "Canonical category id, or the exact ledger category path/name shown in the bookkeeping schema.",
+              "description": "Canonical parent or child category id, or the exact ledger category path/name shown in the bookkeeping schema.",
               "type": "string"
             },
             "currency": {
@@ -6169,14 +6172,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:b0a1a7afb35560450c3d004abe4d82c845c56ec403aac9e8aaa8db3d8aae4556",
-        "tool_ref": "propose_transactions@1"
+        "schema_digest": "sha256:742ea192178f6f9cf7cb93dd37b4ccd204e45fd2d6e8653bd9cad3fc54021501",
+        "tool_ref": "propose_transactions@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6221,6 +6224,7 @@
                     "type": "number"
                   },
                   "category_id": {
+                    "description": "Canonical parent or child category id for expense or income.",
                     "type": "string"
                   },
                   "currency": {

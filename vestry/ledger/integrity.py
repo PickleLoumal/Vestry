@@ -230,26 +230,6 @@ LEDGER_INTEGRITY_CHECKS: tuple[LedgerIntegrityCheck, ...] = (
         """,
     ),
     LedgerIntegrityCheck(
-        code="journal_uses_parent_category",
-        severity="critical",
-        description="A current financial revision uses a non-leaf category.",
-        query="""
-            SELECT revision.id::text AS entity_id,
-                   jsonb_build_object(
-                       'category_id', category.id,
-                       'category_name', category.name
-                   ) AS details
-            FROM journal_entries AS revision
-            JOIN categories AS category ON category.id = revision.primary_category_id
-            WHERE revision.ledger_id = :ledger_id
-              AND revision.status = 'posted'
-              AND EXISTS (
-                  SELECT 1 FROM categories AS child
-                  WHERE child.parent_id = category.id
-              )
-        """,
-    ),
-    LedgerIntegrityCheck(
         code="duplicate_canonical_source_identity",
         severity="critical",
         description="A canonical provider/account/event identity is claimed twice.",

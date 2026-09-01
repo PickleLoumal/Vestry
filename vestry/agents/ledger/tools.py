@@ -17,7 +17,6 @@ from typing import Any
 
 import structlog
 from pydantic import ValidationError
-from sqlalchemy import select
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.credit_card_payment import (
@@ -235,7 +234,6 @@ async def _assert_category_exists(
     category_id: str,
     *,
     expected_type: str | None = None,
-    require_leaf: bool = True,
 ) -> None:
     try:
         category_uuid = uuid.UUID(str(category_id).strip())
@@ -251,17 +249,6 @@ async def _assert_category_exists(
             raise ValueError("Category not found in ledger")
         if expected_type is not None and row.type != expected_type:
             raise ValueError("Category type does not match transaction type")
-        if require_leaf:
-            child_id = await session.scalar(
-                select(CategoryModel.id)
-                .where(
-                    CategoryModel.ledger_id == ledger_id,
-                    CategoryModel.parent_id == row.id,
-                )
-                .limit(1)
-            )
-            if child_id is not None:
-                raise ValueError("Transactions must use a leaf category")
 
 
 def _normalized_text(value: object) -> str:
@@ -1684,7 +1671,6 @@ async def _normalize_transaction_payload(payload: dict[str, Any]) -> dict[str, A
                 if str(resolved_arguments.get("type") or "").lower() == "income"
                 else "expense"
             ),
-            require_leaf=False,
         )
     date.fromisoformat(
         str(
@@ -3100,7 +3086,12 @@ def create_ledger_proposal_tools(
                                 "date": {"type": "string"},
                                 "source_account_id": {"type": "string"},
                                 "destination_account_id": {"type": "string"},
-                                "category_id": {"type": "string"},
+                                "category_id": {
+                                    "type": "string",
+                                    "description": (
+                                        "Canonical parent or child category id for expense or income."
+                                    ),
+                                },
                                 "tags": {
                                     "type": "array",
                                     "items": {"type": "string"},
@@ -3197,8 +3188,8 @@ def create_ledger_proposal_tools(
                     "category_id": {
                         "type": "string",
                         "description": (
-                            "Canonical category id, or the exact ledger category path/name "
-                            "shown in the bookkeeping schema."
+                            "Canonical parent or child category id, or the exact ledger "
+                            "category path/name shown in the bookkeeping schema."
                         ),
                     },
                     "tags": {
@@ -3471,6 +3462,9 @@ def create_ledger_proposal_tools(
                                         "currency": {"type": "string"},
                                         "category_id": {
                                             "type": ["string", "null"],
+                                            "description": (
+                                                "Canonical parent or child expense category id."
+                                            ),
                                         },
                                         "account_id": {"type": "string"},
                                         "tags": {
@@ -3490,7 +3484,12 @@ def create_ledger_proposal_tools(
                                     "type": "string",
                                     "maxLength": SUBSCRIPTION_SOURCE_URL_MAX_LENGTH,
                                 },
-                                "category_id": {"type": "string"},
+                                "category_id": {
+                                    "type": "string",
+                                    "description": (
+                                        "Canonical parent or child expense category id."
+                                    ),
+                                },
                                 "account_id": {"type": "string"},
                                 "tags": {
                                     "type": "array",
@@ -3592,7 +3591,10 @@ def create_ledger_proposal_tools(
                     "start_date": {"type": "string"},
                     "first_payment_date": {"type": "string"},
                     "account_id": {"type": "string"},
-                    "category_id": {"type": "string"},
+                    "category_id": {
+                        "type": "string",
+                        "description": "Canonical parent or child expense category id.",
+                    },
                     "tags": {"type": "array", "items": {"type": "string"}},
                     "source_transaction_id": {"type": "string"},
                     "conversion_context": {
@@ -3608,7 +3610,7 @@ def create_ledger_proposal_tools(
                         "type": "boolean",
                         "default": False,
                         "description": (
-                            "Include due periods when the user runs installment auto-post."
+                            "Post due installment periods automatically."
                         ),
                     },
                     "exclude_from_budget": {
@@ -3718,7 +3720,6 @@ def create_ledger_proposal_tools(
                     if str(resolved_arguments.get("type") or "").lower() == "income"
                     else "expense"
                 ),
-                require_leaf=False,
             )
         date.fromisoformat(
             str(
@@ -3904,11 +3905,15 @@ def create_ledger_proposal_tools(
             "statement_id": statement_id,
             "mode": mode,
             "custom_amount": (
-                None if custom_amount is None else format(Decimal(str(custom_amount)), "f")
+                None
+                if custom_amount is None
+                else format(Decimal(str(custom_amount)), "f")
             ),
             "funding_account_id": funding_account_id,
             "funding_amount": (
-                None if funding_amount is None else format(Decimal(str(funding_amount)), "f")
+                None
+                if funding_amount is None
+                else format(Decimal(str(funding_amount)), "f")
             ),
             "card_currency": card_currency,
             "funding_currency": funding_currency,
@@ -4901,11 +4906,11 @@ def create_ledger_proposal_tools(
                 for key in (
                     "goal_id",
                     "funding_mode",
-                "existing_account_id",
-                "include_account_balance",
-                "reason",
-                "funds_disposition",
-            )
+                    "existing_account_id",
+                    "include_account_balance",
+                    "reason",
+                    "funds_disposition",
+                )
                 if arguments.get(key) is not None
             }
             | {

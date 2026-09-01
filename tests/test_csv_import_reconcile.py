@@ -105,6 +105,28 @@ def test_assigning_category_clears_missing_category() -> None:
     assert reconcile_row_issues(resolved).issues == ()
 
 
+def test_parent_category_issue_from_legacy_import_is_cleared_on_read() -> None:
+    row = _row(
+        normalized_data={
+            "date": "2026-07-01",
+            "amount": 25.0,
+            "currency": "CNY",
+            "transaction_type": "expense",
+            "account": {"id": str(uuid4()), "name": "Cash"},
+            "category": {"id": str(uuid4()), "name": "Dining"},
+        },
+        issues=(
+            {
+                "code": "source_parent_category_requires_leaf",
+                "message": "Choose a child category.",
+                "field": "category",
+            },
+        )
+    )
+
+    assert reconcile_row_issues(row, edited=False).issues == ()
+
+
 def test_income_with_expense_category_emits_type_mismatch() -> None:
     row = _row(
         normalized_data={

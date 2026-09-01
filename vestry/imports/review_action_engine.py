@@ -626,15 +626,10 @@ def apply_row_review_action(
                 )
         elif action.category is not None:
             data["category"] = _entity_row_value(action.category)
-        cleared_issue_codes = _SEMANTIC_REVIEW_CODES
-        if action.category is not None:
-            cleared_issue_codes = cleared_issue_codes | frozenset(
-                {"source_parent_category_requires_leaf"}
-            )
         projected = replace(
             row,
             normalized_data=data,
-            issues=_without_issue_codes(row.issues, cleared_issue_codes),
+            issues=_without_issue_codes(row.issues, _SEMANTIC_REVIEW_CODES),
         )
         projected = apply_confirmed_account_currency(
             projected,
@@ -724,14 +719,7 @@ def assign_row_entity(
     assigned = replace(
         row,
         normalized_data={**row.normalized_data, field: dict(entity)},
-        issues=(
-            _without_issue_codes(
-                row.issues,
-                frozenset({"source_parent_category_requires_leaf"}),
-            )
-            if field == "category"
-            else row.issues
-        ),
+        issues=row.issues,
     )
     if field == "account":
         assigned = apply_confirmed_account_currency(

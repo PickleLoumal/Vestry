@@ -780,16 +780,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             raise ValueError("Category not found in ledger")
         if category.type != "expense":
             raise ValueError("Installment category must be an expense category")
-        child_id = await session.scalar(
-            select(CategoryModel.id)
-            .where(
-                CategoryModel.ledger_id == ledger_id,
-                CategoryModel.parent_id == category.id,
-            )
-            .limit(1)
-        )
-        if child_id is not None:
-            raise ValueError("Installments must use a leaf category")
         return category_uuid
 
     async def _resolve_source_transaction_id_for_ledger(

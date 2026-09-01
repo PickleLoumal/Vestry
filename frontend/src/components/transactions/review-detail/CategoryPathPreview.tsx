@@ -8,39 +8,39 @@ import { MetaStaticPill } from './metaPills'
 
 export type CategoryPathPreviewModel = {
   name: string
-  /** Hierarchy segments; last segment is the leaf. */
+  /** Hierarchy segments; last segment is the selected category. */
   path?: string[] | null
 }
 
-/** Parent / leaf category tree used in review detail sidebars. */
+/** Selected category path used in review detail sidebars. */
 export function CategoryPathPreview({
   category,
   leafSlot,
   parentTestId = 'category-parent-pill',
 }: {
   category: CategoryPathPreviewModel
-  /** Replaces the leaf node (e.g. a solid editable category pill). */
+  /** Replaces the selected node (e.g. a solid editable category pill). */
   leafSlot?: ReactNode
   parentTestId?: string
 }) {
   const path = category.path?.length ? category.path : [category.name]
-  const leaf = path.at(-1) || category.name
+  const selected = path.at(-1) || category.name
   const parents = path.slice(0, -1)
   const parent = parents.length ? parents.join(' / ') : null
 
-  const leafRow = leafSlot ?? (
+  const selectedRow = leafSlot ?? (
     <>
       <span className="flex size-4 shrink-0 items-center justify-center">
-        <CategoryTreeMarker color={defaultColorForName(leaf)} />
+        <CategoryTreeMarker color={defaultColorForName(selected)} />
       </span>
-      <span className="min-w-0 truncate font-medium text-zinc-900">{leaf}</span>
+      <span className="min-w-0 truncate font-medium text-zinc-900">{selected}</span>
     </>
   )
 
   if (!parent) {
     return (
       <div className="flex min-h-7 items-center gap-2 px-1 text-[13px] text-zinc-700">
-        {leafRow}
+        {selectedRow}
       </div>
     )
   }
@@ -64,7 +64,7 @@ export function CategoryPathPreview({
           showEndMask={false}
           connectorClassName="left-[7.5px] top-1/2 h-3 w-2 -translate-y-full rounded-bl-[8px]"
         />
-        {leafRow}
+        {selectedRow}
       </div>
     </div>
   )

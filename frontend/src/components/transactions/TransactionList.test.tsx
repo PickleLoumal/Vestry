@@ -304,7 +304,7 @@ describe('TransactionList — date range and business tag filters', () => {
     expect(screen.getByRole('button', { name: '未分类' })).toBeInTheDocument()
   })
 
-  it('toggles multiple category leaves without closing the cascade', async () => {
+  it('toggles a parent and multiple child categories without closing the cascade', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: BUSINESS_TAGS_PAYLOAD,
       isLoading: false,
@@ -316,13 +316,14 @@ describe('TransactionList — date range and business tag filters', () => {
     await user.click(screen.getByRole('button', { name: /^Filter$/ }))
     await user.click(screen.getByRole('button', { name: /^Category/ }))
     await user.click(screen.getByRole('button', { name: /^Food/ }))
+    await user.click(screen.getAllByRole('button', { name: 'Food' }).at(-1)!)
     await user.click(screen.getByRole('button', { name: 'Coffee' }))
     await user.click(screen.getByRole('button', { name: 'Tea' }))
 
     expect(screen.getByRole('button', { name: 'Coffee' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Tea' })).toHaveAttribute('aria-pressed', 'true')
     expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
-      expect.objectContaining({ categoryId: ['cat-coffee', 'cat-tea'] })
+      expect.objectContaining({ categoryId: ['cat-food', 'cat-coffee', 'cat-tea'] })
     )
   })
 

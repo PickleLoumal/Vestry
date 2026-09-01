@@ -138,3 +138,25 @@ async def test_installment_rejects_foreign_related_object_ids() -> None:
             currency="HKD",
             original_amount=None,
         )
+
+
+@pytest.mark.asyncio
+async def test_installment_accepts_parent_expense_category() -> None:
+    ledger_id = uuid4()
+    category_id = uuid4()
+    session = _GetSession(
+        {
+            (
+                CategoryModel,
+                category_id,
+            ): SimpleNamespace(id=category_id, ledger_id=ledger_id, type="expense")
+        }
+    )
+
+    resolved = await LedgerInstallmentRepository()._resolve_category_id_for_ledger(
+        session=session,
+        ledger_id=ledger_id,
+        category_id=str(category_id),
+    )
+
+    assert resolved == category_id

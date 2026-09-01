@@ -160,7 +160,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     () => [
       { value: NO_CATEGORY_VALUE, label: 'No category' },
       ...(categoriesData?.items ?? [])
-        .filter((category) => category.type === 'expense' && category.is_leaf)
+        .filter((category) => category.type === 'expense')
         .map((category) => ({
           value: category.id,
           label: category.full_path || category.name,
@@ -749,7 +749,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                 htmlFor="subscription-auto-post"
                 className={cn(workspaceFormLabelClassName, 'cursor-pointer')}
               >
-                Auto post
+                Automatic posting
               </FieldLabel>
             </Field>
           </div>

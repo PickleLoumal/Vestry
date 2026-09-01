@@ -166,7 +166,7 @@ async def test_model_selects_only_canonical_candidates_with_binding_mode() -> No
     llm = _FakeLLM(
         {
             "account_id": "acc-business",
-            "category_id": "cat-client",
+            "category_id": "cat-parent",
             "tags": ["Daily Expenses"],
             "account_confidence": "high",
             "category_confidence": "high",
@@ -202,9 +202,9 @@ async def test_model_selects_only_canonical_candidates_with_binding_mode() -> No
         "score": None,
     }
     assert result["top_category"] == {
-        "id": "cat-client",
-        "name": "Client entertainment",
-        "path": "Work / Client entertainment",
+        "id": "cat-parent",
+        "name": "Work",
+        "path": "Work",
         "count": 0,
         "score": None,
     }
@@ -224,7 +224,7 @@ async def test_model_selects_only_canonical_candidates_with_binding_mode() -> No
         }
     ]
     prompt = llm.calls[0]["messages"]
-    assert "cat-parent" not in json.dumps(prompt)
+    assert "cat-parent" in json.dumps(prompt)
     assert "acc-business" in json.dumps(prompt)
     assert "cat-client" in json.dumps(prompt)
 

@@ -733,7 +733,7 @@ function createTransactionFilter(
             '')
           : eventField === 'category'
             ? (() => {
-                const category = categories.find((item) => item.is_leaf)
+                const category = categories[0]
                 const path = category?.full_path || category?.name
                 return path ? serializeCategoryEventValues([path]) : ''
               })()
@@ -800,8 +800,7 @@ function TransactionFilterChip({
   const selectedCategoryPaths =
     filter.eventField === 'category' ? parseCategoryEventValues(filter.eventValue) : []
   const selectedCategories = categories.filter(
-    (category) =>
-      category.is_leaf && selectedCategoryPaths.includes(category.full_path || category.name)
+    (category) => selectedCategoryPaths.includes(category.full_path || category.name)
   )
   const selectedCategoryIds = selectedCategories.map((category) => category.id)
 
@@ -848,7 +847,7 @@ function TransactionFilterChip({
           searchable={false}
           onValuesChange={(categoryIds) => {
             const paths = categoryIds.flatMap((categoryId) => {
-              const category = categories.find((item) => item.id === categoryId && item.is_leaf)
+              const category = categories.find((item) => item.id === categoryId)
               return category ? [category.full_path || category.name] : []
             })
             onChange({

@@ -1047,11 +1047,6 @@ class CsvImportAnalysisService:
             context=context,
             category_matches=category_matches,
         )
-        staged_rows = _flag_parent_categories_for_review(
-            staged_rows,
-            context=context,
-            category_matches=category_matches,
-        )
         staged_rows = _recompute_duplicate_detection(
             staged_rows,
             existing_transactions=context.transactions,
@@ -2078,109 +2073,6 @@ def _category_path_key(
     if not normalized_path or normalized_type not in {"expense", "income"}:
         return None
     return normalized_type, normalized_path
-
-
-def _flag_parent_categories_for_review(
-    rows: tuple[CsvImportRow, ...],
-    *,
-    context: CsvImportAnalysisContext,
-    category_matches: tuple[dict, ...],
-) -> tuple[CsvImportRow, ...]:
-    """Keep source paths verbatim but never present a parent as commit-ready."""
-
-    by_id = {category.category_id: category for category in context.categories}
-    parent_ids = {
-        str(category.parent_id)
-        for category in context.categories
-        if category.parent_id
-    }
-
-    def existing_path(category_id: str) -> tuple[str, ...]:
-        names: list[str] = []
-        current = by_id.get(category_id)
-        seen: set[str] = set()
-        while current is not None and current.category_id not in seen:
-            seen.add(current.category_id)
-            names.append(current.name)
-            current = by_id.get(str(current.parent_id or ""))
-        return tuple(reversed(names))
-
-    known_paths: set[tuple[str, tuple[str, ...]]] = set()
-    for category in context.categories:
-        key = _category_path_key(
-            existing_path(category.category_id),
-            category.category_type,
-        )
-        if key is not None:
-            known_paths.add(key)
-    for match in category_matches:
-        path = match.get("path")
-        if isinstance(path, (list, tuple)):
-            key = _category_path_key(path, match.get("category_type"))
-            if key is not None:
-                known_paths.add(key)
-
-    parent_paths = {
-        (category_type, path)
-        for category_type, path in known_paths
-        if any(
-            other_type == category_type
-            and len(other_path) > len(path)
-            and other_path[: len(path)] == path
-            for other_type, other_path in known_paths
-        )
-    }
-    output: list[CsvImportRow] = []
-    for row in rows:
-        data = dict(row.normalized_data)
-        category = data.get("category")
-        transaction_type = data.get("transaction_type")
-        if not isinstance(category, dict) or transaction_type not in {
-            "expense",
-            "income",
-        }:
-            output.append(row)
-            continue
-        raw_path = category.get("path")
-        path = (
-            tuple(raw_path)
-            if isinstance(raw_path, (list, tuple))
-            else (str(category.get("name") or "").strip(),)
-        )
-        key = (
-            _category_path_key(path, transaction_type)
-            if any(path)
-            else None
-        )
-        category_id = str(category.get("id") or "")
-        if category_id not in parent_ids and key not in parent_paths:
-            output.append(row)
-            continue
-
-        unresolved = dict(category)
-        unresolved.pop("id", None)
-        unresolved.pop("proposal_key", None)
-        unresolved.setdefault("source_value", " / ".join(str(part) for part in path))
-        data["category"] = unresolved
-        issues = _without_issue_codes(
-            row.issues,
-            {"source_parent_category_requires_leaf"},
-        )
-        issues = (
-            *issues,
-            {
-                "code": "source_parent_category_requires_leaf",
-                "message": (
-                    f"{unresolved.get('name') or 'The selected category'} is a "
-                    "parent category. Choose one of its leaf categories."
-                ),
-                "field": "category",
-                "owner": "category",
-                "reason_code": "category_not_leaf",
-            },
-        )
-        output.append(replace(row, normalized_data=data, issues=issues))
-    return tuple(output)
 
 
 def _duplicate_match_payloads(

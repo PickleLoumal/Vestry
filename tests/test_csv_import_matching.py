@@ -250,7 +250,7 @@ def test_resolve_category_honors_a_user_alias_to_a_leaf() -> None:
     assert "user_alias" in {item.code for item in result.evidence}
 
 
-def test_resolve_category_never_returns_a_non_leaf_alias_target() -> None:
+def test_resolve_category_accepts_a_parent_alias_target() -> None:
     source = SourceCategoryPath(path=("Meals",), category_type="expense")
     result = resolve_category(
         source,
@@ -276,11 +276,10 @@ def test_resolve_category_never_returns_a_non_leaf_alias_target() -> None:
         ),
     )
 
-    assert result.match_kind == "proposed"
-    assert result.category_id is None
-    assert result.proposed_tree is not None
-    assert result.proposed_tree.path == ("Meals",)
-    assert "alias_target_not_leaf" in {item.code for item in result.evidence}
+    assert result.match_kind == "alias"
+    assert result.category_id == "food"
+    assert result.proposed_tree is None
+    assert "user_alias" in {item.code for item in result.evidence}
 
 
 def test_resolve_category_fuzzily_matches_a_unique_similar_leaf_path() -> None:

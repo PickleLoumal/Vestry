@@ -178,7 +178,6 @@ class TransactionDefaultsSuggestionService:
             for row in rows
             if row.get("id")
             and row.get("name")
-            and row.get("is_leaf") is True
             and str(row.get("type") or "").strip().lower() == transaction_type
             and not (
                 transaction_type == "expense" and row.get("is_budgetable") is False
@@ -215,7 +214,7 @@ class TransactionDefaultsSuggestionService:
                 "type": transaction_type,
             },
             "canonical_accounts": accounts,
-            "canonical_leaf_categories": categories,
+            "canonical_categories": categories,
             "allowed_tags": tags,
             "history_evidence": {
                 "top_accounts": fallback.get("top_accounts", []),
@@ -226,7 +225,7 @@ class TransactionDefaultsSuggestionService:
             },
             "response_schema": {
                 "account_id": "canonical account id or null",
-                "category_id": "canonical leaf category id or null",
+                "category_id": "canonical category id or null",
                 "tags": ["zero or one allowed tag"],
                 "suggested_title": "short line-item title or null",
                 "account_confidence": "none | low | medium | high",

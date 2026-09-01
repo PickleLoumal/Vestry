@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import uuid
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
@@ -8,6 +10,37 @@ from types import SimpleNamespace
 import pytest
 
 from vestry.attribution.scope import scope_fingerprint
+
+
+@pytest.mark.asyncio
+async def test_category_guard_accepts_parent_category(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.agents.ledger import tools as ledger_tools
+
+    ledger_id = uuid.uuid4()
+    category_id = uuid.uuid4()
+
+    class FakeSession:
+        async def get(self, _model: object, entity_id: uuid.UUID) -> object:
+            assert entity_id == category_id
+            return SimpleNamespace(ledger_id=ledger_id, type="expense")
+
+    @asynccontextmanager
+    async def fake_session_scope():
+        yield FakeSession()
+
+    class FakeLedgerModule:
+        async def resolved_ledger_id(self) -> str:
+            return str(ledger_id)
+
+    monkeypatch.setattr(ledger_tools, "session_scope", fake_session_scope)
+    monkeypatch.setattr(ledger_tools, "LedgerTransactionModule", FakeLedgerModule)
+
+    await ledger_tools._assert_category_exists(
+        str(category_id),
+        expected_type="expense",
+    )
 
 
 def _available_budget_plan_payload(*, month: str) -> dict[str, object]:

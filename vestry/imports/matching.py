@@ -17,16 +17,30 @@ from rapidfuzz import fuzz
 
 from vestry.ledger.transaction_duplicates import (
     DuplicateDetection as DuplicateDetection,
+)
+from vestry.ledger.transaction_duplicates import (
     DuplicateMatch as DuplicateMatch,
+)
+from vestry.ledger.transaction_duplicates import (
     ExistingTransaction as ExistingTransaction,
+)
+from vestry.ledger.transaction_duplicates import (
     MatchEvidence as MatchEvidence,
+)
+from vestry.ledger.transaction_duplicates import (
     TransactionCandidate as TransactionCandidate,
+)
+from vestry.ledger.transaction_duplicates import (
     detect_transaction_duplicates as detect_transaction_duplicates,
+)
+from vestry.ledger.transaction_duplicates import (
     transaction_fingerprint as transaction_fingerprint,
 )
 
 AccountMatchKind = Literal["exact", "strong", "fuzzy", "new_account"]
 CategoryMatchKind = Literal["exact", "alias", "fuzzy", "proposed"]
+
+
 @dataclass(frozen=True, slots=True)
 class AccountCandidate:
     """Account identity inferred from one CSV source."""
@@ -89,7 +103,7 @@ class ExistingCategory:
 
 @dataclass(frozen=True, slots=True)
 class CategoryAlias:
-    """A user-confirmed source path to ledger leaf mapping."""
+    """A user-confirmed source path to a ledger category mapping."""
 
     source_path: tuple[str, ...]
     category_id: str
@@ -106,7 +120,7 @@ class ProposedCategoryTree:
 
 @dataclass(frozen=True, slots=True)
 class CategoryResolution:
-    """Leaf category match or a non-mutating category-tree proposal."""
+    """Category match or a non-mutating category-tree proposal."""
 
     match_kind: CategoryMatchKind
     category_id: str | None
@@ -340,15 +354,12 @@ def resolve_category(
     fuzzy_threshold: float = 85.0,
     fuzzy_margin: float = 5.0,
 ) -> CategoryResolution:
-    """Resolve a source path to a leaf ID or propose its category tree."""
+    """Resolve a source path to a category ID or propose its category tree."""
 
     source_path = _clean_source_path(source.path)
     normalized_source_path = tuple(_normalize_text(item) for item in source_path)
     source_type = _normalize_text(source.category_type)
     categories_by_id = {category.category_id: category for category in categories}
-    parent_ids = {
-        category.parent_id for category in categories if category.parent_id is not None
-    }
     alias_ids = {
         alias.category_id
         for alias in aliases
@@ -366,10 +377,8 @@ def resolve_category(
         category
         for category in categories
         if category.category_id in alias_ids
-        and category.category_id not in parent_ids
         and (not source_type or _normalize_text(category.category_type) == source_type)
     ]
-    alias_points_to_non_leaf = bool(alias_ids & parent_ids)
     if len(alias_targets) == 1:
         return CategoryResolution(
             match_kind="alias",
@@ -378,7 +387,7 @@ def resolve_category(
             evidence=(
                 MatchEvidence(
                     code="user_alias",
-                    detail="A user-confirmed source path maps to this leaf category.",
+                    detail="A user-confirmed source path maps to this category.",
                 ),
             ),
         )
@@ -386,12 +395,15 @@ def resolve_category(
     exact = [
         category
         for category in categories
-        if category.category_id not in parent_ids
-        and (not source_type or _normalize_text(category.category_type) == source_type)
-        and tuple(
-            _normalize_text(item) for item in _category_path(category, categories_by_id)
+        if not source_type
+        or (
+            _normalize_text(category.category_type) == source_type
+            and tuple(
+                _normalize_text(item)
+                for item in _category_path(category, categories_by_id)
+            )
+            == normalized_source_path
         )
-        == normalized_source_path
     ]
     if len(exact) == 1:
         return CategoryResolution(
@@ -401,12 +413,25 @@ def resolve_category(
             evidence=(
                 MatchEvidence(
                     code="full_path",
-                    detail="The normalized source path equals an existing leaf path.",
+                    detail=(
+                        "The normalized source path equals an existing category path."
+                    ),
                 ),
             ),
         )
 
     source_path_text = " / ".join(normalized_source_path)
+    typed_candidates = [
+        category
+        for category in categories
+        if not source_type or _normalize_text(category.category_type) == source_type
+    ]
+    same_depth_candidates = [
+        category
+        for category in typed_candidates
+        if len(_category_path(category, categories_by_id)) == len(source_path)
+    ]
+    fuzzy_candidates = same_depth_candidates or typed_candidates
     fuzzy_scores = sorted(
         (
             (
@@ -419,13 +444,8 @@ def resolve_category(
                 ),
                 category,
             )
-            for category in categories
+            for category in fuzzy_candidates
             if source_path_text
-            and category.category_id not in parent_ids
-            and (
-                not source_type
-                or _normalize_text(category.category_type) == source_type
-            )
         ),
         key=lambda item: (-item[0], item[1].category_id),
     )
@@ -441,7 +461,9 @@ def resolve_category(
                 evidence=(
                     MatchEvidence(
                         code="path_similarity",
-                        detail="The source path is similar to one existing leaf path.",
+                        detail=(
+                            "The source path is similar to one existing category path."
+                        ),
                         score=normalized_score,
                     ),
                 ),
@@ -453,16 +475,8 @@ def resolve_category(
         confidence=0.0,
         evidence=(
             MatchEvidence(
-                code=(
-                    "alias_target_not_leaf"
-                    if alias_points_to_non_leaf
-                    else "no_leaf_match"
-                ),
-                detail=(
-                    "The user alias points to a parent category, not a writable leaf."
-                    if alias_points_to_non_leaf
-                    else "No unique existing leaf category has this path."
-                ),
+                code="no_category_match",
+                detail="No unique existing category has this path.",
             ),
         ),
         proposed_tree=ProposedCategoryTree(

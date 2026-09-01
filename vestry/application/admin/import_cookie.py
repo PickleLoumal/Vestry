@@ -662,7 +662,7 @@ async def _ensure_category_ids(
     ledger_id: str,
     rows: list[CookieRow],
 ) -> dict[tuple[str, str], str]:
-    """Resolve Cookie names at the Adapter boundary to canonical leaf IDs."""
+    """Resolve Cookie names at the Adapter boundary to canonical category IDs."""
     repository = LedgerCategoryRepository(ledger_id=ledger_id)
     existing = await repository.list_categories()
     by_path = {
@@ -688,26 +688,9 @@ async def _ensure_category_ids(
 
         explicit_children = sorted(name for name in child_names if name is not None)
         needs_parent = bool(explicit_children)
-        if needs_parent and int(root.get("transaction_count") or 0) > 0:
-            raise ValueError(
-                f"Category {root_name!r} already owns transactions and cannot be "
-                "reinterpreted as a parent; migrate those rows to a leaf first"
-            )
 
         if not needs_parent:
-            if not bool(root.get("is_leaf", True)):
-                leaf_path = f"{root_name} / Uncategorized"
-                leaf = by_path.get((category_type, leaf_path))
-                if leaf is None:
-                    leaf = await repository.create(
-                        "Uncategorized",
-                        category_type=category_type,
-                        parent_id=str(root["id"]),
-                    )
-                    by_path[(category_type, leaf_path)] = leaf
-                resolved[(category_type, root_name)] = str(leaf["id"])
-            else:
-                resolved[(category_type, root_name)] = str(root["id"])
+            resolved[(category_type, root_name)] = str(root["id"])
             continue
 
         required_children = set(explicit_children)
