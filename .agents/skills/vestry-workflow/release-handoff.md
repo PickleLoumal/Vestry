@@ -37,6 +37,15 @@ publication, rollout, and recovery additionally require
 - Inspect branch, HEAD, status, and the complete relevant diff before mutation.
 - Reuse an existing branch, PR, or issue when it already represents the exact
   work. Do not create duplicates.
+- Before exporting detailed internal implementation, product-contract, local
+  financial, or other sensitive context to Linear, GitHub, or another external
+  service, obtain explicit user confirmation for that payload. Authorization to
+  create an issue or PR does not automatically authorize unnecessary sensitive
+  detail.
+- After every external write, read the canonical issue, comment, status update,
+  PR, or release object back before claiming success. If a call was interrupted
+  or its outcome is uncertain, inspect the existing remote state before retrying
+  so the retry does not duplicate content.
 
 ## Dirty Diff To Linear
 
@@ -237,6 +246,11 @@ journey. Do not lead with commit counts, file counts, branch mechanics, or the
 fact that the PR packages unpublished commits. Put useful scope statistics and
 readiness caveats in `验证` or `Review 说明`.
 
+Apply the same outcome-first discipline to the user-facing handoff: start with
+what users can now accomplish and the current release state. Commands, files,
+commit mechanics, and validation counts are supporting evidence rather than the
+story itself.
+
 `功能` is a feature-level account, not an architecture inventory. For every
 material product domain, describe the complete user journey: entry point,
 available actions, server-owned state or authority, approval/recovery/error
@@ -345,3 +359,6 @@ shipment; desktop closeout remains owned by `vestry-desktop-release`.
 - [ ] Local and remote branch state was verified after merge.
 - [ ] Desktop release work loaded and followed the desktop release skill.
 - [ ] Unrelated dirty files remain untouched and are reported.
+- [ ] Sensitive external payload detail had explicit user confirmation.
+- [ ] Every external mutation was read back; uncertain writes were inspected
+      before retry so no duplicate object or comment was created.

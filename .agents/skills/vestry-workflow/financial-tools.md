@@ -18,8 +18,9 @@ quantity, scope, and state semantics instead of redefining the common runtime.
 9. [Financial formula rules](#financial-formula-rules)
 10. [Foreign expense settlement](#foreign-expense-settlement)
 11. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
-12. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
-13. [Review checklist](#review-checklist)
+12. [Category hierarchy contract](#category-hierarchy-contract)
+13. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
+14. [Review checklist](#review-checklist)
 
 ## One Analysis Scope
 
@@ -275,6 +276,19 @@ account currency.
 - Confidence canonical unit and display conversion agree.
 - A possible duplicate remains evidence about similarity, not an automatic
   deletion or reconciliation decision.
+
+## Category Hierarchy Contract
+
+- Parent and child categories are both valid financial assignment targets for
+  transactions, subscriptions, installments, imports, and proposal tools.
+- Category validation still enforces canonical ID, active ledger ownership, and
+  income/expense type compatibility; having child categories is not a write
+  rejection.
+- Keep `is_leaf` as descriptive tree metadata for rendering and navigation. Do
+  not use it as an eligibility gate or turn a parent-only source row into an
+  artificial `Uncategorized` child.
+- When a picker uses a parent row to open a child cascade, the cascade must also
+  expose the parent itself as a selectable category.
 
 ## Real Runtime Analysis Protocol
 

@@ -13,9 +13,10 @@ of working rather than a catalog of one-off fixes.
 5. [Fix the owning contract](#fix-the-owning-contract)
 6. [Complete upgrade, consolidation, and stability](#complete-upgrade-consolidation-and-stability)
 7. [Implement, replay, review](#implement-replay-review)
-8. [Proportional testing, not redundant TDD](#proportional-testing-not-redundant-tdd)
-9. [Research-backed intervention gates](#research-backed-intervention-gates)
-10. [Review checklist](#review-checklist)
+8. [Converge after user correction](#converge-after-user-correction)
+9. [Proportional testing, not redundant TDD](#proportional-testing-not-redundant-tdd)
+10. [Research-backed intervention gates](#research-backed-intervention-gates)
+11. [Review checklist](#review-checklist)
 
 ## Outcome First
 
@@ -222,6 +223,27 @@ When the user asks for a review, review only; do not silently implement fixes.
 When the user asks for a fix, do not stop after diagnosis while a safe,
 in-scope implementation and validation remain.
 
+## Converge After User Correction
+
+Treat a correction during implementation as new evidence about the invariant,
+owner, or acceptance state—not as another isolated request to layer on top.
+
+1. Restate internally what the correction changes: product meaning, component
+   ownership, visual relationship, preserved element, or verification need.
+2. Inspect the current task-owned diff and remove the superseded assumption.
+3. Re-open the ownership trace when the correction shows the original layer was
+   wrong. Do not defend a quick patch by adding wrappers or fallbacks.
+4. Preserve the parts of the accepted implementation the correction did not
+   change, especially pre-existing user-owned hunks.
+5. Re-run only the checks whose seam could be affected, then keep visual or
+   real-runtime acceptance explicitly open when it was not observed.
+
+Repeated feedback is a signal to strengthen the owning contract. It is not a
+reason to average numeric values, keep both implementations, or add
+scenario-specific conditionals. When the user names an element to retain, such
+as an icon, label, workflow step, or source pattern, treat that identity as a
+hard boundary until they explicitly revise it.
+
 ## Proportional Testing, Not Redundant TDD
 
 “No redundant TDD” means avoid ceremony and duplicate tests; it does not mean
@@ -320,3 +342,5 @@ Hard rules:
 - [ ] The intervention passed real-account shadow runs before entering the hot
       path.
 - [ ] A separate review pass inspected semantic and architectural risks.
+- [ ] User corrections replaced superseded task-owned assumptions rather than
+      accumulating compensating patches or parallel paths.

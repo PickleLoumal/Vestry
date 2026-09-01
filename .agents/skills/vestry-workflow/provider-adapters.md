@@ -342,9 +342,13 @@ earns a third request. This integrity rule is DeepSeek-scoped; ordinary DSML
 mentions and literal marker text from other providers remain text.
 
 DeepSeek V4's stable model IDs may roll to dated provider versions without an
-ID change (for example V4 Pro 0813). Keep Vestry on the stable IDs and follow
-the current API contract: canonical thinking efforts are `low`, `high`, and
-`max`. Runtime requests reject `none`, `medium`, `xhigh`, and
+ID change (for example V4 Pro 0813). Vestry's Flash product profile now binds
+to `deepseek-v4-flash-vision-exp`, the provider's Flash-equivalent multimodal
+model; the canonical product mode ids are
+`deepseek-v4-flash-vision-exp-effort-*`. No runtime alias for the retired
+text-only Flash id remains. Keep Pro on `deepseek-v4-pro`. Canonical thinking
+efforts are `low`, `high`, and `max`. Runtime requests reject
+`none`, `medium`, `xhigh`, and
 `thinking=false`; the completed storage cutover maps their persisted meanings
 to `low` or `high` before the canonical runtime reads them. Automation writes
 persist one matching provider/model/`options.mode` triple; dispatch accepts only

@@ -34,6 +34,7 @@ docs/architecture/*
 !.agents/skills/vestry-workflow/
 .agents/skills/vestry-workflow/*
 !.agents/skills/vestry-workflow/SKILL.md
+!.agents/skills/vestry-workflow/collaboration-contract.md
 !.agents/skills/vestry-workflow/frontend-design.md
 !.agents/skills/vestry-workflow/chat-experience.md
 !.agents/skills/vestry-workflow/chat-runtime.md
