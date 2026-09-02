@@ -867,7 +867,7 @@ async def test_quant_eval_formula_is_discoverable_by_exact_name() -> None:
     assert result["summary"] == "Found 1 callable capabilities."
     assert result["confidence"] == "exact"
     assert [item["tool_ref"] for item in result["results"]] == [
-        "quant_eval_formula@2"
+        "quant_eval_formula@3"
     ]
 
 

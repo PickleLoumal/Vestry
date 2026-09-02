@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from decimal import Decimal
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -11,6 +12,7 @@ from vestry.agents.quant.engines.models import (
     RunwayState,
     SpendingRiskAssessment,
 )
+from vestry.attribution.scope import scope_payload_with_fingerprint
 from vestry.orchestrator.tools.registry import create_all_tools
 
 _REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -373,6 +375,153 @@ def test_runway_state_survives_json_boundary_on_strict_models() -> None:
         "depleted",
         "unavailable",
     ]
+
+
+@pytest.mark.asyncio
+async def test_formula_handler_keeps_ledger_and_result_currencies_distinct() -> None:
+    snapshot = create_all_tools(quant_agent=SimpleNamespace(sql_repo=_LedgerRepo()))
+    tool = next(
+        item for item in snapshot.tool_defs if item.name == "quant_eval_formula"
+    )
+    formulas = [
+        {
+            "label": "CNY social total",
+            "formula": "fg_cny + gyx_cny",
+            "unit": "currency",
+            "currency": "CNY",
+        },
+        {
+            "label": "HKD social total",
+            "formula": "hkd_one + hkd_two",
+            "unit": "currency",
+            "currency": "HKD",
+        },
+        {
+            "label": "Invalid mixed-currency total",
+            "formula": "fg_cny + hkd_one",
+            "unit": "currency",
+            "currency": "CNY",
+        },
+    ]
+    values = {
+        "fg_cny": "88.00",
+        "gyx_cny": "863.60",
+        "hkd_one": "525.00",
+        "hkd_two": "779.40",
+    }
+    currencies = {
+        "fg_cny": "CNY",
+        "gyx_cny": "CNY",
+        "hkd_one": "HKD",
+        "hkd_two": "HKD",
+    }
+    aliases = {name: f"e_{index + 1:020d}" for index, name in enumerate(values)}
+    orders = (
+        ("fg_cny", "gyx_cny", "hkd_one", "hkd_two"),
+        ("hkd_one", "hkd_two", "fg_cny", "gyx_cny"),
+    )
+    normalized_results: list[list[dict[str, Any]]] = []
+
+    assert tool.handler is not None
+    for order in orders:
+        output = await tool.handler(
+            {
+                "formulas": formulas,
+                "extra_context": {
+                    name: {
+                        "value": values[name],
+                        "evidence_alias": aliases[name],
+                    }
+                    for name in order
+                },
+                "_quantity_context": {
+                    name: {
+                        "decimal_value": Decimal(values[name]),
+                        "dimension": "currency",
+                        "canonical_unit": currencies[name],
+                        "currency": currencies[name],
+                    }
+                    for name in order
+                },
+            }
+        )
+        validated = _validate_and_materialize(tool, output)
+
+        assert validated["reporting_currency"] == "HKD"
+        assert validated["query_scope"]["reporting_currency"] == "HKD"
+        assert validated["batch_status"] == "partial"
+        assert validated["success_count"] == 2
+        assert validated["failure_count"] == 1
+        assert validated["results"][0]["computed"] == "951.60"
+        assert validated["results"][0]["currency"] == "CNY"
+        assert validated["results"][1]["computed"] == "1304.40"
+        assert validated["results"][1]["currency"] == "HKD"
+        assert validated["results"][2]["ok"] is False
+        assert (
+            validated["results"][2]["error_code"]
+            == "formula_quantity_identity_mismatch"
+        )
+        evidence_by_label = {item["label"]: item for item in validated["evidence"]}
+        assert evidence_by_label["CNY social total"]["quantity"]["currency"] == "CNY"
+        assert evidence_by_label["HKD social total"]["quantity"]["currency"] == "HKD"
+        assert "Invalid mixed-currency total" not in evidence_by_label
+        normalized_results.append(validated["results"])
+
+    assert normalized_results[0] == normalized_results[1]
+
+    fg_scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-normalized",
+            "entity_scope": "ledger:ledger-normalized",
+            "text_query": "FG",
+        }
+    )
+    gyx_scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-normalized",
+            "entity_scope": "ledger:ledger-normalized",
+            "text_query": "gyx",
+        }
+    )
+    scoped_output = await tool.handler(
+        {
+            "formulas": [formulas[0]],
+            "extra_context": {
+                name: {
+                    "value": values[name],
+                    "evidence_alias": aliases[name],
+                }
+                for name in ("fg_cny", "gyx_cny")
+            },
+            "_quantity_context": {
+                name: {
+                    "decimal_value": Decimal(values[name]),
+                    "dimension": "currency",
+                    "canonical_unit": "CNY",
+                    "currency": "CNY",
+                }
+                for name in ("fg_cny", "gyx_cny")
+            },
+            "_scope_context": {
+                "fg_cny": {
+                    "source_authority": "current_run_live",
+                    "scope_payload": fg_scope,
+                    "scope_fingerprint": fg_scope["scope_fingerprint"],
+                },
+                "gyx_cny": {
+                    "source_authority": "current_run_live",
+                    "scope_payload": gyx_scope,
+                    "scope_fingerprint": gyx_scope["scope_fingerprint"],
+                },
+            },
+        }
+    )
+    scoped_validated = _validate_and_materialize(tool, scoped_output)
+
+    assert scoped_validated["reporting_currency"] == "HKD"
+    assert scoped_validated["batch_status"] == "failed"
+    assert scoped_validated["results"][0]["error_code"] == "formula_scope_mismatch"
+    assert scoped_validated.get("evidence", []) == []
 
 
 @pytest.mark.asyncio

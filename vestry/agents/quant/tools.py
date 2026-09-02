@@ -2447,14 +2447,6 @@ async def quant_eval_formula_impl(
         "context_snapshot": {
             key: format(value, "f") for key, value in list(context.items())[:20]
         },
-        "reporting_currency": next(
-            (
-                quantity.currency
-                for quantity in canonical_quantity_context.values()
-                if quantity.currency is not None
-            ),
-            None,
-        ),
         "batch_status": batch_status,
         "success_count": success_count,
         "failure_count": failure_count,

@@ -6524,14 +6524,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:a78a5381c3409faded4e884ce8afd5715442d0833d310ab2416d6d4509a5f4d2",
-        "tool_ref": "quant_eval_formula@2"
+        "tool_ref": "quant_eval_formula@3"
       },
       "display": {
         "activity_surface": "work",

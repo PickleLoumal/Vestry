@@ -848,11 +848,11 @@ def test_formula_projection_surfaces_error_envelopes_without_results() -> None:
             "kind": "tool_invocation_resolution_error",
             "code": "schema_validation_failed",
             "summary": (
-                "Arguments for quant_eval_formula@2 do not satisfy the declared "
+                "Arguments for quant_eval_formula@3 do not satisfy the declared "
                 "schema at $.extra_context.ticket.value: expected type number. "
                 "Revise that field and retry."
             ),
-            "tool_ref": "quant_eval_formula@2",
+            "tool_ref": "quant_eval_formula@3",
             "retryable": True,
             "validation_path": "$.extra_context.ticket.value",
             "validation_keyword": "type",
@@ -865,13 +865,13 @@ def test_formula_projection_surfaces_error_envelopes_without_results() -> None:
         {
             "error_code": "schema_validation_failed",
             "error": (
-                "Arguments for quant_eval_formula@2 do not satisfy the declared "
+                "Arguments for quant_eval_formula@3 do not satisfy the declared "
                 "schema at $.extra_context.ticket.value: expected type number. "
                 "Revise that field and retry."
             ),
             "validation_path": "$.extra_context.ticket.value",
             "validation_keyword": "type",
-            "tool_ref": "quant_eval_formula@2",
+            "tool_ref": "quant_eval_formula@3",
             "kind": "tool_invocation_resolution_error",
         }
     ]

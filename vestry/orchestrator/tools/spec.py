@@ -2394,7 +2394,7 @@ def _custom_tool_def(
                 "valuation_prepay_vs_invest": "2",
                 "market_macro_indicators": "2",
                 "scoring_burn_stats": "2",
-                "quant_eval_formula": "2",
+                "quant_eval_formula": "3",
                 "quant_get_expenses": "2",
                 "goal_health_series_read": "2",
             }.get(name, "1"),
