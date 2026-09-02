@@ -255,11 +255,6 @@ const WORK_ACTIVITY_COPY: Record<
     completed: 'Started model analysis',
     failed: 'Could not start model analysis',
   },
-  context_compaction: {
-    started: 'Condensing prior analysis',
-    completed: 'Condensed prior analysis',
-    failed: 'Could not condense prior analysis',
-  },
 }
 
 const workActivityAction = (item: WorkActivityItem): string => {
@@ -279,6 +274,16 @@ const workActivityAction = (item: WorkActivityItem): string => {
     }
   }
   return WORK_ACTIVITY_COPY[item.activityKey].completed
+}
+
+const contextCompactionAction = (
+  item: Extract<RunTimelineItem, { kind: 'context_compaction' }>
+): string => {
+  if (item.status === 'failed') return 'Could not optimize the conversation'
+  if (item.source === 'manual') {
+    return item.status === 'started' ? 'Compacting context' : 'Context compacted'
+  }
+  return item.status === 'started' ? 'Optimizing the conversation' : 'Optimized the conversation'
 }
 
 const ThinkingSection = memo(function ThinkingSection({
@@ -1089,6 +1094,23 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       const isActive = context?.isActive ?? false
       const timelineActive = context?.timelineActive ?? false
       switch (item.kind) {
+        case 'context_compaction':
+          return (
+            <ToolActivityRow
+              step={{
+                type: 'log',
+                agent: 'orchestrator',
+                action: contextCompactionAction(item),
+                metadata: {
+                  status: item.status,
+                  source: item.source,
+                  ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
+                },
+              }}
+              isActive={isActive && item.status === 'started'}
+            />
+          )
+
         case 'work_activity': {
           const webSearchSourceCount =
             item.activityKey === 'web_search' ? (item.details?.sources.length ?? 0) : 0

@@ -448,6 +448,9 @@ class WorkActivityEvent(RuntimeEventBase):
         "assembling_context",
         "preparing_verification",
         "starting_analysis",
+        # Read compatibility for events persisted before context compaction
+        # became a first-class runtime item. New producers emit
+        # ``ContextCompactionEvent`` instead.
         "context_compaction",
         "web_search",
     ]
@@ -464,6 +467,21 @@ class WorkActivityEvent(RuntimeEventBase):
         if self.activity_key != "web_search" and self.details is not None:
             raise ValueError("typed search details belong only to web_search activity")
         return self
+
+
+class ContextCompactionEvent(RuntimeEventBase):
+    """First-class lifecycle item for one context compaction.
+
+    The same ``item_id`` is emitted from ``started`` to exactly one terminal
+    status. Compaction is part of the canonical turn history, not a generic
+    preparation activity, so clients can render and replay it independently.
+    """
+
+    event: Literal["context_compaction"] = "context_compaction"
+    item_id: str = Field(min_length=1)
+    status: Literal["started", "completed", "failed"]
+    source: Literal["automatic", "manual"] = "automatic"
+    duration_ms: int | None = Field(default=None, ge=0)
 
 
 class ContextWindowUsageEvent(RuntimeEventBase):
@@ -976,6 +994,7 @@ RuntimeStreamEvent = Annotated[
     RunStartedEvent
     | WorkUpdateEvent
     | WorkActivityEvent
+    | ContextCompactionEvent
     | ContextWindowUsageEvent
     | RetrievalEvent
     | ToolCallEvent
@@ -1009,6 +1028,7 @@ __all__ = [
     "AssistantMessageEvent",
     "AssistantMessagePhase",
     "AssistantMessageStartedEvent",
+    "ContextCompactionEvent",
     "ContextWindowUsageEvent",
     "EvidenceFrontierUpdatedEvent",
     "FinalResponseIdentity",

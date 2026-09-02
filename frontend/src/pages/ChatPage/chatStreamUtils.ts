@@ -874,6 +874,14 @@ export const mergeRunTimelineItems = (
               metadata: { ...previousItem.metadata, ...nextItem.metadata },
             }
     } else if (
+      previousItem.kind === 'context_compaction' &&
+      nextItem.kind === 'context_compaction'
+    ) {
+      replacement =
+        previousItem.status !== 'started' && nextItem.status === 'started'
+          ? previousItem
+          : { ...previousItem, ...nextItem, itemId: previousItem.itemId }
+    } else if (
       (previousItem.kind === 'permission' || previousItem.kind === 'ask_question') &&
       previousItem.kind === nextItem.kind
     ) {

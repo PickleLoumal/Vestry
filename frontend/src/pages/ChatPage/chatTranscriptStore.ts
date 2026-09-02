@@ -1227,6 +1227,20 @@ export class ChatTranscriptStore {
         })
         return
       }
+      case 'contextCompaction':
+        run.timelineThrottle.add({
+          kind: 'context_compaction',
+          itemId: item.id,
+          status:
+            item.status === 'inProgress'
+              ? 'started'
+              : item.status === 'completed'
+                ? 'completed'
+                : 'failed',
+          source: item.source,
+          durationMs: item.durationMs,
+        })
+        return
       case 'agentMessage': {
         const isEmptyStart = completedAtMs === null && item.text.length === 0
         if (item.phase === 'commentary') {
@@ -1613,6 +1627,16 @@ export class ChatTranscriptStore {
         })
         return
       case 'work_activity':
+        if (event.activity_key === 'context_compaction') {
+          run.timelineThrottle.add({
+            kind: 'context_compaction',
+            itemId: event.item_id,
+            status: event.status,
+            source: 'automatic',
+            durationMs: event.duration_ms,
+          })
+          return
+        }
         run.timelineThrottle.add({
           kind: 'work_activity',
           itemId: event.item_id,

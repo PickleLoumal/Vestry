@@ -556,26 +556,25 @@ describe('StructuredStrategistRow', () => {
     expect(container.querySelector('[data-run-timeline-item="thinking"]')).toBeInTheDocument()
   })
 
-  it('renders a failed context checkpoint without leaving the work row active', () => {
+  it('renders a failed context compaction as an independent terminal item', () => {
     const { container } = renderRow(
       buildMessage({
         isLoading: true,
         streamComplete: false,
         runTimeline: [
           {
-            kind: 'work_activity',
-            itemId: 'work:run-1:context-compaction:cw_1',
-            activityKey: 'context_compaction',
+            kind: 'context_compaction',
+            itemId: 'context-compaction:run-1:cw_1',
             status: 'failed',
-            metadata: { window_id: 'cw_1' },
+            source: 'automatic',
           },
         ],
       })
     )
 
-    expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent(
-      'Could not condense prior analysis'
-    )
+    expect(
+      container.querySelector('[data-run-timeline-item="context_compaction"]')
+    ).toHaveTextContent('Could not optimize the conversation')
   })
 
   it('renders the live canonical agent message in the final-answer region', () => {

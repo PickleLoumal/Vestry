@@ -172,6 +172,29 @@ def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _context_compaction_item(payload: dict[str, Any]) -> dict[str, Any] | None:
+    item_id = payload.get("item_id")
+    status = payload.get("status")
+    if not isinstance(item_id, str) or status not in {
+        "started",
+        "completed",
+        "failed",
+    }:
+        return None
+    source = payload.get("source")
+    return {
+        "type": "contextCompaction",
+        "id": item_id,
+        "source": source if source in {"automatic", "manual"} else "automatic",
+        "status": {
+            "started": "inProgress",
+            "completed": "completed",
+            "failed": "failed",
+        }[status],
+        "durationMs": payload.get("duration_ms"),
+    }
+
+
 def _turn_wire_for_event(turn: ChatTurn, event_name: str) -> dict[str, Any]:
     if event_name == "run_started":
         turn = replace(
@@ -510,6 +533,23 @@ class ChatProtocolProjector:
                     record,
                     offset=0,
                     record_kind="item_started",
+                    payload={"item": item, "atMs": at_ms},
+                ),
+            )
+
+        if event_name == "context_compaction" or (
+            event_name == "work_activity"
+            and payload.get("activity_key") == "context_compaction"
+        ):
+            item = _context_compaction_item(payload)
+            if item is None:
+                return ()
+            started = payload.get("status") == "started"
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_started" if started else "item_completed",
                     payload={"item": item, "atMs": at_ms},
                 ),
             )

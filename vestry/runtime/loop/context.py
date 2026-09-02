@@ -271,6 +271,14 @@ class TurnContextSnapshot:
         digest = sha256(normalized_instance.encode("utf-8")).hexdigest()[:12]
         return f"{item_id}:{digest}"
 
+    def context_compaction_item_id(self, window_id: str) -> str:
+        """Return the stable public identity for one compaction window."""
+
+        normalized_window_id = window_id.strip()
+        if not normalized_window_id:
+            raise ValueError("Context compaction window_id must not be blank")
+        return f"context-compaction:{self.run_id}:{normalized_window_id}"
+
     @classmethod
     def from_chat_stream(
         cls,

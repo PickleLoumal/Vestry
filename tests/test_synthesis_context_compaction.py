@@ -26,6 +26,7 @@ from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
 )
+from vestry.runtime.contracts import ContextCompactionEvent
 from vestry.runtime.durable_intent import IntentFrontierState, stable_payload_sha256
 from vestry.runtime.loop.compaction import (
     SUMMARIZATION_PROMPT,
@@ -248,7 +249,8 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
 
-    await service(_context(context_window=10_000, auto_compact_token_limit=20))
+    context = _context(context_window=10_000, auto_compact_token_limit=20)
+    await service(context)
 
     assert len(persisted_checkpoints) == 1
     persisted_capsule = persisted_checkpoints[0].capsule
@@ -260,6 +262,13 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
     assert "Active intent completion contract" not in captured_loop_input[0]["content"]
     assert captured_loop_input[-2]["content"].startswith(SUMMARY_PREFIX)
     assert captured_loop_input[-1] == {"role": "user", "content": "继续细化六月预算"}
+    compaction_events = [
+        event
+        for event in context.emitter.events
+        if isinstance(event, ContextCompactionEvent)
+    ]
+    assert [event.status for event in compaction_events] == ["started", "completed"]
+    assert compaction_events[0].item_id == compaction_events[1].item_id
 
 
 @pytest.mark.asyncio

@@ -125,6 +125,13 @@ export type ChatThreadItem =
     }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
   | {
+      type: 'contextCompaction'
+      id: string
+      source: 'automatic' | 'manual'
+      status: 'inProgress' | 'completed' | 'failed'
+      durationMs: number | null
+    }
+  | {
       type: 'commandExecution'
       id: string
       command: string
@@ -305,6 +312,14 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
       )
     case 'reasoning':
       return Array.isArray(value.summary) && Array.isArray(value.content)
+    case 'contextCompaction':
+      return (
+        (value.source === 'automatic' || value.source === 'manual') &&
+        (value.status === 'inProgress' ||
+          value.status === 'completed' ||
+          value.status === 'failed') &&
+        (value.durationMs === null || typeof value.durationMs === 'number')
+      )
     case 'commandExecution':
       return typeof value.command === 'string' && typeof value.status === 'string'
     case 'fileChange':

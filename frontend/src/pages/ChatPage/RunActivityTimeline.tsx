@@ -110,6 +110,7 @@ export const isToolTimelineItemTerminal = (item: ToolTimelineItem): boolean => {
 const isActiveTimelineCandidate = (item: RunTimelineItem): boolean => {
   switch (item.kind) {
     case 'work_activity':
+    case 'context_compaction':
       return item.status === 'started'
     case 'tool':
       return !isToolTimelineItemTerminal(item)

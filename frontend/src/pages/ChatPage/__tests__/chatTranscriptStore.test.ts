@@ -651,6 +651,56 @@ describe('ChatTranscriptStore canonical projection', () => {
     ).toEqual(['work:reviewing', 'work:starting', 'reason-order'])
   })
 
+  it('projects compaction as one independent canonical Working item', () => {
+    vi.useFakeTimers()
+    store.ingestCanonical('thread-1', canonicalTurn('turn/started', 'inProgress'), 1)
+    const itemId = 'context-compaction:turn-1:cw_1'
+
+    store.ingestCanonical(
+      'thread-1',
+      {
+        type: 'item/started',
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        startedAtMs: 2,
+        item: {
+          type: 'contextCompaction',
+          id: itemId,
+          source: 'automatic',
+          status: 'inProgress',
+          durationMs: null,
+        },
+      },
+      2
+    )
+    store.ingestCanonical(
+      'thread-1',
+      {
+        type: 'item/completed',
+        threadId: 'thread-1',
+        turnId: 'turn-1',
+        completedAtMs: 3,
+        item: {
+          type: 'contextCompaction',
+          id: itemId,
+          source: 'automatic',
+          status: 'completed',
+          durationMs: 42,
+        },
+      },
+      3
+    )
+    vi.runAllTimers()
+
+    expect(store.getSnapshot('thread-1').messages[0]?.runTimeline).toContainEqual({
+      kind: 'context_compaction',
+      itemId,
+      source: 'automatic',
+      status: 'completed',
+      durationMs: 42,
+    })
+  })
+
   it('projects Mission Board updates identically from live and replay sidecars', () => {
     const liveProjection = vi.fn()
     const replayProjection = vi.fn()

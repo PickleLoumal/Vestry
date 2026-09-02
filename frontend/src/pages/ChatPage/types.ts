@@ -61,7 +61,6 @@ export type WorkActivityItem = {
     | 'assembling_context'
     | 'preparing_verification'
     | 'starting_analysis'
-    | 'context_compaction'
     | 'web_search'
   status: 'started' | 'completed' | 'failed'
   durationMs?: number | null
@@ -70,8 +69,17 @@ export type WorkActivityItem = {
   details?: WebSearchActivityDetails | null
 }
 
+export type ContextCompactionItem = {
+  kind: 'context_compaction'
+  itemId: string
+  status: 'started' | 'completed' | 'failed'
+  source: 'automatic' | 'manual'
+  durationMs?: number | null
+}
+
 export type RunTimelineItem =
   | WorkActivityItem
+  | ContextCompactionItem
   | {
       /**
        * A follow-up applied to the currently running turn. This is a distinct

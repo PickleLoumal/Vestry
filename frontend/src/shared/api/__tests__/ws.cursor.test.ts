@@ -461,4 +461,38 @@ describe('ChatWsClient cursor semantics (b-ws-cursor-merge, VES-168)', () => {
       3196
     )
   })
+
+  it('accepts context compaction through the canonical item protocol', async () => {
+    const onCanonicalNotification = vi.fn()
+    const client = new ChatWsClient({ onCanonicalNotification })
+    await client.connect('s1', 0)
+    await flush()
+    lastSocket()?.open()
+
+    lastSocket()?.receive({
+      method: 'item/started',
+      seq: 4,
+      params: {
+        threadId: 's1',
+        turnId: 'turn-1',
+        startedAtMs: 2,
+        item: {
+          type: 'contextCompaction',
+          id: 'context-compaction:turn-1:cw_1',
+          source: 'automatic',
+          status: 'inProgress',
+          durationMs: null,
+        },
+      },
+    })
+
+    expect(onCanonicalNotification).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'item/started',
+        item: expect.objectContaining({ type: 'contextCompaction' }),
+      }),
+      4
+    )
+    expect(client.getLastSeq()).toBe(4)
+  })
 })

@@ -548,6 +548,39 @@ describe('RunActivityTimeline tool groups', () => {
     await waitFor(() => expect(finishLayoutChange).toHaveBeenCalledTimes(1))
   })
 
+  it('keeps context compaction outside the preparation activity group', () => {
+    const { container } = render(
+      <RunActivityTimeline
+        messageScopeId="message-context-compaction"
+        items={[
+          {
+            kind: 'work_activity',
+            itemId: 'work:run-1:preparing',
+            activityKey: 'preparing',
+            status: 'completed',
+            metadata: {},
+          },
+          {
+            kind: 'context_compaction',
+            itemId: 'context-compaction:run-1:cw_1',
+            source: 'automatic',
+            status: 'completed',
+            durationMs: 42,
+          },
+        ]}
+        renderItem={(item) =>
+          item.kind === 'context_compaction' ? <span>Optimized the conversation</span> : null
+        }
+      />
+    )
+
+    const group = container.querySelector('[data-run-timeline-item="work_activity_group"]')
+    const compaction = container.querySelector('[data-run-timeline-item="context_compaction"]')
+    expect(group).toBeInTheDocument()
+    expect(compaction).toHaveTextContent('Optimized the conversation')
+    expect(group).not.toContainElement(compaction)
+  })
+
   it('coordinates grouped-tool disclosure animations with the transcript scroll owner', async () => {
     const user = userEvent.setup()
     const beginLayoutChange = vi.fn()

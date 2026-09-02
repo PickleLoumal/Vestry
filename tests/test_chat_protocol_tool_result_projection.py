@@ -38,6 +38,44 @@ class _TurnControl:
 
 
 @pytest.mark.asyncio
+async def test_context_compaction_projects_one_canonical_item_lifecycle() -> None:
+    turn_control = _TurnControl()
+    projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]
+    item_id = "context-compaction:turn-1:cw_1"
+
+    for global_seq, status in ((2, "started"), (3, "completed")):
+        record = ChatRunEventRecord(
+            global_seq=global_seq,
+            run_id="turn-1",
+            session_id="thread-1",
+            user_id="user-1",
+            seq=global_seq - 1,
+            item_kind="emitted_event",
+            event={
+                "event": "context_compaction",
+                "run_id": "turn-1",
+                "sequence": global_seq - 1,
+                "node": "agent",
+                "item_id": item_id,
+                "status": status,
+                "source": "automatic",
+                "duration_ms": 42 if status == "completed" else None,
+            },
+            created_at=datetime(2026, 8, 15, tzinfo=UTC),
+        )
+        await projector.project(record, user_id="user-1", thread_id="thread-1")
+        write = turn_control.writes[0]
+        assert write.record_kind == (
+            "item_started" if status == "started" else "item_completed"
+        )
+        assert write.payload["item"]["id"] == item_id
+        assert write.payload["item"]["type"] == "contextCompaction"
+        assert write.payload["item"]["status"] == (
+            "inProgress" if status == "started" else "completed"
+        )
+
+
+@pytest.mark.asyncio
 async def test_retracted_assistant_preview_projects_same_item_completion() -> None:
     turn_control = _TurnControl()
     projector = ChatProtocolProjector(turn_control)  # type: ignore[arg-type]

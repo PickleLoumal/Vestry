@@ -104,6 +104,7 @@ from vestry.runtime import (
     AssistantMessageEvent,
     AssistantMessageStartedEvent,
     ChatRunEventStore,
+    ContextCompactionEvent,
     ContextWindowUsageEvent,
     EvidenceFrontierUpdatedEvent,
     FinancialMissionUpdatedEvent,
@@ -1066,7 +1067,6 @@ class AgentTurnExecutor:
                 "assembling_context",
                 "preparing_verification",
                 "starting_analysis",
-                "context_compaction",
                 "web_search",
             ],
             status: Literal["started", "completed", "failed"],
@@ -1106,12 +1106,13 @@ class AgentTurnExecutor:
                     if started_at is not None
                     else None
                 )
-            publish_work_activity(
-                "context_compaction",
-                status,
+            context.emitter.emit(
+                ContextCompactionEvent,
+                node=phase_node,
+                item_id=turn_context.context_compaction_item_id(window_id),
+                status=status,
+                source="automatic",
                 duration_ms=duration_ms,
-                metadata={"window_id": window_id, **dict(metadata)},
-                instance_id=window_id,
             )
             input_tokens_after = metadata.get("input_tokens_after")
             if (

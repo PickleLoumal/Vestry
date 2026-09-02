@@ -26,6 +26,7 @@ from vestry.runtime import (
     ArtifactEvent,
     ArtifactPayload,
     AssistantMessageStartedEvent,
+    ContextCompactionEvent,
     EvidenceFrontierUpdatedEvent,
     FinancialMissionUpdatedEvent,
     ProvenanceLocator,
@@ -287,15 +288,20 @@ def test_work_activity_is_typed_replayable_and_carries_safe_counts() -> None:
     assert round_trip.item_id == event.item_id
     assert round_trip.metadata["item_count"] == 12
 
-    failed = WorkActivityEvent(
+    failed = ContextCompactionEvent(
         run_id="run-runtime",
         sequence=3,
-        item_id="work:run-runtime:context-compaction:cw_1",
-        activity_key="context_compaction",
+        item_id="context-compaction:run-runtime:cw_1",
         status="failed",
-        metadata={"window_id": "cw_1"},
     )
     assert failed.status == "failed"
+    assert isinstance(
+        TypeAdapter(RuntimeStreamEvent).validate_json(
+            json.dumps(failed.model_dump(mode="json")),
+            strict=True,
+        ),
+        ContextCompactionEvent,
+    )
 
     search = WorkActivityEvent(
         run_id="run-runtime",
