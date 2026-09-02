@@ -5414,7 +5414,7 @@
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:828aa8aa30af1250fcd799bf92a4c99a82ed774ab6dea7f857085e8c621a0cee",
+        "schema_digest": "sha256:fa3d177ef10c3f0fda88875b3fa4c7bb752cac4d5f7115d39589b15d115eb636",
         "tool_ref": "propose_installment@2"
       },
       "display": {
@@ -5471,7 +5471,7 @@
             },
             "auto_post": {
               "default": false,
-              "description": "Include due periods when the user runs installment auto-post.",
+              "description": "Post due installment periods automatically.",
               "type": "boolean"
             },
             "category_id": {
