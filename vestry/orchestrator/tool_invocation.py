@@ -410,6 +410,26 @@ def validated_discovery_grant(
     )
 
 
+def reconcile_discovery_grants(
+    *,
+    runtime_state: ToolRuntimeState,
+    registry: ToolRegistry,
+) -> tuple[DiscoveredCapability, ...]:
+    """Keep only session discoveries that belong to the active catalog."""
+
+    validated: list[DiscoveredCapability] = []
+    for grant in runtime_state.discovered_capabilities.values():
+        current = validated_discovery_grant(
+            raw_grant=grant.to_dict(),
+            registry=registry,
+            discovered_at_turn=grant.discovered_at_turn,
+        )
+        if current is not None:
+            validated.append(current)
+    runtime_state.replace_discovered_capabilities(validated)
+    return tuple(validated)
+
+
 def resolve_effective_tool_call(
     *,
     call_id: str,
@@ -590,6 +610,7 @@ __all__ = [
     "USE_TOOL_NAME",
     "EffectiveToolCall",
     "ToolInvocationResolutionError",
+    "reconcile_discovery_grants",
     "resolve_effective_tool_call",
     "validate_tool_arguments",
     "validated_discovery_grant",

@@ -67,7 +67,7 @@ from vestry.orchestrator.tool_display import (
     build_tool_permission_resolved_display,
     build_tool_result_display,
 )
-from vestry.orchestrator.tool_invocation import validated_discovery_grant
+from vestry.orchestrator.tool_invocation import reconcile_discovery_grants
 from vestry.orchestrator.tool_policy import (
     AutomationToolPolicyEngine,
     InMemoryToolPermissionStore,
@@ -2750,36 +2750,32 @@ class AgentTurnExecutor:
             registry = self._tool_registry.registry
             catalog_revision = registry.discovery_catalog_revision
             discovered_results: list[dict[str, Any]] = []
+            current_grants = reconcile_discovery_grants(
+                runtime_state=tool_runtime_state,
+                registry=registry,
+            )
             for grant in sorted(
-                tool_runtime_state.discovered_capabilities.values(),
+                current_grants,
                 key=lambda item: item.tool_ref,
             ):
-                validated_grant = validated_discovery_grant(
-                    raw_grant=grant.to_dict(),
-                    registry=registry,
-                    discovered_at_turn=grant.discovered_at_turn,
-                )
-                if validated_grant is None:
-                    raise ValueError(
-                        "discovered capability no longer matches the canonical catalog"
-                    )
-                tool_def = registry.resolve_ref(validated_grant.tool_ref)
+                tool_def = registry.resolve_ref(grant.tool_ref)
                 assert tool_def is not None
                 discovered_results.append(tool_search_result_payload(tool_def))
-            canonical_initial_context.append(
-                contextual_user_message(
-                    source="runtime_discovered_tools",
-                    content=json.dumps(
-                        {
-                            "catalog_revision": catalog_revision,
-                            "results": discovered_results,
-                        },
-                        ensure_ascii=False,
-                        sort_keys=True,
-                        separators=(",", ":"),
-                    ),
+            if discovered_results:
+                canonical_initial_context.append(
+                    contextual_user_message(
+                        source="runtime_discovered_tools",
+                        content=json.dumps(
+                            {
+                                "catalog_revision": catalog_revision,
+                                "results": discovered_results,
+                            },
+                            ensure_ascii=False,
+                            sort_keys=True,
+                            separators=(",", ":"),
+                        ),
+                    )
                 )
-            )
         exact_provider_input = normalize_codex_provider_history(
             [
                 *[dict(item) for item in loop_state.compaction_initial_input],

@@ -371,6 +371,17 @@ class ToolRuntimeState:
     def grant_capability(self, grant: DiscoveredCapability) -> None:
         self.discovered_capabilities[grant.tool_ref] = grant
 
+    def replace_discovered_capabilities(
+        self,
+        grants: Iterable[DiscoveredCapability],
+    ) -> None:
+        """Replace session discoveries after validation against one catalog."""
+
+        self.discovered_capabilities = {
+            grant.tool_ref: grant
+            for grant in grants
+        }
+
     def capability_grant(self, tool_ref: str) -> DiscoveredCapability | None:
         return self.discovered_capabilities.get(tool_ref)
 

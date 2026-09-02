@@ -911,6 +911,99 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
 
 
 @pytest.mark.asyncio
+async def test_intent_frontier_compaction_drops_previous_catalog_discovery_grant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.tool_contract import (
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+    )
+    from vestry.runtime.loop import execution
+
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(context_compaction_enabled=True),
+    )
+
+    async def _handler(_arguments):
+        return {"summary": "expenses"}
+
+    old_tool = ToolDef(
+        name="quant_get_expenses",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Read expense comparison.",
+        catalog=ToolCatalogSpec(exposure="searchable", contract_version="1"),
+        display=ToolDisplaySpec(capability_kind="analysis"),
+    )
+    current_tool = ToolDef(
+        name="quant_get_expenses",
+        input_schema={
+            "type": "object",
+            "properties": {"trailing_months": {"type": "integer"}},
+            "additionalProperties": False,
+        },
+        handler=_handler,
+        description_builder="Read native calendar-month expense comparison.",
+        catalog=ToolCatalogSpec(exposure="searchable", contract_version="2"),
+        display=ToolDisplaySpec(capability_kind="analysis"),
+    )
+    old_registry = ToolRegistry((old_tool,))
+    current_snapshot = compile_tool_execution_snapshot(ToolRegistry((current_tool,)))
+    runtime_state = ToolRuntimeState(
+        discovered_capabilities={
+            old_tool.tool_ref: DiscoveredCapability(
+                tool_ref=old_tool.tool_ref,
+                schema_digest=old_tool.schema_digest,
+                catalog_revision=old_registry.discovery_catalog_revision,
+                discovered_at_turn=1,
+                source="exact",
+            )
+        }
+    )
+    service = execution.AgentTurnExecutor(
+        tool_registry=current_snapshot,
+        system_prompt_builder=lambda **_: "System prompt.",
+        memory_service=_FakeMemory(),  # type: ignore[arg-type]
+    )
+
+    result = await service._compact_intent_frontier_if_needed(
+        context=_context(auto_compact_token_limit=10),
+        state=IntentFrontierState(
+            frontier_index=3,
+            provider_model="grok-test",
+            tool_snapshot_id=current_snapshot.snapshot_id,
+            tool_pool_request=_frontier_tool_pool_request(),
+            previous_response_id="resp-3",
+            continuation_state=None,
+            next_input=[{"role": "user", "content": "Expense evidence delta."}],
+            loop_state=ResponsesLoopState.create(
+                compaction_initial_input=(
+                    {"role": "system", "content": "System prompt."},
+                    {"role": "user", "content": "Compare expenses."},
+                ),
+                compaction_prefill=CompactionPrefill(
+                    source="server_observed",
+                    input_tokens=0,
+                ),
+            ),
+            active_context_tokens=90_000,
+        ),
+        attribution_run=AttributionRun.open(
+            run_id="run-compact", session_id="session-compact"
+        ),
+        system_prompt="System prompt.",
+        tool_runtime_state=runtime_state,
+    )
+
+    assert result is not None
+    assert old_tool.tool_ref not in str(result.next_input)
+    assert runtime_state.discovered_capabilities == {}
+
+
+@pytest.mark.asyncio
 async def test_compaction_drops_orphan_output_like_codex_prompt_normalization(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
