@@ -377,8 +377,12 @@ def insert_initial_context_before_last_real_user_or_summary(
     insertion_index: int | None = None
     for index in range(len(history) - 1, -1, -1):
         item = history[index]
-        if item.role == "assistant" and not item.content.startswith(
+        if (
+            item.role == "assistant"
+            and isinstance(item.content, str)
+            and not item.content.startswith(
             "Message Type: FINAL_ANSWER\n"
+            )
         ):
             insertion_index = index
             break
@@ -388,7 +392,9 @@ def insert_initial_context_before_last_real_user_or_summary(
         if is_contextual_user_message(item_mapping):
             continue
         fallback_index = index if fallback_index is None else fallback_index
-        if not item.content.startswith(f"{SUMMARY_PREFIX}\n"):
+        if isinstance(item.content, str) and not item.content.startswith(
+            f"{SUMMARY_PREFIX}\n"
+        ):
             insertion_index = index
             break
     if insertion_index is None:

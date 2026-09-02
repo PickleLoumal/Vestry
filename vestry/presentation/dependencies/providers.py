@@ -435,12 +435,14 @@ def _get_tool_definition_registry():
     curated = get_curated_memory_service()
     dream_consolidation_service = get_dream_consolidation_service()
     automation_service = get_automation_service()
+    financial_mission_service = get_financial_mission_service()
     return create_tool_registry(
         quant_agent=quant,
         proposal_service=proposal,
         curated=curated,
         dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
+        financial_mission_service=financial_mission_service,
     )
 
 
@@ -676,6 +678,31 @@ def get_automation_service():
 
 
 @lru_cache(maxsize=1)
+def get_ledger_revision_service():
+    """Return the Ledger mutation-frontier reader used to pin Mission reads."""
+
+    from vestry.ledger.revision import LedgerRevisionService
+
+    return LedgerRevisionService()
+
+
+@lru_cache(maxsize=1)
+def get_financial_mission_service():
+    """Return the durable FinancialMission service backed by RAG PostgreSQL."""
+
+    from vestry.mission.postgres import PostgresFinancialMissionStore
+    from vestry.mission.service import FinancialMissionService
+
+    memory = get_memory_service()
+    if memory is None:
+        return None
+    return FinancialMissionService(
+        store=PostgresFinancialMissionStore(memory=memory),
+        revision_service=get_ledger_revision_service(),
+    )
+
+
+@lru_cache(maxsize=1)
 def get_session_manager():
     """Provider for the resident WS :class:`SessionManager` (VES-168).
 
@@ -683,16 +710,28 @@ def get_session_manager():
     is started from the app lifespan, not here.
     """
     from vestry.config import get_settings
+    from vestry.mission.turn_finalizer import (
+        build_financial_mission_terminal_participant,
+    )
     from vestry.runtime.session_actor import SessionManager
 
     event_store = get_chat_run_event_store()
     if event_store is None:
         return None
+    financial_mission_service = get_financial_mission_service()
     settings = get_settings()
     return SessionManager(
         coordinator=get_turn_coordinator(),
         event_store=event_store,
         proposal_service=get_proposal_service(),
+        terminal_commit_participant=(
+            build_financial_mission_terminal_participant(
+                service=financial_mission_service,
+                event_store=event_store,
+            )
+            if financial_mission_service is not None
+            else None
+        ),
         grace_seconds=getattr(settings, "ws_session_grace_seconds", 30 * 60),
     )
 

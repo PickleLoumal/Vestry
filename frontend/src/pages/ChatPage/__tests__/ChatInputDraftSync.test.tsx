@@ -66,7 +66,7 @@ describe('ChatInput draft synchronization', () => {
     expect(screen.getByTestId('page-draft')).toHaveTextContent('x')
     fireEvent.click(screen.getByRole('button', { name: 'Submit locally' }))
 
-    expect(handleSend).toHaveBeenCalledWith({ query: 'x', mentions: [] })
+    expect(handleSend).toHaveBeenCalledWith({ query: 'x', mentions: [], images: [] })
     await waitFor(() => expect(screen.getByTestId('composer-value')).toHaveTextContent(''))
     expect(screen.getByTestId('page-draft')).toHaveTextContent('')
   })

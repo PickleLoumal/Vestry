@@ -108,6 +108,69 @@ async def test_tool_scheduler_passes_ordinary_json_containers_to_handlers() -> N
     assert isinstance(filters["currencies"], list)
 
 
+@pytest.mark.asyncio
+async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> None:
+    from vestry.orchestrator.tool_scheduler import SchedulerToolResult, ToolSchedulerV2
+
+    calls = 0
+
+    async def _handler(
+        _arguments: dict[str, object], *, call_id: str
+    ) -> dict[str, object]:
+        nonlocal calls
+        calls += 1
+        assert call_id == "call_formula_1"
+        return {
+            "error": True,
+            "error_code": "formula_batch_failed",
+            "retryable": False,
+            "summary": "The formula inputs have incompatible identities.",
+        }
+
+    state = ToolRuntimeState()
+    scheduler = ToolSchedulerV2(tool_runtime_state=state)
+    first = await scheduler.execute_turn(
+        (
+            _buffered_call(
+                index=0,
+                call_id="call_formula_1",
+                tool_name="quant_eval_formula",
+                handler=_handler,
+                permission=PermissionDecision.allow(),
+            ),
+        ),
+        session_id="session-1",
+    )
+    second = await scheduler.execute_turn(
+        (
+            _buffered_call(
+                index=0,
+                call_id="call_formula_2",
+                tool_name="quant_eval_formula",
+                handler=_handler,
+                arguments={"formulas": [{"formula": "different_inputs"}]},
+                permission=PermissionDecision.allow(),
+            ),
+        ),
+        session_id="session-1",
+    )
+
+    assert calls == 1
+    assert state.nonretryable_failure_for("quant_eval_formula") == (
+        "formula_batch_failed"
+    )
+    first_result = next(
+        event for event in first.events if isinstance(event, SchedulerToolResult)
+    )
+    second_result = next(
+        event for event in second.events if isinstance(event, SchedulerToolResult)
+    )
+    assert first_result.outcome.handler_executed is True
+    assert second_result.outcome.handler_executed is False
+    assert second_result.output["error_code"] == "tool_nonretryable_retry_blocked"
+    assert second_result.output["retryable"] is False
+
+
 def test_proposal_scheduling_uses_interaction_contract_not_tool_name() -> None:
     from vestry.orchestrator.tool_scheduler import BufferedToolCall, _is_proposal_call
 

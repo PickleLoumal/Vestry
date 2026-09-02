@@ -44,6 +44,7 @@ import type { RunTimelineRenderContext } from './RunActivityTimeline'
 import { ThinkingBlock, ToolActivityRow, webSearchActivityAction } from './ThinkingBlock'
 import { ThinkingTimelineRow } from './ThinkingTimelineRow'
 import { ToolPermissionCard } from './ToolPermissionCard'
+import { SteeringUserMessageBubble } from './TranscriptRow'
 import { resolveTimelineToolPermission } from './chatStreamUtils'
 import { copyTextToClipboard } from './clipboard'
 import type { ChatMessage, MessageFeedback, RunTimelineItem, ToolPermissionState } from './types'
@@ -254,11 +255,6 @@ const WORK_ACTIVITY_COPY: Record<
     completed: 'Started model analysis',
     failed: 'Could not start model analysis',
   },
-  context_compaction: {
-    started: 'Condensing prior analysis',
-    completed: 'Condensed prior analysis',
-    failed: 'Could not condense prior analysis',
-  },
 }
 
 const workActivityAction = (item: WorkActivityItem): string => {
@@ -278,6 +274,16 @@ const workActivityAction = (item: WorkActivityItem): string => {
     }
   }
   return WORK_ACTIVITY_COPY[item.activityKey].completed
+}
+
+const contextCompactionAction = (
+  item: Extract<RunTimelineItem, { kind: 'context_compaction' }>
+): string => {
+  if (item.status === 'failed') return 'Could not optimize the conversation'
+  if (item.source === 'manual') {
+    return item.status === 'started' ? 'Compacting context' : 'Context compacted'
+  }
+  return item.status === 'started' ? 'Optimizing the conversation' : 'Optimized the conversation'
 }
 
 const ThinkingSection = memo(function ThinkingSection({
@@ -311,6 +317,10 @@ const ThinkingSection = memo(function ThinkingSection({
   const hasWorkUpdate = allRunTimeline.some((item) => item.kind === 'work_update')
   const hasCanonicalAnswer = Boolean(msg.document && msg.attribution)
   const turnComplete = isTurnComplete(msg)
+  const hasAnswerStarted = Boolean(
+    msg.answerItemId && (hasCanonicalAnswer || msg.content.trim().length > 0)
+  )
+  const workComplete = turnComplete || hasAnswerStarted
 
   if (runTimeline.length > 0) {
     const hasPendingInteraction = runTimeline.some((item) =>
@@ -327,17 +337,17 @@ const ThinkingSection = memo(function ThinkingSection({
         liveEvidence={msg.liveEvidence}
         messageScopeId={messageScopeId ?? `message-${msg.id}`}
         startTime={startTime}
-        isComplete={turnComplete}
+        isComplete={workComplete}
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
         renderRunItem={renderRunItem}
-        collapseOnComplete={turnComplete && !hasPendingInteraction && hasVisibleCompletion}
+        collapseOnComplete={workComplete && !hasPendingInteraction && hasVisibleCompletion}
       />
     )
   }
 
-  if (!turnComplete && (msg.isLoading || msg.streamComplete === false || hasWorkUpdate)) {
+  if (!workComplete && (msg.isLoading || msg.streamComplete === false || hasWorkUpdate)) {
     return (
       <ThinkingBlock
         steps={thinkingSteps}
@@ -356,11 +366,11 @@ const ThinkingSection = memo(function ThinkingSection({
       <ThinkingBlock
         steps={NO_THINKING_STEPS}
         startTime={startTime}
-        isComplete={turnComplete}
+        isComplete={workComplete}
         completedDurationMs={msg.durationMs ?? null}
         usage={msg.usage}
         pricingModelId={msg.providerModel}
-        collapseOnComplete={turnComplete && (hasCanonicalAnswer || msg.content.trim().length > 0)}
+        collapseOnComplete={workComplete && (hasCanonicalAnswer || msg.content.trim().length > 0)}
       />
     )
   }
@@ -369,7 +379,7 @@ const ThinkingSection = memo(function ThinkingSection({
     <ThinkingBlock
       steps={thinkingSteps}
       startTime={startTime}
-      isComplete={turnComplete}
+      isComplete={workComplete}
       reasoningText={msg.reasoningText}
       completedDurationMs={msg.durationMs ?? null}
       usage={msg.usage}
@@ -1084,6 +1094,23 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
       const isActive = context?.isActive ?? false
       const timelineActive = context?.timelineActive ?? false
       switch (item.kind) {
+        case 'context_compaction':
+          return (
+            <ToolActivityRow
+              step={{
+                type: 'log',
+                agent: 'orchestrator',
+                action: contextCompactionAction(item),
+                metadata: {
+                  status: item.status,
+                  source: item.source,
+                  ...(item.durationMs != null ? { duration_ms: item.durationMs } : {}),
+                },
+              }}
+              isActive={isActive && item.status === 'started'}
+            />
+          )
+
         case 'work_activity': {
           const webSearchSourceCount =
             item.activityKey === 'web_search' ? (item.details?.sources.length ?? 0) : 0
@@ -1138,6 +1165,9 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
           // Runtime-only progress is not a durable work row.
           return null
 
+        case 'steering_user_message':
+          return <SteeringUserMessageBubble item={item} />
+
         case 'activity':
         case 'verification':
           return <ToolActivityRow step={item.step} isActive={isActive} />
@@ -1177,6 +1207,18 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
               />
             )
           }
+
+          // The completed dynamic tool call owns the modern result surface
+          // (`Completed Clarification`). Keep this permission row only as a
+          // fallback for older persisted sessions that have no tool result.
+          const hasCanonicalToolResult = runTimeline.some(
+            (candidate) =>
+              candidate.kind === 'tool' &&
+              candidate.callId === permission.callId &&
+              candidate.display?.interaction_kind === 'question' &&
+              candidate.display.result_surface === 'interaction'
+          )
+          if (hasCanonicalToolResult) return null
 
           const action =
             permission.status === 'denied'

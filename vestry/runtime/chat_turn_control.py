@@ -197,6 +197,20 @@ class ChatTurnControlError(RuntimeError):
         self.data = data
 
 
+class ChatTerminalCommitParticipant(Protocol):
+    """Join domain state to the first canonical Chat terminal transaction."""
+
+    async def __call__(
+        self,
+        connection: Any,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+        terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+    ) -> dict[str, Any] | None: ...
+
+
 class ChatTurnControl(Protocol):
     async def admit_start(
         self,
@@ -217,6 +231,14 @@ class ChatTurnControl(Protocol):
         thread_id: str,
         turn_id: str,
     ) -> tuple[ChatRunEventRecord, ...]: ...
+
+    async def initial_input_items(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[dict[str, Any], ...]: ...
 
     async def get_turn(
         self,
@@ -389,6 +411,19 @@ def _validate_protocol_record_writes(
     return source_ids
 
 
+def _terminal_with_financial_mission(
+    terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
+    *,
+    financial_mission: dict[str, Any] | None,
+) -> RunCompletedEvent | RunInterruptedEvent | RunFailedEvent:
+    values = {
+        field_name: getattr(terminal, field_name)
+        for field_name in type(terminal).model_fields
+    }
+    values["financial_mission"] = financial_mission
+    return type(terminal).model_validate(values, strict=True)
+
+
 class PostgresChatTurnControl:
     """Postgres adapter for the Chat turn-control Interface."""
 
@@ -397,10 +432,12 @@ class PostgresChatTurnControl:
         *,
         memory: Any,
         event_store: ChatRunEventStore,
+        terminal_commit_participant: ChatTerminalCommitParticipant | None = None,
         lease_seconds: float = 180.0,
     ) -> None:
         self._memory = memory
         self._event_store = event_store
+        self._terminal_commit_participant = terminal_commit_participant
         self._lease_seconds = max(10.0, float(lease_seconds))
 
     async def admit_start(
@@ -414,7 +451,7 @@ class PostgresChatTurnControl:
     ) -> ChatTurnAdmission:
         if checkpoint.phase != "admitted" or checkpoint.frontier_index != 0:
             raise ValueError("turn admission requires admitted frontier zero")
-        serialized = checkpoint.model_dump(mode="json", exclude_none=True)
+        serialized = checkpoint.storage_payload()
         checkpoint_payload = json.dumps(
             serialized,
             ensure_ascii=False,
@@ -590,6 +627,26 @@ class PostgresChatTurnControl:
                 seqs=(0,),
             )
         return tuple(records)
+
+    async def initial_input_items(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[dict[str, Any], ...]:
+        async with self._memory._connection() as conn:
+            raw = await conn.fetchval(
+                """
+                SELECT input FROM chat_turn_inputs
+                WHERE user_id = $1 AND session_id = $2 AND turn_id = $3
+                  AND ordinal = 0 AND state = 'committed'
+                """,
+                user_id,
+                thread_id,
+                turn_id,
+            )
+        return _json_object_array(raw)
 
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
         async with self._memory._connection() as conn:
@@ -774,9 +831,7 @@ class PostgresChatTurnControl:
             )
             existing = {
                 (record.source_key, record.source_sequence): record
-                for record in (
-                    _protocol_record_from_row(row) for row in existing_rows
-                )
+                for record in (_protocol_record_from_row(row) for row in existing_rows)
             }
             allocated: dict[tuple[str, int], ChatProtocolRecord] = dict(existing)
             new_rows: list[tuple[Any, ...]] = []
@@ -965,9 +1020,7 @@ class PostgresChatTurnControl:
                         data={"turnId": boundary_id},
                     )
                 end = (
-                    boundary_index
-                    if before_turn_id is not None
-                    else boundary_index + 1
+                    boundary_index if before_turn_id is not None else boundary_index + 1
                 )
                 rows = rows[:end]
 
@@ -1042,10 +1095,10 @@ class PostgresChatTurnControl:
                         if str(row["turn_id"]) == str(source_active)
                         else ChatTurnStatus(str(row["status"]))
                     ),
-                    error=None if str(row["turn_id"]) == str(source_active) else (
-                        _json_object(row["error"])
-                        if row["error"] is not None
-                        else None
+                    error=None
+                    if str(row["turn_id"]) == str(source_active)
+                    else (
+                        _json_object(row["error"]) if row["error"] is not None else None
                     ),
                     completed_at=(
                         created_at
@@ -1434,6 +1487,36 @@ class PostgresChatTurnControl:
             status = "failed"
             error = project_codex_turn_error(terminal.error)
         async with self._memory._connection() as conn, conn.transaction():
+            existing_terminal = await self._event_store.terminal_record_on_connection(
+                conn,
+                run_id=turn_id,
+            )
+            if existing_terminal is not None:
+                stored_projection = existing_terminal.event.get("financial_mission")
+                if stored_projection is not None and not isinstance(
+                    stored_projection,
+                    dict,
+                ):
+                    raise ChatTurnControlError(
+                        "INVALID_TERMINAL_MISSION",
+                        "stored terminal Financial Mission projection is invalid",
+                        data={"turnId": turn_id},
+                    )
+                financial_mission = stored_projection
+            elif self._terminal_commit_participant is not None:
+                financial_mission = await self._terminal_commit_participant(
+                    conn,
+                    user_id=user_id,
+                    thread_id=thread_id,
+                    turn_id=turn_id,
+                    terminal=terminal,
+                )
+            else:
+                financial_mission = None
+            terminal = _terminal_with_financial_mission(
+                terminal,
+                financial_mission=financial_mission,
+            )
             records = await self._event_store.commit_terminal_on_connection(
                 conn,
                 run_id=turn_id,
@@ -1579,9 +1662,9 @@ class InMemoryChatTurnControl:
     _protocol_records: dict[tuple[str, str], dict[int, ChatProtocolRecord]] = field(
         default_factory=dict
     )
-    _protocol_sources: dict[
-        tuple[str, str], dict[tuple[str, int], int]
-    ] = field(default_factory=dict)
+    _protocol_sources: dict[tuple[str, str], dict[tuple[str, int], int]] = field(
+        default_factory=dict
+    )
     _protocol_next_sequence: dict[tuple[str, str], int] = field(default_factory=dict)
     _lock: asyncio.Lock = field(default_factory=asyncio.Lock)
 
@@ -1672,6 +1755,25 @@ class InMemoryChatTurnControl:
                 seqs=(0,),
             )
             return tuple(records)
+
+    async def initial_input_items(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        turn_id: str,
+    ) -> tuple[dict[str, Any], ...]:
+        async with self._lock:
+            inputs = self._inputs.get((user_id, thread_id, turn_id), ())
+            initial = next(
+                (
+                    item
+                    for item in inputs
+                    if item.ordinal == 0 and item.state == "committed"
+                ),
+                None,
+            )
+            return tuple(dict(item) for item in initial.input) if initial else ()
 
     async def active_turn(self, *, user_id: str, thread_id: str) -> ChatTurn | None:
         async with self._lock:
@@ -1802,10 +1904,7 @@ class InMemoryChatTurnControl:
             return tuple(
                 replace(record, payload=_copy_json_object(record.payload))
                 for record in sorted(
-                    (
-                        target[sources[source_id]]
-                        for source_id in source_ids
-                    ),
+                    (target[sources[source_id]] for source_id in source_ids),
                     key=lambda value: value.sequence,
                 )
             )
@@ -1875,9 +1974,7 @@ class InMemoryChatTurnControl:
                         "in the source thread",
                         data={"turnId": boundary_id},
                     )
-                boundary_turn = self._turns[
-                    (user_id, source_thread_id, boundary_id)
-                ]
+                boundary_turn = self._turns[(user_id, source_thread_id, boundary_id)]
                 if (
                     last_turn_id is not None
                     and boundary_turn.status is ChatTurnStatus.IN_PROGRESS
@@ -1888,9 +1985,7 @@ class InMemoryChatTurnControl:
                         data={"turnId": boundary_id},
                     )
                 end = (
-                    boundary_index
-                    if before_turn_id is not None
-                    else boundary_index + 1
+                    boundary_index if before_turn_id is not None else boundary_index + 1
                 )
                 source_turn_ids = source_turn_ids[:end]
             if (
@@ -2204,6 +2299,7 @@ __all__ = [
     "TURN_ABORTED_CONTEXT_MARKER",
     "ChatProtocolRecord",
     "ChatProtocolRecordWrite",
+    "ChatTerminalCommitParticipant",
     "ChatThreadFork",
     "ChatTurn",
     "ChatTurnAdmission",

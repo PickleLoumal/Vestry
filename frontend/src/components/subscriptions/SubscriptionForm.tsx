@@ -160,7 +160,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     () => [
       { value: NO_CATEGORY_VALUE, label: 'No category' },
       ...(categoriesData?.items ?? [])
-        .filter((category) => category.type === 'expense' && category.is_leaf)
+        .filter((category) => category.type === 'expense')
         .map((category) => ({
           value: category.id,
           label: category.full_path || category.name,
@@ -231,16 +231,13 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
 
   const scheduleRuleChanged = (schedule: SubscriptionCreateRequestSchedule): boolean => {
     if (!editing || schedule.frequency !== editing.schedule.frequency) return true
-    return (
-      ('weekday' in schedule ? schedule.weekday : undefined) !== editing.schedule.weekday ||
-      ('day_mode' in schedule ? schedule.day_mode : undefined) !== editing.schedule.day_mode ||
-      ('day_of_month' in schedule ? schedule.day_of_month : undefined) !==
-        editing.schedule.day_of_month ||
-      ('month_of_year' in schedule ? schedule.month_of_year : undefined) !==
-        editing.schedule.month_of_year ||
-      ('quarter_phase_month' in schedule ? schedule.quarter_phase_month : undefined) !==
-        editing.schedule.quarter_phase_month
-    )
+    // The API serializes absent rule fields as null while buildSchedule() omits
+    // them (undefined); normalize both to null so an untouched schedule never
+    // produces a spurious schedule_change (which the backend rejects with 400).
+    const next = schedule as Record<string, unknown>
+    const previous = editing.schedule as unknown as Record<string, unknown>
+    const ruleKeys = ['weekday', 'day_mode', 'day_of_month', 'month_of_year', 'quarter_phase_month']
+    return ruleKeys.some((key) => (next[key] ?? null) !== (previous[key] ?? null))
   }
 
   const handleSubmit = async (event: FormEvent) => {
@@ -752,7 +749,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
                 htmlFor="subscription-auto-post"
                 className={cn(workspaceFormLabelClassName, 'cursor-pointer')}
               >
-                Auto post
+                Automatic posting
               </FieldLabel>
             </Field>
           </div>

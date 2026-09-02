@@ -234,12 +234,14 @@ catalog, the exact provider-visible declarations, admission request, custom
 handlers, permission and resource policy, and result/evidence contract under
 one content-derived snapshot ID. Searchable capabilities remain executable in
 the snapshot even though only `tool_search` and `use_tool` expose them to the
-provider. The provider call, tool-call resolution, scheduling, permission
-pause, and permission resume must all use the same snapshot; runtime attribution
-wrappers may replace handlers only as a complete one-for-one binding without
-changing the contract identity. A durable resume whose snapshot ID no longer
-matches is invalidated. Direct Python callable behavior is fingerprinted in the
-snapshot; changes in transitive services require an explicit tool
+provider. Chat query text may guide model intent but never synthesizes or
+narrows the admission request; only a typed `ToolPoolRequest` owned by the
+runtime route may constrain capabilities. The provider call, tool-call resolution,
+scheduling, permission pause, and permission resume must all use the same snapshot;
+runtime attribution wrappers may replace handlers only as a complete one-for-one
+binding without changing the contract identity. A durable resume whose snapshot ID
+no longer matches is invalidated. Direct Python callable behavior is fingerprinted
+in the snapshot; changes in transitive services require an explicit tool
 `contract_version` advance. Durable frontiers persist the normalized tool-pool
 request so an evolving route such as onboarding resumes from the latest
 compiled snapshot rather than reconstructing an earlier admission view.

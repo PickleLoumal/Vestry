@@ -36,6 +36,8 @@ from vestry.ledger.models import (
     FxExecutionContextModel,
     FxRateModel,
     JournalEntryModel,
+    LedgerMutationFrontierModel,
+    MissionLedgerEventOutboxModel,
     PostingModel,
     ProposalGroupORM,
     ProposalItemORM,
@@ -64,6 +66,10 @@ _RESOURCE_TABLES = (
     AccountModel.__table__,
 )
 _RESOURCE_TABLE_NAMES = {table.name for table in _RESOURCE_TABLES}
+_PRESERVED_LEDGER_TABLE_NAMES = {
+    LedgerMutationFrontierModel.__table__.name,
+    MissionLedgerEventOutboxModel.__table__.name,
+}
 
 
 def _ledger_uuid(value: uuid.UUID | str) -> uuid.UUID:
@@ -81,6 +87,8 @@ def _peripheral_ledger_tables() -> tuple[Any, ...]:
     tables = []
     for table in reversed(Base.metadata.sorted_tables):
         if table.info.get("is_view") or "ledger_id" not in table.c:
+            continue
+        if table.name in _PRESERVED_LEDGER_TABLE_NAMES:
             continue
         if table.name in _CANONICAL_TRANSACTION_TABLE_NAMES | _RESOURCE_TABLE_NAMES:
             continue

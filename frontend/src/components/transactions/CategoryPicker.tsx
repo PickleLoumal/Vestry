@@ -32,7 +32,7 @@ type CategoryCascadeGroup = { parent: CategoryRecord; items: CategoryRecord[] }
 type CategoryPickerModel = {
   groups: CategoryCascadeGroup[]
   rootLeaves: CategoryRecord[]
-  leaves: CategoryRecord[]
+  categories: CategoryRecord[]
 }
 
 const ROW_CLASS = 'mx-0 w-full'
@@ -53,14 +53,12 @@ function buildCategoryPickerModel(categories: CategoryRecord[]): CategoryPickerM
   const categoryById = new Map(categories.map((category) => [category.id, category]))
   const groups = new Map<string, CategoryCascadeGroup>()
   const rootLeaves: CategoryRecord[] = []
-  const leaves: CategoryRecord[] = []
 
   for (const category of categories) {
-    if (!category.is_leaf) continue
-    leaves.push(category)
     const parent = category.parent_id ? categoryById.get(category.parent_id) : null
     if (!parent) {
-      rootLeaves.push(category)
+      if (category.is_leaf) rootLeaves.push(category)
+      else groups.set(category.id, groups.get(category.id) ?? { parent: category, items: [] })
       continue
     }
     const group = groups.get(parent.id) ?? { parent, items: [] }
@@ -76,7 +74,7 @@ function buildCategoryPickerModel(categories: CategoryRecord[]): CategoryPickerM
       }))
       .sort((a, b) => compareCategories(a.parent, b.parent)),
     rootLeaves: rootLeaves.sort(compareCategories),
-    leaves: leaves.sort(compareCategories),
+    categories: [...categories].sort(compareCategories),
   }
 }
 
@@ -130,19 +128,19 @@ const DefaultCategoryTrigger = forwardRef<
 DefaultCategoryTrigger.displayName = 'DefaultCategoryTrigger'
 
 /** Stable row — skips re-render when only another group's cascade is active. */
-const CategoryLeafOption = memo(function CategoryLeafOption({
+const CategoryOption = memo(function CategoryOption({
   id,
   label,
   selected,
   onSelectId,
-  onHoverLeaf,
+  onHoverOption,
   className,
 }: {
   id: string
   label: string
   selected: boolean
   onSelectId: (id: string) => void
-  onHoverLeaf: () => void
+  onHoverOption: () => void
   /** Root list uses ROW_CLASS; cascade omits so Option keeps default bleed. */
   className?: string
 }) {
@@ -152,7 +150,7 @@ const CategoryLeafOption = memo(function CategoryLeafOption({
       className={className}
       label={label}
       selected={selected}
-      onMouseEnter={onHoverLeaf}
+      onMouseEnter={onHoverOption}
       onSelect={onSelect}
     />
   )
@@ -215,19 +213,26 @@ const CategoryCascadePanel = memo(function CategoryCascadePanel({
       side="right"
       stackIndex={stackIndex}
       style={{ top: topPx }}
-      aria-label={`Choose ${title} subcategory`}
+      aria-label={`Choose ${title} category`}
       onMouseEnter={onMouseEnter}
       onMouseLeave={onMouseLeave}
     >
       <VestrySelectionMenuLabel>{title}</VestrySelectionMenuLabel>
+      <CategoryOption
+        id={group.parent.id}
+        label={categoryLabel(group.parent, true)}
+        selected={selectedIds.has(group.parent.id)}
+        onSelectId={onSelectId}
+        onHoverOption={onMouseEnter}
+      />
       {group.items.map((category) => (
-        <CategoryLeafOption
+        <CategoryOption
           key={category.id}
           id={category.id}
           label={categoryLabel(category, fullPathLabels)}
           selected={selectedIds.has(category.id)}
           onSelectId={onSelectId}
-          onHoverLeaf={onMouseEnter}
+          onHoverOption={onMouseEnter}
         />
       ))}
     </VestrySelectionMenuCascade>
@@ -250,14 +255,14 @@ export function CategoryPicker({
   values?: string[]
   categories: CategoryRecord[]
   onValueChange?: (value: string) => void
-  /** Providing this callback enables leaf multi-selection without closing the menu. */
+  /** Providing this callback enables category multi-selection without closing the menu. */
   onValuesChange?: (values: string[]) => void
   disabled?: boolean
   /** Custom trigger (PopoverTrigger asChild). Defaults to the add-transaction category chip. */
   trigger?: ReactElement
   /** Show the "No category" clear row. Defaults to true (add-transaction behavior). */
   allowClear?: boolean
-  /** Transaction filters begin with Expense/Income before parent and leaf categories. */
+  /** Transaction filters begin with Expense/Income before parent and child categories. */
   hierarchy?: 'group' | 'type-group'
   searchable?: boolean
 }) {
@@ -276,7 +281,7 @@ export function CategoryPicker({
 
   const selectedLabel = useMemo(() => {
     if (selectedIds.size > 1) return `${selectedIds.size} selected`
-    const selected = categories.find((category) => category.is_leaf && selectedIds.has(category.id))
+    const selected = categories.find((category) => selectedIds.has(category.id))
     return selected?.full_path || selected?.name
   }, [categories, selectedIds])
 
@@ -284,7 +289,7 @@ export function CategoryPicker({
 
   const searchResults = useMemo(() => {
     if (!normalizedSearch) return null
-    return model.leaves.filter((category) =>
+    return model.categories.filter((category) =>
       `${category.full_path || category.name} ${category.name}`
         .toLocaleLowerCase()
         .includes(normalizedSearch)
@@ -308,11 +313,15 @@ export function CategoryPicker({
     [activeType, model.rootLeaves]
   )
 
-  /** O(1) selected-child labels for group NavRows. */
-  const selectedChildLabelByGroupId = useMemo(() => {
+  /** O(1) selected category labels for group NavRows. */
+  const selectedLabelByGroupId = useMemo(() => {
     if (selectedIds.size === 0) return null
     const map = new Map<string, string>()
     for (const group of model.groups) {
+      if (selectedIds.has(group.parent.id)) {
+        map.set(group.parent.id, categoryLabel(group.parent))
+        continue
+      }
       const children = group.items.filter((item) => selectedIds.has(item.id))
       if (children.length === 1) map.set(group.parent.id, categoryLabel(children[0]))
       if (children.length > 1) map.set(group.parent.id, `${children.length} selected`)
@@ -485,16 +494,16 @@ export function CategoryPicker({
           >
             {searchResults ? (
               searchResults.length === 0 ? (
-                <p className="px-0.5 py-3 text-[12px] text-zinc-400">No leaf categories found.</p>
+                <p className="px-0.5 py-3 text-[12px] text-zinc-400">No categories found.</p>
               ) : (
                 searchResults.map((category) => (
-                  <CategoryLeafOption
+                  <CategoryOption
                     key={category.id}
                     id={category.id}
                     label={categoryLabel(category, true)}
                     selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
-                    onHoverLeaf={clearCascade}
+                    onHoverOption={clearCascade}
                     className={ROW_CLASS}
                   />
                 ))
@@ -503,10 +512,7 @@ export function CategoryPicker({
               <>
                 {CATEGORY_TYPES.map((option) => {
                   const selectedForType = categories.filter(
-                    (category) =>
-                      category.is_leaf &&
-                      category.type === option.value &&
-                      selectedIds.has(category.id)
+                    (category) => category.type === option.value && selectedIds.has(category.id)
                   )
                   const selected = selectedForType[0]
                   return (
@@ -546,13 +552,13 @@ export function CategoryPicker({
                   />
                 ) : null}
                 {model.rootLeaves.map((category) => (
-                  <CategoryLeafOption
+                  <CategoryOption
                     key={category.id}
                     id={category.id}
                     label={categoryLabel(category, true)}
                     selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
-                    onHoverLeaf={clearCascade}
+                    onHoverOption={clearCascade}
                     className={ROW_CLASS}
                   />
                 ))}
@@ -561,7 +567,7 @@ export function CategoryPicker({
                     key={group.parent.id}
                     groupId={group.parent.id}
                     label={group.parent.name || group.parent.full_path}
-                    value={selectedChildLabelByGroupId?.get(group.parent.id) ?? ''}
+                    value={selectedLabelByGroupId?.get(group.parent.id) ?? ''}
                     active={activeGroupId === group.parent.id}
                     onSelectGroup={openGroup}
                     onHoverGroup={showCascade}
@@ -605,13 +611,13 @@ export function CategoryPicker({
                   {CATEGORY_TYPES.find((option) => option.value === activeType)?.label}
                 </VestrySelectionMenuLabel>
                 {activeTypeRootLeaves.map((category) => (
-                  <CategoryLeafOption
+                  <CategoryOption
                     key={category.id}
                     id={category.id}
                     label={categoryLabel(category, false)}
                     selected={selectedIds.has(category.id)}
                     onSelectId={selectLeaf}
-                    onHoverLeaf={clearCascade}
+                    onHoverOption={clearCascade}
                   />
                 ))}
                 {activeTypeGroups.map((group) => (

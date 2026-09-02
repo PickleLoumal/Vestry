@@ -20,9 +20,12 @@ function migrate(value: string | null, version: string | null = null) {
 
 describe('DeepSeek model preference migration', () => {
   it.each([
-    ['deepseek-v4-flash-effort-none', 'deepseek-v4-flash-effort-low'],
-    ['deepseek-v4-flash-effort-medium', 'deepseek-v4-flash-effort-high'],
-    ['deepseek-v4-flash-effort-xhigh', 'deepseek-v4-flash-effort-high'],
+    ['deepseek-v4-flash-effort-none', 'deepseek-v4-flash-vision-exp-effort-low'],
+    ['deepseek-v4-flash-effort-low', 'deepseek-v4-flash-vision-exp-effort-low'],
+    ['deepseek-v4-flash-effort-medium', 'deepseek-v4-flash-vision-exp-effort-high'],
+    ['deepseek-v4-flash-effort-high', 'deepseek-v4-flash-vision-exp-effort-high'],
+    ['deepseek-v4-flash-effort-xhigh', 'deepseek-v4-flash-vision-exp-effort-high'],
+    ['deepseek-v4-flash-effort-max', 'deepseek-v4-flash-vision-exp-effort-max'],
     ['deepseek-v4-pro-effort-none', 'deepseek-v4-pro-effort-low'],
     ['deepseek-v4-pro-effort-medium', 'deepseek-v4-pro-effort-high'],
     ['deepseek-v4-pro-effort-xhigh', 'deepseek-v4-pro-effort-high'],
@@ -30,7 +33,7 @@ describe('DeepSeek model preference migration', () => {
     const result = migrate(legacy)
     expect(result.migrated).toBe(canonical)
     expect(result.storage.get('model')).toBe(canonical)
-    expect(result.storage.get('model:deepseek-reasoning-schema')).toBe('1')
+    expect(result.storage.get('model:deepseek-reasoning-schema')).toBe('2')
   })
 
   it('leaves canonical and unrelated values unchanged', () => {
@@ -45,11 +48,11 @@ describe('DeepSeek model preference migration', () => {
     expect(result.migrated).toBe('deepseek-v4-pro-effort-low')
     expect(result.writes).toEqual([
       ['model', 'deepseek-v4-pro-effort-low'],
-      ['model:deepseek-reasoning-schema', '1'],
+      ['model:deepseek-reasoning-schema', '2'],
     ])
   })
 
   it('does no storage work after a canonical cutover', () => {
-    expect(migrate('deepseek-v4-pro-effort-low', '1').writes).toEqual([])
+    expect(migrate('deepseek-v4-flash-vision-exp-effort-low', '2').writes).toEqual([])
   })
 })

@@ -26,6 +26,7 @@ from vestry.orchestrator.tool_runtime_state import (
     DiscoveredCapability,
     ToolRuntimeState,
 )
+from vestry.runtime.contracts import ContextCompactionEvent
 from vestry.runtime.durable_intent import IntentFrontierState, stable_payload_sha256
 from vestry.runtime.loop.compaction import (
     SUMMARIZATION_PROMPT,
@@ -248,7 +249,8 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
         memory_service=_FakeMemory(),  # type: ignore[arg-type]
     )
 
-    await service(_context(context_window=10_000, auto_compact_token_limit=20))
+    context = _context(context_window=10_000, auto_compact_token_limit=20)
+    await service(context)
 
     assert len(persisted_checkpoints) == 1
     persisted_capsule = persisted_checkpoints[0].capsule
@@ -260,6 +262,13 @@ async def test_agent_executor_compacts_rollout_history_before_provider_input(
     assert "Active intent completion contract" not in captured_loop_input[0]["content"]
     assert captured_loop_input[-2]["content"].startswith(SUMMARY_PREFIX)
     assert captured_loop_input[-1] == {"role": "user", "content": "继续细化六月预算"}
+    compaction_events = [
+        event
+        for event in context.emitter.events
+        if isinstance(event, ContextCompactionEvent)
+    ]
+    assert [event.status for event in compaction_events] == ["started", "completed"]
+    assert compaction_events[0].item_id == compaction_events[1].item_id
 
 
 @pytest.mark.asyncio
@@ -908,6 +917,99 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
     assert tool_def.schema_digest in rendered
     assert "do NOT run tool_search" not in rendered
     assert "runtime-authoritative" not in rendered
+
+
+@pytest.mark.asyncio
+async def test_intent_frontier_compaction_drops_previous_catalog_discovery_grant(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from vestry.orchestrator.tool_contract import (
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+    )
+    from vestry.runtime.loop import execution
+
+    monkeypatch.setattr(
+        execution,
+        "get_settings",
+        lambda: SimpleNamespace(context_compaction_enabled=True),
+    )
+
+    async def _handler(_arguments):
+        return {"summary": "expenses"}
+
+    old_tool = ToolDef(
+        name="quant_get_expenses",
+        input_schema={"type": "object", "properties": {}},
+        handler=_handler,
+        description_builder="Read expense comparison.",
+        catalog=ToolCatalogSpec(exposure="searchable", contract_version="1"),
+        display=ToolDisplaySpec(capability_kind="analysis"),
+    )
+    current_tool = ToolDef(
+        name="quant_get_expenses",
+        input_schema={
+            "type": "object",
+            "properties": {"trailing_months": {"type": "integer"}},
+            "additionalProperties": False,
+        },
+        handler=_handler,
+        description_builder="Read native calendar-month expense comparison.",
+        catalog=ToolCatalogSpec(exposure="searchable", contract_version="2"),
+        display=ToolDisplaySpec(capability_kind="analysis"),
+    )
+    old_registry = ToolRegistry((old_tool,))
+    current_snapshot = compile_tool_execution_snapshot(ToolRegistry((current_tool,)))
+    runtime_state = ToolRuntimeState(
+        discovered_capabilities={
+            old_tool.tool_ref: DiscoveredCapability(
+                tool_ref=old_tool.tool_ref,
+                schema_digest=old_tool.schema_digest,
+                catalog_revision=old_registry.discovery_catalog_revision,
+                discovered_at_turn=1,
+                source="exact",
+            )
+        }
+    )
+    service = execution.AgentTurnExecutor(
+        tool_registry=current_snapshot,
+        system_prompt_builder=lambda **_: "System prompt.",
+        memory_service=_FakeMemory(),  # type: ignore[arg-type]
+    )
+
+    result = await service._compact_intent_frontier_if_needed(
+        context=_context(auto_compact_token_limit=10),
+        state=IntentFrontierState(
+            frontier_index=3,
+            provider_model="grok-test",
+            tool_snapshot_id=current_snapshot.snapshot_id,
+            tool_pool_request=_frontier_tool_pool_request(),
+            previous_response_id="resp-3",
+            continuation_state=None,
+            next_input=[{"role": "user", "content": "Expense evidence delta."}],
+            loop_state=ResponsesLoopState.create(
+                compaction_initial_input=(
+                    {"role": "system", "content": "System prompt."},
+                    {"role": "user", "content": "Compare expenses."},
+                ),
+                compaction_prefill=CompactionPrefill(
+                    source="server_observed",
+                    input_tokens=0,
+                ),
+            ),
+            active_context_tokens=90_000,
+        ),
+        attribution_run=AttributionRun.open(
+            run_id="run-compact", session_id="session-compact"
+        ),
+        system_prompt="System prompt.",
+        tool_runtime_state=runtime_state,
+    )
+
+    assert result is not None
+    assert old_tool.tool_ref not in str(result.next_input)
+    assert runtime_state.discovered_capabilities == {}
 
 
 @pytest.mark.asyncio

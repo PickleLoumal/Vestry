@@ -365,7 +365,10 @@ async def test_commit_isolates_row_failures_and_returns_them_to_review() -> None
     assert failed_row.issues[-1]["reason_code"] == "amount_precision"
     assert failed_row.issues[-1]["owner"] == "ledger_precision"
     assert failed_row.issues[-1]["field"] == "amount"
-    assert "JPY supports 0 minor units" in failed_row.issues[-1]["message"]
+    assert failed_row.issues[-1]["message"] == (
+        "Import failed for this row: Adjust the amount to the currency's "
+        "supported precision, then approve again."
+    )
     assert len(writer.payloads) == 2
 
     pending = await store.list_rows(

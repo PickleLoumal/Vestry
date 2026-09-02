@@ -12,6 +12,7 @@ from vestry.imports.contracts import (
 )
 from vestry.imports.ledger_precheck import ledger_rejected_issue
 from vestry.imports.matching import ExistingAccount, ExistingCategory
+from vestry.imports.reconcile import reconcile_row_issues
 from vestry.imports.review_actions import ClassifyRowAction, SetCurrencyAction
 from vestry.imports.review_capabilities import (
     ReviewCapabilityId,
@@ -42,12 +43,6 @@ from vestry.runtime.loop.model_loop import RuntimeCompleted
         (
             ValueError("Category type does not match transaction type"),
             "category_type_mismatch",
-            "category",
-            "category",
-        ),
-        (
-            ValueError("Transactions must be assigned to a leaf category"),
-            "category_not_leaf",
             "category",
             "category",
         ),
@@ -162,9 +157,7 @@ class _CategoryRuntime:
         self.requests += 1
         payload = json.loads(kwargs["input_items"][0]["content"])
         assert payload["rows"][0]["required_capability_ids"] == ["category"]
-        await kwargs["tool_registry"].handlers[
-            "propose_csv_expense"
-        ](
+        await kwargs["tool_registry"].handlers["propose_csv_expense"](
             {
                 "row": "r0",
                 "category": "c0",
@@ -194,9 +187,7 @@ class _TypeRuntime:
     async def stream(self, **kwargs):
         payload = json.loads(kwargs["input_items"][0]["content"])
         assert "type_semantic" in payload["rows"][0]["required_capability_ids"]
-        await kwargs["tool_registry"].handlers[
-            "propose_csv_expense"
-        ](
+        await kwargs["tool_registry"].handlers["propose_csv_expense"](
             {
                 "row": "r0",
                 "category": "c0",
@@ -268,7 +259,7 @@ async def test_resolver_routes_ledger_rejection_back_to_category_action() -> Non
     assert item.status is CsvReviewResolutionItemStatus.RESOLVED
 
 
-async def test_resolver_reclassifies_a_persisted_legacy_leaf_rejection() -> None:
+def test_reconcile_drops_a_persisted_legacy_leaf_rejection() -> None:
     row = CsvImportRow(
         id=UUID(int=7004),
         row_number=1,
@@ -307,35 +298,9 @@ async def test_resolver_reclassifies_a_persisted_legacy_leaf_rejection() -> None
         transaction_id=None,
     )
 
-    runtime = _CategoryRuntime()
-    result = await resolve_selected_review_rows(
-        run_id=UUID(int=7005),
-        session_id=UUID(int=7006),
-        session_version=9,
-        rows=(row,),
-        context=CsvImportAnalysisContext(
-            categories=(
-                ExistingCategory(
-                    category_id="category-parent",
-                    name="App 订阅",
-                    category_type="expense",
-                ),
-                ExistingCategory(
-                    category_id="category-leaf",
-                    name="效率",
-                    category_type="expense",
-                    parent_id="category-parent",
-                ),
-            )
-        ),
-        runtime=runtime,
-    )
+    reconciled = reconcile_row_issues(row, edited=False)
 
-    assert result.row_statuses == {str(row.id): "ready"}
-    assert result.items[0].capability_id == ReviewCapabilityId.CATEGORY.value
-    assert isinstance(result.items[0].action, ClassifyRowAction)
-    assert result.items[0].action.category is not None
-    assert result.items[0].action.category.id == "category-leaf"
+    assert reconciled.issues == ()
 
 
 async def test_unknown_ledger_rejection_remains_exact_needs_user() -> None:

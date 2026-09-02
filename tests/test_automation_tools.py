@@ -206,8 +206,10 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
             user_id="user-1",
             session_id="chat-1",
             provider="deepseek",
-            provider_model="deepseek-v4-flash",
-            model_profile_id="deepseek-v4-flash-effort-low",
+            provider_model="deepseek-v4-flash-vision-exp",
+            model_profile_id=(
+                "deepseek-v4-flash-vision-exp-effort-low"
+            ),
         ),
         actor_timezone_scope("Asia/Hong_Kong"),
     ):
@@ -231,9 +233,11 @@ async def test_chat_create_inherits_runtime_without_definition_session() -> None
     assert kwargs["user_id"] == "user-1"
     assert kwargs["triggers"]["root"]["schedule"]["timezone"] == "Asia/Hong_Kong"
     assert kwargs["execution_config"]["provider"] == "deepseek"
-    assert kwargs["execution_config"]["model"] == "deepseek-v4-flash"
+    assert kwargs["execution_config"]["model"] == (
+        "deepseek-v4-flash-vision-exp"
+    )
     assert kwargs["execution_config"]["options"] == {
-        "mode": "deepseek-v4-flash-effort-low"
+        "mode": "deepseek-v4-flash-vision-exp-effort-low"
     }
     assert all("session" not in key for key in result["automation"])
 
@@ -257,9 +261,9 @@ async def test_chat_update_drops_stale_mode_when_model_changes() -> None:
         ),
         execution_config={
             "provider": "deepseek",
-            "model": "deepseek-v4-flash",
+            "model": "deepseek-v4-flash-vision-exp",
             "options": {
-                "mode": "deepseek-v4-flash-effort-low",
+                "mode": "deepseek-v4-flash-vision-exp-effort-low",
                 "temperature": 0.2,
             },
         },

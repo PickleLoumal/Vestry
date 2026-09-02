@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
@@ -9,6 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
 from vestry.ledger.account_visibility import (
+    account_lifetime_visible_as_of,
     user_or_goal_funding_account_visible_as_of,
 )
 from vestry.ledger.models import AccountModel
@@ -129,7 +130,32 @@ def test_historical_visibility_includes_goal_account_before_its_archive_date() -
 
     assert "goal_funding_bindings.active_binding IS true" in sql
     assert "accounts.archived_at IS NOT NULL" in sql
-    assert "date(accounts.archived_at) > '2026-08-01'" in sql
+    assert (
+        "date(timezone('Asia/Hong_Kong', accounts.archived_at)) > '2026-08-01'" in sql
+    )
+
+
+def test_account_lifetime_uses_ledger_business_date() -> None:
+    account = AccountModel(
+        id=uuid.uuid4(),
+        ledger_id=uuid.uuid4(),
+        name="Goal savings",
+        type="asset",
+        currency="HKD",
+        opening_balance=Decimal("0"),
+        include_in_net_worth=True,
+        card_network="generic",
+        is_system=True,
+        system_purpose="goal_funding",
+        created_at=datetime(2026, 8, 1, 16, 30, tzinfo=UTC),
+    )
+
+    assert account_lifetime_visible_as_of(account, as_of=date(2026, 8, 1)) is False
+
+    account.created_at = datetime(2026, 7, 1, tzinfo=UTC)
+    account.archived_at = datetime(2026, 8, 1, 16, 30, tzinfo=UTC)
+
+    assert account_lifetime_visible_as_of(account, as_of=date(2026, 8, 1)) is True
 
 
 @pytest.mark.asyncio

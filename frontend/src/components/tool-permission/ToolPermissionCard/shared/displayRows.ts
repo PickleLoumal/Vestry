@@ -35,6 +35,21 @@ export const buildDisplayRows = (item: ProposalItemView): ProposalFieldRow[] => 
             ? payload.currency
             : '',
       },
+      {
+        key: 'settled_amount',
+        label: 'Settled amount',
+        kind: 'number',
+        value: formatCellValue('amount', payload.settled_amount),
+      },
+      {
+        key: 'settled_currency',
+        label: 'Settled currency',
+        kind: 'text',
+        value:
+          typeof payload.settled_currency === 'string' && payload.settled_currency.trim().length > 0
+            ? payload.settled_currency
+            : '',
+      },
       { key: 'date', label: 'Date', kind: 'date', value: meta.dateDisplay },
       {
         key: 'source_account_id',

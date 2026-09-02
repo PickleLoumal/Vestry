@@ -145,6 +145,30 @@ async def test_build_runtime_tool_handlers_materializes_evidence_and_wraps_error
 
 
 @pytest.mark.asyncio
+async def test_runtime_tool_surfaces_domain_value_error_for_repair() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    async def _rejected(_arguments: dict[str, object]) -> dict[str, object]:
+        raise ValueError("Pass settled_amount in HKD")
+
+    handlers = build_runtime_tool_handlers(
+        custom_tool_handlers={"propose_transaction": _rejected},
+        tool_defs=(_runtime_def("propose_transaction", _rejected),),
+        attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
+    )
+
+    outcome = await handlers["propose_transaction"]({}, call_id="call-fx")
+    payload = _public(outcome)
+    assert payload["error"] is True
+    assert payload["error_code"] == "tool_domain_rejection"
+    assert payload["summary"] == (
+        "propose_transaction rejected the request: Pass settled_amount in HKD"
+    )
+    assert outcome.internal_error_type == "ValueError"
+
+
+@pytest.mark.asyncio
 async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -728,8 +752,9 @@ async def test_formula_handler_binds_alias_to_canonical_quantity_identity() -> N
 
 
 @pytest.mark.asyncio
-async def test_formula_handler_accepts_authorized_display_decimal_and_canonicalizes_it(
-) -> None:
+async def test_formula_handler_accepts_authorized_display_decimal_and_canonicalizes_it() -> (
+    None
+):
     from vestry.attribution.contracts import EvidenceDraft
     from vestry.attribution.run import AttributionRun
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers

@@ -14,6 +14,18 @@ _AUTOMATION_ATTEMPT_SESSION_PATTERN = re.compile(
     r"attempt:(?P<attempt_no>[1-9][0-9]*)$"
 )
 
+AUTOMATION_ATTEMPT_RUN_ID_PREFIX = "automation-attempt:"
+
+
+def automation_attempt_run_id(attempt_id: UUID) -> str:
+    """Return the chat run id reserved for one run attempt."""
+    return f"{AUTOMATION_ATTEMPT_RUN_ID_PREFIX}{attempt_id}"
+
+
+def is_automation_attempt_run_id(run_id: str) -> bool:
+    """True when a chat run id belongs to a durable Automation attempt."""
+    return run_id.startswith(AUTOMATION_ATTEMPT_RUN_ID_PREFIX)
+
 
 def automation_attempt_session_id(
     *,

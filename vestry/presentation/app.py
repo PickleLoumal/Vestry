@@ -32,6 +32,7 @@ from vestry.ledger.business_date import (
     DEFAULT_LEDGER_TIMEZONE,
     actor_timezone_scope,
 )
+from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import configure_logging, get_logger
@@ -55,6 +56,7 @@ from vestry.presentation.routers import (
     context,
     csv_imports,
     feedback,
+    financial_missions,
     goals,
     health,
     installments,
@@ -112,7 +114,7 @@ if TYPE_CHECKING:
 # Initialize logging system immediately
 configure_logging()
 logger = get_logger(__name__)
-AUTO_POST_INTERVAL_SECONDS = 3600
+RECURRING_AUTO_POST_INTERVAL_SECONDS = 3600
 USER_DATA_WRITE_PREFIXES = (
     "/accounts",
     "/agents",
@@ -121,6 +123,7 @@ USER_DATA_WRITE_PREFIXES = (
     "/budgets",
     "/categories",
     "/feedback",
+    "/financial-missions",
     "/goals",
     "/installments",
     "/ledgers",
@@ -183,6 +186,43 @@ async def _prewarm_provider_transports() -> None:
         logger.warning("provider_transport_prewarm_failed", error=str(exc))
 
 
+async def _register_local_env_provider_credentials() -> None:
+    """Local app only: seed the workspace owner's credentials from env keys.
+
+    Runtime credential resolution has one rule — a bound actor scope uses only
+    stored credentials. Desktop installs that configured keys through the
+    environment get those keys registered as the owner's stored credentials so
+    the model picker and the runtime agree. Fresh installs without an owner yet
+    are seeded when the owner claims the workspace on first login.
+    """
+
+    if not settings.is_local_app_runtime:
+        return
+    try:
+        from sqlalchemy import text
+
+        from vestry.ledger.db import session_scope
+        from vestry.runtime.provider_credentials import (
+            seed_env_credentials_for_owner,
+        )
+
+        async with session_scope() as session:
+            row = await session.execute(
+                text("SELECT auth_user_id FROM local_workspace_owner WHERE id = 1")
+            )
+            owner_user_id = row.scalar_one_or_none()
+    except Exception as exc:
+        logger.warning(
+            "local_env_provider_credentials_failed",
+            error=str(exc),
+            stage="startup_owner_lookup",
+        )
+        return
+    if owner_user_id is None:
+        return
+    await seed_env_credentials_for_owner(str(owner_user_id), stage="startup")
+
+
 async def _recover_durable_intents_after_ready(session_manager) -> None:
     """Recover interrupted Chat work without delaying workspace readiness."""
 
@@ -198,66 +238,115 @@ async def _recover_durable_intents_after_ready(session_manager) -> None:
         logger.warning("durable_intent_recovery_failed", error=str(exc))
 
 
+async def _run_ledger_invalidation_projector(
+    projector,
+    *,
+    stop: asyncio.Event,
+    poll_interval_seconds: float = 1.0,
+) -> None:
+    """Project Ledger invalidations; Mission analysis stays in the Chat turn."""
+
+    while not stop.is_set():
+        try:
+            await projector.run_once()
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning(
+                "ledger_invalidation_projector_failed",
+                error=str(exc),
+            )
+        try:
+            await asyncio.wait_for(
+                stop.wait(),
+                timeout=max(0.001, poll_interval_seconds),
+            )
+        except TimeoutError:
+            continue
+
+
 USER_DATA_WRITE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-async def _run_subscription_auto_post_once() -> dict[str, object]:
-    owner_user_ids = tuple(settings.subscription_auto_post_owner_user_ids)
-    if settings.supabase_url and not owner_user_ids:
-        logger.info(
-            "subscription_auto_post_skipped",
-            reason="owner_user_ids_not_configured_for_supabase_rls",
-        )
-        return {
-            "posted_count": 0,
-            "failure_count": 0,
-            "owners_processed": 0,
-            "owners": [],
-        }
+async def _run_recurring_auto_post_for_owner(
+    *,
+    owner_user_id: str | None,
+) -> dict[str, object]:
+    source_results: dict[str, object] = {}
+    posted_count = 0
+    failure_count = 0
+    repositories = (
+        ("subscriptions", LedgerSubscriptionRepository),
+        ("installments", LedgerInstallmentRepository),
+    )
+    for source, repository_type in repositories:
+        try:
+            result = await repository_type(
+                owner_user_id=owner_user_id,
+            ).run_auto_post()
+        except Exception as exc:
+            failure_count += 1
+            source_results[source] = {"error": str(exc)}
+            logger.warning(
+                "recurring_auto_post_source_failed",
+                source=source,
+                owner_user_id=owner_user_id,
+                error=str(exc),
+            )
+            continue
 
-    if not owner_user_ids:
+        source_posted_count = int(result.get("posted_count", 0) or 0)
+        source_failure_count = int(result.get("failure_count", 0) or 0)
+        posted_count += source_posted_count
+        failure_count += source_failure_count
+        source_results[source] = result
+
+    return {
+        "owner_user_id": owner_user_id,
+        "posted_count": posted_count,
+        "failure_count": failure_count,
+        "sources": source_results,
+    }
+
+
+async def _run_recurring_auto_post_once() -> dict[str, object]:
+    if not settings.supabase_url:
         with actor_timezone_scope(DEFAULT_LEDGER_TIMEZONE):
-            result = await LedgerSubscriptionRepository().run_auto_post()
+            result = await _run_recurring_auto_post_for_owner(owner_user_id=None)
         return {
             "posted_count": int(result.get("posted_count", 0) or 0),
             "failure_count": int(result.get("failure_count", 0) or 0),
             "owners_processed": 1,
-            "owners": [{"owner_user_id": None, "result": result}],
+            "owners": [result],
         }
 
     posted_count = 0
     failure_count = 0
     owner_results: list[dict[str, object]] = []
     profile_service = ProfileService()
+    owner_user_ids = await profile_service.list_active_ledger_owner_ids()
     for owner_user_id in owner_user_ids:
         try:
             owner_tz = await profile_service.get_timezone(owner_user_id)
             with ledger_owner_scope(owner_user_id), actor_timezone_scope(owner_tz):
-                result = await LedgerSubscriptionRepository(
+                result = await _run_recurring_auto_post_for_owner(
                     owner_user_id=owner_user_id,
-                ).run_auto_post()
+                )
             owner_posted_count = int(result.get("posted_count", 0) or 0)
             owner_failure_count = int(result.get("failure_count", 0) or 0)
             posted_count += owner_posted_count
             failure_count += owner_failure_count
-            owner_results.append(
-                {
-                    "owner_user_id": owner_user_id,
-                    "posted_count": owner_posted_count,
-                    "failure_count": owner_failure_count,
-                    "result": result,
-                }
-            )
+            owner_results.append(result)
             if owner_posted_count > 0:
                 logger.info(
-                    "subscription_auto_post_owner_applied",
+                    "recurring_auto_post_owner_applied",
                     owner_user_id=owner_user_id,
                     posted_count=owner_posted_count,
                 )
         except Exception as exc:
             failure_count += 1
             logger.warning(
-                "subscription_auto_post_owner_failed",
+                "recurring_auto_post_owner_failed",
                 owner_user_id=owner_user_id,
                 error=str(exc),
             )
@@ -278,25 +367,25 @@ async def _run_subscription_auto_post_once() -> dict[str, object]:
     }
 
 
-async def _subscription_auto_post_loop() -> None:
-    """Periodically auto-post due subscriptions on canonical ledger."""
+async def _recurring_auto_post_loop() -> None:
+    """Periodically post due subscription and installment occurrences."""
     while True:
         try:
-            result = await _run_subscription_auto_post_once()
+            result = await _run_recurring_auto_post_once()
             if result.get("posted_count", 0) > 0:
                 logger.info(
-                    "subscription_auto_post_applied",
+                    "recurring_auto_post_applied",
                     posted_count=result.get("posted_count", 0),
                 )
             if result.get("failure_count", 0) > 0:
                 logger.warning(
-                    "subscription_auto_post_completed_with_failures",
+                    "recurring_auto_post_completed_with_failures",
                     failure_count=result.get("failure_count", 0),
                 )
         except Exception as exc:
-            logger.warning("subscription_auto_post_failed", error=str(exc))
+            logger.warning("recurring_auto_post_failed", error=str(exc))
 
-        await asyncio.sleep(AUTO_POST_INTERVAL_SECONDS)
+        await asyncio.sleep(RECURRING_AUTO_POST_INTERVAL_SECONDS)
 
 
 def create_app() -> FastAPI:
@@ -377,6 +466,7 @@ def create_app() -> FastAPI:
     app.include_router(agents.router, prefix="/agents", tags=["Agents"])
     app.include_router(automations.router, tags=["Automations"])
     app.include_router(automations.updates_router, tags=["Automations"])
+    app.include_router(financial_missions.router, tags=["Financial Missions"])
     app.include_router(market.router, tags=["Market Data"])
     app.include_router(context.router, prefix="/context", tags=["Context"])
     app.include_router(onboarding.router, prefix="/onboarding", tags=["Onboarding"])
@@ -437,6 +527,7 @@ def create_app() -> FastAPI:
 
             await initialize_required_rag_services()
             app.state.rag_schema_ok = True
+            await _register_local_env_provider_credentials()
             from vestry.presentation.dependencies.providers import (
                 get_automation_update_bus,
             )
@@ -445,17 +536,19 @@ def create_app() -> FastAPI:
             if automation_updates is None:
                 raise RuntimeError("Automation update transport is unavailable")
             await automation_updates.verify_transport()
-            if settings.subscription_auto_post_enabled:
-                app.state.subscription_auto_post_task = asyncio.create_task(
-                    _subscription_auto_post_loop()
+            if settings.recurring_auto_post_enabled:
+                app.state.recurring_auto_post_task = asyncio.create_task(
+                    _recurring_auto_post_loop(),
+                    name="recurring-auto-post",
                 )
             else:
-                logger.info("subscription_auto_post_skipped", reason="disabled")
+                logger.info("recurring_auto_post_skipped", reason="disabled")
             await _start_feedback_notification_worker(app)
             # VES-168: start the resident WS session-manager eviction loop.
             try:
                 from vestry.presentation.dependencies.providers import (
                     get_automation_service,
+                    get_financial_mission_service,
                     get_session_manager,
                 )
 
@@ -503,6 +596,30 @@ def create_app() -> FastAPI:
                             "automation_scheduler_skipped",
                             reason="automation_service_unavailable",
                         )
+
+                    mission_service = get_financial_mission_service()
+                    if mission_service is None:
+                        raise RuntimeError(
+                            "required Financial Mission services are unavailable"
+                        )
+                    from vestry.mission.ledger_invalidation_projector import (
+                        LedgerMissionInvalidationProjector,
+                    )
+
+                    ledger_invalidation_projector = LedgerMissionInvalidationProjector(
+                        consumer=mission_service,
+                    )
+                    app.state.ledger_invalidation_projector = (
+                        ledger_invalidation_projector
+                    )
+                    app.state.ledger_invalidation_projector_stop = asyncio.Event()
+                    app.state.ledger_invalidation_projector_task = asyncio.create_task(
+                        _run_ledger_invalidation_projector(
+                            ledger_invalidation_projector,
+                            stop=app.state.ledger_invalidation_projector_stop,
+                        ),
+                        name="ledger-invalidation-projector",
+                    )
                 else:
                     raise RuntimeError("required chat session manager is unavailable")
             except Exception as exc:
@@ -526,16 +643,12 @@ def create_app() -> FastAPI:
         if settings.runtime_mode == "local_app":
             api_port = os.environ.get("VESTRY_DESKTOP_API_PORT")
             if api_port:
-                started_at = os.environ.get(
-                    "VESTRY_DESKTOP_STARTED_AT_MONOTONIC"
-                )
+                started_at = os.environ.get("VESTRY_DESKTOP_STARTED_AT_MONOTONIC")
                 if started_at is not None:
                     with contextlib.suppress(ValueError):
                         elapsed_ms = max(
                             0,
-                            round(
-                                (time.monotonic() - float(started_at)) * 1000
-                            ),
+                            round((time.monotonic() - float(started_at)) * 1000),
                         )
                         print(
                             "VESTRY_DESKTOP_STAGE "
@@ -555,7 +668,7 @@ def create_app() -> FastAPI:
         app.state.rag_schema_ok = False
         logger.info("shutdown_cleanup_begin")
         try:
-            task = getattr(app.state, "subscription_auto_post_task", None)
+            task = getattr(app.state, "recurring_auto_post_task", None)
             if task is not None:
                 task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -565,9 +678,7 @@ def create_app() -> FastAPI:
 
             session_manager = getattr(app.state, "session_manager", None)
 
-            durable_recovery_task = getattr(
-                app.state, "durable_recovery_task", None
-            )
+            durable_recovery_task = getattr(app.state, "durable_recovery_task", None)
             if durable_recovery_task is not None and not durable_recovery_task.done():
                 durable_recovery_task.cancel()
                 with contextlib.suppress(asyncio.CancelledError):
@@ -580,6 +691,22 @@ def create_app() -> FastAPI:
             if automation_task is not None:
                 with contextlib.suppress(asyncio.CancelledError):
                     await automation_task
+
+            invalidation_stop = getattr(
+                app.state,
+                "ledger_invalidation_projector_stop",
+                None,
+            )
+            if invalidation_stop is not None:
+                invalidation_stop.set()
+            invalidation_task = getattr(
+                app.state,
+                "ledger_invalidation_projector_task",
+                None,
+            )
+            if invalidation_task is not None:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await invalidation_task
 
             if session_manager is not None:
                 with contextlib.suppress(Exception):

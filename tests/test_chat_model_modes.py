@@ -69,9 +69,11 @@ def test_provider_options_for_glm_effort_levels() -> None:
 
 
 def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
-    low_flash = resolve_chat_model_mode("deepseek-v4-flash-effort-low")
+    low_flash = resolve_chat_model_mode(
+        "deepseek-v4-flash-vision-exp-effort-low"
+    )
     assert low_flash.provider is ProviderName.DEEPSEEK
-    assert low_flash.provider_model == "deepseek-v4-flash"
+    assert low_flash.provider_model == "deepseek-v4-flash-vision-exp"
     assert low_flash.thinking is True
     assert provider_options_for_chat_model_mode(low_flash.id) == {
         "thinking": True,
@@ -102,6 +104,8 @@ def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
     for legacy_effort in ("none", "medium", "xhigh"):
         with pytest.raises(ValueError, match="Unsupported chat model/effort"):
             resolve_chat_turn_model("deepseek-v4-pro", legacy_effort)
+    with pytest.raises(ValueError, match="Unsupported chat model mode"):
+        resolve_chat_model_mode("deepseek-v4-flash-effort-low")
 
 
 def test_resolve_qwen_modes_and_official_sampling_options() -> None:
@@ -159,7 +163,7 @@ def test_automation_model_config_keeps_deepseek_low_provider_specific() -> None:
     assert normalize_automation_model_config(
         {
             "provider": "deepseek",
-            "model": "deepseek-v4-flash",
+            "model": "deepseek-v4-flash-vision-exp",
             "options": {
                 "thinking": True,
                 "reasoning_effort": "low",
@@ -168,18 +172,18 @@ def test_automation_model_config_keeps_deepseek_low_provider_specific() -> None:
         }
     ) == {
         "provider": "deepseek",
-        "model": "deepseek-v4-flash",
+        "model": "deepseek-v4-flash-vision-exp",
         "options": {
-            "mode": "deepseek-v4-flash-effort-low",
+            "mode": "deepseek-v4-flash-vision-exp-effort-low",
             "temperature": 0.2,
         },
     }
     assert expand_automation_provider_options(
-        {"mode": "deepseek-v4-flash-effort-low"},
+        {"mode": "deepseek-v4-flash-vision-exp-effort-low"},
         provider="deepseek",
-        model="deepseek-v4-flash",
+        model="deepseek-v4-flash-vision-exp",
     ) == {
-        "mode": "deepseek-v4-flash-effort-low",
+        "mode": "deepseek-v4-flash-vision-exp-effort-low",
         "thinking": True,
         "reasoning_effort": "low",
     }
@@ -214,7 +218,7 @@ def test_automation_write_uses_the_only_canonical_mode_for_direct_models(
     "options",
     (
         {},
-        {"mode": "deepseek-v4-flash-effort-medium"},
+        {"mode": "deepseek-v4-flash-vision-exp-effort-medium"},
         {"mode": "not-a-mode"},
     ),
 )
@@ -225,20 +229,20 @@ def test_automation_dispatch_rejects_missing_or_noncanonical_mode(
         expand_automation_provider_options(
             options,
             provider="deepseek",
-            model="deepseek-v4-flash",
+            model="deepseek-v4-flash-vision-exp",
         )
 
 
 def test_automation_dispatch_rejects_mode_provider_or_model_conflict() -> None:
     with pytest.raises(ValueError, match="provider conflicts"):
         expand_automation_provider_options(
-            {"mode": "deepseek-v4-flash-effort-low"},
+            {"mode": "deepseek-v4-flash-vision-exp-effort-low"},
             provider="glm",
-            model="deepseek-v4-flash",
+            model="deepseek-v4-flash-vision-exp",
         )
     with pytest.raises(ValueError, match="model conflicts"):
         expand_automation_provider_options(
-            {"mode": "deepseek-v4-flash-effort-low"},
+            {"mode": "deepseek-v4-flash-vision-exp-effort-low"},
             provider="deepseek",
             model="deepseek-v4-pro",
         )
@@ -256,11 +260,13 @@ def test_automation_dispatch_rejects_mode_provider_or_model_conflict() -> None:
             },
         ),
         (
-            {"model": "deepseek-v4-flash"},
+            {"model": "deepseek-v4-flash-vision-exp"},
             {
                 "provider": "deepseek",
-                "model": "deepseek-v4-flash",
-                "options": {"mode": "deepseek-v4-flash-effort-high"},
+                "model": "deepseek-v4-flash-vision-exp",
+                "options": {
+                    "mode": "deepseek-v4-flash-vision-exp-effort-high"
+                },
             },
         ),
         (

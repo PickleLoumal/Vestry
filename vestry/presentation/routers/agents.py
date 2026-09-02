@@ -13,6 +13,8 @@ Chat runtime:
 from __future__ import annotations
 
 import asyncio
+import base64
+import binascii
 import json
 import time
 import uuid
@@ -47,6 +49,7 @@ from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef
@@ -745,6 +748,15 @@ class _WsRequestError(Exception):
 
 
 _MAX_USER_INPUT_TEXT_CHARS = 1 << 20
+_MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024
+_MAX_CHAT_IMAGES = 4
+_DEEPSEEK_VISION_MODEL = "deepseek-v4-flash-vision-exp"
+_IMAGE_DATA_URL_PREFIXES = {
+    "image/png": b"\x89PNG\r\n\x1a\n",
+    "image/jpeg": b"\xff\xd8\xff",
+    "image/gif": b"GIF8",
+    "image/webp": b"RIFF",
+}
 
 
 def _validate_codex_user_input_limit(items: list[Any]) -> None:
@@ -767,6 +779,48 @@ def _validate_codex_user_input_limit(items: list[Any]) -> None:
             "actual_chars": actual_chars,
         },
     )
+
+
+def _canonical_image_data_url(value: str) -> str:
+    header, separator, payload = value.partition(",")
+    if (
+        not separator
+        or not header.startswith("data:")
+        or not header.endswith(";base64")
+    ):
+        raise _WsRequestError(
+            code=-32602,
+            message="image input must be a base64 data URL",
+        )
+    mime = header.removeprefix("data:").removesuffix(";base64").lower()
+    signature = _IMAGE_DATA_URL_PREFIXES.get(mime)
+    if signature is None:
+        raise _WsRequestError(
+            code=-32602,
+            message="image input must be PNG, JPEG, GIF, or WebP",
+        )
+    try:
+        decoded = base64.b64decode(payload, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise _WsRequestError(
+            code=-32602,
+            message="image input contains invalid base64 data",
+        ) from exc
+    if not decoded or len(decoded) > _MAX_CHAT_IMAGE_BYTES:
+        raise _WsRequestError(
+            code=-32602,
+            message=f"image input must be between 1 and {_MAX_CHAT_IMAGE_BYTES} bytes",
+        )
+    if mime == "image/webp":
+        valid_signature = decoded.startswith(signature) and decoded[8:12] == b"WEBP"
+    else:
+        valid_signature = decoded.startswith(signature)
+    if not valid_signature:
+        raise _WsRequestError(
+            code=-32602,
+            message="image input bytes do not match the declared media type",
+        )
+    return f"data:{mime};base64,{base64.b64encode(decoded).decode('ascii')}"
 
 
 async def _resolve_chat_mentions(
@@ -891,6 +945,12 @@ def _canonical_chat_input_items(
                 "name": mention["label_snapshot"],
                 "path": f"{mention['type']}://{mention['id']}",
             }
+        elif dumped.get("type") == "image":
+            dumped = {
+                "type": "image",
+                "url": _canonical_image_data_url(dumped["url"]),
+                "detail": dumped.get("detail", "high"),
+            }
         canonical.append(dumped)
     if mention_index != len(mentions):
         raise AssertionError("resolved mention count does not match Chat input")
@@ -998,13 +1058,82 @@ async def _execute_ws_request(
 
         params = request.params
         profile = resolve_chat_turn_model(params.model, params.effort)
+        image_count = sum(item.type == "image" for item in params.input)
+        if image_count > _MAX_CHAT_IMAGES:
+            raise _WsRequestError(
+                code=-32602,
+                message=f"a Chat turn accepts at most {_MAX_CHAT_IMAGES} images",
+            )
+        if image_count and profile.provider_model != _DEEPSEEK_VISION_MODEL:
+            raise _WsRequestError(
+                code=-32602,
+                message="image input requires DeepSeek V4 Flash Vision",
+                data={"requiredModel": _DEEPSEEK_VISION_MODEL},
+            )
         transport_metadata = dict(params.responsesapi_client_metadata or {})
+        financial_mission_metadata: dict[str, str | int] = {}
+        active_ledger_id = transport_metadata.get("active_ledger_id")
+        financial_mission_mode = transport_metadata.get("financial_mission_mode")
+        if financial_mission_mode is not None:
+            if financial_mission_mode != "required":
+                raise _WsRequestError(
+                    code=-32602,
+                    message="financial_mission_mode must be 'required'",
+                )
+            # Optional provenance: authored suggested tasks carry their id so the
+            # planning prompt and idempotency key can reference the workflow.
+            source_id = transport_metadata.get("financial_mission_source_id")
+            expected_nodes_raw = transport_metadata.get(
+                "financial_mission_expected_nodes"
+            )
+            expected_nodes: int | None = None
+            if expected_nodes_raw is not None:
+                try:
+                    expected_nodes = int(expected_nodes_raw)
+                except (TypeError, ValueError) as exc:
+                    raise _WsRequestError(
+                        code=-32602,
+                        message="financial_mission_expected_nodes must be an integer",
+                    ) from exc
+                if not 1 <= expected_nodes <= 16:
+                    raise _WsRequestError(
+                        code=-32602,
+                        message=(
+                            "financial_mission_expected_nodes must be between 1 and 16"
+                        ),
+                    )
+            reporting_context = await LedgerRepository(
+                owner_user_id=actor
+            ).find_existing_reporting_context()
+            if reporting_context is None:
+                raise _WsRequestError(
+                    code=-32603,
+                    message="Financial Mission requires an existing Ledger",
+                )
+            # The authenticated owner-scoped canonical Ledger is authoritative.
+            # Do not accept an arbitrary client-provided Ledger for a Mission.
+            active_ledger_id = reporting_context.ledger_id
+            financial_mission_metadata = {
+                "financial_mission_mode": "required",
+                **(
+                    {"financial_mission_source_id": source_id}
+                    if source_id is not None
+                    else {}
+                ),
+                **(
+                    {"financial_mission_expected_nodes": expected_nodes}
+                    if expected_nodes is not None
+                    else {}
+                ),
+            }
         mentions = await _resolve_chat_mentions(params.input, actor=actor)
         input_items = _canonical_chat_input_items(params.input, mentions)
         query_parts = [item.text for item in params.input if item.type == "text"]
         query = "\n".join(query_parts)
         if not query:
             query = " ".join(f"@{mention['label_snapshot']}" for mention in mentions)
+        if not query and image_count:
+            query = "Analyze the attached image."
         submission = actor_handle.submit(
             TurnStartOp(
                 kind="turn/start",
@@ -1015,7 +1144,7 @@ async def _execute_ws_request(
                 provider_model=profile.provider_model,
                 provider_options=provider_options_for_chat_model_mode(profile.id),
                 current_route=transport_metadata.get("current_route"),
-                active_ledger_id=transport_metadata.get("active_ledger_id"),
+                active_ledger_id=active_ledger_id,
                 enable_web_search=transport_metadata.get("enable_web_search") == "true",
                 mentions=mentions,
                 run_id=run_id,
@@ -1024,6 +1153,7 @@ async def _execute_ws_request(
                     "model_profile_id": profile.id,
                     "client_user_message_id": params.client_user_message_id,
                     "client_sent_at_ms": transport_metadata.get("client_sent_at_ms"),
+                    **financial_mission_metadata,
                 },
                 client_user_message_id=params.client_user_message_id,
                 input_items=input_items,
@@ -1036,6 +1166,20 @@ async def _execute_ws_request(
     if isinstance(request, TurnSteerRequestModel):
         _validate_codex_user_input_limit(request.params.input)
         params = request.params
+        image_count = sum(item.type == "image" for item in params.input)
+        if image_count > _MAX_CHAT_IMAGES:
+            raise _WsRequestError(
+                code=-32602,
+                message=f"a Chat turn accepts at most {_MAX_CHAT_IMAGES} images",
+            )
+        if image_count:
+            runtime_config = await actor_handle.thread_runtime_config()
+            if runtime_config.get("model") != _DEEPSEEK_VISION_MODEL:
+                raise _WsRequestError(
+                    code=-32602,
+                    message="image input requires DeepSeek V4 Flash Vision",
+                    data={"requiredModel": _DEEPSEEK_VISION_MODEL},
+                )
         if not params.expected_turn_id:
             raise _WsRequestError(
                 code=-32600,

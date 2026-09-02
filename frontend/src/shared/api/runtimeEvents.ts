@@ -1,10 +1,17 @@
 import { z } from 'zod'
 
 import {
+  FinancialMissionEdgeSchema,
+  FinancialMissionNodeSchema,
+  FinancialMissionRecordSchema,
+  FinancialMissionResourceSchema,
+} from '@/features/missions/contracts'
+import {
   AnswerDocumentSchema,
   AttributedAnswerSchema,
   AttributionGraphSnapshotSchema,
   AttributionIssueSchema,
+  MaterializedToolEvidenceSchema,
 } from './attribution'
 
 type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
@@ -429,6 +436,31 @@ export const ToolResultEventSchema = RuntimeEventBaseSchema.extend({
   execution_group: ToolExecutionGroupSchema.nullable().optional().default(null),
 })
 
+export const EvidenceFrontierUpdatedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('evidence_frontier_updated'),
+  frontier_version: z.number().int().min(0),
+  frontier_size: z.number().int().min(0),
+  snapshot_hash: z.string().regex(/^[a-f0-9]{64}$/),
+  cause_call_id: z.string().min(1),
+  added: z.array(MaterializedToolEvidenceSchema).default([]),
+  proof_status: z.enum(['pending', 'available', 'missing']),
+  proof_attempts: z.number().int().min(0).default(0),
+  proof_error_type: z.string().min(1).nullable().optional().default(null),
+})
+
+export const FinancialMissionUpdatedEventSchema = RuntimeEventBaseSchema.extend({
+  event: z.literal('financial_mission_updated'),
+  mission: z
+    .object({
+      mission: FinancialMissionRecordSchema,
+      nodes: z.array(FinancialMissionNodeSchema),
+      edges: z.array(FinancialMissionEdgeSchema),
+      resources: z.array(FinancialMissionResourceSchema),
+    })
+    .strict(),
+  cause_call_id: z.string().min(1).nullable().optional().default(null),
+})
+
 export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
   event: z.literal('verification'),
   verifier: z.string().default('guardian'),
@@ -552,6 +584,8 @@ export const RuntimeStreamEventSchema = z.discriminatedUnion('event', [
   ToolPermissionRequestEventSchema,
   ToolPermissionResolvedEventSchema,
   ToolResultEventSchema,
+  EvidenceFrontierUpdatedEventSchema,
+  FinancialMissionUpdatedEventSchema,
   VerificationEventSchema,
   ReasoningWindowStartedEventSchema,
   ReasoningDeltaEventSchema,
@@ -596,6 +630,30 @@ const validateRuntimeEventLinkage = (event: RuntimeStreamEvent): RuntimeStreamEv
             path: ['status'],
           })
         }
+      }
+      break
+    }
+    case 'evidence_frontier_updated': {
+      if (event.frontier_version !== event.sequence) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: 'Evidence frontier version must equal its run sequence',
+          path: ['frontier_version'],
+        })
+      }
+      if (event.proof_status === 'pending' && event.proof_attempts !== 0) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: 'Pending evidence proof cannot report completed attempts',
+          path: ['proof_attempts'],
+        })
+      }
+      if (event.proof_status !== 'missing' && event.proof_error_type !== null) {
+        issues.push({
+          code: z.ZodIssueCode.custom,
+          message: 'Proof error type belongs only to missing evidence proofs',
+          path: ['proof_error_type'],
+        })
       }
       break
     }
@@ -665,6 +723,8 @@ export type ToolCallEvent = z.infer<typeof ToolCallEventSchema>
 export type ToolPermissionRequestEvent = z.infer<typeof ToolPermissionRequestEventSchema>
 export type ToolPermissionResolvedEvent = z.infer<typeof ToolPermissionResolvedEventSchema>
 export type ToolResultEvent = z.infer<typeof ToolResultEventSchema>
+export type EvidenceFrontierUpdatedEvent = z.infer<typeof EvidenceFrontierUpdatedEventSchema>
+export type FinancialMissionUpdatedEvent = z.infer<typeof FinancialMissionUpdatedEventSchema>
 export type VerificationEvent = z.infer<typeof VerificationEventSchema>
 export type ReasoningWindowStartedEvent = z.infer<typeof ReasoningWindowStartedEventSchema>
 export type ReasoningDeltaEvent = z.infer<typeof ReasoningDeltaEventSchema>
@@ -712,6 +772,8 @@ export interface RuntimeEventHandlers {
   onToolPermissionRequest?: (payload: ToolPermissionRequestEvent) => void
   onToolPermissionResolved?: (payload: ToolPermissionResolvedEvent) => void
   onToolResult?: (payload: ToolResultEvent) => void
+  onEvidenceFrontierUpdated?: (payload: EvidenceFrontierUpdatedEvent) => void
+  onFinancialMissionUpdated?: (payload: FinancialMissionUpdatedEvent) => void
   onVerification?: (payload: VerificationEvent) => void
   onReasoningWindowStarted?: (payload: ReasoningWindowStartedEvent) => void
   /** Incremental provider reasoning text delta. */

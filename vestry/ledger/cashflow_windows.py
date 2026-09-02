@@ -15,6 +15,11 @@ class CashFlowWindowMode(StrEnum):
     COMPLETE_MONTHS = "complete_months"
 
 
+class CalendarMonthPeriodState(StrEnum):
+    PARTIAL = "partial"
+    COMPLETE = "complete"
+
+
 def _shift_month(month_start: date, offset: int) -> date:
     month_index = month_start.year * 12 + (month_start.month - 1) + offset
     return date(month_index // 12, month_index % 12 + 1, 1)
@@ -106,3 +111,75 @@ class CashFlowWindow:
             "periods": list(self.periods),
             "partial_periods": list(self.partial_periods),
         }
+
+
+@dataclass(frozen=True, slots=True)
+class CalendarMonthComparisonWindow:
+    """Aligned calendar-month observations for one current-period comparison."""
+
+    current_start_date: date
+    current_end_date: date
+    period_state: CalendarMonthPeriodState
+    trailing_periods: tuple[tuple[date, date], ...]
+
+    @classmethod
+    def resolve(
+        cls,
+        *,
+        current_start_date: date,
+        current_end_date: date,
+        trailing_months: int,
+    ) -> CalendarMonthComparisonWindow:
+        month_count = int(trailing_months)
+        if not 1 <= month_count <= 12:
+            raise ValueError("trailing_months must be between 1 and 12")
+        if current_start_date.day != 1:
+            raise ValueError(
+                "calendar-month comparison requires a window starting on day 1"
+            )
+        if (
+            current_start_date.year,
+            current_start_date.month,
+        ) != (current_end_date.year, current_end_date.month):
+            raise ValueError(
+                "calendar-month comparison requires one current calendar month"
+            )
+        current_month_end = _month_end(current_start_date)
+        if current_end_date > current_month_end:
+            raise ValueError("calendar-month comparison end exceeds the current month")
+
+        period_state = (
+            CalendarMonthPeriodState.COMPLETE
+            if current_end_date == current_month_end
+            else CalendarMonthPeriodState.PARTIAL
+        )
+        periods: list[tuple[date, date]] = []
+        for offset in range(1, month_count + 1):
+            period_start = _shift_month(current_start_date, -offset)
+            period_end = (
+                _month_end(period_start)
+                if period_state is CalendarMonthPeriodState.COMPLETE
+                else date(
+                    period_start.year,
+                    period_start.month,
+                    min(
+                        current_end_date.day,
+                        monthrange(period_start.year, period_start.month)[1],
+                    ),
+                )
+            )
+            periods.append((period_start, period_end))
+        return cls(
+            current_start_date=current_start_date,
+            current_end_date=current_end_date,
+            period_state=period_state,
+            trailing_periods=tuple(periods),
+        )
+
+    @property
+    def alignment(self) -> str:
+        return (
+            "calendar_month"
+            if self.period_state is CalendarMonthPeriodState.COMPLETE
+            else "calendar_month_to_date"
+        )

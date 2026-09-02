@@ -151,7 +151,7 @@ export function SubscriptionsTable({
                               size={12}
                               strokeWidth={1.8}
                               className="size-3 shrink-0 text-emerald-600"
-                              aria-label="Auto-post enabled"
+                              aria-label="Automatic posting enabled"
                             />
                           ) : null}
                         </span>

@@ -46,6 +46,9 @@ _AUTOMATION_RUN_ID_CV: ContextVar[str | None] = ContextVar(
 _AUTOMATION_ATTEMPT_ID_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_automation_attempt_id", default=None
 )
+_ACTIVE_LEDGER_ID_CV: ContextVar[str | None] = ContextVar(
+    "vestry_runtime_active_ledger_id", default=None
+)
 _PROVIDER_CV: ContextVar[str | None] = ContextVar(
     "vestry_runtime_provider", default=None
 )
@@ -86,6 +89,10 @@ def get_runtime_automation_attempt_id() -> str | None:
     return _AUTOMATION_ATTEMPT_ID_CV.get()
 
 
+def get_runtime_active_ledger_id() -> str | None:
+    return _ACTIVE_LEDGER_ID_CV.get()
+
+
 def get_runtime_provider() -> str | None:
     """Return the active runtime provider for provider-aware domain tools."""
     return _PROVIDER_CV.get()
@@ -116,6 +123,7 @@ def set_runtime_identity(
     automation_id: str | None = None,
     automation_run_id: str | None = None,
     automation_attempt_id: str | None = None,
+    active_ledger_id: str | None = None,
     provider: str | None = None,
     provider_model: str | None = None,
     model_profile_id: str | None = None,
@@ -138,6 +146,9 @@ def set_runtime_identity(
     attempt_token: Token[str | None] = _AUTOMATION_ATTEMPT_ID_CV.set(
         automation_attempt_id
     )
+    active_ledger_token: Token[str | None] = _ACTIVE_LEDGER_ID_CV.set(
+        active_ledger_id
+    )
     provider_token: Token[str | None] = _PROVIDER_CV.set(provider)
     provider_model_token: Token[str | None] = _PROVIDER_MODEL_CV.set(provider_model)
     model_profile_id_token: Token[str | None] = _MODEL_PROFILE_ID_CV.set(
@@ -153,6 +164,7 @@ def set_runtime_identity(
         _PROVIDER_CV.reset(provider_token)
         _SESSION_ID_CV.reset(session_token)
         _RUN_ID_CV.reset(run_token)
+        _ACTIVE_LEDGER_ID_CV.reset(active_ledger_token)
         _AUTOMATION_ID_CV.reset(automation_token)
         _AUTOMATION_RUN_ID_CV.reset(automation_run_token)
         _AUTOMATION_ATTEMPT_ID_CV.reset(attempt_token)
@@ -160,6 +172,7 @@ def set_runtime_identity(
 
 
 __all__ = [
+    "get_runtime_active_ledger_id",
     "get_runtime_automation_attempt_id",
     "get_runtime_automation_id",
     "get_runtime_automation_run_id",

@@ -74,11 +74,17 @@ class CreditCardPaymentSnapshotConflictError(ValueError):
 
 
 def is_credit_card_statement_payment_eligible(row: dict[str, Any]) -> bool:
-    """Project payability from the statement lifecycle and FIFO obligation state."""
+    """Project payability from the statement lifecycle and FIFO obligation state.
+
+    Open cycles are payable too: a mid-cycle payment against the accruing
+    forecast is the same funding-account-to-card transfer the account detail
+    page performs, so chat shares one eligibility rule with the REST path.
+    Only settled statements (no positive FIFO settlement remainder) drop out.
+    """
 
     return (
-        row.get("cycle_state") in {"naturally_closed", "manually_closed"}
-        and row.get("obligation_state") in {"unpaid", "partially_paid"}
+        row.get("cycle_state") in {"open", "naturally_closed", "manually_closed"}
+        and row.get("obligation_state") in {"forecast", "unpaid", "partially_paid"}
         and Decimal(str(row.get("settlement_remaining_due") or 0)) > 0
     )
 
@@ -174,7 +180,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         decision: OverUnderDecision | None = None,
         payment_date: date | None = None,
         idempotency_key: str | None = None,
-        require_finalized: bool = False,
         approved_payment_amount: Decimal | None = None,
         expected_snapshot_fingerprint: str | None = None,
         expected_card_currency: str | None = None,
@@ -199,11 +204,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             if account is None or account.type != "credit_card":
                 raise ValueError("Statement account is not a credit card")
             business_date = ledger_business_date()
-            if require_finalized and self._statement_is_open(statement, business_date):
-                raise ValueError(
-                    "Open-cycle forecasts cannot be paid through the conversational "
-                    "statement-payment tool"
-                )
             if (
                 decision == "reconcile"
                 and self._statement_is_open(statement, business_date)
@@ -230,7 +230,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                 funding_amount=funding_amount,
                 decision=decision,
                 payment_date=payment_date,
-                require_finalized=require_finalized,
                 approved_payment_amount=approved_payment_amount,
                 expected_snapshot_fingerprint=expected_snapshot_fingerprint,
                 expected_card_currency=expected_card_currency,
@@ -611,7 +610,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         funding_amount: Decimal | None,
         decision: OverUnderDecision | None,
         payment_date: date | None,
-        require_finalized: bool,
         approved_payment_amount: Decimal | None,
         expected_snapshot_fingerprint: str | None,
         expected_card_currency: str | None,
@@ -622,7 +620,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         def money(value: Decimal | None) -> str | None:
             return None if value is None else format(Decimal(value), "f")
         payload: dict[str, object] = {
-            "contract_version": "3",
+            "contract_version": "4",
             "account_id": str(account_id),
             "statement_id": str(statement_id),
             "mode": mode,
@@ -631,7 +629,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             "funding_amount": money(funding_amount),
             "decision": decision,
             "payment_date": payment_date.isoformat() if payment_date else None,
-            "require_finalized": require_finalized,
             "approved_payment_amount": money(approved_payment_amount),
             "expected_snapshot_fingerprint": expected_snapshot_fingerprint,
             "expected_card_currency": expected_card_currency,

@@ -1,5 +1,10 @@
+import { randomBytes } from 'node:crypto'
+import * as fs from 'node:fs'
+import * as path from 'node:path'
+import * as Sentry from '@sentry/electron/main'
 import {
   BrowserWindow,
+  type IpcMainInvokeEvent,
   Menu,
   Tray,
   app,
@@ -8,22 +13,17 @@ import {
   nativeImage,
   session,
   shell,
-  type IpcMainInvokeEvent,
 } from 'electron'
-import * as Sentry from '@sentry/electron/main'
-import { randomBytes } from 'node:crypto'
-import * as fs from 'node:fs'
-import * as path from 'node:path'
 import { buildDesktopCsp } from './csp'
 import { type DesktopPreferences, normalizeDesktopPreferences } from './desktop-preferences'
 import { currentStatus, validateOnline } from './license'
 import {
   EMPTY_MENU_BAR_SNAPSHOT,
+  type MenuBarSnapshot,
   formatBudgetUsageHeadline,
   formatRecentChatLabel,
   formatRecentTransactionLabel,
   normalizeMenuBarSnapshot,
-  type MenuBarSnapshot,
 } from './menu-bar-content'
 import {
   DESKTOP_NAVIGATION_CHANNELS,
@@ -49,11 +49,8 @@ import { SidecarManager, findAvailableLoopbackPort } from './sidecar'
 import type { DesktopUpdateState, DesktopUpdateStatus } from './update-status'
 import { setupAutoUpdater } from './updater'
 
-const isHeadlessCi =
-  process.env.CI === 'true' && process.env.VESTRY_DESKTOP_HEADLESS === '1'
-const headlessCiDataHome = isHeadlessCi
-  ? process.env.VESTRY_DESKTOP_DATA_HOME?.trim()
-  : undefined
+const isHeadlessCi = process.env.CI === 'true' && process.env.VESTRY_DESKTOP_HEADLESS === '1'
+const headlessCiDataHome = isHeadlessCi ? process.env.VESTRY_DESKTOP_DATA_HOME?.trim() : undefined
 
 // The release probe can run while the developer is using Vestry on the same
 // self-hosted Mac. Give the probe its own Chromium profile before Electron
@@ -69,6 +66,23 @@ const runtimePaths = resolveRuntimePaths()
 const appConfig = loadAppConfig(runtimePaths.appConfigFile)
 let desktopStartupToken = ''
 const DESKTOP_STARTUP_COOKIE = 'vestry_desktop_startup'
+const MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024
+const MAX_CHAT_IMAGES = 4
+
+function chatImageMime(bytes: Buffer): string | null {
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return 'image/png'
+  }
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg'
+  if (bytes.subarray(0, 4).toString('ascii') === 'GIF8') return 'image/gif'
+  if (
+    bytes.subarray(0, 4).toString('ascii') === 'RIFF' &&
+    bytes.subarray(8, 12).toString('ascii') === 'WEBP'
+  ) {
+    return 'image/webp'
+  }
+  return null
+}
 
 function ensureDesktopStartupToken(dataHome: string): string {
   const tokenFile = path.join(dataHome, 'desktop_startup_token')
@@ -164,11 +178,7 @@ const DISALLOWED_SENTRY_INTEGRATIONS = new Set([
 ])
 
 function initializeDesktopSentry(): void {
-  if (
-    sentryInitialized ||
-    !appConfig.sentry?.enabled ||
-    !appConfig.sentry.desktopDsn
-  ) {
+  if (sentryInitialized || !appConfig.sentry?.enabled || !appConfig.sentry.desktopDsn) {
     return
   }
   Sentry.init({
@@ -504,6 +514,37 @@ function registerIpc(): void {
     if (!sidecar) return null
     await sidecar.restart(sidecarEnvironment())
     return sidecar.getStatus()
+  })
+
+  registerTrustedIpcHandler('chat:images:pick', async () => {
+    const win = getLiveMainWindow()
+    if (!win) throw new Error('Vestry is not ready to add files')
+    const selection = await dialog.showOpenDialog(win, {
+      title: 'Add files',
+      filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp'] }],
+      properties: ['openFile', 'multiSelections'],
+    })
+    if (selection.canceled) return []
+    if (selection.filePaths.length > MAX_CHAT_IMAGES) {
+      throw new Error(`Choose no more than ${MAX_CHAT_IMAGES} images`)
+    }
+    return Promise.all(
+      selection.filePaths.map(async (filePath) => {
+        const stat = await fs.promises.stat(filePath)
+        if (!stat.isFile() || stat.size <= 0 || stat.size > MAX_CHAT_IMAGE_BYTES) {
+          throw new Error(`Image must be between 1 byte and ${MAX_CHAT_IMAGE_BYTES} bytes`)
+        }
+        const bytes = await fs.promises.readFile(filePath)
+        const mimeType = chatImageMime(bytes)
+        if (!mimeType) throw new Error(`${path.basename(filePath)} is not a supported image`)
+        return {
+          id: randomBytes(12).toString('hex'),
+          name: path.basename(filePath),
+          url: `data:${mimeType};base64,${bytes.toString('base64')}`,
+          detail: 'high' as const,
+        }
+      })
+    )
   })
 
   registerTrustedIpcHandler('data-backup:export', async (_event, rawPassphrase: unknown) => {

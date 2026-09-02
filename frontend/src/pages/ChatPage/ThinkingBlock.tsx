@@ -11,7 +11,11 @@ import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } fr
 import type { ReactNode } from 'react'
 import { useChatScrollLayoutChange } from './ChatScrollLayoutContext'
 import { CommentaryDisclosure } from './CommentaryDisclosure'
-import { RunActivityTimeline, hasActiveRunTimelineCandidate } from './RunActivityTimeline'
+import {
+  RunActivityTimeline,
+  type RunTimelineRenderContext,
+  hasActiveRunTimelineCandidate,
+} from './RunActivityTimeline'
 import { formatRunCostSummary, resolveLlmPricingTier } from './chatStreamUtils'
 import type {
   ReasoningDeltaEvent,
@@ -3715,7 +3719,12 @@ export const ToolActivityRow = ({
           <button
             type="button"
             onClick={() => {
-              layoutChange.beginLayoutChange()
+              layoutChange.beginLayoutChange({
+                source: 'tool-row',
+                action: isExpanded ? 'collapse' : 'expand',
+                targetId: panelId,
+                label: headerAriaLabel,
+              })
               setIsExpanded((expanded) => !expanded)
             }}
             aria-expanded={isExpanded}
@@ -3827,7 +3836,7 @@ interface ThinkingBlockProps {
   /** Rich renderer used by the ordered runtime timeline (permissions, proposals, etc.). */
   renderRunItem?: (
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
-    context: { isActive: boolean }
+    context: RunTimelineRenderContext
   ) => ReactNode
   /** Keep completed blocks open when they still contain an action the user must take. */
   collapseOnComplete?: boolean
@@ -3977,10 +3986,16 @@ const ThinkingBlockComponent = ({
   // Canonical runtime items own modern runs. Legacy log chunks are retained
   // only for persisted sessions that predate the ordered run timeline.
   const visibleLegacyInterleaved = runTimeline.length === 0 ? interleaved : []
-  const hasContent = visibleLegacyInterleaved.length > 0 || runTimeline.length > 0
+  const hasTimelineContent = visibleLegacyInterleaved.length > 0 || runTimeline.length > 0
+  const hasContent = hasTimelineContent
   useLayoutEffect(() => {
     if (!isComplete || !collapseOnComplete || !isExpandedRef.current) return
-    layoutChange.beginLayoutChange()
+    layoutChange.beginLayoutChange({
+      source: 'working',
+      action: 'auto-collapse',
+      targetId: panelId,
+      label: 'Working timeline completed',
+    })
     setIsExpanded(false)
     if (!hasContent) layoutChange.finishLayoutChange()
   }, [collapseOnComplete, hasContent, isComplete, layoutChange])
@@ -4068,7 +4083,12 @@ const ThinkingBlockComponent = ({
         <button
           type="button"
           onClick={() => {
-            layoutChange.beginLayoutChange()
+            layoutChange.beginLayoutChange({
+              source: 'working',
+              action: isExpanded ? 'collapse' : 'expand',
+              targetId: panelId,
+              label: isComplete ? `Worked for ${elapsedDuration}` : workingDurationLabel,
+            })
             setIsExpanded((expanded) => !expanded)
           }}
           aria-expanded={isExpanded}
@@ -4096,7 +4116,7 @@ const ThinkingBlockComponent = ({
           <div />
         </div>
       </div>
-      {hasContent ? (
+      {hasTimelineContent ? (
         <CommentaryDisclosure
           open={isExpanded}
           onAnimationComplete={layoutChange.finishLayoutChange}

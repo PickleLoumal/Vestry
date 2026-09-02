@@ -1,9 +1,12 @@
-import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
+import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { BudgetPaceTickStrip } from '@/components/budgeting/MonthlyPaceCard'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import { GoalCreateDialog } from '@/components/goals/GoalCreateDialog'
-import { GoalFundingActions } from '@/components/goals/GoalFundingActions'
+import {
+  GoalFundingActions,
+  GoalFundingManagementMenu,
+} from '@/components/goals/GoalFundingActions'
 import {
   type GoalFundingBindingAction,
   GoalFundingBindingDialog,
@@ -1081,6 +1084,7 @@ function GoalFundingControls({
         goal={{ ...goal, funding }}
         onChangeBinding={() => onBindingAction('rebind')}
         onRemoveBinding={virtualFundsNeedRelease ? undefined : () => onBindingAction('unbind')}
+        showManagementMenu={false}
       />
       {virtualFundsNeedRelease ? (
         <p className="w-full text-xs leading-5 text-zinc-500">
@@ -1088,6 +1092,48 @@ function GoalFundingControls({
         </p>
       ) : null}
     </>
+  )
+}
+
+function GoalFundingAccountControl({
+  goal,
+  funding,
+  virtualFundsNeedRelease,
+  onBindingAction,
+}: {
+  goal: Goal
+  funding: GoalFunding
+  virtualFundsNeedRelease: boolean
+  onBindingAction: (action: GoalFundingBindingAction) => void
+}) {
+  const accountIdentity = (
+    <VestryAccountPill
+      variant="account"
+      size="inline"
+      accountName={funding.funding_account.name}
+      className="max-w-full rounded-none border-0 bg-transparent"
+      style={{ paddingBlock: 0, paddingInlineStart: 0, paddingInlineEnd: 0 }}
+      textClassName="max-w-none"
+    />
+  )
+
+  if (goal.lifecycle_state === 'archived') return accountIdentity
+
+  return (
+    <GoalFundingManagementMenu
+      goal={{ ...goal, funding }}
+      onChangeBinding={() => onBindingAction('rebind')}
+      onRemoveBinding={virtualFundsNeedRelease ? undefined : () => onBindingAction('unbind')}
+      trigger={
+        <button
+          type="button"
+          aria-label={`Funding account ${funding.funding_account.name} menu`}
+          className="group -m-1.5 inline-flex min-w-0 max-w-full cursor-pointer rounded-full p-1.5 text-left transition-colors hover:bg-zinc-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 data-[state=open]:bg-zinc-100"
+        >
+          {accountIdentity}
+        </button>
+      }
+    />
   )
 }
 
@@ -1102,43 +1148,47 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
     funding?.funding_mode === 'virtual' && compareGoalDecimals(funding.current_amount, '0') === 1
   const currentAmount = goalDecimalToNumber(funding?.current_amount)
   const targetAmount = goalDecimalToNumber(plan.target_amount)
-  const fundingProgress =
+  const fundingRatio =
     currentAmount !== null && targetAmount !== null && targetAmount > 0
-      ? Math.min(100, Math.max(0, (currentAmount / targetAmount) * 100))
+      ? Math.max(0, currentAmount / targetAmount)
       : null
+  const fundingProgress = fundingRatio === null ? null : Math.min(100, fundingRatio * 100)
+  const fundingPercentage =
+    fundingRatio === null
+      ? '—'
+      : `${moneyDisplayString(fundingRatio * 100, null, GOAL_MONEY_FORMAT)}%`
   const fundingAccountName = funding?.funding_account.name ?? 'No funding account bound'
 
   return (
     <section className="flex flex-col gap-3" aria-labelledby="goal-funding-heading">
-      <header className="flex min-w-0 items-baseline gap-2 px-2">
+      <header className="px-2">
         <h2
           id="goal-funding-heading"
-          className="shrink-0 text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+          className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
         >
           Funding
         </h2>
-        <span className="ms-auto flex min-w-0 items-center gap-1.5 text-right text-xs text-zinc-500">
-          {funding ? (
-            <AccountNetworkMark
-              account={funding.funding_account}
-              muted
-              iconSize={13}
-              className="size-3.5"
-            />
-          ) : null}
-          <span className="truncate text-zinc-900">{fundingAccountName}</span>
-        </span>
       </header>
       <div className="rounded-[16px] border border-zinc-200 bg-white px-4 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
-        <div className="flex flex-wrap items-baseline justify-between gap-3">
-          <GoalMetricValue
-            value={funding?.current_amount ?? null}
-            unit={plan.currency}
-            className="block text-base font-medium tabular-nums text-zinc-900"
+        {funding ? (
+          <GoalFundingAccountControl
+            goal={goal}
+            funding={funding}
+            virtualFundsNeedRelease={virtualFundsNeedRelease}
+            onBindingAction={setBindingAction}
           />
+        ) : null}
+        <div
+          className={`${funding ? 'mt-4 ' : ''}flex flex-wrap items-baseline justify-between gap-3`}
+        >
+          <span className="vestry-type-money block text-zinc-900 [--vestry-type-money-weight:400]">
+            {fundingPercentage}
+          </span>
           {plan.target_amount ? (
-            <p className="text-xs text-zinc-500">
-              Target <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
+            <p className="flex items-baseline gap-1 text-xs text-zinc-500">
+              <GoalMetricValue value={funding?.current_amount ?? null} unit={plan.currency} />
+              <span aria-hidden="true">/</span>
+              <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
             </p>
           ) : null}
         </div>
@@ -1588,7 +1638,7 @@ export function GoalDetailPage() {
               <div className="min-w-0 pt-4">
                 <GoalInlineIdentity goal={goal} />
               </div>
-              <div className="border-b border-zinc-200 pb-6">
+              <div>
                 <div className="flex min-w-0 items-center gap-3">
                   <div
                     role="tablist"

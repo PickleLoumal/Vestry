@@ -352,7 +352,7 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
     cats = [
         category
         for category in await repo.get_categories()
-        if category.get("is_leaf") and category.get("type") == tx_type
+        if category.get("type") == tx_type
     ]
     cat_options = [
         str(category.get("full_path") or category.get("name"))
@@ -380,7 +380,7 @@ async def _cmd_book(text: str, ledger_id: str | None, history: FileHistory) -> s
         }
     ]
     if len(category_matches) != 1:
-        return "  [red]Category must resolve to one leaf path[/]"
+        return "  [red]Category must resolve to one category path[/]"
     selected_category = category_matches[0]
     category_id = str(selected_category["id"])
     cat_name = str(selected_category.get("full_path") or selected_category["name"])

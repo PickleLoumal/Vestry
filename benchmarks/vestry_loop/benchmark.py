@@ -64,7 +64,7 @@ from vestry.runtime.skills.models import UserSkillPreferences
 from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime.skills.visibility import visible_skill_manifests
 
-SCHEMA_VERSION = "vestry-loop-offline.v2"
+SCHEMA_VERSION = "vestry-loop-offline.v3"
 DEFAULT_PHASE_COUNT = 7
 DEFAULT_ITERATIONS = 250
 DEFAULT_WARMUPS = 25
@@ -269,9 +269,7 @@ def _tool_pool_request(*, provider: str, model: str) -> Any:
 def _source_fingerprints() -> dict[str, Any]:
     arm = _source_arm()
     arm_paths = (
-        NATIVE_SOURCE_PATHS
-        if arm == "native_vestry_loop"
-        else LEGACY_SOURCE_PATHS
+        NATIVE_SOURCE_PATHS if arm == "native_vestry_loop" else LEGACY_SOURCE_PATHS
     )
     fingerprints: dict[str, dict[str, Any]] = {}
     for relative in (*COMMON_SOURCE_PATHS, *arm_paths):
@@ -466,15 +464,15 @@ def _tool_measurements() -> tuple[
         tools = pool.provider_tools()
         per_tool = [
             {
-                "name": tool_def.name,
+                "name": rendered["name"],
                 "chars": _json_metrics(rendered)["chars"],
             }
-            for tool_def, rendered in zip(pool.exposed_tool_defs, tools, strict=True)
+            for rendered in tools
         ]
         return {
             "tool_count": len(tools),
             "serialized": _json_metrics(tools),
-            "tool_names": [tool_def.name for tool_def in pool.exposed_tool_defs],
+            "tool_names": [rendered["name"] for rendered in tools],
             "largest_tools_by_serialized_chars": sorted(
                 per_tool,
                 key=lambda item: (-item["chars"], item["name"]),
@@ -530,7 +528,6 @@ class _CaptureResponsesClient:
             yield ResponseCompleted(
                 response_id="synthetic-response",
                 usage={},
-                sources=[],
             )
 
         return _stream()
@@ -615,9 +612,7 @@ async def _capture_native_route_request(
     execution = importlib.import_module("vestry.runtime.loop.execution")
     event_stream = importlib.import_module("vestry.runtime.loop.event_stream")
     models = importlib.import_module("vestry.runtime.loop.models")
-    provider_contracts = importlib.import_module(
-        "vestry.runtime.providers.contracts"
-    )
+    provider_contracts = importlib.import_module("vestry.runtime.providers.contracts")
 
     client = _CaptureResponsesClient()
     provider = provider_contracts.ResolvedProvider(
@@ -650,11 +645,7 @@ async def _capture_native_route_request(
                     query=(
                         query
                         if query is not None
-                        else (
-                            "hi"
-                            if opening_route == "direct"
-                            else "review my budget"
-                        )
+                        else ("hi" if opening_route == "direct" else "review my budget")
                     ),
                     provider=provider_contracts.ProviderName.GLM,
                     session_id="synthetic-native-session",
@@ -700,16 +691,7 @@ async def _direct_route_measurements(
             registry,
             opening_route="agentic",
         )
-        explicit_names = {
-            "quant_get_balance",
-            "tool_result_fetch",
-            "tool_search",
-            "use_tool",
-        }
-        explicit_tools = [
-            tool for tool in tools if tool.get("name") in explicit_names
-        ]
-        explicit_admission = await _capture_native_route_request(
+        query_tool_name_invariance = await _capture_native_route_request(
             tools,
             registry,
             opening_route="agentic",
@@ -717,8 +699,7 @@ async def _direct_route_measurements(
                 "Only call quant_get_balance(include_breakdown=false); do not "
                 "call another tool."
             ),
-            expected_tools=explicit_tools,
-            capture_path="AgentTurnExecutor explicit capability admission",
+            capture_path="AgentTurnExecutor query-invariant capability admission",
         )
         if direct["tool_schema_count"] != 0:
             raise RuntimeError("native direct request must admit zero tool schemas")
@@ -735,7 +716,7 @@ async def _direct_route_measurements(
             tools,
             opening_route="agentic",
         )
-        explicit_admission = None
+        query_tool_name_invariance = None
     return {
         "scope": (
             "The generation-appropriate model/tool loop request boundary was "
@@ -746,7 +727,7 @@ async def _direct_route_measurements(
         "usage_or_cost_measured": False,
         "direct": direct,
         "agentic_control": agentic,
-        "explicit_tool_admission": explicit_admission,
+        "query_tool_name_invariance": query_tool_name_invariance,
         "direct_and_agentic_tool_payloads_equal": (
             direct["tool_schema_serialized"]["sha256"]
             == agentic["tool_schema_serialized"]["sha256"]
@@ -894,9 +875,7 @@ def _build_native_loop_control() -> tuple[Any, Any, Any, Any]:
     engine = importlib.import_module("vestry.runtime.loop.engine")
     event_stream = importlib.import_module("vestry.runtime.loop.event_stream")
     models = importlib.import_module("vestry.runtime.loop.models")
-    provider_contracts = importlib.import_module(
-        "vestry.runtime.providers.contracts"
-    )
+    provider_contracts = importlib.import_module("vestry.runtime.providers.contracts")
 
     run_id = "synthetic-native-loop-control"
     session_id = "synthetic-native-session"
@@ -950,6 +929,13 @@ def _build_native_loop_control() -> tuple[Any, Any, Any, Any]:
                 draft_markdown="你好, 我在。",
                 draft_visibility="user",
                 attribution_snapshot=snapshot,
+                final_response_identity={
+                    "response_id": None,
+                    "item_id": "synthetic-native-loop-control:assistant",
+                    "output_index": 0,
+                    "provider_turn": 0,
+                    "phase": "final_answer",
+                },
             )
 
     class _OfflineVerifier:
@@ -1216,9 +1202,7 @@ async def _stategraph_stream_measurements(
 
 async def _build_report(args: argparse.Namespace) -> dict[str, Any]:
     source_arm = _source_arm()
-    tool_measurements, default_glm_tools, default_glm_registry = (
-        _tool_measurements()
-    )
+    tool_measurements, default_glm_tools, default_glm_registry = _tool_measurements()
     if source_arm == "native_vestry_loop":
         runtime_control = await _native_loop_measurements(
             iterations=args.iterations,

@@ -120,7 +120,13 @@ class _AccountRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
 
-    async def list_accounts(self, account_type: str | None = None):
+    async def list_accounts(
+        self,
+        account_type: str | None = None,
+        *,
+        balance_as_of: date | None = None,
+    ):
+        del balance_as_of
         return [
             row
             for row in self.rows
@@ -1390,3 +1396,83 @@ def test_ledger_accounts_contract_rejects_count_drift() -> None:
                 "credit_card_repayment_summaries": [],
             },
         )
+
+
+def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> None:
+    """The runtime re-validates the handler's mode="json" dump; the contract
+    must recognize its own serialized Decimal form, open cycles included."""
+
+    from decimal import Decimal
+
+    from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerprint
+
+    scope_payload = {
+        "ledger_id": "ledger-test",
+        "entity_scope": "account:card-1",
+        "account_id": "card-1",
+        "as_of": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "source_types": ["credit_card_statement", "asset_account"],
+    }
+    scope = {
+        **scope_payload,
+        "scope_fingerprint": compute_scope_fingerprint(scope_payload),
+    }
+    payload = {
+        "availability": {"state": "available", "reason": None, "issues": []},
+        "query_scope": scope,
+        "scope_fingerprint": scope["scope_fingerprint"],
+        "as_of": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "cards": [
+            {
+                "account_id": "card-1",
+                "account_name": "Visa Gold",
+                "card_network": "visa",
+                "card_last4": "4242",
+                "currency": "HKD",
+                "default_funding_account_id": "cash-1",
+                "payable_statements": [
+                    {
+                        "statement_id": "open-1",
+                        "closing_date": "2026-06-30",
+                        "due_date": "2026-07-10",
+                        "statement_balance": Decimal("3200.50"),
+                        "remaining_due": Decimal("3200.50"),
+                        "minimum_payment_due": Decimal("0.00"),
+                        "effective_paid_amount": Decimal("0.00"),
+                        "cycle_state": "open",
+                        "obligation_state": "forecast",
+                        "payment_attribution_basis": "effective_fifo_allocated",
+                        "reminder_state": "not_eligible",
+                        "reminder_reason": "open_cycle_forecast",
+                        "recommendation_allowed": False,
+                        "payment_eligible": True,
+                        "payment_snapshot_fingerprint": "a" * 64,
+                    }
+                ],
+            }
+        ],
+        "card_count": 1,
+        "funding_accounts": [
+            {
+                "account_id": "cash-1",
+                "account_name": "HSBC current",
+                "currency": "HKD",
+                "current_balance": Decimal("5000.00"),
+            }
+        ],
+        "funding_account_count": 1,
+    }
+
+    first = validate_ledger_read_tool_result(
+        "ledger_credit_card_payment_options_read", payload
+    )
+    second = validate_ledger_read_tool_result(
+        "ledger_credit_card_payment_options_read", first
+    )
+
+    assert second == first
+    statement = second["cards"][0]["payable_statements"][0]
+    assert statement["cycle_state"] == "open"
+    assert statement["obligation_state"] == "forecast"

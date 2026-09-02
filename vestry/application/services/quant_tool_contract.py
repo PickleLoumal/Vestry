@@ -286,6 +286,12 @@ class QuantTransactionSample(_StrictQuantModel):
     currency: str = Field(pattern=r"^[A-Z]{3}$")
 
 
+class QuantComparisonPeriod(_StrictQuantModel):
+    start_date: str
+    end_date: str
+    amount: FiniteNumber
+
+
 class QuantCategoryComparison(_StrictQuantModel):
     category_id: str | None = None
     root_category_id: str | None = None
@@ -299,6 +305,10 @@ class QuantCategoryComparison(_StrictQuantModel):
     current_percentage: FiniteNumber
     previous_percentage: FiniteNumber
     share_change_points: FiniteNumber
+    trailing_average: FiniteNumber | None = None
+    change_from_trailing_average: FiniteNumber | None = None
+    change_from_trailing_average_pct: FiniteNumber | None = None
+    trailing_periods: list[QuantComparisonPeriod] = Field(default_factory=list)
 
 
 class QuantPeriodComparison(_StrictQuantModel):
@@ -313,6 +323,13 @@ class QuantPeriodComparison(_StrictQuantModel):
     percentage_unavailable_reason: Literal["zero_baseline"] | None
     change_amount: FiniteNumber
     categories: list[QuantCategoryComparison] = Field(default_factory=list)
+    alignment: Literal["calendar_month", "calendar_month_to_date"] | None = None
+    trailing_months: int | None = Field(default=None, ge=1)
+    trailing_average: FiniteNumber | None = None
+    change_from_trailing_average: FiniteNumber | None = None
+    change_from_trailing_average_pct: FiniteNumber | None = None
+    current_period_state: Literal["partial", "complete"] | None = None
+    trailing_periods: list[QuantComparisonPeriod] = Field(default_factory=list)
 
 
 class QuantExpenseBreakdown(_StrictQuantModel):
@@ -442,6 +459,19 @@ class QuantFormulaAnalysisHorizonInput(_StrictQuantModel):
     quantity_identity: dict[str, Any]
 
 
+class QuantFormulaCalendarMonthHorizonInput(_StrictQuantModel):
+    name: str
+    value: str
+    source: Literal["constant"]
+    unit: Literal["month"]
+    dimension: Literal["month"]
+    provenance: Literal["analysis_horizon"]
+    start_date: str
+    end_date: str
+    month_count: Literal["complete_calendar_months"]
+    quantity_identity: dict[str, Any]
+
+
 class QuantFormulaUnitConversionInput(_StrictQuantModel):
     name: str
     value: str
@@ -449,13 +479,14 @@ class QuantFormulaUnitConversionInput(_StrictQuantModel):
     unit: Literal["scalar", "month"]
     dimension: Literal["scalar", "month"]
     provenance: Literal["unit_conversion"]
-    conversion: Literal["ratio_to_percentage", "months_per_year"]
+    conversion: Literal["ratio_to_percentage", "months_per_year", "months_per_quarter"]
     quantity_identity: dict[str, Any]
 
 
 QuantFormulaInput = (
     QuantFormulaEvidenceInput
     | QuantFormulaAnalysisHorizonInput
+    | QuantFormulaCalendarMonthHorizonInput
     | QuantFormulaUnitConversionInput
 )
 
@@ -478,6 +509,9 @@ class QuantFormulaResult(_StrictQuantModel):
     error_code: str | None = None
     error: str | None = None
     invalid_inputs: list[str] = Field(default_factory=list)
+    actual_identity: dict[str, Any] | None = None
+    expected_identity: dict[str, Any] | None = None
+    available_corrections: list[str] = Field(default_factory=list)
 
 
 class QuantDeepScanResult(QuantToolResultEnvelope):

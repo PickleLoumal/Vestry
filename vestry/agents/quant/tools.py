@@ -25,6 +25,7 @@ from vestry.attribution.contracts import CanonicalQuantity
 from vestry.attribution.formula_constants import normalize_typed_formula_constant
 from vestry.attribution.formula_semantics import (
     declared_quantity_signature,
+    formula_quantity_identity_error_details,
     infer_formula_quantity_signature,
     quantity_signature,
     quantity_signatures_compatible,
@@ -33,7 +34,12 @@ from vestry.attribution.scope import formula_evidence_scope_payload
 from vestry.domain.financial_metrics import SavingsRate
 from vestry.domain.health import DataHealthReport
 from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.ledger.cashflow_windows import (
+    CalendarMonthComparisonWindow,
+    CashFlowWindow,
+    CashFlowWindowMode,
+)
+from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.orchestrator.runtime_context import get_runtime_user_id
@@ -676,6 +682,7 @@ async def quant_get_expenses_impl(
     start_date: str | None = None,
     end_date: str | None = None,
     compare_to: str | None = None,
+    trailing_months: int | None = None,
     categories: list[str] | None = None,
     exclude_categories: list[str] | None = None,
     min_amount: float | None = None,
@@ -706,34 +713,145 @@ async def quant_get_expenses_impl(
         category_match=category_match,
         category_view=category_view,
     )
+    currency = _required_currency(result.get("currency"), context="expense breakdown")
+
+    calendar_window: CalendarMonthComparisonWindow | None = None
+    if compare_categories and (compare_to or "").strip().lower() == "calendar_month":
+        current_start = str(result.get("start_date") or "").strip()
+        current_end = str(result.get("end_date") or "").strip()
+        if not current_start or not current_end:
+            raise ValueError("calendar-month comparison requires bounded current dates")
+        calendar_window = CalendarMonthComparisonWindow.resolve(
+            current_start_date=date.fromisoformat(current_start),
+            current_end_date=date.fromisoformat(current_end),
+            trailing_months=3 if trailing_months is None else trailing_months,
+        )
+        comparison = result.get("comparison")
+        if not isinstance(comparison, dict):
+            comparison = {}
+            result["comparison"] = comparison
+        previous_start, previous_end = calendar_window.trailing_periods[0]
+        comparison.update(
+            {
+                "compare_to": "calendar_month",
+                "current_start_date": current_start,
+                "current_end_date": current_end,
+                "previous_start_date": previous_start.isoformat(),
+                "previous_end_date": previous_end.isoformat(),
+            }
+        )
 
     if compare_categories and isinstance(result.get("comparison"), dict):
         comparison = result["comparison"]
         previous_start = str(comparison.get("previous_start_date") or "").strip()
         previous_end = str(comparison.get("previous_end_date") or "").strip()
         if previous_start and previous_end:
-            previous = await agent.sql_repo.get_expenses_by_period(
-                period="custom",
-                start_date=previous_start,
-                end_date=previous_end,
-                compare_to=None,
-                categories=categories,
-                exclude_categories=exclude_categories,
-                min_amount=min_amount,
-                max_amount=max_amount,
-                group_by=group_by,
-                sort_by=sort_by,
-                include_transactions=False,
-                top_n=0,
-                category_match=category_match,
-                category_view=category_view,
-            )
+            comparison_windows = [(previous_start, previous_end)]
+            if calendar_window is not None:
+                comparison_windows = [
+                    (window_start.isoformat(), window_end.isoformat())
+                    for window_start, window_end in calendar_window.trailing_periods
+                ]
+
+            trailing_results = []
+            for window_start, window_end in comparison_windows:
+                trailing_results.append(
+                    await agent.sql_repo.get_expenses_by_period(
+                        period="custom",
+                        start_date=window_start,
+                        end_date=window_end,
+                        compare_to=None,
+                        categories=categories,
+                        exclude_categories=exclude_categories,
+                        min_amount=min_amount,
+                        max_amount=max_amount,
+                        group_by=group_by,
+                        sort_by=sort_by,
+                        include_transactions=False,
+                        top_n=0,
+                        category_match=category_match,
+                        category_view=category_view,
+                    )
+                )
+            previous = trailing_results[0]
             category_comparison = _category_period_comparison(
                 current=result.get("categories"),
                 previous=previous.get("categories"),
+                trailing=trailing_results if calendar_window is not None else None,
                 limit=top_n,
+                currency=currency,
             )
             comparison["categories"] = category_comparison
+            if calendar_window is not None:
+                trailing_totals = [
+                    Decimal(str(item.get("total_expense") or 0))
+                    for item in trailing_results
+                ]
+                trailing_average = quantize_currency_amount(
+                    sum(trailing_totals, Decimal("0")) / Decimal(len(trailing_totals)),
+                    currency,
+                )
+                current_total = Decimal(str(result.get("total_expense") or 0))
+                previous_total = trailing_totals[0]
+                change_from_previous = quantize_currency_amount(
+                    current_total - previous_total,
+                    currency,
+                )
+                change_from_average = quantize_currency_amount(
+                    current_total - trailing_average,
+                    currency,
+                )
+                comparison.update(
+                    {
+                        "prev_total": float(previous_total),
+                        "change_amount": float(change_from_previous),
+                        "change_pct": (
+                            float(
+                                (
+                                    change_from_previous
+                                    / previous_total
+                                    * Decimal("100")
+                                ).quantize(Decimal("0.01"))
+                            )
+                            if previous_total > 0
+                            else None
+                        ),
+                        "percentage_state": (
+                            "available" if previous_total > 0 else "unavailable"
+                        ),
+                        "percentage_unavailable_reason": (
+                            None if previous_total > 0 else "zero_baseline"
+                        ),
+                        "alignment": calendar_window.alignment,
+                        "trailing_months": len(trailing_results),
+                        "trailing_average": float(trailing_average),
+                        "change_from_trailing_average": float(change_from_average),
+                        "change_from_trailing_average_pct": (
+                            float(
+                                (
+                                    change_from_average
+                                    / trailing_average
+                                    * Decimal("100")
+                                ).quantize(Decimal("0.01"))
+                            )
+                            if trailing_average > 0
+                            else None
+                        ),
+                        "current_period_state": calendar_window.period_state.value,
+                        "trailing_periods": [
+                            {
+                                "start_date": window_start,
+                                "end_date": window_end,
+                                "amount": float(total),
+                            }
+                            for (window_start, window_end), total in zip(
+                                comparison_windows,
+                                trailing_totals,
+                                strict=True,
+                            )
+                        ],
+                    }
+                )
             current_rows = (
                 result.get("categories")
                 if isinstance(result.get("categories"), list)
@@ -770,7 +888,6 @@ async def quant_get_expenses_impl(
                 for item in category_comparison
             ]
 
-    currency = _required_currency(result.get("currency"), context="expense breakdown")
     expenses = [
         {
             "category_id": item.get("category_id"),
@@ -825,7 +942,9 @@ def _category_period_comparison(
     *,
     current: Any,
     previous: Any,
+    trailing: list[dict[str, Any]] | None = None,
     limit: int,
+    currency: str = "HKD",
 ) -> list[dict[str, Any]]:
     """Join two producer category snapshots and calculate exact deltas."""
 
@@ -848,8 +967,14 @@ def _category_period_comparison(
 
     current_by_id = _rows_by_identity(current)
     previous_by_id = _rows_by_identity(previous)
+    trailing_rows = [
+        _rows_by_identity(item.get("categories")) for item in trailing or []
+    ]
     comparisons: list[dict[str, Any]] = []
-    for identity in current_by_id.keys() | previous_by_id.keys():
+    identities = current_by_id.keys() | previous_by_id.keys()
+    for rows in trailing_rows:
+        identities |= rows.keys()
+    for identity in identities:
         current_row = current_by_id.get(identity, {})
         previous_row = previous_by_id.get(identity, {})
         descriptor = current_row or previous_row
@@ -865,32 +990,67 @@ def _category_period_comparison(
             if previous_amount > 0
             else None
         )
-        comparisons.append(
-            {
-                "category_id": descriptor.get("category_id"),
-                "root_category_id": descriptor.get("root_category_id"),
-                "name": str(descriptor.get("name") or identity),
-                "path": str(
-                    descriptor.get("path") or descriptor.get("name") or identity
-                ),
-                "category_view": str(
-                    descriptor.get("category_view") or "full_path"
-                ),
-                "current_amount": float(current_amount),
-                "previous_amount": float(previous_amount),
-                "change_amount": float(change_amount),
-                "change_pct": (
-                    float(change_percentage)
-                    if change_percentage is not None
-                    else None
-                ),
-                "current_percentage": float(current_percentage),
-                "previous_percentage": float(previous_percentage),
-                "share_change_points": float(
-                    current_percentage - previous_percentage
-                ),
-            }
-        )
+        comparison = {
+            "category_id": descriptor.get("category_id"),
+            "root_category_id": descriptor.get("root_category_id"),
+            "name": str(descriptor.get("name") or identity),
+            "path": str(
+                descriptor.get("path") or descriptor.get("name") or identity
+            ),
+            "category_view": str(descriptor.get("category_view") or "full_path"),
+            "current_amount": float(current_amount),
+            "previous_amount": float(previous_amount),
+            "change_amount": float(change_amount),
+            "change_pct": (
+                float(change_percentage) if change_percentage is not None else None
+            ),
+            "current_percentage": float(current_percentage),
+            "previous_percentage": float(previous_percentage),
+            "share_change_points": float(current_percentage - previous_percentage),
+        }
+        if trailing_rows:
+            period_amounts = [
+                Decimal(str(rows.get(identity, {}).get("amount") or 0))
+                for rows in trailing_rows
+            ]
+            trailing_average = quantize_currency_amount(
+                sum(period_amounts, Decimal("0")) / Decimal(len(period_amounts)),
+                currency,
+            )
+            change_from_average = quantize_currency_amount(
+                current_amount - trailing_average,
+                currency,
+            )
+            comparison.update(
+                {
+                    "trailing_average": float(trailing_average),
+                    "change_from_trailing_average": float(change_from_average),
+                    "change_from_trailing_average_pct": (
+                        float(
+                            (
+                                change_from_average
+                                / trailing_average
+                                * Decimal("100")
+                            ).quantize(Decimal("0.01"))
+                        )
+                        if trailing_average > 0
+                        else None
+                    ),
+                    "trailing_periods": [
+                        {
+                            "start_date": str(item.get("start_date") or ""),
+                            "end_date": str(item.get("end_date") or ""),
+                            "amount": float(amount),
+                        }
+                        for item, amount in zip(
+                            trailing or [],
+                            period_amounts,
+                            strict=True,
+                        )
+                    ],
+                }
+            )
+        comparisons.append(comparison)
     comparisons.sort(
         key=lambda item: (
             abs(Decimal(str(item["change_amount"]))),
@@ -2159,15 +2319,18 @@ async def quant_eval_formula_impl(
             )
             continue
         if all(signature is not None for signature in input_signatures):
+            concrete_signatures = tuple(
+                signature for signature in input_signatures if signature is not None
+            )
+            output_signature = declared_quantity_signature(
+                unit=output_unit,
+                currency=output_currency if output_unit == "currency" else None,
+                per_unit=output_per_unit,
+            )
             try:
                 inferred_signature = infer_formula_quantity_signature(
                     attribution_expression,
-                    tuple(input_signatures),
-                )
-                output_signature = declared_quantity_signature(
-                    unit=output_unit,
-                    currency=output_currency if output_unit == "currency" else None,
-                    per_unit=output_per_unit,
+                    concrete_signatures,
                 )
                 if not quantity_signatures_compatible(
                     inferred_signature,
@@ -2184,6 +2347,12 @@ async def quant_eval_formula_impl(
                         "ok": False,
                         "error_code": "formula_quantity_identity_mismatch",
                         "error": str(exc),
+                        **formula_quantity_identity_error_details(
+                            input_names=input_names,
+                            input_signatures=concrete_signatures,
+                            expected_signature=output_signature,
+                            error=exc,
+                        ),
                     }
                 )
                 continue
@@ -2278,14 +2447,6 @@ async def quant_eval_formula_impl(
         "context_snapshot": {
             key: format(value, "f") for key, value in list(context.items())[:20]
         },
-        "reporting_currency": next(
-            (
-                quantity.currency
-                for quantity in canonical_quantity_context.values()
-                if quantity.currency is not None
-            ),
-            None,
-        ),
         "batch_status": batch_status,
         "success_count": success_count,
         "failure_count": failure_count,

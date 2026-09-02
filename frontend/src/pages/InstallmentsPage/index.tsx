@@ -15,7 +15,6 @@ import {
   useCreateInstallment,
   useInstallments,
   usePreviewInstallment,
-  useRunInstallmentAutoPost,
   useUpdateInstallment,
 } from '@/components/installments'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
@@ -40,7 +39,6 @@ import type {
 } from '@/shared/api/generated/model'
 import { CreditCardIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Loader2, Zap } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router'
 
@@ -169,7 +167,6 @@ export function InstallmentsPage() {
   const previewInstallment = usePreviewInstallment()
   const createInstallment = useCreateInstallment()
   const updateInstallment = useUpdateInstallment()
-  const runAutoPost = useRunInstallmentAutoPost()
 
   const accounts = accountsRes?.data ?? []
   const categories = useMemo(() => extractArray<CategoryResponse>(categoriesRes), [categoriesRes])
@@ -265,15 +262,6 @@ export function InstallmentsPage() {
     }
   }
 
-  const handleAutoPost = async () => {
-    try {
-      setActionError(null)
-      await runAutoPost.mutateAsync()
-    } catch {
-      setActionError('Auto-post failed. Please try again.')
-    }
-  }
-
   const handleUpdateInstallment = async (data: InstallmentUpdateRequest) => {
     if (!editingInstallment) return
     try {
@@ -296,45 +284,22 @@ export function InstallmentsPage() {
     : undefined
 
   const headerActions = (
-    <>
-      <Button
-        type="button"
-        variant="ghost"
-        size="sm"
-        onClick={handleAutoPost}
-        disabled={runAutoPost.isPending}
-        aria-busy={runAutoPost.isPending}
-        className="h-8 px-2.5 text-[13px] font-medium text-muted-foreground shadow-none hover:text-foreground"
-      >
-        {runAutoPost.isPending ? (
-          <>
-            <Loader2 data-icon="inline-start" className="animate-spin" />
-            Posting…
-          </>
-        ) : (
-          <>
-            <Zap data-icon="inline-start" className="size-3.5" />
-            Run auto-post
-          </>
-        )}
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        onClick={openCreate}
-        className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
-      >
-        <HugeiconsIcon
-          icon={PlusSignIcon}
-          size={14}
-          strokeWidth={1.8}
-          className="shrink-0 text-zinc-500"
-          aria-hidden
-        />
-        Create installment
-      </Button>
-    </>
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={openCreate}
+      className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
+    >
+      <HugeiconsIcon
+        icon={PlusSignIcon}
+        size={14}
+        strokeWidth={1.8}
+        className="shrink-0 text-zinc-500"
+        aria-hidden
+      />
+      Create installment
+    </Button>
   )
 
   return (

@@ -94,7 +94,7 @@ _PRICING_BY_MODEL: dict[tuple[str, str], AiPricingTier] = {
     ("glm", "glm-5.1"): _GLM_52,
     ("glm", "glm-4.7-flash"): _GLM_47_FLASH,
     ("glm", "glm-4.7-flashx"): _GLM_47_FLASHX,
-    ("deepseek", "deepseek-v4-flash"): _DEEPSEEK_V4_FLASH,
+    ("deepseek", "deepseek-v4-flash-vision-exp"): _DEEPSEEK_V4_FLASH,
     ("deepseek", "deepseek-v4-pro"): _DEEPSEEK_V4_PRO,
     ("gemini", "gemini-3.5-flash"): _GEMINI_35_FLASH,
     ("gemini", "gemini-3-flash-preview"): _GEMINI_3_FLASH,

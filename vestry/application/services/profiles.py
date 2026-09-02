@@ -60,6 +60,23 @@ class LocalWorkspaceUserConflictError(RuntimeError):
 class ProfileService:
     """Read and update product profiles keyed by Supabase Auth user id."""
 
+    async def list_active_ledger_owner_ids(self) -> list[str]:
+        """Return active profile owners that already have a canonical ledger."""
+        async with session_scope() as session:
+            rows = await session.execute(
+                text(
+                    """
+                    SELECT profile.auth_user_id
+                    FROM user_profiles AS profile
+                    JOIN ledgers AS ledger
+                      ON ledger.owner_user_id = profile.auth_user_id::text
+                    WHERE profile.is_active IS TRUE
+                    ORDER BY profile.auth_user_id
+                    """
+                )
+            )
+            return [str(value) for value in rows.scalars().all()]
+
     async def get_by_auth_user_id(self, auth_user_id: str | UUID) -> UserProfile | None:
         async with session_scope() as session:
             row = await session.execute(
@@ -96,6 +113,7 @@ class ProfileService:
 
         if get_settings().is_local_app_runtime:
             await self._claim_local_workspace_owner(normalized_auth_user_id)
+            await self._seed_env_provider_credentials(normalized_auth_user_id)
 
         username = _username_from_email_or_id(email, normalized_auth_user_id)
         try:
@@ -196,6 +214,19 @@ class ProfileService:
                 and existing_auth_user_id != auth_user_id
             ):
                 raise LocalWorkspaceUserConflictError(existing_auth_user_id)
+
+    async def _seed_env_provider_credentials(self, auth_user_id: UUID) -> None:
+        """First-login half of desktop env-key registration (see app startup).
+
+        The startup seeder cannot run before an owner exists, so a fresh
+        install registers environment keys the moment the owner claims the
+        workspace. Best-effort: profile creation must not fail on this.
+        """
+        from vestry.runtime.provider_credentials import seed_env_credentials_for_owner
+
+        await seed_env_credentials_for_owner(
+            str(auth_user_id), stage="workspace_owner_claim"
+        )
 
     async def update_avatar_only(
         self,

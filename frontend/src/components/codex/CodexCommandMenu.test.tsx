@@ -27,8 +27,8 @@ describe('CodexCommandMenu', () => {
     )
 
     expect(screen.getByRole('listbox', { name: 'Commands' })).toHaveClass(
-      'rounded-[20px]',
-      'border-transparent',
+      'rounded-2xl',
+      'border-zinc-900/[0.08]',
       'p-1'
     )
     expect(screen.getByRole('option', { name: /Cloud for Vestry/ })).toHaveAttribute(
@@ -36,13 +36,18 @@ describe('CodexCommandMenu', () => {
       'true'
     )
     expect(screen.getByRole('option', { name: /Cloud for Vestry/ })).toHaveClass(
-      'rounded-2xl',
+      'rounded-xl',
+      'px-2',
+      'py-1',
+      'text-[14px]',
       'bg-zinc-100/90'
     )
     expect(screen.getByText('Run this chat in the cloud')).toHaveClass(
       'tracking-normal',
       'text-inherit'
     )
+    expect(screen.getByText('Run this chat in the cloud')).toHaveClass('text-[12px]', 'leading-4')
+    expect(screen.getByText('Run this chat in the cloud')).not.toHaveClass('ml-auto', 'text-right')
     expect(screen.getByRole('option', { name: 'New chat' })).toBeDisabled()
   })
 

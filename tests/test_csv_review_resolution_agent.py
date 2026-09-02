@@ -544,8 +544,8 @@ async def test_configured_runtime_uses_pinned_binding_and_direct_tool_mode(
 
     runtime = ConfiguredCsvResolutionRuntime(
         provider="deepseek",
-        model="deepseek-v4-flash",
-        mode="deepseek-v4-flash-effort-high",
+        model="deepseek-v4-flash-vision-exp",
+        mode="deepseek-v4-flash-vision-exp-effort-high",
     )
     events = [
         event
@@ -561,7 +561,10 @@ async def test_configured_runtime_uses_pinned_binding_and_direct_tool_mode(
 
     assert len(events) == 1
     assert resolve_calls == [
-        {"provider": "deepseek", "provider_model": "deepseek-v4-flash"}
+        {
+            "provider": "deepseek",
+            "provider_model": "deepseek-v4-flash-vision-exp",
+        }
     ]
     assert captured_init["client"] is not None
     assert (
@@ -570,7 +573,7 @@ async def test_configured_runtime_uses_pinned_binding_and_direct_tool_mode(
         ]
         is True
     )
-    assert captured_run["model"] == "deepseek-v4-flash"
+    assert captured_run["model"] == "deepseek-v4-flash-vision-exp"
     assert captured_run["max_tool_calls"] == 51
     assert captured_run["tool_choice"] == "required"
     assert captured_run["extra_body"] == {

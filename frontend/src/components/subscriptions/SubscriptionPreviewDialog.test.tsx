@@ -73,7 +73,7 @@ describe('SubscriptionPreviewDialog', () => {
     expect(screen.queryByText('HK$475')).not.toBeInTheDocument()
     expect(screen.getByText(/Monthly/)).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
-    expect(screen.getByText('Auto-post')).toBeInTheDocument()
+    expect(screen.getByText('Automatic posting')).toBeInTheDocument()
     expect(screen.queryByText('JUL')).not.toBeInTheDocument()
     expect(screen.getByText('Next charge')).toBeInTheDocument()
     expect(screen.getByText('Account')).toBeInTheDocument()

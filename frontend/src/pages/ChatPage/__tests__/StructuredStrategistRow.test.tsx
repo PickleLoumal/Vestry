@@ -450,7 +450,7 @@ describe('StructuredStrategistRow', () => {
     expect(screen.queryByTestId('attributed-answer-renderer')).not.toBeInTheDocument()
   })
 
-  it('keeps the work block active when the canonical answer arrives before the terminal', () => {
+  it('finishes and collapses the work block when the canonical answer arrives before the terminal', () => {
     const answer = answerWithBlocks('Canonical answer')
 
     renderRow(
@@ -471,11 +471,12 @@ describe('StructuredStrategistRow', () => {
     )
 
     expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Canonical answer')
-    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
+    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'true')
     expect(screen.getByTestId('thinking-block')).toHaveAttribute(
       'data-collapse-on-complete',
-      'false'
+      'true'
     )
+    expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
   })
 
   it('preserves a user-collapsed Work block while a provisional final answer streams', () => {
@@ -516,7 +517,7 @@ describe('StructuredStrategistRow', () => {
       />
     )
 
-    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'false')
+    expect(screen.getByTestId('thinking-block')).toHaveAttribute('data-complete', 'true')
     expect(screen.queryByTestId('tool-activity-row')).not.toBeInTheDocument()
     expect(screen.getByTestId('attributed-answer-renderer')).toHaveTextContent('Streaming answer')
   })
@@ -555,26 +556,25 @@ describe('StructuredStrategistRow', () => {
     expect(container.querySelector('[data-run-timeline-item="thinking"]')).toBeInTheDocument()
   })
 
-  it('renders a failed context checkpoint without leaving the work row active', () => {
+  it('renders a failed context compaction as an independent terminal item', () => {
     const { container } = renderRow(
       buildMessage({
         isLoading: true,
         streamComplete: false,
         runTimeline: [
           {
-            kind: 'work_activity',
-            itemId: 'work:run-1:context-compaction:cw_1',
-            activityKey: 'context_compaction',
+            kind: 'context_compaction',
+            itemId: 'context-compaction:run-1:cw_1',
             status: 'failed',
-            metadata: { window_id: 'cw_1' },
+            source: 'automatic',
           },
         ],
       })
     )
 
-    expect(container.querySelector('[data-run-timeline-item="work_activity"]')).toHaveTextContent(
-      'Could not condense prior analysis'
-    )
+    expect(
+      container.querySelector('[data-run-timeline-item="context_compaction"]')
+    ).toHaveTextContent('Could not optimize the conversation')
   })
 
   it('renders the live canonical agent message in the final-answer region', () => {
@@ -685,6 +685,74 @@ describe('StructuredStrategistRow', () => {
     expect(screen.getByTestId('tool-activity-row')).toHaveTextContent(
       'Authorizing Delete transaction'
     )
+  })
+
+  it('hides the legacy answered-question row when the canonical clarification result exists', () => {
+    const answeredQuestion = toolPermission({
+      callId: 'call-question-1',
+      toolName: 'ask_user_question',
+      decision: 'allow',
+      status: 'allowed',
+      arguments: {
+        questions: [{ question_id: 'direction', question: '继续哪个方向？' }],
+        answers: { direction: '核对上海期间漏记' },
+      },
+    })
+    renderRow(
+      buildMessage({
+        runTimeline: [
+          {
+            kind: 'ask_question',
+            callId: answeredQuestion.callId,
+            permission: answeredQuestion,
+          },
+          {
+            kind: 'tool',
+            callId: answeredQuestion.callId,
+            toolName: 'ask_user_question',
+            step: {
+              type: 'log',
+              agent: 'orchestrator',
+              action: 'Completed Clarification',
+            },
+            display: {
+              schema_version: 2,
+              user_facing_name: 'Clarification',
+              group: 'chat',
+              capability_kind: 'action',
+              interaction_kind: 'question',
+              activity_surface: 'work',
+              result_surface: 'interaction',
+              collapse_kind: 'default',
+              result_kind: 'table',
+              transparent_wrapper: false,
+              render_grouped: false,
+              hidden: false,
+              state: 'success',
+              label: null,
+              tag: null,
+              artifact_ref: null,
+            },
+            details: {
+              status: 'success',
+              output: {
+                kind: 'ask_user_question_result',
+                answer_records: [
+                  {
+                    question_id: 'direction',
+                    question: '继续哪个方向？',
+                    answer: '核对上海期间漏记',
+                  },
+                ],
+              },
+            },
+          },
+        ],
+      })
+    )
+
+    expect(screen.queryByText('Asked 1 question')).not.toBeInTheDocument()
+    expect(screen.getByTestId('tool-activity-row')).toHaveTextContent('Completed Clarification')
   })
 
   it('renders a proposal card only at its proposal_ref block', () => {

@@ -7,7 +7,9 @@ import {
 import {
   getSubscriptionAppStoreSourceUrl,
   getSubscriptionBrandIconUrl,
+  isCuratedNativeAppIconUrl,
   resolveSubscriptionIconPresentation,
+  type SubscriptionIconPresentation,
 } from './brandIcons'
 import { getBrandTone, getMonogram } from './utils'
 
@@ -22,10 +24,27 @@ interface SubscriptionBrandMarkProps {
 }
 
 const SIZE_MAP = {
-  sm: { box: 'h-6 w-6 text-[8px]', icon: 'h-full w-full p-[3px]', radius: 'rounded-md' },
-  md: { box: 'h-8 w-8 text-[10px]', icon: 'h-full w-full p-1', radius: 'rounded-lg' },
-  lg: { box: 'h-10 w-10 text-[11px]', icon: 'h-full w-full p-1.5', radius: 'rounded-xl' },
+  sm: { box: 'size-6 text-[8px]', iconPad: 'p-[3px]' },
+  md: { box: 'size-8 text-[10px]', iconPad: 'p-1' },
+  lg: { box: 'size-10 text-[11px]', iconPad: 'p-1.5' },
 } as const
+
+/** One radius for every mark (native artwork, logo tile, monogram). */
+const MARK_RADIUS = 'rounded-lg'
+
+function resolveEffectivePresentation(iconUrl: string | null): SubscriptionIconPresentation {
+  // Presentation follows the asset on screen. Full-square assets fill the
+  // tile (like an iOS home-screen icon); transparent glyph logos stay
+  // contained with padding.
+  if (!iconUrl) return 'logo'
+  // App Store artwork is always a full square.
+  if (/mzstatic\.com/i.test(iconUrl)) return 'native-app-icon'
+  // Square raster favicons behave like miniature app icons.
+  if (iconUrl.includes('google.com/s2/favicons')) return 'native-app-icon'
+  // Curated SVGs explicitly flagged as full-square native icons.
+  if (isCuratedNativeAppIconUrl(iconUrl)) return 'native-app-icon'
+  return 'logo'
+}
 
 export function SubscriptionBrandMark({
   name,
@@ -40,7 +59,13 @@ export function SubscriptionBrandMark({
   const monogram = getMonogram(name)
   const dims = SIZE_MAP[size]
   const appStoreUrl = getSubscriptionAppStoreSourceUrl(name, sourceUrl)
-  const prefersCanonicalAppStoreArtwork = Boolean(getSubscriptionAppStoreSourceUrl(name))
+  const declaredPresentation = resolveSubscriptionIconPresentation({
+    name,
+    sourceUrl,
+    iconSource,
+  })
+  const prefersAppStoreArtwork =
+    declaredPresentation === 'native-app-icon' || Boolean(appStoreUrl)
   const fallbackIconUrl = useMemo(
     () => getSubscriptionBrandIconUrl(name, sourceUrl),
     [name, sourceUrl]
@@ -52,21 +77,23 @@ export function SubscriptionBrandMark({
     fallbackIconUrl?.includes('/dashboard-icons/') || fallbackIconUrl?.includes('@lobehub/')
       ? fallbackIconUrl
       : null
+
+  // Prefer App Store artwork whenever this mark is a native app identity.
   const iconUrl =
-    (prefersCanonicalAppStoreArtwork ? cachedAppStoreIconUrl : null) ??
+    (prefersAppStoreArtwork ? cachedAppStoreIconUrl : null) ??
     storedIconUrl ??
     curatedIconUrl ??
     fallbackIconUrl ??
     cachedAppStoreIconUrl
+
   const [failedIconUrl, setFailedIconUrl] = useState<string | null>(null)
   const shouldShowIcon = iconUrl !== null && failedIconUrl !== iconUrl
-  const presentation = resolveSubscriptionIconPresentation({ name, sourceUrl, iconSource })
+  const presentation = shouldShowIcon ? resolveEffectivePresentation(iconUrl) : 'logo'
+  const isNative = presentation === 'native-app-icon'
 
   useEffect(() => {
     setCachedAppStoreIconUrl(getCachedSubscriptionAppStoreArtwork(appStoreUrl))
-    if (!appStoreUrl || (!prefersCanonicalAppStoreArtwork && (storedIconUrl || fallbackIconUrl))) {
-      return
-    }
+    if (!appStoreUrl) return
 
     let cancelled = false
     lookupSubscriptionAppStoreArtworkCached(appStoreUrl).then((artworkUrl) => {
@@ -76,18 +103,22 @@ export function SubscriptionBrandMark({
     return () => {
       cancelled = true
     }
-  }, [appStoreUrl, fallbackIconUrl, prefersCanonicalAppStoreArtwork, storedIconUrl])
+  }, [appStoreUrl])
 
   return (
     <span
       aria-hidden="true"
+      data-icon-presentation={shouldShowIcon ? presentation : 'monogram'}
       className={cn(
-        'flex shrink-0 select-none items-center justify-center font-medium leading-none tabular-nums',
-        'overflow-hidden tracking-[0.04em] transition-opacity duration-200',
+        'relative flex shrink-0 select-none items-center justify-center font-medium leading-none tabular-nums',
+        'tracking-[0.04em] transition-opacity duration-200',
         dims.box,
-        dims.radius,
         dimmed && 'opacity-50',
-        className
+        className,
+        // Re-assert the unified mask after `className` so per-callsite size
+        // overrides cannot swap in a different radius.
+        'overflow-hidden',
+        MARK_RADIUS
       )}
       style={{
         backgroundColor: shouldShowIcon ? 'transparent' : tone.bg,
@@ -101,9 +132,10 @@ export function SubscriptionBrandMark({
           loading="lazy"
           decoding="async"
           className={cn(
-            presentation === 'native-app-icon'
-              ? 'h-full w-full object-cover'
-              : ['object-contain', dims.icon]
+            'size-full',
+            isNative
+              ? 'object-cover'
+              : cn('object-contain', dims.iconPad)
           )}
           onError={() => setFailedIconUrl(iconUrl)}
         />

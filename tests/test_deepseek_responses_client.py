@@ -117,6 +117,55 @@ def test_deepseek_reasoning_effort_matches_native_responses_contract() -> None:
 
 
 @pytest.mark.asyncio
+async def test_flash_vision_preserves_native_multimodal_input() -> None:
+    requests: list[dict[str, Any]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads((await request.aread()).decode()))
+        return httpx.Response(
+            200,
+            json={
+                "id": "resp_vision",
+                "status": "completed",
+                "output": [
+                    {
+                        "id": "msg_vision",
+                        "type": "message",
+                        "role": "assistant",
+                        "content": [
+                            {"type": "output_text", "text": "A receipt."}
+                        ],
+                    }
+                ],
+                "usage": _usage(),
+            },
+        )
+
+    multimodal_input = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_text", "text": "What is shown?"},
+                {
+                    "type": "input_image",
+                    "image_url": "data:image/png;base64,iVBORw0KGgo=",
+                },
+            ],
+        }
+    ]
+    client = _client(handler)
+
+    await client.create(
+        model="deepseek-v4-flash-vision-exp",
+        input=multimodal_input,
+    )
+
+    assert requests[0]["model"] == "deepseek-v4-flash-vision-exp"
+    assert requests[0]["input"] == multimodal_input
+    await client.close()
+
+
+@pytest.mark.asyncio
 async def test_native_stream_projects_semantic_events_and_responses_request(
     provider_usage_spy: dict[str, list[dict[str, Any]]],
 ) -> None:
@@ -245,7 +294,7 @@ async def test_native_stream_projects_semantic_events_and_responses_request(
     assert body["tools"][0]["name"] == "automation_finalize"
     assert body["tools"][1:] == [{"type": "web_search"}]
     assert all(tool.get("type") != "custom" for tool in body["tools"])
-    assert body["tool_choice"] == "required"
+    assert "tool_choice" not in body
     assert body["user"].startswith("vestry_")
     assert "user@example.com" not in body["user"]
     assert "messages" not in body
@@ -481,12 +530,21 @@ async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choic
     stream = await client.create(
         model="deepseek-v4-pro",
         input=[{"role": "user", "content": "Give the final answer without tools."}],
-        tools=None,
+        tools=[
+            {
+                "type": "function",
+                "name": "read_data",
+                "description": "Read data.",
+                "parameters": {"type": "object", "properties": {}},
+            }
+        ],
+        tool_choice="none",
         stream=True,
     )
     events = [event async for event in stream]
 
     assert "tool_choice" not in requests[0]
+    assert "tools" not in requests[0]
     assert [
         event
         for event in events
@@ -733,7 +791,7 @@ async def test_stateless_followup_replays_exact_input_and_provider_output() -> N
 
     client = _client(handler)
     first_stream = await client.create(
-        model="deepseek-v4-flash",
+        model="deepseek-v4-flash-vision-exp",
         input=[{"role": "user", "content": "Get balance."}],
         stream=True,
         instructions="Use ledger evidence.",
@@ -746,7 +804,7 @@ async def test_stateless_followup_replays_exact_input_and_provider_output() -> N
 
     resumed_client = _client(handler)
     second_stream = await resumed_client.create(
-        model="deepseek-v4-flash",
+        model="deepseek-v4-flash-vision-exp",
         input=[
             {
                 "type": "function_call_output",
@@ -830,7 +888,7 @@ async def test_previous_response_id_requires_explicit_continuation_state() -> No
         match="DeepSeek continuation state is required for the prior response",
     ):
         await client.create(
-            model="deepseek-v4-flash",
+            model="deepseek-v4-flash-vision-exp",
             input=[{"role": "user", "content": "Continue."}],
             stream=True,
             previous_response_id="resp_missing_state",
@@ -875,7 +933,7 @@ async def test_non_stream_uses_native_structured_output_and_byok(
     client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
     with provider_credentials_scope({"deepseek": "user-deepseek-secret"}):
         response = await client.create(
-            model="deepseek-v4-flash",
+            model="deepseek-v4-flash-vision-exp",
             input="Return JSON.",
             stream=False,
             text={
@@ -976,7 +1034,7 @@ async def test_missing_usage_fails_closed_without_retry(
     client = _client(handler)
     with pytest.raises(RuntimeError, match="omitted required") as captured:
         result = await client.create(
-            model="deepseek-v4-flash",
+            model="deepseek-v4-flash-vision-exp",
             input="Hello.",
             stream=stream,
         )
@@ -1018,7 +1076,9 @@ async def test_http_retry_is_bounded_and_redacts_provider_error(
     monkeypatch.setattr(deepseek_module.asyncio, "sleep", capture_sleep)
     client = _client(handler)
     with pytest.raises(DeepSeekHTTPError) as captured:
-        await client.create(model="deepseek-v4-flash", input="Hello.")
+        await client.create(
+            model="deepseek-v4-flash-vision-exp", input="Hello."
+        )
 
     assert captured.value.provider_request_id == "req_rate_limited"
     assert captured.value.retry_after_seconds == 1.5

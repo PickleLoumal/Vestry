@@ -10,6 +10,7 @@ from typing import Any, Protocol
 from vestry.automation.models import AutomationRunResult
 from vestry.automation.output import build_automation_run_result
 from vestry.automation.service import AutomationNotFoundError
+from vestry.automation.session_identity import is_automation_attempt_run_id
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import ChatRunEventRecord
@@ -73,7 +74,7 @@ def build_automation_event_listener(
     blocked_lifecycle_seq: dict[str, int] = {}
 
     async def _listener(record: ChatRunEventRecord) -> None:
-        if not record.run_id.startswith("automation-attempt:"):
+        if not is_automation_attempt_run_id(record.run_id):
             return
         event_type = record.event.get("event")
         lifecycle_event = event_type

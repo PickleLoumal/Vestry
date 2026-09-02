@@ -19,8 +19,6 @@ from vestry.presentation.dependencies.ledger import SubscriptionRepositoryDep
 from vestry.presentation.schemas.ledger_reads import LedgerSubscriptionsReadResponse
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionAppStoreLookupResponse,
-    SubscriptionAutoPostResponse,
-    SubscriptionAutoPostRunRequest,
     SubscriptionCreateRequest,
     SubscriptionDeleteResponse,
     SubscriptionListResponse,
@@ -254,15 +252,3 @@ async def delete_subscription(
     if not deleted:
         raise HTTPException(status_code=404, detail="Subscription not found")
     return SubscriptionDeleteResponse(success=True, message="Subscription deleted")
-
-
-@router.post(
-    "/auto-post/run",
-    response_model=SubscriptionAutoPostResponse,
-)
-async def run_subscription_auto_post(
-    request: SubscriptionAutoPostRunRequest,
-    repo: SubscriptionRepositoryDep,
-) -> SubscriptionAutoPostResponse:
-    result = await repo.run_auto_post(as_of=request.as_of)
-    return SubscriptionAutoPostResponse.model_validate(result)

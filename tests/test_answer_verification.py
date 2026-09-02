@@ -294,6 +294,63 @@ async def test_answer_verifier_rejects_automation_without_atomic_finalization() 
 
 
 @pytest.mark.asyncio
+async def test_answer_verifier_rejects_automation_body_mismatch() -> None:
+    context = _context(
+        "run-finalization-body-mismatch",
+        automation_id="00000000-0000-4000-8000-000000000001",
+    )
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="The streamed answer body.",
+        draft_visibility="user",
+        final_response_identity=_final_identity(),
+        attribution_snapshot=snapshot,
+        automation_finalization=AutomationFinalizationDraft(
+            title="Final title",
+            summary="Final summary",
+            body_markdown="A different atomic body.",
+        ),
+    )
+
+    with pytest.raises(
+        AttributionContractError,
+        match="must match its atomic finalization body",
+    ):
+        await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+
+@pytest.mark.asyncio
+async def test_answer_verifier_propagates_compiler_runtime_exception(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    context = _context("run-verification-runtime-degraded")
+    snapshot = AttributionRun.open(
+        run_id=context.request.run_id,
+        session_id=context.request.session_id or "session-verification",
+    ).freeze()
+    agent = AgentOutcome(
+        draft_markdown="The streamed financial answer remains visible.",
+        draft_visibility="user",
+        final_response_identity=_final_identity(),
+        attribution_snapshot=snapshot,
+    )
+
+    def _raise_compile_error(**_kwargs):
+        raise RuntimeError("compiler unavailable")
+
+    monkeypatch.setattr(
+        "vestry.runtime.loop.execution._compile_answer_for_delivery",
+        _raise_compile_error,
+    )
+
+    with pytest.raises(RuntimeError, match="compiler unavailable"):
+        await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
+
+
+@pytest.mark.asyncio
 async def test_answer_verifier_resolves_short_model_value_references() -> None:
     context = _context("run-short-reference")
     run = AttributionRun.open(
@@ -798,7 +855,7 @@ async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_preserves_visible_text_when_compile_degrades() -> None:
+async def test_answer_verifier_rejects_attribution_contract_violation() -> None:
     context = _context("run-compile-degraded")
     snapshot = AttributionRun.open(
         run_id=context.request.run_id,
@@ -814,15 +871,8 @@ async def test_answer_verifier_preserves_visible_text_when_compile_degrades() ->
         attribution_snapshot=snapshot,
     )
 
-    result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
-
-    assert result.record.status == "flagged"
-    assert "The financial brief remains visible." in result.answer.document.plain_text
-    assert "trailing explanation" in result.answer.document.plain_text
-    assert "[proposal:" not in result.answer.document.plain_text
-    assert "ATTRIBUTION_COMPILATION_DEGRADED" in {
-        issue.code for issue in result.answer.attribution.issues
-    }
+    with pytest.raises(AttributionContractError):
+        await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
 
 @pytest.mark.asyncio

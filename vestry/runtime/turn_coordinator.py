@@ -229,15 +229,15 @@ def _automation_session_registration(
 
 
 def _normalize_provider(provider: str | None) -> ProviderName:
-    if provider == ProviderName.GEMINI.value:
-        return ProviderName.GEMINI
-    if provider == ProviderName.GLM.value:
-        return ProviderName.GLM
-    if provider == ProviderName.DEEPSEEK.value:
-        return ProviderName.DEEPSEEK
-    if provider == ProviderName.QWEN.value:
-        return ProviderName.QWEN
-    return ProviderName.GLM
+    if not isinstance(provider, str) or not (normalized := provider.strip().lower()):
+        raise ValueError("turn provider must not be blank")
+    try:
+        return ProviderName(normalized)
+    except ValueError as exc:
+        supported = ", ".join(candidate.value for candidate in ProviderName)
+        raise ValueError(
+            f"unsupported turn provider {provider!r}; supported providers: {supported}"
+        ) from exc
 
 
 def _tool_runtime_state_from_history(
@@ -726,6 +726,7 @@ class TurnCoordinator:
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
         mentions: list[dict[str, Any]] | None = None,
+        input_items: list[dict[str, Any]] | None = None,
         _run_id: str | None = None,
         _surface: str = "agents.ws.turn_start",
         _runtime_metadata: Mapping[str, Any] | None = None,
@@ -768,6 +769,7 @@ class TurnCoordinator:
                 active_ledger_id=active_ledger_id,
                 enable_web_search=enable_web_search,
                 mentions=mentions,
+                input_items=input_items,
                 surface=_surface,
                 extra_metadata=_runtime_metadata,
             )
@@ -861,6 +863,7 @@ class TurnCoordinator:
                         active_ledger_id=active_ledger_id,
                         enable_web_search=enable_web_search,
                         mentions=mentions,
+                        input_items=input_items,
                         surface=_surface,
                         tool_runtime_state=restored_tool_runtime_state,
                         extra_metadata=_runtime_metadata,

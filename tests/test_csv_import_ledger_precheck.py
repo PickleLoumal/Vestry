@@ -106,3 +106,20 @@ def test_refresh_clears_stale_precheck_and_ledger_rejected_issues() -> None:
     refreshed = refresh_ledger_precheck_issues(stale)
 
     assert [issue["code"] for issue in refreshed.issues] == ["possible_duplicate"]
+
+
+def test_ledger_rejection_does_not_expose_internal_exception_detail() -> None:
+    internal_detail = (
+        "account not found while executing SELECT * FROM accounts "
+        "with password=super-secret"
+    )
+
+    issue = ledger_rejected_issue(RuntimeError(internal_detail))
+
+    assert issue["reason_code"] == "account_not_found"
+    assert internal_detail not in issue["message"]
+    assert "super-secret" not in issue["message"]
+    assert issue["message"] == (
+        "Import failed for this row: Choose an account that still exists, "
+        "then approve again."
+    )

@@ -107,15 +107,16 @@ function buildCategoryFilterModel(categories: CategoryRecord[]): CategoryFilterM
   const rootLeaves: CategoryRecord[] = []
 
   for (const category of categories) {
-    if (!category.is_leaf) continue
     const parent = category.parent_id ? categoryById.get(category.parent_id) : null
-    if (!parent) {
+    if (parent) {
+      const group = groups.get(parent.id) ?? { parent, items: [] }
+      group.items.push(category)
+      groups.set(parent.id, group)
+    } else if (category.is_leaf) {
       rootLeaves.push(category)
-      continue
+    } else {
+      groups.set(category.id, groups.get(category.id) ?? { parent: category, items: [] })
     }
-    const group = groups.get(parent.id) ?? { parent, items: [] }
-    group.items.push(category)
-    groups.set(parent.id, group)
   }
 
   return {
@@ -678,7 +679,7 @@ export const TransactionList = memo(function TransactionList({
                         {CATEGORY_TYPES.find((option) => option.value === categoryType)?.label}
                       </VestrySelectionMenuLabel>
                       {activeCategoryGroups.map((group) => {
-                        const selectedCount = group.items.filter((item) =>
+                        const selectedCount = [group.parent, ...group.items].filter((item) =>
                           selectedCategoryIds.includes(item.id)
                         ).length
                         return (
@@ -711,7 +712,7 @@ export const TransactionList = memo(function TransactionList({
                     </VestrySelectionMenuCascade>
                   ) : null}
 
-                  {/* L4: leaf categories within the selected parent. */}
+                  {/* L4: the parent itself plus any more specific child categories. */}
                   {filterCascade === 'category' && activeCategoryGroup ? (
                     <VestrySelectionMenuCascade
                       side="right"
@@ -739,6 +740,17 @@ export const TransactionList = memo(function TransactionList({
                       <VestrySelectionMenuLabel>
                         {activeCategoryGroup.parent.name || activeCategoryGroup.parent.full_path}
                       </VestrySelectionMenuLabel>
+                      <VestrySelectionMenuOption
+                        label={
+                          activeCategoryGroup.parent.name || activeCategoryGroup.parent.full_path
+                        }
+                        selected={selectedCategoryIds.includes(activeCategoryGroup.parent.id)}
+                        onSelect={() =>
+                          setSelectedCategoryIds(
+                            toggleSelection(selectedCategoryIds, activeCategoryGroup.parent.id)
+                          )
+                        }
+                      />
                       {activeCategoryGroup.items.map((category) => (
                         <VestrySelectionMenuOption
                           key={category.id}

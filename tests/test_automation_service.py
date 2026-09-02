@@ -136,8 +136,8 @@ async def test_starter_experts_copy_proven_production_configs_idempotently() -> 
     }
     assert dream.execution_config == {
         "provider": "deepseek",
-        "model": "deepseek-v4-flash",
-        "options": {"mode": "deepseek-v4-flash-effort-high"},
+        "model": "deepseek-v4-flash-vision-exp",
+        "options": {"mode": "deepseek-v4-flash-vision-exp-effort-high"},
         "skill_ids": ["dream-profile"],
         "web_search": False,
         "enabled_tool_names": [
@@ -225,15 +225,15 @@ async def test_create_and_update_persist_canonical_deepseek_low_mode() -> None:
         ),
         execution_config={
             "provider": "deepseek",
-            "model": "deepseek-v4-flash",
+            "model": "deepseek-v4-flash-vision-exp",
             "options": {"thinking": True, "reasoning_effort": "low"},
         },
     )
 
     assert created.execution_config == {
         "provider": "deepseek",
-        "model": "deepseek-v4-flash",
-        "options": {"mode": "deepseek-v4-flash-effort-low"},
+        "model": "deepseek-v4-flash-vision-exp",
+        "options": {"mode": "deepseek-v4-flash-vision-exp-effort-low"},
         "enabled_tool_names": [],
     }
 

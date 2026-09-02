@@ -100,23 +100,23 @@ Check:
 
 A `+` means only part of the set was converted. **FX pending** means none of the required foreign amounts could be converted. Vestry does not use a one-to-one fallback.
 
-## Run auto-post creates no payment
+## Automatic posting creates no payment
 
 Confirm that the plan:
 
 - is Active;
-- has **Include in Run auto-post** enabled;
+- has **Automatic posting** enabled;
 - has a next due date on or before the current ledger-local date;
 - still has unpaid periods;
 - has a valid settlement account.
 
-Enablement does not itself start a background run. Use **Run auto-post** from the Installments page.
+Automatic posting begins from Vestry's recurring background lifecycle. After correcting the plan, leave Vestry running so the next pass can catch up the due period.
 
-## Run auto-post catches up several periods
+## Automatic posting catches up several periods
 
 This is expected when several canonical periods are overdue.
 
-The action processes each due period through the run date, in order. Review every returned payment and the resulting progress rather than assuming one click always posts one period.
+The lifecycle processes each due period through the ledger-local date, in order. Review every payment and the resulting progress rather than assuming one pass posts only one period.
 
 ## A generated payment amount looks different
 
@@ -133,7 +133,7 @@ Compare contract amount, principal allocation, fee allocation, original currency
 
 Installment progress advances through the installment payment workflow.
 
-An unrelated expense with the same amount or date does not become a canonical installment period. Use **Run auto-post** for eligible due periods instead of duplicating them manually.
+An unrelated expense with the same amount or date does not become a canonical installment period. Enable **Automatic posting** for eligible due periods instead of duplicating them manually.
 
 ## A plan cannot be deleted or closed
 

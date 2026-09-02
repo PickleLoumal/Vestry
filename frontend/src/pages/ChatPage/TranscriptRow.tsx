@@ -17,9 +17,10 @@ import {
   useState,
 } from 'react'
 import { toast } from 'sonner'
+import { ImagePreviewDialog } from './ImagePreviewDialog'
 import { copyTextToClipboard } from './clipboard'
 import { ChatMentionPill } from './mentions/ChatMentionPill'
-import type { ChatMessage } from './types'
+import type { ChatMessage, RunTimelineItem } from './types'
 
 interface TranscriptRowProps {
   msg: ChatMessage
@@ -31,6 +32,9 @@ const MESSAGE_COLLAPSE_MAX_HEIGHT_PX = 240
 
 const userMessageToolbarButtonClass =
   'inline-flex h-6 w-6 shrink-0 items-center justify-center rounded p-0 transition-colors disabled:cursor-not-allowed disabled:opacity-50 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700'
+
+const userMessageBubbleClass =
+  'vestry-user-message-bubble w-fit max-w-[77%] min-w-0 overflow-hidden break-words rounded-2xl px-3 py-2 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring'
 
 function CollapsibleMessageBody({
   children,
@@ -139,7 +143,9 @@ function UserMessageCopyButton({ content }: { content: string }) {
       }, 2000)
       toast.success('Copied', { description: 'Message is on the clipboard.' })
     } catch {
-      toast.error('Could not copy', { description: 'Clipboard permission may be blocked.' })
+      toast.error('Could not copy', {
+        description: 'Clipboard permission may be blocked.',
+      })
     }
   }, [content])
 
@@ -188,6 +194,108 @@ function UserMessageContent({ msg }: { msg: ChatMessage }) {
   return <>{parts}</>
 }
 
+function UserMessageImages({ msg }: { msg: ChatMessage }) {
+  const [activeImageIndex, setActiveImageIndex] = useState<number | null>(null)
+  const images = msg.images
+  if (!images?.length) return null
+  return (
+    <div
+      data-user-message-images
+      className="hide-scrollbar flex max-w-full flex-row-reverse self-end overflow-x-auto"
+    >
+      <div className="flex min-w-max items-end gap-2">
+        {images.map((image, index) => (
+          <ImagePreviewDialog
+            key={image.id}
+            src={image.url}
+            alt={image.name}
+            filename={image.name}
+            open={activeImageIndex === index}
+            onOpenChange={(open) => setActiveImageIndex(open ? index : null)}
+            onPreviousImage={index === 0 ? undefined : () => setActiveImageIndex(index - 1)}
+            onNextImage={
+              index === images.length - 1 ? undefined : () => setActiveImageIndex(index + 1)
+            }
+            disableOpenAnimation={images.length > 1}
+            triggerContent={
+              <div
+                className="size-20 cursor-pointer rounded-[10px] border border-[rgba(24,24,27,0.12)] focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+                // biome-ignore lint/a11y/useSemanticElements: recovered Codex image trigger is a focusable role=button div
+                role="button"
+                tabIndex={0}
+                aria-label={image.name}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault()
+                    setActiveImageIndex(index)
+                  }
+                }}
+              >
+                <img
+                  src={image.url}
+                  alt={image.name}
+                  className="size-full rounded-[8px] object-cover"
+                />
+              </div>
+            }
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+type SteeringUserMessage = Extract<RunTimelineItem, { kind: 'steering_user_message' }>
+
+/**
+ * Shared user-message primitive for a steering item inside the expanded
+ * Working timeline. Collapsing Working removes the complete timeline slice.
+ */
+export const SteeringUserMessageBubble = memo(function SteeringUserMessageBubble({
+  item,
+}: {
+  item: SteeringUserMessage
+}) {
+  const msg = {
+    id: 0,
+    role: 'user' as const,
+    content: item.content,
+    mentions: item.mentions,
+    images: item.images,
+    timestamp: '',
+  }
+
+  const bubble = item.content ? (
+    <div
+      data-user-message-bubble
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: the recovered Codex user-message primitive is keyboard-focusable for its focus-visible action state
+      tabIndex={0}
+      className={userMessageBubbleClass}
+    >
+      <UserMessageContent msg={msg} />
+    </div>
+  ) : null
+  const copyAction = <UserMessageCopyButton content={item.content} />
+
+  return (
+    <div
+      className="group flex w-full flex-col items-end justify-end gap-1"
+      data-steering-user-message
+      data-steering-status={item.status}
+    >
+      <div className="flex w-full min-w-0 flex-col items-end gap-2" data-user-message-content>
+        <UserMessageImages msg={msg} />
+        {bubble}
+      </div>
+      <div className="flex flex-row-reverse items-center gap-1">
+        <div className="me-1 ms-1 flex items-center gap-2 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+          {copyAction}
+        </div>
+      </div>
+    </div>
+  )
+})
+
 export const TranscriptRow = memo(function TranscriptRow({
   msg,
   onEditMessage,
@@ -197,14 +305,19 @@ export const TranscriptRow = memo(function TranscriptRow({
   // User message — bubble on the right; copy below bubble, aligned to bottom-right; hover / focus-within.
   if (isUser) {
     return (
-      <div className="flex justify-end py-1">
-        <div className="group flex min-w-0 max-w-4xl flex-col items-end gap-1">
-          <div className="w-fit max-w-full rounded-2xl bg-zinc-50 px-3.5 py-2.5">
-            <CollapsibleMessageBody key={msg.content}>
-              <div className="text-left text-[15px] font-normal leading-relaxed whitespace-pre-wrap text-zinc-900">
-                <UserMessageContent msg={msg} />
+      <div className="flex w-full min-w-0 justify-end py-1">
+        <div className="group flex w-full min-w-0 flex-col items-end justify-end gap-1">
+          <div className="flex w-full min-w-0 flex-col items-end gap-2" data-user-message-content>
+            <UserMessageImages msg={msg} />
+            {msg.content ? (
+              <div data-user-message-bubble className={userMessageBubbleClass}>
+                <CollapsibleMessageBody key={msg.content}>
+                  <div className="whitespace-pre-wrap">
+                    <UserMessageContent msg={msg} />
+                  </div>
+                </CollapsibleMessageBody>
               </div>
-            </CollapsibleMessageBody>
+            ) : null}
           </div>
           <div
             className={[

@@ -39,7 +39,7 @@ The calendar reads canonical occurrences from the effective-dated schedule revis
 
 Select a day to inspect the services expected on that date and their converted total. Each underlying service keeps its native billing currency even when the day total is converted for comparison. Select an occurrence to open its subscription through the stored subscription identity rather than a merchant-name guess.
 
-The calendar is a schedule view. It does not create transactions by itself. A nearby manually entered charge can appear in broader payment-obligation analysis without changing the calendar day to paid; inspect the subscription and transaction before auto-posting.
+The calendar is a schedule view. It does not create transactions by itself. A nearby manually entered charge can appear in broader payment-obligation analysis without changing the calendar day to paid; inspect the subscription and transaction before leaving auto-post enabled.
 
 If an occurrence payload is malformed or lacks its required identity, Vestry fails the affected calendar data closed instead of inferring a partly valid charge, date, or subscription from display text.
 

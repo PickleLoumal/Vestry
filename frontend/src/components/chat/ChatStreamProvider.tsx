@@ -20,6 +20,7 @@ import {
   isChatSessionAttentionEvent,
   isChatTerminalAttentionStatus,
 } from '@/features/chat/sessionListLifecycle'
+import { projectFinancialMissionProjection } from '@/features/missions/useFinancialMission'
 import { captureTelemetryEvent } from '@/lib/telemetry'
 import {
   type ChatTranscriptReplica,
@@ -275,6 +276,9 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
 
   if (storeRef.current === null) {
     storeRef.current = new ChatTranscriptStore({
+      onFinancialMissionUpdated: (sessionId, projection, globalSeq, runId) => {
+        projectFinancialMissionProjection(sessionId, projection, globalSeq, runId)
+      },
       // LRU eviction closes the matching transport and forgets its cursor so a
       // later revisit rebuilds from a full replay.
       onEvict: (sessionId) => {
@@ -669,6 +673,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         requestId: submission.clientUserMessageId,
         query: submission.query,
         mentions: submission.mentions,
+        images: submission.images,
       })
     },
     [store]
@@ -684,13 +689,19 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         name: mention.label_snapshot,
         path: chatMentionPath(mention),
       })),
+      ...(submission.images ?? []).map((image) => ({
+        type: 'image' as const,
+        url: image.url,
+        detail: image.detail,
+      })),
     ],
     []
   )
 
   const requestStart = useCallback(
-    (client: ChatWsClient, sessionId: string, submission: ChatTurnSubmission) =>
-      client.request<{ turn: ChatTurnWire }>({
+    (client: ChatWsClient, sessionId: string, submission: ChatTurnSubmission) => {
+      const missionIntent = submission.financialMissionIntent
+      return client.request<{ turn: ChatTurnWire }>({
         id: crypto.randomUUID(),
         method: 'turn/start',
         params: {
@@ -701,11 +712,23 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           effort: submission.effort,
           responsesapiClientMetadata: {
             ...(submission.currentRoute ? { current_route: submission.currentRoute } : {}),
+            ...(missionIntent
+              ? {
+                  financial_mission_mode: missionIntent.mode,
+                  ...(missionIntent.sourceId
+                    ? { financial_mission_source_id: missionIntent.sourceId }
+                    : {}),
+                  ...(missionIntent.expectedNodes
+                    ? { financial_mission_expected_nodes: String(missionIntent.expectedNodes) }
+                    : {}),
+                }
+              : {}),
             enable_web_search: 'true',
             client_sent_at_ms: String(Date.now()),
           },
         },
-      }),
+      })
+    },
     [userInput]
   )
 

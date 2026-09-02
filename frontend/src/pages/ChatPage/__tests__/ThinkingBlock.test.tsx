@@ -181,6 +181,37 @@ describe('ThinkingBlock', () => {
     expect(screen.queryByText(/"net_worth"/)).not.toBeInTheDocument()
   })
 
+  it('tags tool-row layout changes for Working jump diagnostics', async () => {
+    const user = userEvent.setup()
+    const beginLayoutChange = vi.fn()
+    const finishLayoutChange = vi.fn()
+    render(
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <ToolActivityRow
+          step={{
+            type: 'log',
+            agent: 'orchestrator',
+            action: 'Completed diagnostic_tool',
+            metadata: { tool: 'diagnostic_tool', status: 'success' },
+          }}
+          details={{
+            status: 'success',
+            arguments: {},
+            summary: 'Diagnostic result',
+            output: { value: 1 },
+          }}
+        />
+      </ChatScrollLayoutProvider>
+    )
+
+    await user.click(screen.getByRole('button', { name: /Executed diagnostic_tool/ }))
+
+    expect(beginLayoutChange).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'tool-row', action: 'expand' })
+    )
+    expect(finishLayoutChange).toHaveBeenCalledTimes(1)
+  })
+
   it('renders formula outputs as named user-facing results', async () => {
     const user = userEvent.setup()
     render(
@@ -819,13 +850,82 @@ describe('ThinkingBlock', () => {
 
     expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
     expect(beginLayoutChange).toHaveBeenCalledTimes(1)
+    expect(beginLayoutChange).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ source: 'working', action: 'expand' })
+    )
     expect(finishLayoutChange).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
 
     expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
     expect(beginLayoutChange).toHaveBeenCalledTimes(2)
+    expect(beginLayoutChange).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ source: 'working', action: 'collapse' })
+    )
     expect(finishLayoutChange).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps steer chronological while expanded and folds it with the completed timeline', async () => {
+    const user = userEvent.setup()
+    const renderRunItem = vi.fn((item: { kind: string }) => (
+      <div data-testid={`rendered-${item.kind}`}>{item.kind}</div>
+    ))
+    render(
+      <ThinkingBlock
+        steps={[]}
+        runTimeline={[
+          {
+            kind: 'thinking',
+            itemId: 'thinking-before',
+            text: 'Before steer',
+            completedAtMs: 1,
+          },
+          {
+            kind: 'steering_user_message',
+            itemId: 'steer-1',
+            targetTurnId: 'turn-1',
+            content: 'Change direction',
+            status: 'accepted',
+          },
+          {
+            kind: 'thinking',
+            itemId: 'thinking-after',
+            text: 'After steer',
+            completedAtMs: 2,
+          },
+        ]}
+        startTime={0}
+        isComplete
+        completedDurationMs={1000}
+        renderRunItem={renderRunItem}
+      />
+    )
+
+    expect(screen.queryByRole('region', { name: 'Work timeline' })).not.toBeInTheDocument()
+    const steerDisclosure = screen
+      .getByTestId('rendered-steering_user_message')
+      .closest('.vcw-disclosure')
+    expect(steerDisclosure).toHaveAttribute('aria-hidden', 'true')
+    expect(steerDisclosure).toHaveAttribute('inert')
+
+    await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
+
+    const timeline = screen.getByRole('region', { name: 'Work timeline' })
+    const rendered = within(timeline).getAllByTestId(/rendered-/)
+    expect(rendered.map((node) => node.textContent)).toEqual([
+      'thinking',
+      'steering_user_message',
+      'thinking',
+    ])
+    expect(steerDisclosure).toHaveClass('is-open')
+    expect(steerDisclosure).toHaveAttribute('aria-hidden', 'false')
+
+    await user.click(screen.getByRole('button', { name: /Worked for 1s/ }))
+    expect(steerDisclosure).not.toHaveClass('is-open')
+    expect(steerDisclosure).toHaveAttribute('aria-hidden', 'true')
+    expect(steerDisclosure).toHaveAttribute('inert')
   })
 
   it('lets the user collapse and reopen the Working timeline while the run is active', async () => {
@@ -866,6 +966,14 @@ describe('ThinkingBlock', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
     expect(screen.getByRole('region', { name: 'Work timeline' })).toBeInTheDocument()
     expect(beginLayoutChange).toHaveBeenCalledTimes(2)
+    expect(beginLayoutChange).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ source: 'working', action: 'collapse' })
+    )
+    expect(beginLayoutChange).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ source: 'working', action: 'expand' })
+    )
     expect(finishLayoutChange).toHaveBeenCalledTimes(2)
   })
 
@@ -900,6 +1008,9 @@ describe('ThinkingBlock', () => {
       'false'
     )
     expect(beginLayoutChange).toHaveBeenCalledTimes(1)
+    expect(beginLayoutChange).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'working', action: 'auto-collapse' })
+    )
     expect(finishLayoutChange).toHaveBeenCalledTimes(1)
   })
 

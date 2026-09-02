@@ -236,6 +236,10 @@ class VestryLoop:
                 activation_context=turn_snapshot.skill_activation_context(),
             )
             plan = await prefetch.collect()
+            admitted_metadata = thaw_json_object(request.metadata)
+            admitted_metadata["turn_execution_kind"] = plan.execution_kind.value
+            request = replace(request, metadata=admitted_metadata)
+            turn_snapshot = TurnContextSnapshot.from_turn_request(request)
             emitter.emit(
                 WorkActivityEvent,
                 node="admission",
@@ -246,6 +250,7 @@ class VestryLoop:
                 metadata={
                     "match_count": len(plan.recommended_skill_ids),
                     "route": plan.route.value,
+                    "execution_kind": plan.execution_kind.value,
                     "classifier_used": plan.classifier_used,
                 },
             )
@@ -255,6 +260,7 @@ class VestryLoop:
                 provider=provider,
                 emitter=emitter,
                 route=plan.route,
+                execution_kind=plan.execution_kind,
                 recommended_skill_ids=plan.recommended_skill_ids,
                 tool_runtime_state=turn_snapshot.tool_runtime_state,
                 pending_input_source=pending_input_source,

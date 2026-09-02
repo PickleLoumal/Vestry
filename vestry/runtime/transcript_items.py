@@ -11,7 +11,7 @@ import json
 from collections.abc import Iterable, Mapping
 from typing import Annotated, Literal, TypeAlias
 
-from pydantic import Field, TypeAdapter, field_validator
+from pydantic import Field, TypeAdapter, field_validator, model_validator
 
 from vestry.attribution.contracts import (
     AnswerBlock,
@@ -38,7 +38,12 @@ from vestry.attribution.contracts import (
     TextInline,
     ThematicBreakBlock,
 )
-from vestry.runtime.contracts import FrozenJsonObject, PreservedText, RuntimeModel
+from vestry.runtime.contracts import (
+    FrozenJsonObject,
+    FrozenJsonValue,
+    PreservedText,
+    RuntimeModel,
+)
 from vestry.runtime.json_types import thaw_json_value
 
 ModelMessageRole = Literal["system", "user", "assistant"]
@@ -54,7 +59,7 @@ class ModelResponseItem(RuntimeModel):
 
     type: Literal["message"] = "message"
     role: ModelMessageRole
-    content: PreservedText = Field(min_length=1)
+    content: PreservedText | FrozenJsonValue
     run_id: str | None = Field(default=None, min_length=1)
     client_user_message_id: str | None = Field(default=None, min_length=1)
     response_id: str | None = Field(default=None, min_length=1)
@@ -62,6 +67,33 @@ class ModelResponseItem(RuntimeModel):
     item_id: str | None = Field(default=None, min_length=1)
     output_index: int | None = Field(default=None, ge=0)
     provider_turn: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_message_content(self) -> ModelResponseItem:
+        if isinstance(self.content, str):
+            if not self.content:
+                raise ValueError("message content must not be empty")
+            return self
+        if (
+            self.role != "user"
+            or not isinstance(self.content, tuple)
+            or not self.content
+        ):
+            raise ValueError("structured message content is only valid for user input")
+        for part in self.content:
+            if not isinstance(part, Mapping):
+                raise ValueError("structured user content must contain objects")
+            part_type = part.get("type")
+            if part_type == "input_text" and isinstance(part.get("text"), str):
+                continue
+            if (
+                part_type == "input_image"
+                and isinstance(part.get("image_url"), str)
+                and part.get("detail", "high") in {"auto", "low", "high", "original"}
+            ):
+                continue
+            raise ValueError("structured user content contains an invalid input part")
+        return self
 
 
 class ModelFunctionCallItem(RuntimeModel):
@@ -180,7 +212,7 @@ class AttributionFrontierItem(RuntimeModel):
 def response_item_from_message(
     *,
     role: ModelMessageRole,
-    content: str,
+    content: object,
     run_id: str | None = None,
     client_user_message_id: str | None = None,
     response_id: str | None = None,
@@ -201,6 +233,56 @@ def response_item_from_message(
         item_id=item_id,
         output_index=output_index,
         provider_turn=provider_turn,
+    )
+
+
+def provider_message_content_from_chat_input(
+    input_items: Iterable[Mapping[str, object]],
+    *,
+    fallback_text: str,
+) -> str | list[dict[str, object]]:
+    """Convert admitted Chat input into Responses message content."""
+
+    items = list(input_items)
+    if not any(item.get("type") == "image" for item in items):
+        return fallback_text
+    content: list[dict[str, object]] = []
+    has_text = False
+    for item in items:
+        if item.get("type") == "text":
+            text = item.get("text")
+            if isinstance(text, str) and text:
+                content.append({"type": "input_text", "text": text})
+                has_text = True
+        elif item.get("type") == "image":
+            image_url = item.get("url")
+            detail = item.get("detail", "high")
+            if isinstance(image_url, str):
+                content.append(
+                    {
+                        "type": "input_image",
+                        "image_url": image_url,
+                        "detail": detail,
+                    }
+                )
+    if not has_text and fallback_text:
+        content.insert(0, {"type": "input_text", "text": fallback_text})
+    return content
+
+
+def model_message_text(content: object) -> str:
+    """Return the textual portion of plain or structured model content."""
+
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, (list, tuple)):
+        return ""
+    return "\n".join(
+        str(part.get("text"))
+        for part in content
+        if isinstance(part, Mapping)
+        and part.get("type") == "input_text"
+        and isinstance(part.get("text"), str)
     )
 
 
@@ -595,7 +677,7 @@ def provider_input_from_response_items(
             message: dict[str, object] = {
                 "type": "message",
                 "role": item.role,
-                "content": item.content,
+                "content": thaw_json_value(item.content),
             }
             if item.phase is not None:
                 message["phase"] = item.phase
@@ -644,8 +726,10 @@ __all__ = [
     "ModelWebSearchCallItem",
     "contextual_user_message",
     "is_contextual_user_message",
+    "model_message_text",
     "model_visible_answer_text",
     "provider_input_from_response_items",
+    "provider_message_content_from_chat_input",
     "response_item_from_function_call",
     "response_item_from_function_call_output",
     "response_item_from_message",

@@ -52,6 +52,55 @@ _UNKNOWN_LEDGER_REJECTION = LedgerRejectionClassification(
     owner="ledger_precision",
 )
 
+_LEDGER_REJECTION_MESSAGES: dict[str, str] = {
+    "missing_historical_fx_rate": (
+        "Add the missing historical exchange rate, then approve again."
+    ),
+    "executed_fx_rate_required": (
+        "Enter the exchange rate used for this transfer, then approve again."
+    ),
+    "exact_settlement_required": (
+        "Enter the amount and currency actually received, then approve again."
+    ),
+    "same_currency_transfer_amount_mismatch": (
+        "Make the sent and received amounts equal, then approve again."
+    ),
+    "destination_account_required": (
+        "Choose a destination account, then approve again."
+    ),
+    "same_transfer_account": (
+        "Choose different source and destination accounts, then approve again."
+    ),
+    "source_account_required": "Choose a source account, then approve again.",
+    "account_not_found": "Choose an account that still exists, then approve again.",
+    "account_not_writable": (
+        "Choose an account that accepts this transaction, then approve again."
+    ),
+    "category_type_mismatch": (
+        "Choose a category matching the transaction type, then approve again."
+    ),
+    "category_not_found": "Choose a category that still exists, then approve again.",
+    "invalid_category_reference": "Choose a valid category, then approve again.",
+    "invalid_transaction_type": (
+        "Choose a supported transaction type, then approve again."
+    ),
+    "account_currency_mismatch": (
+        "Use the account's posting currency, then approve again."
+    ),
+    "invalid_currency": "Choose a supported currency, then approve again.",
+    "amount_precision": (
+        "Adjust the amount to the currency's supported precision, then approve again."
+    ),
+    "ledger_integrity_conflict": (
+        "This row conflicts with existing ledger data. "
+        "Refresh the import and try again."
+    ),
+    "ledger_rejected_unknown": (
+        "The ledger could not post this transaction. Try again; if it still fails, "
+        "contact support."
+    ),
+}
+
 
 def classify_ledger_rejection(
     error: BaseException | str,
@@ -141,12 +190,6 @@ def classify_ledger_rejection(
             field="account",
             owner="source_account_currency",
         )
-    if "leaf category" in normalized:
-        return LedgerRejectionClassification(
-            reason_code="category_not_leaf",
-            field="category",
-            owner="category",
-        )
     if "category type does not match transaction type" in normalized:
         return LedgerRejectionClassification(
             reason_code="category_type_mismatch",
@@ -218,11 +261,11 @@ def classify_ledger_rejection(
 
 
 def ledger_rejected_issue(error: BaseException | str) -> dict[str, Any]:
-    detail = str(error).strip() or "The ledger could not post this transaction."
     classification = classify_ledger_rejection(error)
+    detail = _LEDGER_REJECTION_MESSAGES[classification.reason_code]
     return {
         "code": LEDGER_REJECTED_CODE,
-        "message": f"Import failed for this row: {detail} Fix it and approve again.",
+        "message": f"Import failed for this row: {detail}",
         "field": classification.field,
         "reason_code": classification.reason_code,
         "owner": classification.owner,

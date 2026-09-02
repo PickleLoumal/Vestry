@@ -31,11 +31,9 @@ import {
   ArrowTurnForwardIcon,
   BubbleChatAddIcon,
   Delete02Icon,
-  DragDropVerticalIcon,
   MessageMultiple01Icon,
   MoreHorizontalIcon,
   PencilEdit02Icon,
-  QueueIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
@@ -60,9 +58,58 @@ const QUEUE_ACTION_BUTTON =
 const QUEUE_TEXT_BUTTON = `${QUEUE_ACTION_BUTTON} vestry-type-small px-2 py-0.5`
 const QUEUE_ICON_BUTTON = `${QUEUE_ACTION_BUTTON} justify-center p-0.5`
 
+/** Source-faithful queued-message glyph from Codex's queued-message-list chunk. */
+function CodexQueuedMessageIcon() {
+  return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: decorative source-faithful glyph; the queued message text supplies its meaning
+    <svg
+      width="20"
+      height="20"
+      viewBox="0 0 20 20"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className="h-3.5 w-3.5 text-zinc-400/70"
+      data-codex-queued-message-icon
+      aria-hidden
+    >
+      <path
+        d="M2.66797 11V3.33301C2.66797 2.96574 2.96574 2.66797 3.33301 2.66797C3.70028 2.66797 3.99805 2.96574 3.99805 3.33301V11C3.99805 11.7109 3.99894 12.2044 4.03027 12.5879C4.06098 12.9634 4.11776 13.175 4.19824 13.333L4.26856 13.459C4.44487 13.7465 4.69781 13.9808 5 14.1348L5.12988 14.1904C5.27366 14.2419 5.46311 14.2797 5.74512 14.3027C6.12864 14.3341 6.62197 14.335 7.33301 14.335H15L15.0674 14.3418L14.1123 13.3867L14.0273 13.2822C13.8571 13.0242 13.8854 12.6735 14.1123 12.4463C14.3397 12.2189 14.6911 12.1906 14.9492 12.3613L15.0537 12.4463L17.1367 14.5293C17.3964 14.7889 17.3963 15.21 17.1367 15.4697L15.0537 17.5537C14.794 17.8134 14.372 17.8134 14.1123 17.5537C13.8526 17.294 13.8526 16.872 14.1123 16.6123L15.0664 15.6582L15 15.665H7.33301C6.64392 15.665 6.08696 15.6647 5.63672 15.6279C5.23614 15.5952 4.87531 15.5309 4.53906 15.3867L4.39649 15.3193C3.87528 15.0538 3.43887 14.6502 3.13477 14.1543L3.0127 13.9365C2.82084 13.5599 2.74153 13.1541 2.7041 12.6963C2.66732 12.2461 2.66797 11.6889 2.66797 11ZM15.665 15C15.665 15.0226 15.6594 15.0444 15.6572 15.0664L15.7256 14.999L15.6572 14.9316C15.6595 14.9541 15.665 14.9769 15.665 15ZM11.666 8.91797L11.8008 8.93164C12.1036 8.99381 12.3311 9.2618 12.3311 9.58301C12.3311 9.90422 12.1036 10.1722 11.8008 10.2344L11.666 10.248H7.5C7.13273 10.248 6.83496 9.95028 6.83496 9.58301C6.83496 9.21574 7.13273 8.91797 7.5 8.91797H11.666ZM14.166 4.33496L14.3008 4.34863C14.6036 4.41083 14.8311 4.67881 14.8311 5C14.8309 5.32109 14.6035 5.58924 14.3008 5.65137L14.166 5.66504H7.5C7.13284 5.66504 6.83514 5.36712 6.83496 5C6.83496 4.63273 7.13273 4.33496 7.5 4.33496H14.166Z"
+        fill="currentColor"
+      />
+    </svg>
+  )
+}
+
+/** Exact six-dot handle used by the same Codex queued-message row. */
+function CodexQueuedMessageDragHandleIcon({ visible }: { visible: boolean }) {
+  return (
+    // biome-ignore lint/a11y/noSvgWithoutTitle: decorative glyph inside the labelled drag activator
+    <svg
+      width="24"
+      height="24"
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={`pointer-events-none absolute left-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400/70 transition-opacity ${
+        visible ? 'opacity-100' : 'opacity-0 group-hover/queued-message:opacity-100'
+      }`}
+      data-queue-drag-handle-icon
+      aria-hidden
+    >
+      <circle cx="9.5" cy="5.5" r="1.5" fill="currentColor" />
+      <circle cx="9.5" cy="12" r="1.5" fill="currentColor" />
+      <circle cx="9.5" cy="18.5" r="1.5" fill="currentColor" />
+      <circle cx="14.5" cy="5.5" r="1.5" fill="currentColor" />
+      <circle cx="14.5" cy="12" r="1.5" fill="currentColor" />
+      <circle cx="14.5" cy="18.5" r="1.5" fill="currentColor" />
+    </svg>
+  )
+}
+
 interface ChatInputQueueRowProps {
   item: ChatTurnQueueItem
   queue: ChatTurnQueueSnapshot
+  reorderable: boolean
   reducedMotion: boolean | null
   onSteer: (clientUserMessageId: string) => void
   onRetry: (clientUserMessageId: string) => void
@@ -85,6 +132,7 @@ function QueuePrimaryTooltip({ failed }: { failed: boolean }) {
 function ChatInputQueueRow({
   item,
   queue,
+  reorderable,
   reducedMotion,
   onSteer,
   onRetry,
@@ -108,7 +156,26 @@ function ChatInputQueueRow({
     transform,
     transition,
     isDragging,
-  } = useSortable({ id })
+  } = useSortable({ id, disabled: !reorderable })
+
+  const queuedMessageIcon = <CodexQueuedMessageIcon />
+  const leadingIcon = reorderable ? (
+    <button
+      ref={setActivatorNodeRef}
+      type="button"
+      className="relative -ml-3 flex h-4 cursor-grab items-center justify-center pl-3 text-zinc-400 outline-none active:cursor-grabbing focus-visible:text-zinc-700"
+      aria-label={`Reorder ${label}`}
+      {...attributes}
+      {...listeners}
+    >
+      <CodexQueuedMessageDragHandleIcon visible={isDragging} />
+      {queuedMessageIcon}
+    </button>
+  ) : (
+    <span className="relative -ml-3 flex h-4 items-center justify-center pl-3">
+      {queuedMessageIcon}
+    </span>
+  )
 
   return (
     <motion.div
@@ -123,25 +190,10 @@ function ChatInputQueueRow({
       className="overflow-visible"
     >
       <div
-        className={`vestry-type-small group flex min-w-0 items-center justify-between gap-2 py-0.5 ${isDragging ? 'opacity-60' : ''}`}
+        className={`vestry-type-small group/queued-message flex min-w-0 items-center justify-between gap-2 py-0.5 ${isDragging ? 'opacity-60' : ''}`}
       >
         <div className="flex min-w-0 flex-1 items-center gap-1.5">
-          <button
-            ref={setActivatorNodeRef}
-            type="button"
-            className="relative -ml-3 flex h-4 cursor-grab items-center justify-center pl-3 text-zinc-400 outline-none active:cursor-grabbing focus-visible:text-zinc-700"
-            aria-label={`Reorder ${label}`}
-            {...attributes}
-            {...listeners}
-          >
-            <HugeiconsIcon
-              icon={DragDropVerticalIcon}
-              size={12}
-              strokeWidth={1.55}
-              className={`pointer-events-none absolute left-0 top-1/2 -translate-y-1/2 transition-opacity ${isDragging ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'}`}
-            />
-            <HugeiconsIcon icon={QueueIcon} size={12} strokeWidth={1.55} aria-hidden />
-          </button>
+          {leadingIcon}
           {failed ? (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -297,7 +349,7 @@ export function ChatInputQueue({
   return (
     <TooltipProvider>
       <div
-        className="relative min-w-0 overflow-clip rounded-t-2xl border-x border-t border-zinc-200/80 bg-white/70 text-zinc-900 backdrop-blur-sm"
+        className="vestry-chat-composer-surface relative min-w-0 overflow-clip rounded-t-[20px] border text-foreground"
         aria-label="Queued chat inputs"
       >
         <div className="hide-scrollbar flex max-h-[30dvh] flex-col gap-px overflow-x-hidden overflow-y-auto px-3 py-[5px]">
@@ -322,6 +374,7 @@ export function ChatInputQueue({
                     key={item.submission.clientUserMessageId}
                     item={item}
                     queue={queue}
+                    reorderable={queue.items.length > 1}
                     reducedMotion={reducedMotion}
                     onSteer={onSteer}
                     onRetry={onRetry}

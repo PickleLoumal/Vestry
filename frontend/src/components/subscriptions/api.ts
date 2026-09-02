@@ -1,16 +1,13 @@
-import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { customFetch } from '@/shared/api/fetcher'
-import { listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse } from '@/shared/api/generated/zod'
 import type {
   SubscriptionAppStoreLookupResponse,
-  SubscriptionAutoPostResponse,
-  SubscriptionAutoPostRunRequest,
   SubscriptionCreateRequest,
   SubscriptionListResponse,
   SubscriptionOccurrenceResponse,
   SubscriptionResponse,
   SubscriptionUpdateRequest,
 } from '@/shared/api/generated/model'
+import { listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse } from '@/shared/api/generated/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const subscriptionKeys = {
@@ -197,22 +194,6 @@ export function useDeleteSubscription() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-    },
-  })
-}
-
-export function useRunAutoPost() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (request: SubscriptionAutoPostRunRequest) =>
-      customFetch<SubscriptionAutoPostResponse>('/subscriptions/auto-post/run', {
-        method: 'POST',
-        body: request,
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-      void invalidateLedgerDerivedQueries(queryClient)
     },
   })
 }

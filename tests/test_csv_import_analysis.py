@@ -783,8 +783,8 @@ async def test_analysis_counts_rows_per_category_match() -> None:
     assert counts_by_path[("Transport",)] == 1
 
 
-async def test_analysis_keeps_source_paths_but_flags_parent_only_categories() -> None:
-    """Source paths stay verbatim while parent-only rows wait for leaf resolve."""
+async def test_analysis_keeps_parent_category_source_paths_without_leaf_issue() -> None:
+    """Source paths stay verbatim and parent rows do not gain a leaf-only issue."""
 
     store, session = await _seed_import(
         (
@@ -828,12 +828,7 @@ async def test_analysis_keeps_source_paths_but_flags_parent_only_categories() ->
     assert len(parent_only_rows) == 2
     assert all(
         "source_parent_category_requires_leaf"
-        in {str(issue.get("code") or "") for issue in row.issues}
-        for row in parent_only_rows
-    )
-    assert all(
-        row.normalized_data["category"].get("id") is None
-        and row.normalized_data["category"].get("proposal_key") is None
+        not in {str(issue.get("code") or "") for issue in row.issues}
         for row in parent_only_rows
     )
 
@@ -870,7 +865,7 @@ def test_category_proposal_keys_distinguish_separator_containing_leaves() -> Non
     )
 
 
-async def test_cookie_export_maps_schema_without_ai_and_flags_parent_category() -> None:
+async def test_cookie_export_maps_schema_without_ai_and_keeps_parent_category() -> None:
     store, session = await _seed_import(
         (
             "Cookie 账单,,,,,,,,,,\n"
@@ -912,11 +907,12 @@ async def test_cookie_export_maps_schema_without_ai_and_flags_parent_category() 
     }
     assert analyzed.mapping["category"]["strategy"] == "combine"
     assert analyzed.mapping["category"]["source_columns"] == ["一级分类", "二级分类"]
-    assert len(analyzed.mapping["questions"]) == 1
-    assert analyzed.status is CsvImportStatus.NEEDS_INPUT
+    assert analyzed.mapping["questions"] == []
+    assert analyzed.status is CsvImportStatus.READY
     assert len(analyzed.account_matches) == 2
     paths = {tuple(match.get("path") or []) for match in analyzed.category_matches}
     assert paths == {
+        ("App 订阅",),
         ("App 订阅", "影音娱乐"),
         ("餐饮", "咖啡"),
         ("工资",),
@@ -932,7 +928,7 @@ async def test_cookie_export_maps_schema_without_ai_and_flags_parent_category() 
     assert rows.items[2].normalized_data["category"]["path"] == ["App 订阅", "影音娱乐"]
     assert {
         str(issue.get("code") or "") for issue in rows.items[3].issues
-    } >= {"source_parent_category_requires_leaf"}
+    }.isdisjoint({"source_parent_category_requires_leaf"})
 
 
 def test_direction_alias_inference_supports_english_and_chinese_transfer() -> None:

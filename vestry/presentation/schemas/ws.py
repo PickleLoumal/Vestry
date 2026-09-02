@@ -56,8 +56,17 @@ class MentionUserInputModel(BaseModel):
     path: str
 
 
+class ImageUserInputModel(BaseModel):
+    """Portable image input matching Codex app-server v2 ``UserInput::Image``."""
+
+    model_config = _WIRE_CONFIG
+    type: Literal["image"] = "image"
+    url: str
+    detail: Literal["auto", "low", "high", "original"] | None = None
+
+
 UserInputModel = Annotated[
-    TextUserInputModel | MentionUserInputModel,
+    TextUserInputModel | MentionUserInputModel | ImageUserInputModel,
     Field(discriminator="type"),
 ]
 
@@ -209,6 +218,7 @@ CLIENT_MESSAGE_ADAPTER: TypeAdapter[ClientRequest] = TypeAdapter(ClientRequest)
 __all__ = [
     "CLIENT_MESSAGE_ADAPTER",
     "ClientRequest",
+    "ImageUserInputModel",
     "LatencyObservationRequestModel",
     "MentionUserInputModel",
     "SubscribeRequestModel",

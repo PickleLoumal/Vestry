@@ -638,3 +638,9 @@ def test_work_activity_ids_are_stable_within_and_distinct_across_frontiers() -> 
 
     with pytest.raises(ValueError, match="instance key"):
         initial.work_activity_item_id("web_search", instance_key="  ")
+
+    compaction_id = initial.context_compaction_item_id("cw_1")
+    assert compaction_id == initial.context_compaction_item_id("cw_1")
+    assert compaction_id == "context-compaction:run-activity:cw_1"
+    with pytest.raises(ValueError, match="window_id"):
+        initial.context_compaction_item_id("  ")

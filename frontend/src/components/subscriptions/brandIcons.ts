@@ -100,7 +100,11 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
     dashboardIconSlug: 'onedrive',
   },
   { domain: 'apple.com', aliases: ['apple', 'apple one'], dashboardIconSlug: 'apple' },
-  { domain: 'music.apple.com', aliases: ['apple music'], dashboardIconSlug: 'apple-music' },
+  {
+    domain: 'music.apple.com',
+    aliases: ['apple music', 'applemusic'],
+    appStoreUrl: 'https://apps.apple.com/us/app/apple-music/id1108187390',
+  },
   {
     domain: 'tv.apple.com',
     aliases: ['apple tv', 'apple tv+'],
@@ -168,6 +172,11 @@ const BRAND_DEFINITIONS: BrandDefinition[] = [
     domain: 'nintendo.com',
     aliases: ['nintendo switch online', 'nintendo online', 'nintendo'],
     dashboardIconSlug: 'nintendo-switch',
+  },
+  {
+    domain: 'uber.com',
+    aliases: ['uber', 'uber one'],
+    appStoreUrl: 'https://apps.apple.com/us/app/uber-request-a-ride/id368677368',
   },
   { domain: 'strava.com', aliases: ['strava'], dashboardIconSlug: 'strava' },
   {
@@ -338,6 +347,16 @@ function getBrandIconUrl(brand: BrandDefinition): string | null {
   if (brand.iconUrl) return brand.iconUrl
   if (brand.dashboardIconSlug) return getDashboardIconUrl(brand.dashboardIconSlug)
   return null
+}
+
+/**
+ * True when the curated asset itself is a full-square native app icon
+ * (e.g. Codex, Disney+) that must render full bleed rather than padded.
+ */
+export function isCuratedNativeAppIconUrl(iconUrl: string): boolean {
+  return BRAND_DEFINITIONS.some(
+    (brand) => brand.presentation === 'native-app-icon' && getBrandIconUrl(brand) === iconUrl
+  )
 }
 
 export function getSubscriptionBrandIconUrl(

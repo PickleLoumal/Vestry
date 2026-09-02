@@ -217,7 +217,6 @@ _ISSUE_CAPABILITY_BY_CODE: Final[Mapping[str, ReviewCapabilityId]] = MappingProx
         "semantic_confirmation_required": ReviewCapabilityId.TYPE_SEMANTIC,
         "missing_category": ReviewCapabilityId.CATEGORY,
         "category_type_mismatch": ReviewCapabilityId.CATEGORY,
-        "source_parent_category_requires_leaf": ReviewCapabilityId.CATEGORY,
         "unapproved_counter_account": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
         "same_transfer_account": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
         "withdrawal_account_unresolved": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
@@ -288,7 +287,6 @@ _BLOCKER_CAPABILITY_BY_CODE: Final[Mapping[str, ReviewCapabilityId]] = (
             "same_transfer_account": ReviewCapabilityId.TRANSFER_RELATIONSHIP,
             "missing_category": ReviewCapabilityId.CATEGORY,
             "category_type_mismatch": ReviewCapabilityId.CATEGORY,
-            "source_parent_category_requires_leaf": ReviewCapabilityId.CATEGORY,
             "fx_settlement": ReviewCapabilityId.FX_SETTLEMENT,
             "ledger_rejected": ReviewCapabilityId.LEDGER_PRECISION,
         }

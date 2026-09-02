@@ -6,6 +6,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 
+from vestry.application.services.memory_dream import CuratedMemoryPolicyError
 from vestry.application.services.use_case_context import UseCaseContext
 from vestry.infrastructure.rag.dream_profile import DreamProfileConflictError
 from vestry.presentation.dependencies import CurrentUser, get_current_user
@@ -237,14 +238,18 @@ async def create_curated_memory(
     current_user: CurrentUser = Depends(get_current_user),
 ) -> CreateCuratedResponse:
     require_curated_enabled()
-    memory = await get_memory_dream_facade().create_curated(
-        _ctx(current_user),
-        memory_type=body.memory_type,
-        title=body.title,
-        body=body.body,
-        source_session_id=body.source_session_id,
-        confidence=body.confidence,
-    )
+    try:
+        memory = await get_memory_dream_facade().create_curated(
+            _ctx(current_user),
+            memory_type=body.memory_type,
+            title=body.title,
+            body=body.body,
+            source_session_id=body.source_session_id,
+            confidence=body.confidence,
+            force=body.force,
+        )
+    except CuratedMemoryPolicyError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     return CreateCuratedResponse(memory=curated_to_item(memory))
 
 

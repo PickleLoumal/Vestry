@@ -7,6 +7,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+SCOUT_MAX_TARGET_TICKERS = 25
+SCOUT_MAX_TICKER_LENGTH = 32
+
 
 class QuantDirectives(BaseModel):
     """
@@ -33,7 +36,8 @@ class QuantDirectives(BaseModel):
     target_categories_intent: list[str] = Field(
         default_factory=list,
         description=(
-            "User intent keywords for account categories, e.g., ['Coffee', 'Travel', 'Rent']. "
+            "User intent keywords for account categories, e.g., "
+            "['Coffee', 'Travel', 'Rent']. "
             "Do NOT generate canonical DB keys. Quant Agent will fuzzy-match these."
         ),
     )
@@ -56,7 +60,8 @@ class QuantDirectives(BaseModel):
         default=None,
         description=(
             "Simulation parameters when mode is 'simulation'. "
-            "Schema: {'amount': float, 'currency': str, 'frequency': 'one-off'|'monthly'}"
+            "Schema: {'amount': float, 'currency': str, "
+            "'frequency': 'one-off'|'monthly'}"
         ),
     )
 
@@ -65,7 +70,8 @@ class QuantDirectives(BaseModel):
         description=(
             "Stress test preset for deep_scan. "
             "'mild' = small income/expense shock, 'standard' = baseline, "
-            "'severe' = larger shock. If set, used when explicit shock values are omitted."
+            "'severe' = larger shock. If set, used when explicit shock values "
+            "are omitted."
         ),
     )
 
@@ -80,7 +86,9 @@ class QuantDirectives(BaseModel):
         default=None,
         ge=0,
         le=1,
-        description="Expense increase percentage for shock simulation (e.g., 0.15 = 15%).",
+        description=(
+            "Expense increase percentage for shock simulation (e.g., 0.15 = 15%)."
+        ),
     )
 
 
@@ -89,7 +97,10 @@ class ScoutDirectives(BaseModel):
 
     target_tickers: list[str] = Field(
         default_factory=list,
-        description="Explicit financial instrument codes, e.g., ['AAPL', 'USDJPY=X', 'BTC-USD'].",
+        description=(
+            "Explicit financial instrument codes, e.g., "
+            "['AAPL', 'USDJPY=X', 'BTC-USD']."
+        ),
     )
 
     fetch_macro: bool = Field(

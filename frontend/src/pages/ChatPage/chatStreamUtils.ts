@@ -711,6 +711,8 @@ export const runTimelineItemKey = (item: RunTimelineItem): string => {
   switch (item.kind) {
     case 'commentary':
       return `assistant:${item.itemId}`
+    case 'steering_user_message':
+      return `steering:${item.clientUserMessageId ?? item.itemId}`
     case 'tool':
     case 'ask_question':
     case 'permission':
@@ -744,6 +746,9 @@ const mergeToolRunTimelineItem = (
   // Replay/live races can deliver a duplicate call after its result. Preserve
   // useful call metadata without reopening a terminal tool lifecycle.
   if (previousTerminal && !nextTerminal) {
+    const nextEvidenceFrontierMetadata = Object.fromEntries(
+      Object.entries(nextMetadata).filter(([key]) => key.startsWith('evidence_'))
+    )
     return {
       ...next,
       ...previous,
@@ -756,6 +761,7 @@ const mergeToolRunTimelineItem = (
         metadata: {
           ...nextMetadata,
           ...previousMetadata,
+          ...nextEvidenceFrontierMetadata,
           ...(previousDisplay ? { display: previousDisplay } : {}),
         },
       },
@@ -846,6 +852,17 @@ export const mergeRunTimelineItems = (
     let replacement = nextItem
     if (previousItem.kind === 'tool' && nextItem.kind === 'tool') {
       replacement = mergeToolRunTimelineItem(previousItem, nextItem)
+    } else if (
+      previousItem.kind === 'steering_user_message' &&
+      nextItem.kind === 'steering_user_message'
+    ) {
+      replacement = {
+        ...previousItem,
+        ...nextItem,
+        // The optimistic steering item owns its stable local identity; the
+        // canonical user item is retained separately as serverUserMessageId.
+        itemId: previousItem.itemId,
+      }
     } else if (previousItem.kind === 'work_activity' && nextItem.kind === 'work_activity') {
       replacement =
         previousItem.status === 'completed' && nextItem.status === 'started'
@@ -856,6 +873,14 @@ export const mergeRunTimelineItems = (
               itemId: previousItem.itemId,
               metadata: { ...previousItem.metadata, ...nextItem.metadata },
             }
+    } else if (
+      previousItem.kind === 'context_compaction' &&
+      nextItem.kind === 'context_compaction'
+    ) {
+      replacement =
+        previousItem.status !== 'started' && nextItem.status === 'started'
+          ? previousItem
+          : { ...previousItem, ...nextItem, itemId: previousItem.itemId }
     } else if (
       (previousItem.kind === 'permission' || previousItem.kind === 'ask_question') &&
       previousItem.kind === nextItem.kind
@@ -1076,13 +1101,15 @@ export const buildUserMessage = (
   messageId: number,
   query: string,
   mentions?: ChatMention[],
-  clientUserMessageId?: string
+  clientUserMessageId?: string,
+  images?: import('@/components/chat/chatTurnQueue').ChatImageAttachment[]
 ): ChatMessage => ({
   id: messageId,
   role: 'user',
   content: query,
   ...(clientUserMessageId ? { clientUserMessageId } : {}),
   mentions: mentions && mentions.length > 0 ? mentions : undefined,
+  images: images && images.length > 0 ? images : undefined,
   timestamp: getTimeCode(),
 })
 

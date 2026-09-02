@@ -17,6 +17,10 @@ from vestry.ledger.business_date import (
     ledger_business_date,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.orchestrator.mission_tool_names import (
+    FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+    FINANCIAL_MISSION_QUERY_TOOL_NAME,
+)
 from vestry.orchestrator.runtime_context import set_runtime_identity
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tools_automation import AUTOMATION_FINALIZE_TOOL_NAME
@@ -101,6 +105,37 @@ def _sanitize_chat_mentions(
     return tuple(out)
 
 
+def _sanitize_chat_input_items(
+    items: Iterable[Mapping[str, Any]] | None,
+) -> tuple[dict[str, JsonValue], ...]:
+    """Retain only admitted Codex-shaped user input for execution and resume."""
+
+    if items is None:
+        return ()
+    out: list[dict[str, JsonValue]] = []
+    for raw in items:
+        if not isinstance(raw, Mapping):
+            continue
+        item_type = raw.get("type")
+        if item_type == "text":
+            text = raw.get("text")
+            if isinstance(text, str):
+                out.append({"type": "text", "text": text})
+            continue
+        if item_type == "mention":
+            name = raw.get("name")
+            path = raw.get("path")
+            if isinstance(name, str) and isinstance(path, str):
+                out.append({"type": "mention", "name": name, "path": path})
+            continue
+        if item_type == "image":
+            url = raw.get("url")
+            detail = raw.get("detail", "high")
+            if isinstance(url, str) and detail in {"auto", "low", "high", "original"}:
+                out.append({"type": "image", "url": url, "detail": detail})
+    return tuple(out)
+
+
 def _mentioned_account_ids(
     mentions: Iterable[Mapping[str, object]],
 ) -> tuple[str, ...]:
@@ -143,6 +178,19 @@ def _provider_to_str(provider: ProviderName | str | None) -> str | None:
     return _normalize_optional_str(provider)
 
 
+def _required_provider(provider: ProviderName | str | None) -> str:
+    raw = _provider_to_str(provider)
+    if raw is None:
+        raise ValueError("turn provider must not be blank")
+    try:
+        return ProviderName(raw.lower()).value
+    except ValueError as exc:
+        supported = ", ".join(candidate.value for candidate in ProviderName)
+        raise ValueError(
+            f"unsupported turn provider {raw!r}; supported providers: {supported}"
+        ) from exc
+
+
 def _resolve_business_date(value: object, *, timezone_name: str) -> str:
     if value is None:
         return ledger_business_date(tz=timezone_name).isoformat()
@@ -169,6 +217,7 @@ class TurnContextSnapshot:
     current_route: str | None = None
     active_ledger_id: str | None = None
     mentions: tuple[dict[str, JsonValue], ...] = ()
+    input_items: tuple[dict[str, JsonValue], ...] = ()
     mentioned_account_ids: tuple[str, ...] = ()
     web_search_enabled: bool = False
     tool_runtime_state: dict[str, JsonValue] | None = None
@@ -222,6 +271,14 @@ class TurnContextSnapshot:
         digest = sha256(normalized_instance.encode("utf-8")).hexdigest()[:12]
         return f"{item_id}:{digest}"
 
+    def context_compaction_item_id(self, window_id: str) -> str:
+        """Return the stable public identity for one compaction window."""
+
+        normalized_window_id = window_id.strip()
+        if not normalized_window_id:
+            raise ValueError("Context compaction window_id must not be blank")
+        return f"context-compaction:{self.run_id}:{normalized_window_id}"
+
     @classmethod
     def from_chat_stream(
         cls,
@@ -240,6 +297,7 @@ class TurnContextSnapshot:
         active_ledger_id: str | None = None,
         enable_web_search: bool = False,
         mentions: Iterable[Mapping[str, Any]] | None = None,
+        input_items: Iterable[Mapping[str, Any]] | None = None,
         surface: str = "agents.ws.turn_start",
         tool_runtime_state: Mapping[str, Any] | None = None,
         extra_metadata: Mapping[str, Any] | None = None,
@@ -251,7 +309,7 @@ class TurnContextSnapshot:
         return cls(
             run_id=run_id,
             query=query,
-            provider=_provider_to_str(provider) or ProviderName.GLM.value,
+            provider=_required_provider(provider),
             business_date=_resolve_business_date(
                 business_date,
                 timezone_name=normalized_timezone,
@@ -266,6 +324,7 @@ class TurnContextSnapshot:
             current_route=_normalize_optional_str(current_route),
             active_ledger_id=_normalize_optional_str(active_ledger_id),
             mentions=sanitized_mentions,
+            input_items=_sanitize_chat_input_items(input_items),
             mentioned_account_ids=_mentioned_account_ids(sanitized_mentions),
             web_search_enabled=bool(enable_web_search),
             tool_runtime_state=_coerce_json_object(tool_runtime_state),
@@ -299,7 +358,7 @@ class TurnContextSnapshot:
             TurnRequest(
                 run_id=run_id,
                 query=query,
-                provider=_provider_to_str(provider) or ProviderName.GLM.value,
+                provider=_required_provider(provider),
                 provider_model=_normalize_optional_str(provider_model),
                 session_id=session_id,
                 metadata=snapshot,
@@ -312,7 +371,7 @@ class TurnContextSnapshot:
             restored,
             run_id=run_id,
             query=query,
-            provider=_provider_to_str(provider) or ProviderName.GLM.value,
+            provider=_required_provider(provider),
             provider_model=_normalize_optional_str(provider_model),
             session_id=session_id,
             actor=actor,
@@ -326,7 +385,7 @@ class TurnContextSnapshot:
             tool_permission_resume=_coerce_json_object(tool_permission_resume),
             intent_resume=_coerce_json_object(intent_resume),
             include_provider_in_metadata=True,
-            metadata_provider=_provider_to_str(provider) or ProviderName.GLM.value,
+            metadata_provider=_required_provider(provider),
             metadata_keys=None,
         )
 
@@ -354,6 +413,12 @@ class TurnContextSnapshot:
         mentioned_account_ids = _coerce_string_tuple(
             metadata.get("mentioned_account_ids")
         ) or _mentioned_account_ids(sanitized_mentions)
+        raw_input_items = metadata.get("input_items")
+        sanitized_input_items = (
+            _sanitize_chat_input_items(raw_input_items)
+            if isinstance(raw_input_items, (list, tuple))
+            else ()
+        )
         known_keys = {
             "session_id",
             "actor",
@@ -366,6 +431,7 @@ class TurnContextSnapshot:
             "current_route",
             "active_ledger_id",
             "mentions",
+            "input_items",
             "mentioned_account_ids",
             "web_search_enabled",
             "tool_runtime_state",
@@ -382,7 +448,7 @@ class TurnContextSnapshot:
         return cls(
             run_id=request.run_id,
             query=request.query,
-            provider=_provider_to_str(request.provider) or ProviderName.GLM.value,
+            provider=_required_provider(request.provider),
             business_date=_resolve_business_date(
                 metadata.get("business_date"),
                 timezone_name=timezone_name,
@@ -403,6 +469,7 @@ class TurnContextSnapshot:
             current_route=_normalize_optional_str(metadata.get("current_route")),
             active_ledger_id=_normalize_optional_str(metadata.get("active_ledger_id")),
             mentions=sanitized_mentions,
+            input_items=sanitized_input_items,
             mentioned_account_ids=mentioned_account_ids,
             web_search_enabled=_normalize_bool(
                 metadata.get("web_search_enabled")
@@ -454,6 +521,8 @@ class TurnContextSnapshot:
             metadata["provider_options"] = dict(self.provider_options)
         if self.mentions and self._metadata_key_allowed("mentions"):
             metadata["mentions"] = [dict(mention) for mention in self.mentions]
+        if self.input_items and self._metadata_key_allowed("input_items"):
+            metadata["input_items"] = [dict(item) for item in self.input_items]
         if self.mentioned_account_ids and self._metadata_key_allowed(
             "mentioned_account_ids"
         ):
@@ -523,6 +592,15 @@ class TurnContextSnapshot:
         automation_id = _normalize_optional_str(
             self.extra_metadata.get("automation_id")
         )
+        financial_mission = (
+            self.extra_metadata.get("financial_mission_mode") == "required"
+            or self.extra_metadata.get("turn_execution_kind")
+            == "financial_mission"
+        )
+        if automation_id is not None and financial_mission:
+            raise ValueError(
+                "a turn cannot be both an Automation and a Financial Mission"
+            )
         enabled_tool_names = _coerce_string_tuple(
             self.extra_metadata.get("automation_enabled_tool_names")
         )
@@ -535,6 +613,11 @@ class TurnContextSnapshot:
             if self.web_search_enabled:
                 system_tool_names.extend(_AUTOMATION_WEB_TOOL_NAMES)
             enabled_tool_names = tuple(dict.fromkeys(system_tool_names))
+        elif financial_mission:
+            enabled_tool_names = (
+                FINANCIAL_MISSION_QUERY_TOOL_NAME,
+                FINANCIAL_MISSION_MANAGE_TOOL_NAME,
+            )
         raw_grants = self.extra_metadata.get("automation_grants")
         grants = (
             normalize_automation_grants(
@@ -561,7 +644,15 @@ class TurnContextSnapshot:
             provider=self.provider,
             model=self.provider_model,
             route="vestry_loop",
-            mode="automation" if automation_id else "chat",
+            mode=(
+                "automation"
+                if automation_id
+                else (
+                    "financial_mission_planning"
+                    if financial_mission
+                    else "chat"
+                )
+            ),
             enabled_tool_names=frozenset(enabled_tool_names),
             automation_id=automation_id,
             automation_user_id=self.user_id if automation_id else None,
@@ -612,6 +703,7 @@ class TurnContextSnapshot:
                 automation_attempt_id=_normalize_optional_str(
                     self.extra_metadata.get("automation_attempt_id")
                 ),
+                active_ledger_id=self.active_ledger_id,
                 provider=self.provider,
                 provider_model=self.provider_model,
                 model_profile_id=_normalize_optional_str(

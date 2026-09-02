@@ -488,15 +488,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             payload["idempotent_replay"] = False
             return payload
 
-    async def run_auto_post(
-        self,
-        as_of: date | None = None,
-        *,
-        batch_size: int = 100,
-    ) -> dict[str, Any]:
+    async def run_auto_post(self, as_of: date | None = None) -> dict[str, Any]:
         """Post due installment payments for all auto_post plans."""
-        if not 1 <= batch_size <= 500:
-            raise ValueError("batch_size must be between 1 and 500")
         run_date = as_of or ledger_business_date()
         posted: list[dict[str, Any]] = []
         failures: list[dict[str, Any]] = []
@@ -519,7 +512,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                         )
                         .order_by(InstallmentModel.next_due_date.asc())
                         .with_for_update(skip_locked=True)
-                        .limit(batch_size)
                     )
                 )
                 .scalars()
@@ -661,8 +653,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "posted": posted,
             "failure_count": len(failures),
             "failures": failures,
-            "batch_size": batch_size,
-            "has_more": len(due_rows) == batch_size,
         }
 
     async def _post_payment(
@@ -790,16 +780,6 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             raise ValueError("Category not found in ledger")
         if category.type != "expense":
             raise ValueError("Installment category must be an expense category")
-        child_id = await session.scalar(
-            select(CategoryModel.id)
-            .where(
-                CategoryModel.ledger_id == ledger_id,
-                CategoryModel.parent_id == category.id,
-            )
-            .limit(1)
-        )
-        if child_id is not None:
-            raise ValueError("Installments must use a leaf category")
         return category_uuid
 
     async def _resolve_source_transaction_id_for_ledger(

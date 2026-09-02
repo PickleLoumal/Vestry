@@ -185,13 +185,13 @@ vi.mock('../ChatInput', () => ({
     setInput,
     handleSend,
     isProcessing,
-    onAddFiles,
+    financialMission,
   }: {
     input: string
     setInput: (value: string) => void
     handleSend: () => void
     isProcessing: boolean
-    onAddFiles?: (files: FileList) => void
+    financialMission?: { id: string } | null
   }) => (
     <div>
       <input
@@ -203,13 +203,9 @@ vi.mock('../ChatInput', () => ({
         send
       </button>
       <span data-testid="processing-state">{String(isProcessing)}</span>
-      <input
-        type="file"
-        aria-label="mock-csv-file"
-        onChange={(event) => {
-          if (event.target.files) onAddFiles?.(event.target.files)
-        }}
-      />
+      {financialMission ? (
+        <span data-testid="chat-input-mission">{financialMission.id}</span>
+      ) : null}
     </div>
   ),
 }))
@@ -217,6 +213,9 @@ vi.mock('../ChatInput', () => ({
 vi.mock('../TranscriptRow', () => ({
   TranscriptRow: ({ msg }: { msg: { id: number; content: string } }) => (
     <div data-testid={`message-${msg.id}`}>{msg.content}</div>
+  ),
+  SteeringUserMessageBubble: ({ item }: { item: { content: string } }) => (
+    <div data-testid="steering-user-message">{item.content}</div>
   ),
 }))
 
@@ -431,6 +430,24 @@ const askUserQuestionResolved = (runId: string): RuntimeStreamEvent =>
     "decision": "allow", "reason": "User answered.", "matched_rule": "user-decision"
   }`)
 
+const financialMissionUpdated = (runId: string, sessionId: string): RuntimeStreamEvent =>
+  parseJson(`{
+    "event": "financial_mission_updated", "run_id": "${runId}", "sequence": 1,
+    "cause_call_id": "call-mission-1",
+    "mission": {
+      "mission": {
+        "id": "mission-1", "user_id": "user-1", "ledger_id": "ledger-1",
+        "origin_session_id": "${sessionId}", "objective": "Review duplicate transactions",
+        "status": "active", "version": 1, "acceptance_clauses": [],
+        "outcome_evaluation_plan": { "schema_version": 1, "method": "all_clauses", "clause_ids": [] },
+        "active_ledger_revision": 1, "token_budget": null, "tokens_used": 10,
+        "deadline_at": null, "created_at": "2026-09-01T00:00:00Z",
+        "updated_at": "2026-09-01T00:00:01Z", "completed_at": null
+      },
+      "nodes": [], "edges": [], "resources": []
+    }
+  }`)
+
 const toolPermissionRequested = (
   runId: string,
   callId = 'call-delete-transaction'
@@ -565,42 +582,6 @@ describe('ChatPage (event-sourced)', () => {
     apiMocks.customFetch.mockResolvedValue([])
     toastMocks.error.mockReset()
     toastMocks.success.mockReset()
-  })
-
-  it('uploads a CSV from the chat composer and shows its conversational status card', async () => {
-    apiMocks.customFetch.mockImplementation((url: string, options?: { method?: string }) => {
-      if (url === '/imports/csv' && options?.method === 'POST') {
-        return Promise.resolve({
-          id: 'import-chat-1',
-          filename: 'statement.csv',
-          status: 'queued',
-          version: 1,
-          counts: {
-            total: 0,
-            importable: 0,
-            included: 0,
-            excluded: 0,
-            duplicates: 0,
-            exceptions: 0,
-          },
-          progress: { stage: 'upload', completed: 0, total: 1, percent: 0 },
-          created_at: '2026-07-11T00:00:00Z',
-          updated_at: '2026-07-11T00:00:00Z',
-        })
-      }
-      return Promise.resolve([])
-    })
-    renderChatPage()
-    const file = new File(['Date,Amount\n2026-07-01,-42'], 'statement.csv', {
-      type: 'text/csv',
-    })
-
-    fireEvent.change(screen.getByLabelText('mock-csv-file'), {
-      target: { files: [file] },
-    })
-
-    expect(await screen.findByRole('heading', { name: 'statement.csv' })).toBeInTheDocument()
-    expect(screen.getAllByText('Queued for analysis').length).toBeGreaterThan(0)
   })
 
   afterEach(() => {
@@ -883,6 +864,73 @@ describe('ChatPage (event-sourced)', () => {
       expect(container.querySelectorAll('[data-run-timeline-item="ask_question"]')).toHaveLength(1)
     )
     expect(screen.getAllByRole('button', { name: /Asked 1 question/ })).toHaveLength(1)
+  })
+
+  it('removes an unresolved question dock when its turn becomes terminal', async () => {
+    renderChatPage()
+    await completeInitialReplay()
+    sendMessage('Ask before continuing')
+
+    act(() => {
+      client()?.emitCanonicals(turnStarted('run_orphaned_question', 'Ask before continuing'))
+      client()?.emitSidecar(env(askUserQuestion('run_orphaned_question')))
+    })
+    await screen.findByTestId('pending-question-dock')
+
+    act(() => {
+      client()?.emitCanonical({
+        type: 'turn/completed',
+        threadId: 's',
+        turn: turnWire('run_orphaned_question', 'interrupted'),
+      })
+    })
+
+    await waitFor(() =>
+      expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
+    )
+  })
+
+  it('does not show a previous turn Mission step beside the current question', async () => {
+    const sessionId = 'mission-turn-ownership-session'
+    renderChatPage({ fixedSessionId: sessionId })
+    await completeInitialReplay()
+
+    act(() => {
+      client()?.emitCanonicals(turnStarted('run-previous-mission', 'Run a mission'))
+      client()?.emitSidecar(env(financialMissionUpdated('run-previous-mission', sessionId)))
+    })
+    await waitFor(() => expect(screen.getByTestId('chat-input-mission')).toHaveTextContent('mission-1'))
+    act(() => {
+      client()?.emitCanonical({
+        type: 'turn/completed',
+        threadId: sessionId,
+        turn: turnWire('run-previous-mission', 'completed'),
+      })
+      client()?.emitCanonicals(turnStarted('run-current-question', 'Review duplicates'))
+      client()?.emitSidecar(env(askUserQuestion('run-current-question')))
+    })
+
+    const dock = await screen.findByTestId('pending-question-dock')
+    expect(screen.queryByTestId('chat-input-mission')).not.toBeInTheDocument()
+    expect(dock).toHaveClass('mb-2')
+    expect(dock).not.toHaveClass('mb-14')
+  })
+
+  it('stacks a current-turn question card above its Mission step pill', async () => {
+    const sessionId = 'mission-question-stack-session'
+    renderChatPage({ fixedSessionId: sessionId })
+    await completeInitialReplay()
+
+    act(() => {
+      client()?.emitCanonicals(turnStarted('run-mission-question', 'Review duplicates'))
+      client()?.emitSidecar(env(financialMissionUpdated('run-mission-question', sessionId)))
+      client()?.emitSidecar(env(askUserQuestion('run-mission-question')))
+    })
+
+    const dock = await screen.findByTestId('pending-question-dock')
+    expect(screen.getByTestId('chat-input-mission')).toHaveTextContent('mission-1')
+    expect(dock).toHaveClass('mb-14')
+    expect(dock).not.toHaveClass('mb-2')
   })
 
   it.each([

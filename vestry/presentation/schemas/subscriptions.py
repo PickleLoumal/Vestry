@@ -225,46 +225,6 @@ class SubscriptionAppStoreLookupResponse(BaseModel):
     source_url: str
 
 
-class SubscriptionAutoPostRunRequest(BaseModel):
-    model_config = ConfigDict(strict=False, extra="forbid")
-
-    as_of: date
-
-
-class SubscriptionAutoPostItem(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    subscription_id: str
-    transaction_id: str
-    occurrence_key: str
-    name: str
-    amount: float
-    currency: str
-    posted_date: str
-    next_due_date: str | None
-
-
-class SubscriptionAutoPostFailure(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    subscription_id: str
-    occurrence_key: str | None = None
-    name: str
-    code: Literal["contract_invalid", "account_unavailable", "posting_failed"]
-    message: str
-
-
-class SubscriptionAutoPostResponse(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    as_of: str
-    status: Literal["available", "partial", "unavailable"] = "available"
-    posted_count: int
-    posted: list[SubscriptionAutoPostItem]
-    failure_count: int = 0
-    failures: list[SubscriptionAutoPostFailure] = Field(default_factory=list)
-
-
 class SubscriptionDeleteResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 

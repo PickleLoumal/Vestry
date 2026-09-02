@@ -11,7 +11,6 @@ export {
   useCreateInstallment,
   useInstallments,
   usePreviewInstallment,
-  useRunInstallmentAutoPost,
   useUpdateInstallment,
 } from './api'
 export {

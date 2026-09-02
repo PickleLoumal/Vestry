@@ -16,9 +16,11 @@ quantity, scope, and state semantics instead of redefining the common runtime.
 7. [Budget tool contract](#budget-tool-contract)
 8. [Credit-card payment contract](#credit-card-payment-contract)
 9. [Financial formula rules](#financial-formula-rules)
-10. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
-11. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
-12. [Review checklist](#review-checklist)
+10. [Foreign expense settlement](#foreign-expense-settlement)
+11. [Duplicate transactions and reconciliation](#duplicate-transactions-and-reconciliation)
+12. [Category hierarchy contract](#category-hierarchy-contract)
+13. [Real runtime analysis protocol](#real-runtime-analysis-protocol)
+14. [Review checklist](#review-checklist)
 
 ## One Analysis Scope
 
@@ -251,6 +253,21 @@ approval contract in `tool-contracts.md`.
 - Historical Dream/profile evidence never auto-binds as current ledger truth;
   require an explicit handle and preserve its authority class.
 
+## Foreign Expense Settlement
+
+Chat `propose_transaction` / `propose_transactions` and the manual create form
+share one write path: original charge currency may differ from the paying
+account currency.
+
+- `amount` / `currency` are the original charge (USD 17.74 on an HKD card).
+- The ledger FX-converts to the paying account currency and stores
+  `settled_amount` / `settled_currency`, matching REST `_payload_with_automatic_fx`.
+- An explicit user-supplied posted amount is `settled_amount`; do not overwrite it
+  with a market estimate.
+- Transfers still require the actual received amount. Do not auto-FX a transfer.
+- Domain `ValueError` from this validation must reach the model as
+  `tool_domain_rejection` with the authored message, not a generic execution failure.
+
 ## Duplicate Transactions And Reconciliation
 
 - SQL and in-memory/report paths use the same duplicate definition and
@@ -259,6 +276,19 @@ approval contract in `tool-contracts.md`.
 - Confidence canonical unit and display conversion agree.
 - A possible duplicate remains evidence about similarity, not an automatic
   deletion or reconciliation decision.
+
+## Category Hierarchy Contract
+
+- Parent and child categories are both valid financial assignment targets for
+  transactions, subscriptions, installments, imports, and proposal tools.
+- Category validation still enforces canonical ID, active ledger ownership, and
+  income/expense type compatibility; having child categories is not a write
+  rejection.
+- Keep `is_leaf` as descriptive tree metadata for rendering and navigation. Do
+  not use it as an eligibility gate or turn a parent-only source row into an
+  artificial `Uncategorized` child.
+- When a picker uses a parent row to open a child cascade, the cascade must also
+  expose the parent itself as a selectable category.
 
 ## Real Runtime Analysis Protocol
 

@@ -102,6 +102,17 @@ class IntentFrontierCheckpoint(RuntimeModel):
     contract_snapshot: IntentContractSnapshot | None = None
     compacted: bool = False
 
+    def storage_payload(self) -> dict[str, Any]:
+        """Serialize the complete durable contract, including required nulls.
+
+        ``ResponsesLoopState`` deliberately distinguishes a required nullable
+        field from an absent field.  Dropping ``None`` recursively therefore
+        produces a checkpoint that the same schema cannot restore after a
+        process restart.
+        """
+
+        return self.model_dump(mode="json", exclude_none=False)
+
     @field_validator("query")
     @classmethod
     def _validate_query(cls, value: str) -> str:
@@ -401,15 +412,14 @@ class DurableIntentCheckpointStore:
 
         if checkpoint.frontier_index != 0 or checkpoint.phase != "admitted":
             raise ValueError("intent admission requires an admitted frontier zero")
+        serialized = checkpoint.storage_payload()
         payload = json.dumps(
-            checkpoint.model_dump(mode="json", exclude_none=True),
+            serialized,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
         )
-        checkpoint_hash = stable_payload_sha256(
-            checkpoint.model_dump(mode="json", exclude_none=True)
-        )
+        checkpoint_hash = stable_payload_sha256(serialized)
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
                 """
@@ -445,15 +455,14 @@ class DurableIntentCheckpointStore:
         lease has moved to another actor.
         """
 
+        serialized = checkpoint.storage_payload()
         payload = json.dumps(
-            checkpoint.model_dump(mode="json", exclude_none=True),
+            serialized,
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
         )
-        checkpoint_hash = stable_payload_sha256(
-            checkpoint.model_dump(mode="json", exclude_none=True)
-        )
+        checkpoint_hash = stable_payload_sha256(serialized)
         async with self._memory._connection() as conn, conn.transaction():
             row = await conn.fetchrow(
                 """
@@ -509,7 +518,7 @@ class DurableIntentCheckpointStore:
             or checkpoint.contract_snapshot is None
         ):
             raise ValueError("sealed admission requires a turn contract")
-        serialized = checkpoint.model_dump(mode="json", exclude_none=True)
+        serialized = checkpoint.storage_payload()
         payload = json.dumps(
             serialized,
             ensure_ascii=False,

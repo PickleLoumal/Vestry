@@ -74,6 +74,49 @@ def test_intent_contract_preserves_exact_prompt_across_checkpoint_roundtrip() ->
         IntentFrontierCheckpoint.model_validate(mismatched_checkpoint)
 
 
+def test_checkpoint_storage_payload_roundtrips_required_nullable_loop_fields() -> None:
+    checkpoint = IntentFrontierCheckpoint(
+        run_id="run-nullable-loop-state",
+        session_id="session-nullable-loop-state",
+        user_id="user-nullable-loop-state",
+        actor="user-nullable-loop-state",
+        query="Resume this permission boundary.",
+        provider="glm",
+        provider_model="glm-5.2",
+        runtime_metadata={},
+        tool_pool_request={
+            "provider": "glm",
+            "model": "glm-5.2",
+            "provider_tool_variant": None,
+            "route": "vestry_loop",
+            "mode": "chat",
+            "enabled_tool_names": [],
+            "disabled_tool_names": [],
+            "allow_native_tools": True,
+            "automation_id": None,
+            "automation_user_id": None,
+            "automation_grants": [],
+        },
+        frontier_index=1,
+        loop_state=ResponsesLoopState.create(),
+        contract_snapshot=IntentContractSnapshot.create(
+            system_prompt="system",
+            active_user_request="Resume this permission boundary.",
+            tool_snapshot_id="sha256:" + "1" * 64,
+            provider="glm",
+            provider_model="glm-5.2",
+        ),
+    )
+
+    stored = checkpoint.storage_payload()
+
+    assert stored["loop_state"]["resolved_max_tool_calls"] is None
+    assert stored["loop_state"]["compaction_prefill"] is None
+    restored = IntentFrontierCheckpoint.model_validate(stored)
+    assert restored.loop_state is not None
+    assert restored.loop_state.resolved_max_tool_calls is None
+
+
 def test_intent_frontier_checkpoint_rejects_old_schema() -> None:
     with pytest.raises(ValidationError):
         IntentFrontierCheckpoint.model_validate(

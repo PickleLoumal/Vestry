@@ -42,6 +42,8 @@ _SIDECAR_METHODS = {
     "tool_permission_request": "vestry/toolPermission/requested",
     "tool_permission_resolved": "vestry/toolPermission/resolved",
     "tool_result": "vestry/tool/result",
+    "evidence_frontier_updated": "vestry/evidence/frontierUpdated",
+    "financial_mission_updated": "vestry/financialMission/updated",
     "verification": "vestry/verification/updated",
     "answer_document": "vestry/answer/document",
     "artifact": "vestry/artifact/created",
@@ -81,6 +83,7 @@ def _required_final_response_identity(
             data={"event": "answer_document"},
         ) from exc
     return identity.model_dump(mode="json")
+
 
 def _at_ms(record: ChatRunEventRecord) -> int:
     created_at = record.created_at or datetime.now(UTC)
@@ -123,6 +126,33 @@ def _sidecar_write(
     )
 
 
+def _terminal_financial_mission_write(
+    record: ChatRunEventRecord,
+    *,
+    offset: int,
+) -> ChatProtocolRecordWrite | None:
+    """Project the Mission state committed atomically with a Chat terminal."""
+
+    projection = record.event.get("financial_mission")
+    if not isinstance(projection, dict):
+        return None
+    return _record_write(
+        record,
+        offset=offset,
+        record_kind="sidecar",
+        payload={
+            "method": "vestry/financialMission/updated",
+            "params": {
+                "run_id": record.run_id,
+                "sequence": record.seq,
+                "node": "mission",
+                "mission": projection,
+                "cause_call_id": None,
+            },
+        },
+    )
+
+
 def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
     call_id = payload.get("call_id")
     tool_name = payload.get("tool_name")
@@ -139,6 +169,29 @@ def _dynamic_tool_item(payload: dict[str, Any]) -> dict[str, Any] | None:
         "contentItems": None,
         "success": None,
         "durationMs": None,
+    }
+
+
+def _context_compaction_item(payload: dict[str, Any]) -> dict[str, Any] | None:
+    item_id = payload.get("item_id")
+    status = payload.get("status")
+    if not isinstance(item_id, str) or status not in {
+        "started",
+        "completed",
+        "failed",
+    }:
+        return None
+    source = payload.get("source")
+    return {
+        "type": "contextCompaction",
+        "id": item_id,
+        "source": source if source in {"automatic", "manual"} else "automatic",
+        "status": {
+            "started": "inProgress",
+            "completed": "completed",
+            "failed": "failed",
+        }[status],
+        "durationMs": payload.get("duration_ms"),
     }
 
 
@@ -306,6 +359,12 @@ class ChatProtocolProjector:
                         context_only=True,
                     )
                 )
+            mission_write = _terminal_financial_mission_write(
+                record,
+                offset=(2 if event_name in {"run_completed", "run_failed"} else 1),
+            )
+            if mission_write is not None:
+                writes.append(mission_write)
             return tuple(writes)
 
         if event_name == "reasoning_window_started":
@@ -478,6 +537,23 @@ class ChatProtocolProjector:
                 ),
             )
 
+        if event_name == "context_compaction" or (
+            event_name == "work_activity"
+            and payload.get("activity_key") == "context_compaction"
+        ):
+            item = _context_compaction_item(payload)
+            if item is None:
+                return ()
+            started = payload.get("status") == "started"
+            return (
+                _record_write(
+                    record,
+                    offset=0,
+                    record_kind="item_started" if started else "item_completed",
+                    payload={"item": item, "atMs": at_ms},
+                ),
+            )
+
         if event_name == "tool_result":
             call_id = payload.get("call_id")
             if not isinstance(call_id, str):
@@ -579,9 +655,7 @@ class ChatProtocolProjector:
             return tuple(writes)
         sidecar_method = _SIDECAR_METHODS.get(str(event_name))
         if sidecar_method is not None:
-            return (
-                _sidecar_write(record, offset=0, method=sidecar_method),
-            )
+            return (_sidecar_write(record, offset=0, method=sidecar_method),)
         return ()
 
     async def _item_text(

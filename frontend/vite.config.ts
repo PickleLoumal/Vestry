@@ -79,6 +79,12 @@ const sentryPlugin =
 
 export default defineConfig({
   plugins: [react(), ...(sentryPlugin ? [sentryPlugin] : [])],
+  // The long-lived Electron renderer must not share optimizer files with
+  // short-lived web, Vitest, or Storybook Vite processes in this worktree.
+  cacheDir:
+    process.env.VITE_VESTRY_RUNTIME_MODE === 'local_app'
+      ? 'node_modules/.vite-desktop'
+      : 'node_modules/.vite',
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

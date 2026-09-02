@@ -152,6 +152,40 @@ describe('chatPageReducer', () => {
     ])
   })
 
+  it('removes unresolved interactions when their owning turn becomes terminal', () => {
+    const pendingQuestion = buildToolPermission({
+      callId: 'call-question',
+      toolName: 'ask_user_question',
+    })
+    const resolvedPermission = buildToolPermission({
+      callId: 'call-resolved',
+      decision: 'allow',
+      status: 'allowed',
+    })
+    const message = buildStrategistMessage({
+      toolPermissions: [pendingQuestion, resolvedPermission],
+      runTimeline: [
+        { kind: 'ask_question', callId: pendingQuestion.callId, permission: pendingQuestion },
+        {
+          kind: 'permission',
+          callId: resolvedPermission.callId,
+          permission: resolvedPermission,
+        },
+      ],
+    })
+
+    const state = chatPageReducer([message], chatPageActions.markStreamComplete(message.id))
+
+    expect(state[0]?.toolPermissions).toEqual([resolvedPermission])
+    expect(state[0]?.runTimeline).toEqual([
+      {
+        kind: 'permission',
+        callId: resolvedPermission.callId,
+        permission: resolvedPermission,
+      },
+    ])
+  })
+
   it('handles transcript lifecycle actions without changing unrelated rows', () => {
     const user = buildUserMessage()
     const loading = buildStrategistMessage()

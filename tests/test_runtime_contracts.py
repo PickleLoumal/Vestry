@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from decimal import Decimal
+from uuid import uuid4
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
@@ -25,6 +26,9 @@ from vestry.runtime import (
     ArtifactEvent,
     ArtifactPayload,
     AssistantMessageStartedEvent,
+    ContextCompactionEvent,
+    EvidenceFrontierUpdatedEvent,
+    FinancialMissionUpdatedEvent,
     ProvenanceLocator,
     ProvenanceRecord,
     RetrievalEvent,
@@ -156,6 +160,67 @@ def test_tool_result_does_not_duplicate_evidence_or_provenance() -> None:
         )
 
 
+def test_evidence_frontier_version_tracks_durable_state_transition() -> None:
+    event = EvidenceFrontierUpdatedEvent(
+        run_id="run-runtime",
+        sequence=5,
+        frontier_version=5,
+        frontier_size=1,
+        snapshot_hash="a" * 64,
+        cause_call_id="call-ledger",
+        proof_status="pending",
+    )
+
+    assert event.added == ()
+    assert event.proof_attempts == 0
+    with pytest.raises(ValidationError, match="version must equal"):
+        EvidenceFrontierUpdatedEvent.model_validate(
+            {**event.model_dump(mode="python"), "frontier_version": 4},
+            strict=True,
+        )
+
+
+def test_financial_mission_update_is_a_typed_runtime_event() -> None:
+    now = datetime(2026, 8, 28, tzinfo=timezone.utc)
+    mission_id = uuid4()
+    event = FinancialMissionUpdatedEvent(
+        run_id="run-runtime",
+        sequence=6,
+        cause_call_id="call-mission-1",
+        mission={
+            "mission": {
+                "id": str(mission_id),
+                "user_id": "user-1",
+                "ledger_id": str(uuid4()),
+                "origin_session_id": "session-1",
+                "objective": "Assess cash safety.",
+                "acceptance_clauses": (),
+                "outcome_evaluation_plan": {"clause_ids": ()},
+                "status": "active",
+                "active_ledger_revision": 1,
+                "token_budget": None,
+                "tokens_used": 0,
+                "deadline_at": None,
+                "version": 1,
+                "completed_at": None,
+                "created_at": now.isoformat(),
+                "updated_at": now.isoformat(),
+            },
+            "nodes": (),
+            "edges": (),
+            "resources": (),
+        },
+    )
+
+    parsed = TypeAdapter(RuntimeStreamEvent).validate_python(
+        event.model_dump(mode="python"),
+        strict=True,
+    )
+    assert isinstance(parsed, FinancialMissionUpdatedEvent)
+    assert parsed.mission["mission"]["id"] == str(mission_id)
+    assert parsed.cause_call_id == "call-mission-1"
+
+
 def test_tool_result_outcome_records_execution_without_internal_error() -> None:
     event = ToolResultEvent(
         run_id="run-runtime",
@@ -223,15 +288,20 @@ def test_work_activity_is_typed_replayable_and_carries_safe_counts() -> None:
     assert round_trip.item_id == event.item_id
     assert round_trip.metadata["item_count"] == 12
 
-    failed = WorkActivityEvent(
+    failed = ContextCompactionEvent(
         run_id="run-runtime",
         sequence=3,
-        item_id="work:run-runtime:context-compaction:cw_1",
-        activity_key="context_compaction",
+        item_id="context-compaction:run-runtime:cw_1",
         status="failed",
-        metadata={"window_id": "cw_1"},
     )
     assert failed.status == "failed"
+    assert isinstance(
+        TypeAdapter(RuntimeStreamEvent).validate_json(
+            json.dumps(failed.model_dump(mode="json")),
+            strict=True,
+        ),
+        ContextCompactionEvent,
+    )
 
     search = WorkActivityEvent(
         run_id="run-runtime",

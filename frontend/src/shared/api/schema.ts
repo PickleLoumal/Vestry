@@ -1929,23 +1929,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/subscriptions/auto-post/run": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Run Subscription Auto Post */
-        post: operations["run_subscription_auto_post_subscriptions_auto_post_run_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/installments": {
         parameters: {
             query?: never;
@@ -2009,23 +1992,6 @@ export interface paths {
         put?: never;
         /** Pay Installment */
         post: operations["pay_installment_installments__installment_id__pay_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/installments/auto-post": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Run Installment Auto Post */
-        post: operations["run_installment_auto_post_installments_auto_post_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2823,6 +2789,74 @@ export interface paths {
         put?: never;
         /** Mark Automation Run Reviewed */
         post: operations["mark_automation_run_reviewed_automation_runs__run_id__mark_reviewed_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/financial-missions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Financial Missions */
+        get: operations["list_financial_missions_financial_missions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/financial-missions/by-session/{session_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Financial Mission By Session */
+        get: operations["get_financial_mission_by_session_financial_missions_by_session__session_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/financial-missions/{mission_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Financial Mission Events */
+        get: operations["get_financial_mission_events_financial_missions__mission_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/financial-missions/{mission_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Financial Mission */
+        get: operations["get_financial_mission_financial_missions__mission_id__get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -6806,7 +6840,7 @@ export interface components {
          */
         CsvImportRowIssueResponse: {
             /** Code */
-            code: ("incomplete_schema_plan" | "invalid_date" | "invalid_amount" | "invalid_currency" | "unresolved_account" | "unresolved_account_currency" | "unapproved_account" | "currency_confirmation_required" | "unsupported_currency" | "neutral_transaction" | "unknown_transaction_direction" | "excluded_source_direction" | "semantic_analysis_unresolved" | "semantic_confirmation_required" | "missing_category" | "category_type_mismatch" | "source_parent_category_requires_leaf" | "unapproved_counter_account" | "same_transfer_account" | "withdrawal_account_unresolved" | "same_currency_transfer_amount_mismatch" | "cross_currency_transfer_missing_settlement" | "missing_historical_fx_rate" | "settled_currency_mismatch" | "invalid_settled_amount" | "invalid_settled_currency" | "invalid_executed_fx_rate" | "settlement_confirmation_required" | "possible_duplicate" | "amount_precision" | "ledger_rejected") | ("recurring_type" | "recurring_schedule" | "recurring_frequency" | "recurring_amount_basis" | "recurring_amount" | "recurring_fee_basis" | "recurring_fee_amount" | "recurring_installments_total" | "recurring_installments_paid") | "unsupported_review_capability";
+            code: ("incomplete_schema_plan" | "invalid_date" | "invalid_amount" | "invalid_currency" | "unresolved_account" | "unresolved_account_currency" | "unapproved_account" | "currency_confirmation_required" | "unsupported_currency" | "neutral_transaction" | "unknown_transaction_direction" | "excluded_source_direction" | "semantic_analysis_unresolved" | "semantic_confirmation_required" | "missing_category" | "category_type_mismatch" | "unapproved_counter_account" | "same_transfer_account" | "withdrawal_account_unresolved" | "same_currency_transfer_amount_mismatch" | "cross_currency_transfer_missing_settlement" | "missing_historical_fx_rate" | "settled_currency_mismatch" | "invalid_settled_amount" | "invalid_settled_currency" | "invalid_executed_fx_rate" | "settlement_confirmation_required" | "possible_duplicate" | "amount_precision" | "ledger_rejected") | ("recurring_type" | "recurring_schedule" | "recurring_frequency" | "recurring_amount_basis" | "recurring_amount" | "recurring_fee_basis" | "recurring_fee_amount" | "recurring_installments_total" | "recurring_installments_paid") | "unsupported_review_capability";
             /** Message */
             message: string;
             /** Field */
@@ -6838,7 +6872,7 @@ export interface components {
         /** CsvImportRowReadinessBlockerResponse */
         CsvImportRowReadinessBlockerResponse: {
             /** Code */
-            code: ("missing_date" | "missing_amount" | "missing_currency" | "unresolved_account" | "invalid_transaction_type" | "unresolved_destination_account" | "same_transfer_account" | "missing_category" | "category_type_mismatch" | "source_parent_category_requires_leaf" | "fx_settlement" | "ledger_rejected") | ("recurring_type" | "recurring_schedule" | "recurring_frequency" | "recurring_amount_basis" | "recurring_amount" | "recurring_fee_basis" | "recurring_fee_amount" | "recurring_installments_total" | "recurring_installments_paid");
+            code: ("missing_date" | "missing_amount" | "missing_currency" | "unresolved_account" | "invalid_transaction_type" | "unresolved_destination_account" | "same_transfer_account" | "missing_category" | "category_type_mismatch" | "fx_settlement" | "ledger_rejected") | ("recurring_type" | "recurring_schedule" | "recurring_frequency" | "recurring_amount_basis" | "recurring_amount" | "recurring_fee_basis" | "recurring_fee_amount" | "recurring_installments_total" | "recurring_installments_paid");
             /** Label */
             label: string;
         };
@@ -8190,6 +8224,333 @@ export interface components {
             /** Error Code */
             error_code?: string | null;
         };
+        /** FinancialMission */
+        FinancialMission: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** User Id */
+            user_id: string;
+            /**
+             * Ledger Id
+             * Format: uuid
+             */
+            ledger_id: string;
+            /** Origin Session Id */
+            origin_session_id: string | null;
+            /** Objective */
+            objective: string;
+            /** Acceptance Clauses */
+            acceptance_clauses: (components["schemas"]["RequiredScenarioClause"] | components["schemas"]["RequiredMetricClause"] | components["schemas"]["RequiredEvidenceClause"] | components["schemas"]["RequiredDeliverableClause"])[];
+            outcome_evaluation_plan: components["schemas"]["FinancialMissionOutcomeEvaluationPlan"];
+            status: components["schemas"]["FinancialMissionStatus"];
+            /** Active Ledger Revision */
+            active_ledger_revision: number | null;
+            /** Token Budget */
+            token_budget: number | null;
+            /** Tokens Used */
+            tokens_used: number;
+            /** Deadline At */
+            deadline_at: string | null;
+            /** Version */
+            version: number;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /** FinancialMissionEdge */
+        FinancialMissionEdge: {
+            /**
+             * Mission Id
+             * Format: uuid
+             */
+            mission_id: string;
+            /** User Id */
+            user_id: string;
+            /**
+             * Prerequisite Node Id
+             * Format: uuid
+             */
+            prerequisite_node_id: string;
+            /**
+             * Dependent Node Id
+             * Format: uuid
+             */
+            dependent_node_id: string;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /** FinancialMissionEventResponse */
+        FinancialMissionEventResponse: {
+            /** Global Seq */
+            global_seq: number;
+            /**
+             * Mission Id
+             * Format: uuid
+             */
+            mission_id: string;
+            /** Seq */
+            seq: number;
+            event_type: components["schemas"]["FinancialMissionEventType"];
+            /** Command Id */
+            command_id: string;
+            /** Command Hash */
+            command_hash: string;
+            /** Payload */
+            payload: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+        };
+        /**
+         * FinancialMissionEventType
+         * @enum {string}
+         */
+        FinancialMissionEventType: "mission_created" | "mission_definition_updated" | "mission_graph_replaced" | "mission_progress_updated" | "mission_chat_terminal_archived" | "mission_invalidated" | "mission_resumed" | "mission_cancelled" | "mission_completed";
+        /** FinancialMissionEventsResponse */
+        FinancialMissionEventsResponse: {
+            /** Events */
+            events: components["schemas"]["FinancialMissionEventResponse"][];
+            /** Next After Seq */
+            next_after_seq: number;
+            /**
+             * Has More
+             * @default false
+             */
+            has_more: boolean;
+        };
+        /** FinancialMissionListResponse */
+        FinancialMissionListResponse: {
+            /** Missions */
+            missions: components["schemas"]["FinancialMission"][];
+            /** Next Cursor */
+            next_cursor?: string | null;
+            /**
+             * Has More
+             * @default false
+             */
+            has_more: boolean;
+        };
+        /**
+         * FinancialMissionNodeEffectiveState
+         * @enum {string}
+         */
+        FinancialMissionNodeEffectiveState: "pending" | "ready" | "running" | "succeeded" | "stale" | "failed" | "blocked" | "cancelled";
+        /**
+         * FinancialMissionNodeKind
+         * @enum {string}
+         */
+        FinancialMissionNodeKind: "research" | "compute" | "compare" | "verify" | "synthesize" | "evaluate" | "publish" | "monitor";
+        /** FinancialMissionNodeProjection */
+        FinancialMissionNodeProjection: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mission Id
+             * Format: uuid
+             */
+            mission_id: string;
+            /** User Id */
+            user_id: string;
+            /** Node Key */
+            node_key: string;
+            kind: components["schemas"]["FinancialMissionNodeKind"];
+            /** Executor */
+            executor: string;
+            /** Title */
+            title: string;
+            /** Instruction */
+            instruction: string;
+            /** Spec */
+            spec: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            status: components["schemas"]["FinancialMissionNodeStatus"];
+            /** Position */
+            position: number;
+            /** Input Fingerprint */
+            input_fingerprint: string;
+            /** Executed Input Fingerprint */
+            executed_input_fingerprint: string | null;
+            /** Executed Ledger Revision */
+            executed_ledger_revision: number | null;
+            /** Output Fingerprint */
+            output_fingerprint: string | null;
+            /** Last Error */
+            last_error: {
+                [key: string]: components["schemas"]["JsonValue"];
+            } | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            effective_state: components["schemas"]["FinancialMissionNodeEffectiveState"];
+        };
+        /**
+         * FinancialMissionNodeStatus
+         * @enum {string}
+         */
+        FinancialMissionNodeStatus: "pending" | "running" | "succeeded" | "failed" | "cancelled";
+        /** FinancialMissionOutcomeEvaluationPlan */
+        FinancialMissionOutcomeEvaluationPlan: {
+            /**
+             * Schema Version
+             * @default 1
+             * @constant
+             */
+            schema_version: 1;
+            /**
+             * Method
+             * @default all_clauses
+             * @constant
+             */
+            method: "all_clauses";
+            /**
+             * Clause Ids
+             * @default []
+             */
+            clause_ids: string[];
+        };
+        /** FinancialMissionResource */
+        FinancialMissionResource: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Mission Id
+             * Format: uuid
+             */
+            mission_id: string;
+            /** User Id */
+            user_id: string;
+            /** Node Id */
+            node_id: string | null;
+            kind: components["schemas"]["FinancialMissionResourceKind"];
+            /** Resource Key */
+            resource_key: string;
+            /** Payload */
+            payload: {
+                [key: string]: components["schemas"]["JsonValue"];
+            };
+            /** Content Hash */
+            content_hash: string;
+            /** Created Version */
+            created_version: number;
+            /** Updated Version */
+            updated_version: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
+        /**
+         * FinancialMissionResourceKind
+         * @enum {string}
+         */
+        FinancialMissionResourceKind: "decision" | "finding" | "evidence_link" | "artifact" | "deliverable";
+        /**
+         * FinancialMissionResponse
+         * @description Flattened Mission projection consumed by the Mission board.
+         */
+        FinancialMissionResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** User Id */
+            user_id: string;
+            /**
+             * Ledger Id
+             * Format: uuid
+             */
+            ledger_id: string;
+            /** Origin Session Id */
+            origin_session_id: string | null;
+            /** Objective */
+            objective: string;
+            /** Acceptance Clauses */
+            acceptance_clauses: (components["schemas"]["RequiredScenarioClause"] | components["schemas"]["RequiredMetricClause"] | components["schemas"]["RequiredEvidenceClause"] | components["schemas"]["RequiredDeliverableClause"])[];
+            outcome_evaluation_plan: components["schemas"]["FinancialMissionOutcomeEvaluationPlan"];
+            status: components["schemas"]["FinancialMissionStatus"];
+            /** Active Ledger Revision */
+            active_ledger_revision: number | null;
+            /** Token Budget */
+            token_budget: number | null;
+            /** Tokens Used */
+            tokens_used: number;
+            /** Deadline At */
+            deadline_at: string | null;
+            /** Version */
+            version: number;
+            /** Completed At */
+            completed_at: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Nodes
+             * @default []
+             */
+            nodes: components["schemas"]["FinancialMissionNodeProjection"][];
+            /**
+             * Edges
+             * @default []
+             */
+            edges: components["schemas"]["FinancialMissionEdge"][];
+            /**
+             * Resources
+             * @default []
+             */
+            resources: components["schemas"]["FinancialMissionResource"][];
+        };
+        /**
+         * FinancialMissionStatus
+         * @enum {string}
+         */
+        FinancialMissionStatus: "active" | "blocked" | "completed" | "failed" | "cancelled";
         /**
          * FinancialStructure
          * @description Financial structure analysis from ledger-derived metrics.
@@ -9934,73 +10295,6 @@ export interface components {
          * @enum {string}
          */
         InstallmentAmountBasis: "repayment_total" | "repayment_per_period" | "principal_total" | "principal_per_period";
-        /** InstallmentAutoPostFailure */
-        InstallmentAutoPostFailure: {
-            /** Installment Id */
-            installment_id: string;
-            /** Name */
-            name: string;
-            /**
-             * Code
-             * @enum {string}
-             */
-            code: "contract_invalid" | "posting_failed";
-            /** Message */
-            message: string;
-        };
-        /** InstallmentAutoPostItem */
-        InstallmentAutoPostItem: {
-            /** Installment Id */
-            installment_id: string;
-            /** Transaction Id */
-            transaction_id: string;
-            /** Name */
-            name: string;
-            /** Amount */
-            amount: number;
-            /** Currency */
-            currency: string;
-            /** Payment Number */
-            payment_number: number;
-            /** Posted Date */
-            posted_date: string;
-            /** Next Due Date */
-            next_due_date?: string | null;
-            /** Status */
-            status: string;
-        };
-        /** InstallmentAutoPostResponse */
-        InstallmentAutoPostResponse: {
-            /** As Of */
-            as_of: string;
-            /**
-             * Status
-             * @default available
-             * @enum {string}
-             */
-            status: "available" | "partial" | "unavailable";
-            /** Posted Count */
-            posted_count: number;
-            /** Posted */
-            posted: components["schemas"]["InstallmentAutoPostItem"][];
-            /**
-             * Failure Count
-             * @default 0
-             */
-            failure_count: number;
-            /** Failures */
-            failures?: components["schemas"]["InstallmentAutoPostFailure"][];
-            /**
-             * Batch Size
-             * @default 100
-             */
-            batch_size: number;
-            /**
-             * Has More
-             * @default false
-             */
-            has_more: boolean;
-        };
         /**
          * InstallmentCreateRequest
          * @description Create exactly the contract returned by preview.
@@ -10431,6 +10725,7 @@ export interface components {
             /** Feedback Vote */
             feedback_vote: (1 | -1) | null;
         };
+        JsonValue: unknown;
         /** LatencySummary */
         LatencySummary: {
             /** Count */
@@ -10735,12 +11030,12 @@ export interface components {
              * Cycle State
              * @enum {string}
              */
-            cycle_state: "naturally_closed" | "manually_closed";
+            cycle_state: "open" | "naturally_closed" | "manually_closed";
             /**
              * Obligation State
              * @enum {string}
              */
-            obligation_state: "unpaid" | "partially_paid";
+            obligation_state: "forecast" | "unpaid" | "partially_paid";
             /**
              * Payment Attribution Basis
              * @constant
@@ -12599,6 +12894,61 @@ export interface components {
             /** Created At */
             created_at: string;
         };
+        /** RequiredDeliverableClause */
+        RequiredDeliverableClause: {
+            /** Clause Id */
+            clause_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "required_deliverable";
+            /** Deliverable Key */
+            deliverable_key: string;
+        };
+        /** RequiredEvidenceClause */
+        RequiredEvidenceClause: {
+            /** Clause Id */
+            clause_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "required_evidence";
+            /** Evidence Key */
+            evidence_key: string;
+        };
+        /** RequiredMetricClause */
+        RequiredMetricClause: {
+            /** Clause Id */
+            clause_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "required_metric";
+            /** Metric Key */
+            metric_key: string;
+            /** Scenario Id */
+            scenario_id?: string | null;
+        };
+        /** RequiredScenarioClause */
+        RequiredScenarioClause: {
+            /** Clause Id */
+            clause_id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "required_scenario";
+            /** Scenario Id */
+            scenario_id: string;
+            /**
+             * Required Metrics
+             * @default []
+             */
+            required_metrics: string[];
+        };
         /**
          * ResetLedgerResponse
          * @description Response for destructive reset command.
@@ -13234,71 +13584,6 @@ export interface components {
             /** Source Url */
             source_url: string;
         };
-        /** SubscriptionAutoPostFailure */
-        SubscriptionAutoPostFailure: {
-            /** Subscription Id */
-            subscription_id: string;
-            /** Occurrence Key */
-            occurrence_key?: string | null;
-            /** Name */
-            name: string;
-            /**
-             * Code
-             * @enum {string}
-             */
-            code: "contract_invalid" | "account_unavailable" | "posting_failed";
-            /** Message */
-            message: string;
-        };
-        /** SubscriptionAutoPostItem */
-        SubscriptionAutoPostItem: {
-            /** Subscription Id */
-            subscription_id: string;
-            /** Transaction Id */
-            transaction_id: string;
-            /** Occurrence Key */
-            occurrence_key: string;
-            /** Name */
-            name: string;
-            /** Amount */
-            amount: number;
-            /** Currency */
-            currency: string;
-            /** Posted Date */
-            posted_date: string;
-            /** Next Due Date */
-            next_due_date: string | null;
-        };
-        /** SubscriptionAutoPostResponse */
-        SubscriptionAutoPostResponse: {
-            /** As Of */
-            as_of: string;
-            /**
-             * Status
-             * @default available
-             * @enum {string}
-             */
-            status: "available" | "partial" | "unavailable";
-            /** Posted Count */
-            posted_count: number;
-            /** Posted */
-            posted: components["schemas"]["SubscriptionAutoPostItem"][];
-            /**
-             * Failure Count
-             * @default 0
-             */
-            failure_count: number;
-            /** Failures */
-            failures?: components["schemas"]["SubscriptionAutoPostFailure"][];
-        };
-        /** SubscriptionAutoPostRunRequest */
-        SubscriptionAutoPostRunRequest: {
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
-        };
         /** SubscriptionCreateRequest */
         SubscriptionCreateRequest: {
             /** Name */
@@ -13893,7 +14178,7 @@ export interface components {
             destination_account_id?: string | null;
             /**
              * Category Id
-             * @description Leaf category ID (optional)
+             * @description Category ID (optional; parent or child)
              */
             category_id?: string | null;
             /**
@@ -18841,43 +19126,6 @@ export interface operations {
             };
         };
     };
-    run_subscription_auto_post_subscriptions_auto_post_run_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubscriptionAutoPostRunRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SubscriptionAutoPostResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     list_installments_installments_get: {
         parameters: {
             query?: {
@@ -19055,41 +19303,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["InstallmentPayResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    run_installment_auto_post_installments_auto_post_post: {
-        parameters: {
-            query?: {
-                batch_size?: number;
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstallmentAutoPostResponse"];
                 };
             };
             /** @description Validation Error */
@@ -20834,6 +21047,152 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationRunResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_financial_missions_financial_missions_get: {
+        parameters: {
+            query?: {
+                ledger_id?: string | null;
+                status?: components["schemas"]["FinancialMissionStatus"][] | null;
+                limit?: number;
+                cursor?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialMissionListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_financial_mission_by_session_financial_missions_by_session__session_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                session_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialMissionResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_financial_mission_events_financial_missions__mission_id__events_get: {
+        parameters: {
+            query?: {
+                after_seq?: number;
+                limit?: number;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                mission_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialMissionEventsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_financial_mission_financial_missions__mission_id__get: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                mission_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FinancialMissionResponse"];
                 };
             };
             /** @description Validation Error */

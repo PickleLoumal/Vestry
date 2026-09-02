@@ -237,8 +237,11 @@ export function ChatComposer({
   disabled,
   canSend,
   focusKey = 0,
+  mentionMenuOpenKey = 0,
   compact = false,
   onPayloadChange,
+  onAddFiles,
+  onEnableMission,
   onSend,
 }: {
   input: string
@@ -249,8 +252,11 @@ export function ChatComposer({
   disabled: boolean
   canSend: boolean
   focusKey?: number
+  mentionMenuOpenKey?: number
   compact?: boolean
   onPayloadChange: (payload: { query: string; mentions: ChatMention[] }) => void
+  onAddFiles?: () => void
+  onEnableMission?: () => void
   onSend: () => void
 }) {
   const initialConfig = useMemo(
@@ -292,7 +298,13 @@ export function ChatComposer({
         <FocusRequestPlugin focusKey={focusKey} />
         <EditableStatePlugin disabled={disabled} />
         <SendCommandPlugin disabled={disabled} canSend={canSend} onSend={onSend} />
-        <ChatMentionPlugin disabled={disabled} dropUp={dropUp} />
+        <ChatMentionPlugin
+          disabled={disabled}
+          dropUp={dropUp}
+          openRequestKey={mentionMenuOpenKey}
+          onAddFiles={onAddFiles}
+          onEnableMission={onEnableMission}
+        />
       </div>
     </LexicalComposer>
   )

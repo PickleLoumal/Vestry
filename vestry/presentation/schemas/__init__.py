@@ -71,8 +71,6 @@ from vestry.presentation.schemas.goals import (
     GoalResponse,
 )
 from vestry.presentation.schemas.installments import (
-    InstallmentAutoPostItem,
-    InstallmentAutoPostResponse,
     InstallmentCreateRequest,
     InstallmentListResponse,
     InstallmentPayRequest,
@@ -107,10 +105,6 @@ from vestry.presentation.schemas.quant import (
     SurvivalRunway,
 )
 from vestry.presentation.schemas.subscriptions import (
-    SubscriptionAutoPostFailure,
-    SubscriptionAutoPostItem,
-    SubscriptionAutoPostResponse,
-    SubscriptionAutoPostRunRequest,
     SubscriptionCreateRequest,
     SubscriptionDeleteResponse,
     SubscriptionListResponse,
@@ -189,8 +183,6 @@ __all__ = [
     "GoalPortfolioResponse",
     "GoalResponse",
     # Installments
-    "InstallmentAutoPostItem",
-    "InstallmentAutoPostResponse",
     "InstallmentCreateRequest",
     "InstallmentListResponse",
     "InstallmentPayRequest",
@@ -216,10 +208,6 @@ __all__ = [
     "ResponseType",
     "ShockCase",
     # Subscriptions
-    "SubscriptionAutoPostFailure",
-    "SubscriptionAutoPostItem",
-    "SubscriptionAutoPostResponse",
-    "SubscriptionAutoPostRunRequest",
     "SubscriptionCreateRequest",
     "SubscriptionDeleteResponse",
     "SubscriptionListResponse",

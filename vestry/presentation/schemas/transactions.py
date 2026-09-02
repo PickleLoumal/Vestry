@@ -86,7 +86,7 @@ class TransactionCreateRequest(BaseModel):
         description="Destination account ID (optional, used for transfers)",
     )
     category_id: str | None = Field(
-        default=None, description="Leaf category ID (optional)"
+        default=None, description="Category ID (optional; parent or child)"
     )
     tags: list[str] = Field(default_factory=list, description="Optional tags")
     exclude_from_budget: bool = Field(

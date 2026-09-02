@@ -24,6 +24,9 @@ from vestry.config import settings
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import ProviderCredentialModel
 from vestry.ledger.tenancy import ledger_owner_scope
+from vestry.logging import get_logger
+
+logger = get_logger(__name__)
 
 ProviderName = Literal["xai", "gemini", "deepseek", "qwen", "glm", "voyage"]
 SUPPORTED_PROVIDERS: tuple[ProviderName, ...] = (
@@ -179,6 +182,72 @@ async def clear_credential(owner_user_id: str, provider: str) -> None:
             )
 
 
+def _deployment_env_secrets() -> dict[UserManagedProviderName, str]:
+    """Provider keys configured through the process environment / settings."""
+
+    candidates: dict[UserManagedProviderName, str | None] = {
+        "xai": settings.xai_api_key or settings.grok_api_key,
+        "gemini": settings.gemini_api_key,
+        "deepseek": settings.deepseek_api_key,
+        "qwen": settings.qwen_api_key,
+        "glm": settings.glm_api_key,
+        "voyage": settings.voyage_api_key,
+    }
+    return {
+        provider: value.strip()
+        for provider, value in candidates.items()
+        if value and value.strip()
+    }
+
+
+async def register_env_credentials_for_owner(owner_user_id: str) -> list[str]:
+    """Seed missing stored credentials from environment keys for one owner.
+
+    Bound actor scopes never fall back to environment keys, so an install whose
+    keys only live in the environment would see every provider gated off in the
+    picker while turns fail as disabled. Registering those keys as the owner's
+    stored credentials keeps a single resolution rule (stored credential or
+    nothing). Keys the user already stored are never overwritten.
+    """
+
+    env_secrets = _deployment_env_secrets()
+    if not env_secrets:
+        return []
+    status = await credential_status(owner_user_id)
+    registered: list[str] = []
+    for provider, secret in env_secrets.items():
+        if status.get(provider):
+            continue
+        await store_credential(owner_user_id, provider, secret)
+        registered.append(provider)
+    return registered
+
+
+async def seed_env_credentials_for_owner(owner_user_id: str, *, stage: str) -> None:
+    """Best-effort env-key registration: log the outcome, never raise.
+
+    Both seeding entry points (app startup for an existing owner, first-login
+    workspace claim for a fresh install) share this wrapper so the log
+    contract and failure policy live in one place.
+    """
+
+    try:
+        registered = await register_env_credentials_for_owner(owner_user_id)
+    except Exception as exc:
+        logger.warning(
+            "local_env_provider_credentials_failed",
+            error=str(exc),
+            stage=stage,
+        )
+        return
+    if registered:
+        logger.info(
+            "local_env_provider_credentials_registered",
+            providers=registered,
+            stage=stage,
+        )
+
+
 async def load_actor_provider_credentials(owner_user_id: str) -> dict[str, str]:
     with ledger_owner_scope(owner_user_id):
         async with session_scope() as session:
@@ -274,7 +343,9 @@ __all__ = [
     "normalize_user_managed_provider",
     "provider_credentials_bound",
     "provider_credentials_scope",
+    "register_env_credentials_for_owner",
     "resolve_metered_provider_credential",
     "resolve_provider_api_key",
+    "seed_env_credentials_for_owner",
     "store_credential",
 ]

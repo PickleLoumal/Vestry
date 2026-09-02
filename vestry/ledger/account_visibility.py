@@ -6,6 +6,7 @@ from datetime import date
 
 from sqlalchemy import and_, exists, func, or_
 
+from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
 from vestry.ledger.models import AccountModel, GoalFundingBindingModel
 
 
@@ -35,6 +36,7 @@ def user_or_active_goal_funding_account():
 def user_or_goal_funding_account_visible_as_of(as_of: date):
     """Expose Goal accounts that were live at a historical balance date."""
 
+    timezone_name = resolve_ledger_timezone().key
     return or_(
         AccountModel.is_system.is_(False),
         and_(
@@ -44,8 +46,27 @@ def user_or_goal_funding_account_visible_as_of(as_of: date):
                 active_goal_funding_binding_exists(),
                 and_(
                     AccountModel.archived_at.is_not(None),
-                    func.date(AccountModel.archived_at) > as_of,
+                    func.date(func.timezone(timezone_name, AccountModel.archived_at))
+                    > as_of,
                 ),
             ),
         ),
+    )
+
+
+def account_lifetime_visible_as_of(
+    account: AccountModel,
+    *,
+    as_of: date | None,
+) -> bool:
+    """Apply account lifetime boundaries in the active ledger timezone."""
+
+    if account.is_system and account.system_purpose != "goal_funding":
+        return False
+    if as_of is None:
+        return account.archived_at is None
+    if ledger_business_date(account.created_at) > as_of:
+        return False
+    return (
+        account.archived_at is None or ledger_business_date(account.archived_at) > as_of
     )

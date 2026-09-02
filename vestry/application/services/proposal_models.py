@@ -7,11 +7,22 @@ revision map keyed by `revision_id`.
 
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import datetime, timezone
+from decimal import Decimal
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    JsonValue,
+    TypeAdapter,
+    field_validator,
+    model_validator,
+)
+from pydantic_core import to_jsonable_python
 
 from vestry.attribution.anchors import (
     BLOCK_ANCHOR_RENDER_CONTRACT,
@@ -30,6 +41,42 @@ GroupStatus = Literal[
 ItemStatus = Literal["pending", "approved", "rejected", "failed", "superseded"]
 RevisionStatus = Literal["pending", "approved", "rejected", "failed", "superseded"]
 
+ProposalJsonObject = dict[str, JsonValue]
+_PROPOSAL_JSON_OBJECT_ADAPTER = TypeAdapter(ProposalJsonObject)
+
+
+def _assert_finite_proposal_numbers(value: object, *, path: str) -> None:
+    if isinstance(value, bool) or value is None:
+        return
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"{path} contains a non-finite number")
+    if isinstance(value, Decimal) and not value.is_finite():
+        raise ValueError(f"{path} contains a non-finite decimal")
+    if isinstance(value, dict):
+        for key, item in value.items():
+            _assert_finite_proposal_numbers(item, path=f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            _assert_finite_proposal_numbers(item, path=f"{path}.{index}")
+
+
+def canonicalize_proposal_json_object(
+    value: object,
+    *,
+    field_name: str = "proposal JSON object",
+) -> ProposalJsonObject:
+    """Encode one proposal-owned object into its durable JSON representation."""
+
+    _assert_finite_proposal_numbers(value, path=field_name)
+    encoded = to_jsonable_python(
+        value,
+        temporal_mode="iso8601",
+        timedelta_mode="iso8601",
+    )
+    if not isinstance(encoded, dict):
+        raise TypeError(f"{field_name} must be an object")
+    return _PROPOSAL_JSON_OBJECT_ADAPTER.validate_python(encoded, strict=True)
+
 
 class ProposalRevision(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
@@ -37,12 +84,17 @@ class ProposalRevision(BaseModel):
     revision_id: str = Field(min_length=1)
     item_id: str = Field(min_length=1)
     summary: str
-    details: dict[str, Any] = Field(default_factory=dict)
-    impact_snapshot: dict[str, Any] = Field(default_factory=dict)
-    payload: dict[str, Any] = Field(default_factory=dict)
+    details: ProposalJsonObject = Field(default_factory=dict)
+    impact_snapshot: ProposalJsonObject = Field(default_factory=dict)
+    payload: ProposalJsonObject = Field(default_factory=dict)
     status: RevisionStatus = "pending"
     created_at: datetime
     supersedes_revision_id: str | None = None
+
+    @field_validator("details", "impact_snapshot", "payload", mode="before")
+    @classmethod
+    def canonicalize_json_fields(cls, value: object) -> ProposalJsonObject:
+        return canonicalize_proposal_json_object(value)
 
 
 class ProposalItem(BaseModel):
@@ -54,7 +106,20 @@ class ProposalItem(BaseModel):
     action_type: str = Field(min_length=1)
     status: ItemStatus = "pending"
     current_revision_id: str
-    execution_result: dict[str, Any] | None = None
+    execution_result: ProposalJsonObject | None = None
+
+    @field_validator("execution_result", mode="before")
+    @classmethod
+    def canonicalize_execution_result(
+        cls,
+        value: object,
+    ) -> ProposalJsonObject | None:
+        if value is None:
+            return None
+        return canonicalize_proposal_json_object(
+            value,
+            field_name="proposal execution result",
+        )
 
 
 class ProposalGroupDocument(BaseModel):

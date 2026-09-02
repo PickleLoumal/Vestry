@@ -71,7 +71,10 @@ from vestry.orchestrator.tool_pool import (
     tool_pool_request_payload,
 )
 from vestry.orchestrator.tool_result_store import FileToolResultStore
-from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
+from vestry.orchestrator.tool_runtime_state import (
+    FinancialMissionBinding,
+    ToolRuntimeState,
+)
 from vestry.orchestrator.tool_scheduler import (
     BufferedToolCall,
     ScheduledTurnResult,
@@ -1154,15 +1157,37 @@ class ModelToolLoop:
     def _refresh_runtime_state_from_tool_result(
         self,
         event: SchedulerToolResult,
+        *,
+        planning_gate_binding: (
+            Callable[[], FinancialMissionBinding | None] | None
+        ) = None,
     ) -> None:
         enabled_tool_names = _onboarding_followup_tool_names(event)
-        if enabled_tool_names is None:
+        if enabled_tool_names is not None:
+            next_request = replace(
+                self._execution_snapshot.request,
+                enabled_tool_names=enabled_tool_names,
+            )
+            self._execution_snapshot = self._execution_snapshot.recompile(next_request)
             return
-        next_request = replace(
-            self._execution_snapshot.request,
-            enabled_tool_names=enabled_tool_names,
+
+        request = self._execution_snapshot.request
+        if (
+            request.mode != "financial_mission_planning"
+            or planning_gate_binding is None
+        ):
+            return
+        binding = planning_gate_binding()
+        if binding is None:
+            return
+        self._tool_runtime_state.bind_financial_mission(binding)
+        self._execution_snapshot = self._execution_snapshot.recompile(
+            replace(
+                request,
+                mode="financial_mission",
+                enabled_tool_names=frozenset(),
+            )
         )
-        self._execution_snapshot = self._execution_snapshot.recompile(next_request)
 
     def _resolve_handler(
         self,
@@ -1283,7 +1308,50 @@ class ModelToolLoop:
             interrupt_behavior = tool_def.semantics.interrupt_behavior
             deadline_seconds = tool_def.semantics.deadline_seconds
 
-        resource_claims = tool_def.resolve_resource_claims(arguments)
+        try:
+            resource_claims = tool_def.resolve_resource_claims(arguments)
+        except Exception as exc:
+            # A failure while shaping the model's call is model input, not a
+            # runtime invariant: publish it back as a tool error the model can
+            # correct instead of letting it escape and abort the run.
+            claims_error = ToolInvocationResolutionError(
+                "resource_claims_resolution_failed",
+                f"{effective_call.effective_tool_name} rejected this call "
+                f"while resolving its resource claims: {exc}",
+            )
+
+            async def _claims_error_handler(
+                _arguments: dict[str, Any],
+                *,
+                call_id: str,
+                error: ToolInvocationResolutionError = claims_error,
+            ) -> dict[str, Any]:
+                del call_id
+                return error.to_output()
+
+            claims_item_scope = (
+                metadata.get("run_id")
+                if metadata is not None and metadata.get("run_id")
+                else "runtime"
+            )
+            return BufferedToolCall(
+                index=index,
+                call_id=item.call_id,
+                wire_tool_name=effective_call.wire_tool_name,
+                effective_tool_name=effective_call.effective_tool_name,
+                tool_ref=effective_call.tool_ref,
+                arguments=arguments,
+                tool_def=tool_def,
+                handler=_claims_error_handler,
+                permission=None,
+                item_id=item.item_id
+                or f"{claims_item_scope}:function-call:{provider_turn}:{index}",
+                output_index=item.output_index
+                if item.output_index is not None
+                else index,
+                provider_turn=provider_turn,
+                raw_arguments=item.arguments,
+            )
         logger.info(
             "tool_invocation_resolved",
             call_id=item.call_id,
@@ -1479,10 +1547,19 @@ class ModelToolLoop:
         frontier_guard: FrontierGuard | None = None,
         frontier_compactor: FrontierCompactor | None = None,
         tool_goal_complete: Callable[[], bool] | None = None,
+        planning_gate_binding: (
+            Callable[[], FinancialMissionBinding | None] | None
+        ) = None,
+        block_final_until_planning_complete: bool = False,
         fresh_chain_fallback_models: tuple[str, ...] = (),
         extra_body: dict[str, Any] | None = None,
         pending_input_source: PendingTurnInputSource | None = None,
     ) -> AsyncGenerator[RuntimeEvent, None]:
+        if block_final_until_planning_complete and planning_gate_binding is None:
+            raise ValueError(
+                "block_final_until_planning_complete needs a "
+                "planning_gate_binding provider"
+            )
         current_input = input
         active_model = model
         rollout_scope = (
@@ -1974,9 +2051,14 @@ class ModelToolLoop:
             )
             resolved_parallel_tool_calls = (
                 (
-                    parallel_tool_calls
-                    if parallel_tool_calls is not None
-                    else (True if resolved_tools else None)
+                    False
+                    if self._execution_snapshot.request.mode
+                    == "financial_mission_planning"
+                    else (
+                        parallel_tool_calls
+                        if parallel_tool_calls is not None
+                        else (True if resolved_tools else None)
+                    )
                 )
                 if execution_allowed
                 else None
@@ -3457,7 +3539,10 @@ class ModelToolLoop:
                 transition = _scheduled_turn_transition(turn_result)
                 for event in turn_result.events:
                     if isinstance(event, SchedulerToolResult):
-                        self._refresh_runtime_state_from_tool_result(event)
+                        self._refresh_runtime_state_from_tool_result(
+                            event,
+                            planning_gate_binding=planning_gate_binding,
+                        )
                 onboarding_text_only_closeout = (
                     onboarding_text_only_closeout
                     or "onboarding" in transition.closeout_kinds
@@ -3683,7 +3768,10 @@ class ModelToolLoop:
                     transition = _scheduled_turn_transition(active_turn_result)
                     for event in active_turn_result.events:
                         if isinstance(event, SchedulerToolResult):
-                            self._refresh_runtime_state_from_tool_result(event)
+                            self._refresh_runtime_state_from_tool_result(
+                                event,
+                                planning_gate_binding=planning_gate_binding,
+                            )
                     onboarding_text_only_closeout = (
                         onboarding_text_only_closeout
                         or "onboarding" in transition.closeout_kinds
@@ -3926,6 +4014,42 @@ class ModelToolLoop:
                     current_continuation_state,
                 ) = await _commit_frontier(
                     next_input=pending_frontier,
+                    completed=last_completed,
+                    next_turn_index=next_turn_index,
+                )
+                turn_index = next_turn_index
+                continue
+
+            if (
+                block_final_until_planning_complete
+                and planning_gate_binding is not None
+                and planning_gate_binding() is None
+            ):
+                for retraction in _assistant_preview_retractions(assistant_items):
+                    yield retraction
+                next_turn_index = turn_index + 1
+                next_input = [
+                    contextual_user_message(
+                        source="runtime_financial_mission_planning_gate",
+                        content=(
+                            "The Financial Mission plan is not attached yet. Do not "
+                            "answer the financial request. Call "
+                            "financial_mission_query with action=by_session; if no "
+                            "matching Mission is attached, "
+                            "create the complete Mission graph with "
+                            "financial_mission_manage. After the Mission result "
+                            "commits, "
+                            "continue the user's analysis in this same turn."
+                        ),
+                    )
+                ]
+                force_final_synthesis = False
+                (
+                    current_input,
+                    current_previous_response_id,
+                    current_continuation_state,
+                ) = await _commit_frontier(
+                    next_input=next_input,
                     completed=last_completed,
                     next_turn_index=next_turn_index,
                 )

@@ -202,9 +202,9 @@ class Settings(BaseSettings):
         description="UTF-8 byte budget for DeepSeek function declarations.",
     )
     deepseek_model: str = Field(
-        default="deepseek-v4-flash",
+        default="deepseek-v4-flash-vision-exp",
         validation_alias=AliasChoices("deepseek_model", "DEEPSEEK_MODEL"),
-        description="Default DeepSeek V4 model",
+        description="Default DeepSeek V4 Flash multimodal model",
     )
     deepseek_reasoning_model: str = Field(
         default="deepseek-v4-pro",
@@ -864,26 +864,17 @@ class Settings(BaseSettings):
             "transaction-mode pooler requires 0."
         ),
     )
-    subscription_auto_post_enabled: bool = Field(
+    recurring_auto_post_enabled: bool = Field(
         default=True,
         validation_alias=AliasChoices(
+            "recurring_auto_post_enabled",
+            "RECURRING_AUTO_POST_ENABLED",
             "subscription_auto_post_enabled",
             "SUBSCRIPTION_AUTO_POST_ENABLED",
         ),
         description=(
-            "Run the periodic subscription auto-post background loop in this "
+            "Run the periodic subscription and installment auto-post loop in this "
             "backend process. Enable this in only one stage per database."
-        ),
-    )
-    subscription_auto_post_owner_user_ids: list[str] = Field(
-        default_factory=list,
-        validation_alias=AliasChoices(
-            "subscription_auto_post_owner_user_ids",
-            "SUBSCRIPTION_AUTO_POST_OWNER_USER_IDS",
-        ),
-        description=(
-            "Comma-separated Supabase auth user IDs whose ledgers should be "
-            "processed by the background subscription auto-post loop."
         ),
     )
 
@@ -1327,13 +1318,6 @@ class Settings(BaseSettings):
             "desktop renderer origin while bearer authentication still protects data."
         ),
     )
-
-    @field_validator("subscription_auto_post_owner_user_ids", mode="before")
-    @classmethod
-    def _split_subscription_auto_post_owner_user_ids(cls, value: object) -> object:
-        if isinstance(value, str):
-            return [item.strip() for item in value.split(",") if item.strip()]
-        return value
 
     # =====================================================
     # Application Configuration

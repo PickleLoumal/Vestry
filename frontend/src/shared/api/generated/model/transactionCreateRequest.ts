@@ -58,7 +58,7 @@ export interface TransactionCreateRequest {
   source_account_id: string
   /** Destination account ID (optional, used for transfers) */
   destination_account_id?: TransactionCreateRequestDestinationAccountId
-  /** Leaf category ID (optional) */
+  /** Category ID (optional; parent or child) */
   category_id?: TransactionCreateRequestCategoryId
   /** Optional tags */
   tags?: string[]

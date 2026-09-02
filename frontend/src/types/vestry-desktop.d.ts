@@ -46,6 +46,13 @@ export interface DesktopBackupResult {
   filename?: string
 }
 
+export interface DesktopChatImage {
+  id: string
+  name: string
+  url: string
+  detail: 'high'
+}
+
 export interface DesktopNavigationState {
   canGoBack: boolean
   canGoForward: boolean
@@ -150,6 +157,7 @@ export interface VestryDesktopApi {
   restartBackend(): Promise<DesktopBackendStatus | null>
   exportDataBackup(passphrase: string): Promise<DesktopBackupResult>
   restoreDataBackup(passphrase: string): Promise<DesktopBackupResult>
+  pickChatImages(): Promise<DesktopChatImage[]>
   getNavigationState(): Promise<DesktopNavigationState>
   goBack(): Promise<void>
   goForward(): Promise<void>

@@ -9,6 +9,12 @@ Use this skill to keep Vestry work reviewable and recoverable. It complements im
 
 ## Companion Modules
 
+- **Recurring collaboration contract**: Read
+  [collaboration-contract.md](collaboration-contract.md) for every Vestry task.
+  It owns prompt interpretation, bounded outcome framing, autonomy inside the
+  authorized scope, evidence hierarchy, iterative-feedback consolidation,
+  outcome-first communication, validation truth, and closeout order. Domain
+  modules below add stricter rules rather than replacing it.
 - **Repository domain contracts**: Read the relevant section of
   [CONTEXT.md](../../../CONTEXT.md) when work touches a named cross-layer
   contract such as Overview period series, global search, attributed tool runs,
@@ -111,6 +117,15 @@ Classify existing dirty files as:
 - Local-only noise
 
 Do not mix unrelated dirty files into the current task. If the task maps to Linear, name the issue in the working summary.
+
+For substantial work, also establish the compact working brief from
+[collaboration-contract.md](collaboration-contract.md): outcome, boundary,
+acceptance, authorized mutations, and non-goals. Once those are clear, continue
+through the full safe in-scope workflow without asking the user to reconfirm
+ordinary inspection, implementation, review, or proportional validation steps.
+Do not let that autonomy expand into Git, Linear, PR, browser/desktop control,
+build, release, publication, or destructive actions that were not separately
+authorized.
 
 ## Local Runtime Default — Hard Rule
 
@@ -410,9 +425,15 @@ If repo-wide lint/build is known to fail from existing backlog, say that clearly
 
 ## Closeout Template
 
-End substantial work with this shape:
+End substantial work with the outcome-first shape from
+[collaboration-contract.md](collaboration-contract.md). Lead with the capability,
+root cause, decision, or current state; keep file and command narration as
+supporting evidence:
 
 ```markdown
+Outcome:
+- ...
+
 Changed:
 - Backend:
 - Frontend:
@@ -428,7 +449,7 @@ Not verified:
 Known unrelated dirty files:
 - ...
 
-Restart needed:
+Next user action / restart needed:
 - ...
 ```
 

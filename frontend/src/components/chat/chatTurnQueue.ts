@@ -1,13 +1,40 @@
 import type { ChatMention } from '@/pages/ChatPage/mentions/types'
 
+/**
+ * Explicit user request to run this turn as a Financial Mission.
+ * `sourceId`/`expectedNodes` are optional provenance from an authored
+ * suggested task; a composer-armed mission carries the mode alone.
+ */
+export interface FinancialMissionIntent {
+  mode: 'required'
+  sourceId?: string
+  expectedNodes?: number
+}
+
+export interface ChatImageAttachment {
+  id: string
+  name: string
+  url: string
+  detail: 'auto' | 'low' | 'high' | 'original'
+}
+
+export interface ChatTurnSendPayload {
+  query: string
+  mentions: ChatMention[]
+  images?: ChatImageAttachment[]
+  financialMissionIntent?: FinancialMissionIntent
+}
+
 /** One user submission retained unchanged until its canonical user item commits. */
 export interface ChatTurnSubmission {
   clientUserMessageId: string
   query: string
   mentions: ChatMention[]
+  images?: ChatImageAttachment[]
   model: string
   effort: string
   currentRoute?: string | null
+  financialMissionIntent?: FinancialMissionIntent
   createdAt?: number
 }
 
@@ -88,6 +115,7 @@ const emptyThreadQueue = (): ThreadQueueState => ({
 const copySubmission = (submission: ChatTurnSubmission): ChatTurnSubmission => ({
   ...submission,
   mentions: submission.mentions.map((mention) => ({ ...mention })),
+  images: (submission.images ?? []).map((image) => ({ ...image })),
   createdAt: submission.createdAt ?? Date.now(),
 })
 

@@ -291,6 +291,12 @@ class MemoryService:
 
             if await migrate_automation_model_modes(self):
                 logger.info("automation_model_mode_hardcut_completed")
+            from vestry.infrastructure.rag.deepseek_flash_vision_migration import (
+                migrate_deepseek_flash_vision,
+            )
+
+            if await migrate_deepseek_flash_vision(self):
+                logger.info("deepseek_flash_vision_hardcut_completed")
             from vestry.infrastructure.rag.responses_loop_state_migration import (
                 migrate_responses_loop_state_v10,
             )
@@ -1679,6 +1685,7 @@ class MemoryService:
         # Cloud/Supabase deployments disable this path and use the checked-in
         # migration instead, keeping both installation modes aligned.
         from vestry.automation.schema import ensure_automation_schema
+        from vestry.mission.schema import ensure_financial_mission_schema
 
         memory_table_schema = await conn.fetchval("SELECT current_schema()")
         if not isinstance(memory_table_schema, str) or not memory_table_schema:
@@ -1689,6 +1696,7 @@ class MemoryService:
             conn,
             memory_table_schema=memory_table_schema,
         )
+        await ensure_financial_mission_schema(conn)
 
         logger.debug("rag_conversations_table_ensured")
 

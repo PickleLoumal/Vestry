@@ -306,7 +306,10 @@ def compute_row_readiness(
         checklist.append({"id": "ledger", "label": "Import error", "done": False})
 
     other_issue_count = sum(
-        1 for issue in row.issues if _issue_code(issue) not in _CLAIMED_ISSUE_CODES
+        1
+        for issue in row.issues
+        if _issue_code(issue) not in _CLAIMED_ISSUE_CODES
+        and _issue_code(issue) != "source_parent_category_requires_leaf"
     )
     duplicate_status = _duplicate_status(row)
     has_duplicate_signal = duplicate_status != "none" or bool(
@@ -356,13 +359,6 @@ def compute_row_readiness(
             )
     elif not (category and category.get("name")):
         blockers.append({"code": "missing_category", "label": "a category"})
-    elif "source_parent_category_requires_leaf" in codes:
-        blockers.append(
-            {
-                "code": "source_parent_category_requires_leaf",
-                "label": "a leaf category",
-            }
-        )
     elif not category_type_matches:
         blockers.append(
             {

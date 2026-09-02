@@ -1,27 +1,29 @@
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
 import { MoneyParts } from '@/components/common/MoneyParts'
-import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
-import { Button } from '@/components/ui/Button'
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
+import {
+  Calendar,
+  calendarEnlargedClassName,
+  calendarEnlargedClassNames,
+} from '@/components/ui/calendar'
+import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
-import { cn } from '@/lib/utils'
 import type {
   AccountOption,
   MarketQuote,
   SubscriptionOccurrenceResponse,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
-import { Calendar03Icon } from '@hugeicons/core-free-icons'
+import { Calendar03Icon, RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { useMemo, useState } from 'react'
-import {
-  type CompactCalendarItem,
-  CompactSubscriptionCalendar,
-} from './CompactSubscriptionCalendar'
+import { useCallback, useMemo, useState } from 'react'
+import type { MonthCaptionProps } from 'react-day-picker'
 import { SubscriptionAmountStack } from './SubscriptionAmountStack'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import { useSubscriptionOccurrences } from './api'
 import { type ConvertedMoneySummary, summarizeConvertedMoney } from './currency'
+import { dateKeysToLocalDates, toCalendarDateKey } from './subscriptionCalendarUtils'
 
 interface SubscriptionCalendarViewProps {
   subscriptions: SubscriptionResponse[]
@@ -53,14 +55,6 @@ function toISODate(date: Date): string {
 function parseISODate(iso: string): Date {
   const [year, month, day] = iso.split('-').map(Number)
   return new Date(year, (month ?? 1) - 1, day ?? 1)
-}
-
-function addMonthsClamped(date: Date, months: number): Date {
-  const day = date.getDate()
-  const next = new Date(date.getFullYear(), date.getMonth() + months, 1)
-  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
-  next.setDate(Math.min(day, lastDay))
-  return next
 }
 
 function dateInMonth(monthDate: Date, day: number): Date {
@@ -110,25 +104,12 @@ function collectBillsForRange(
   })
 }
 
-function formatMonthTitle(date: Date): string {
-  return new Intl.DateTimeFormat('en-HK', {
-    month: 'long',
-    year: 'numeric',
-  }).format(date)
-}
-
 function formatSelectedDate(date: Date): string {
   return new Intl.DateTimeFormat('en-HK', {
     weekday: 'long',
     month: 'short',
     day: 'numeric',
   }).format(date)
-}
-
-function getStatusLabel(status: CalendarBill['status']): string {
-  if (status === 'paid') return 'Paid'
-  if (status === 'overdue') return 'Overdue'
-  return 'Pending'
 }
 
 function isFullyConverted(summary: ConvertedMoneySummary): boolean {
@@ -163,21 +144,11 @@ function summarizeBills(
   )
 }
 
-function buildCalendarItemsByDate(bills: CalendarBill[]): Map<string, CompactCalendarItem[]> {
-  const byDate = new Map<string, CompactCalendarItem[]>()
-
+function buildChargeCountByDate(bills: CalendarBill[]): Map<string, number> {
+  const byDate = new Map<string, number>()
   for (const bill of bills) {
-    const sub = bill.subscription
-    const items = byDate.get(bill.dueDateISO) ?? []
-    items.push({
-      id: `${sub.id}-${bill.dueDateISO}`,
-      name: sub.name,
-      amount: sub.amount,
-      currency: sub.currency,
-    })
-    byDate.set(bill.dueDateISO, items)
+    byDate.set(bill.dueDateISO, (byDate.get(bill.dueDateISO) ?? 0) + 1)
   }
-
   return byDate
 }
 
@@ -221,15 +192,42 @@ export function SubscriptionCalendarView({
     () => bills.filter((bill) => bill.dueDate.getMonth() === visibleMonth.getMonth()),
     [bills, visibleMonth]
   )
-  const calendarItemsByDate = useMemo(() => buildCalendarItemsByDate(monthBills), [monthBills])
+  const chargeCountByDate = useMemo(() => buildChargeCountByDate(monthBills), [monthBills])
+  const markedDates = useMemo(
+    () => dateKeysToLocalDates(chargeCountByDate.keys()),
+    [chargeCountByDate]
+  )
   const monthSummary = summarizeBills(monthBills, baseCurrency, fxRates)
+  const selectedDateValue = useMemo(() => parseISODate(selectedISO), [selectedISO])
+  const currentMonth = useMemo(
+    () => new Date(today.getFullYear(), today.getMonth(), 1),
+    [today]
+  )
 
-  const moveMonth = (delta: number) => {
-    const nextMonth = addMonthsClamped(visibleMonth, delta)
-    const selectedDay = parseISODate(selectedISO).getDate()
-    setVisibleMonth(nextMonth)
-    setSelectedISO(toISODate(dateInMonth(nextMonth, selectedDay)))
-  }
+  const handleMonthChange = useCallback(
+    (nextMonth: Date) => {
+      setVisibleMonth(nextMonth)
+      const selectedDay = parseISODate(selectedISO).getDate()
+      setSelectedISO(toISODate(dateInMonth(nextMonth, selectedDay)))
+    },
+    [selectedISO]
+  )
+
+  const returnToToday = useCallback(() => {
+    setVisibleMonth(currentMonth)
+    setSelectedISO(toISODate(today))
+  }, [currentMonth, today])
+
+  const MonthCaption = useCallback(
+    (props: MonthCaptionProps) => (
+      <VestryCalendarMonthHeader
+        {...props}
+        currentMonth={currentMonth}
+        onReturnToCurrentMonth={returnToToday}
+      />
+    ),
+    [currentMonth, returnToToday]
+  )
 
   return (
     <section aria-label="Subscription billing calendar">
@@ -242,58 +240,40 @@ export function SubscriptionCalendarView({
       </header>
 
       <div className="grid gap-x-10 gap-y-8 pt-6 lg:grid-cols-[minmax(240px,360px)_minmax(0,1fr)]">
-        <div className="flex min-w-0 flex-col gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Previous month"
-                onClick={() => moveMonth(-1)}
-              >
-                <HugeiconsIcon icon={ArrowLeft01Icon} size={14} strokeWidth={1.7} aria-hidden />
-              </Button>
-              <h2 className="min-w-[180px] text-center text-sm font-medium text-foreground">
-                {formatMonthTitle(visibleMonth)}
-              </h2>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-sm"
-                aria-label="Next month"
-                onClick={() => moveMonth(1)}
-              >
-                <HugeiconsIcon icon={ArrowRight01Icon} size={14} strokeWidth={1.7} aria-hidden />
-              </Button>
-            </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setVisibleMonth(new Date(today.getFullYear(), today.getMonth(), 1))
-                setSelectedISO(toISODate(today))
-              }}
-              className="h-7 text-xs"
-            >
-              Today
-            </Button>
-          </div>
-
-          <CompactSubscriptionCalendar
-            monthDate={visibleMonth}
-            itemsByDate={calendarItemsByDate}
-            selectedDateKey={selectedISO}
-            onSelectDate={setSelectedISO}
+        <div className="relative min-w-0">
+          <Calendar
+            mode="single"
+            month={visibleMonth}
+            onMonthChange={handleMonthChange}
+            selected={selectedDateValue}
+            onSelect={(nextDate) => {
+              if (!nextDate) return
+              setSelectedISO(toISODate(nextDate))
+              setVisibleMonth(new Date(nextDate.getFullYear(), nextDate.getMonth(), 1))
+            }}
             today={today}
-            showHeader={false}
-            allowEmptySelection
-            itemLabelSingular="charge"
-            itemLabelPlural="charges"
-            ariaSeparator=", "
-            formatDateAriaLabel={(date) => formatSelectedDate(date)}
+            weekStartsOn={1}
+            showOutsideDays
+            fixedWeeks
+            modifiers={{ marked: markedDates }}
+            labels={{
+              labelDayButton: (date, modifiers) => {
+                const dateLabel = formatSelectedDate(date)
+                const chargeCount = chargeCountByDate.get(toCalendarDateKey(date)) ?? 0
+                const parts = [dateLabel]
+                if (chargeCount > 0) {
+                  parts.push(`${chargeCount} ${chargeCount === 1 ? 'charge' : 'charges'}`)
+                } else {
+                  parts.push('no charges')
+                }
+                if (modifiers.today) parts.push('today')
+                if (modifiers.selected) parts.push('selected')
+                return parts.join(', ')
+              },
+            }}
+            components={{ Nav: () => <></>, MonthCaption }}
+            className={calendarEnlargedClassName}
+            classNames={calendarEnlargedClassNames}
           />
         </div>
 
@@ -359,34 +339,31 @@ export function SubscriptionCalendarView({
                           size="sm"
                           dimmed={!sub.active}
                         />
-                        <div className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-1.5">
                           <p className="truncate text-[13px] font-medium tracking-tight text-zinc-900">
                             {sub.name}
                           </p>
-                          <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-                            <span
-                              className={cn(
-                                bill.status === 'overdue' && 'text-rose-600',
-                                bill.status === 'paid' && 'text-emerald-600'
-                              )}
-                            >
-                              {getStatusLabel(bill.status)}
-                            </span>
-                            <span className="text-zinc-300">·</span>
-                            <span>{sub.auto_post ? 'Auto-post' : 'Manual'}</span>
-                            {account ? (
-                              <AccountCardPill
-                                value={account.name}
-                                accountName={account.name}
-                                cardLast4={account.card_last4}
-                                network={account.card_network}
-                                variant="account"
-                                size="xs"
-                                className="max-w-[7.5rem] border-transparent bg-zinc-50/80"
-                                textClassName="max-w-[5.5rem]"
-                              />
-                            ) : null}
-                          </div>
+                          {sub.auto_post ? (
+                            <HugeiconsIcon
+                              icon={RepeatIcon}
+                              size={12}
+                              strokeWidth={1.8}
+                              className="size-3 shrink-0 text-emerald-600"
+                              aria-label="Automatic posting enabled"
+                            />
+                          ) : null}
+                          {account ? (
+                            <AccountCardPill
+                              value={account.name}
+                              accountName={account.name}
+                              cardLast4={account.card_last4}
+                              network={account.card_network}
+                              variant="account"
+                              size="xs"
+                              className="max-w-[7.5rem] shrink-0 border-transparent bg-zinc-50/80"
+                              textClassName="max-w-[5.5rem]"
+                            />
+                          ) : null}
                         </div>
                         <SubscriptionAmountStack
                           subscription={sub}

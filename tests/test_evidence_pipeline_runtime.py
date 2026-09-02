@@ -8,6 +8,7 @@ database.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import uuid
@@ -47,6 +48,7 @@ from vestry.runtime.chat_run_events import (
 from vestry.runtime.chat_turn_control import InMemoryChatTurnControl
 from vestry.runtime.contracts import (
     AnswerDocumentEvent,
+    EvidenceFrontierUpdatedEvent,
     RunCompletedEvent,
     ToolResultEvent,
     VerificationEvent,
@@ -235,6 +237,37 @@ class _SnapshotMemorySpy:
         return snapshot
 
 
+class _GatedSnapshotMemorySpy(_SnapshotMemorySpy):
+    def __init__(self) -> None:
+        super().__init__()
+        self.started = asyncio.Event()
+        self.release = asyncio.Event()
+        self.completed = asyncio.Event()
+
+    async def save_tool_result_snapshot(
+        self,
+        snapshot: ToolResultSnapshot,
+    ) -> ToolResultSnapshot:
+        self.started.set()
+        await self.release.wait()
+        saved = await super().save_tool_result_snapshot(snapshot)
+        self.completed.set()
+        return saved
+
+
+class _FailingSnapshotMemorySpy(_SnapshotMemorySpy):
+    def __init__(self) -> None:
+        super().__init__()
+        self.attempts = 0
+
+    async def save_tool_result_snapshot(
+        self,
+        _snapshot: ToolResultSnapshot,
+    ) -> ToolResultSnapshot:
+        self.attempts += 1
+        raise RuntimeError("proof store unavailable")
+
+
 class _EmptyRetrieval:
     async def __call__(self, context: TurnExecutionContext) -> RetrievalOutcome:
         request = RetrievalRequest(
@@ -332,6 +365,7 @@ def _assert_pipeline_outcome(
     outcome: Any,
     repository: _BalanceRepository,
     client: _ScriptedResponsesClient,
+    expected_proof_status: str = "available",
 ) -> None:
     assert outcome.status is TurnStatus.COMPLETED
     assert repository.balance_reads == 1
@@ -351,6 +385,17 @@ def _assert_pipeline_outcome(
     tool_result = next(
         event for event in outcome.events if isinstance(event, ToolResultEvent)
     )
+    frontiers = [
+        event
+        for event in outcome.events
+        if isinstance(event, EvidenceFrontierUpdatedEvent)
+    ]
+    assert frontiers
+    assert sum(len(event.added) for event in frontiers) == 4
+    assert frontiers[-1].proof_status == expected_proof_status
+    assert all(event.frontier_version == event.sequence for event in frontiers)
+    assert all(event.frontier_size == 4 for event in frontiers)
+    assert all(len(event.snapshot_hash) == 64 for event in frontiers)
     event_output = thaw_json_value(tool_result.output)
     assert isinstance(event_output, dict)
     assert "availability" in event_output, event_output
@@ -414,6 +459,7 @@ def _assert_pipeline_outcome(
     }
     assert (
         indices[ToolResultEvent]
+        < indices[EvidenceFrontierUpdatedEvent]
         < indices[VerificationEvent]
         < indices[AnswerDocumentEvent]
         < indices[RunCompletedEvent]
@@ -427,14 +473,20 @@ async def test_registered_tool_reaches_canonical_visible_answer(
     _freeze_fixture_business_date(monkeypatch)
     repository = _BalanceRepository()
     client = _ScriptedResponsesClient()
-    memory = _SnapshotMemorySpy()
+    memory = _GatedSnapshotMemorySpy()
     loop = _build_loop(
         repository=repository,
         client=client,
         memory_service=memory,
     )
 
-    outcome = await loop.invoke(_turn_request())
+    run = loop.start(_turn_request())
+    async for event in run.events():
+        if isinstance(event, ToolResultEvent):
+            await asyncio.wait_for(memory.started.wait(), timeout=0.2)
+            assert not memory.completed.is_set()
+            memory.release.set()
+    outcome = await run.result()
 
     _assert_pipeline_outcome(
         outcome=outcome,
@@ -442,6 +494,13 @@ async def test_registered_tool_reaches_canonical_visible_answer(
         client=client,
     )
     assert len(memory.snapshots) == 1
+    assert memory.completed.is_set()
+    proof_states = [
+        event.proof_status
+        for event in outcome.events
+        if isinstance(event, EvidenceFrontierUpdatedEvent)
+    ]
+    assert proof_states == ["pending", "available"]
     snapshot = memory.snapshots[0]
     assert snapshot.run_id == RUN_ID
     assert snapshot.call_id == CALL_ID
@@ -451,6 +510,48 @@ async def test_registered_tool_reaches_canonical_visible_answer(
         "as_of": FIXTURE_AS_OF,
         "include_breakdown": False,
     }
+
+
+@pytest.mark.asyncio
+async def test_proof_failure_terminalizes_pending_frontier_before_verification(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _freeze_fixture_business_date(monkeypatch)
+    repository = _BalanceRepository()
+    client = _ScriptedResponsesClient()
+    memory = _FailingSnapshotMemorySpy()
+    loop = _build_loop(
+        repository=repository,
+        client=client,
+        memory_service=memory,
+    )
+
+    run = loop.start(_turn_request())
+    streamed = [event async for event in run.events()]
+    outcome = await run.result()
+
+    _assert_pipeline_outcome(
+        outcome=outcome,
+        repository=repository,
+        client=client,
+        expected_proof_status="missing",
+    )
+    assert streamed == list(outcome.events)
+    assert memory.attempts == 3
+    frontiers = [
+        event
+        for event in outcome.events
+        if isinstance(event, EvidenceFrontierUpdatedEvent)
+    ]
+    assert [event.proof_status for event in frontiers] == ["pending", "missing"]
+    assert frontiers[-1].proof_attempts == 3
+    assert frontiers[-1].proof_error_type == "RuntimeError"
+    verification_index = next(
+        index
+        for index, event in enumerate(outcome.events)
+        if isinstance(event, VerificationEvent)
+    )
+    assert outcome.events.index(frontiers[-1]) < verification_index
 
 
 def _database_dsn(dsn: str, database: str) -> str:

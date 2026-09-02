@@ -240,39 +240,3 @@ class InstallmentPayResponse(BaseModel):
     idempotent_replay: bool = False
     installment: InstallmentResponse | None = None
     message: str
-
-
-class InstallmentAutoPostItem(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    installment_id: str
-    transaction_id: str
-    name: str
-    amount: float
-    currency: str
-    payment_number: int
-    posted_date: str
-    next_due_date: str | None = None
-    status: str
-
-
-class InstallmentAutoPostFailure(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    installment_id: str
-    name: str
-    code: Literal["contract_invalid", "posting_failed"]
-    message: str
-
-
-class InstallmentAutoPostResponse(BaseModel):
-    model_config = ConfigDict(strict=True)
-
-    as_of: str
-    status: Literal["available", "partial", "unavailable"] = "available"
-    posted_count: int
-    posted: list[InstallmentAutoPostItem]
-    failure_count: int = 0
-    failures: list[InstallmentAutoPostFailure] = Field(default_factory=list)
-    batch_size: int = 100
-    has_more: bool = False

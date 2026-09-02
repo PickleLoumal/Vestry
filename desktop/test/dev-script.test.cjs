@@ -12,3 +12,12 @@ test('desktop dev watcher is scoped to Electron source files', () => {
   assert.match(devScript, /npx tsup --watch src(?:\s|\\)/)
   assert.doesNotMatch(devScript, /npx tsup --watch --onSuccess/)
 })
+
+test('desktop dev launcher acquires runtime ownership before starting Vite', () => {
+  const lockBoundary = devScript.indexOf('with-dev-runtime-lock.sh')
+  const viteBoundary = devScript.indexOf('Starting Vite renderer')
+
+  assert.notEqual(lockBoundary, -1)
+  assert.notEqual(viteBoundary, -1)
+  assert.ok(lockBoundary < viteBoundary)
+})

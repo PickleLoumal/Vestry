@@ -3494,7 +3494,7 @@ export const createTransactionTransactionsPostBody = zod
     category_id: zod
       .union([zod.string(), zod.null()])
       .optional()
-      .describe('Leaf category ID (optional)'),
+      .describe('Category ID (optional; parent or child)'),
     tags: zod.array(zod.string()).optional().describe('Optional tags'),
     exclude_from_budget: zod
       .boolean()
@@ -4288,8 +4288,8 @@ export const readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetRes
             .regex(
               readCreditCardPaymentOptionsAccountsCreditCardsPaymentOptionsGetResponseCardsItemPayableStatementsItemEffectivePaidAmountRegExp
             ),
-          cycle_state: zod.enum(['naturally_closed', 'manually_closed']),
-          obligation_state: zod.enum(['unpaid', 'partially_paid']),
+          cycle_state: zod.enum(['open', 'naturally_closed', 'manually_closed']),
+          obligation_state: zod.enum(['forecast', 'unpaid', 'partially_paid']),
           payment_attribution_basis: zod.literal('effective_fifo_allocated'),
           reminder_state: zod.string(),
           reminder_reason: zod.string(),
@@ -16252,52 +16252,6 @@ export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse = z
 })
 
 /**
- * @summary Run Subscription Auto Post
- */
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostBody = zod.object({
-  as_of: zod.string().date(),
-})
-
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseStatusDefault = 'available'
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseFailureCountDefault = 0
-
-export const runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponse = zod.object({
-  as_of: zod.string(),
-  status: zod
-    .enum(['available', 'partial', 'unavailable'])
-    .default(runSubscriptionAutoPostSubscriptionsAutoPostRunPostResponseStatusDefault),
-  posted_count: zod.number(),
-  posted: zod.array(
-    zod.object({
-      subscription_id: zod.string(),
-      transaction_id: zod.string(),
-      occurrence_key: zod.string(),
-      name: zod.string(),
-      amount: zod.number(),
-      currency: zod.string(),
-      posted_date: zod.string(),
-      next_due_date: zod.union([zod.string(), zod.null()]),
-    })
-  ),
-  failure_count: zod.number().optional(),
-  failures: zod
-    .array(
-      zod.object({
-        subscription_id: zod.string(),
-        occurrence_key: zod.union([zod.string(), zod.null()]).optional(),
-        name: zod.string(),
-        code: zod.enum(['contract_invalid', 'account_unavailable', 'posting_failed']),
-        message: zod.string(),
-      })
-    )
-    .optional(),
-})
-
-/**
  * @summary List Installments
  */
 export const listInstallmentsInstallmentsGetQueryActiveOnlyDefault = false
@@ -16760,65 +16714,6 @@ export const payInstallmentInstallmentsInstallmentIdPayPostResponse = zod.object
     ])
     .optional(),
   message: zod.string(),
-})
-
-/**
- * @summary Run Installment Auto Post
- */
-export const runInstallmentAutoPostInstallmentsAutoPostPostQueryBatchSizeDefault = 100
-export const runInstallmentAutoPostInstallmentsAutoPostPostQueryBatchSizeMax = 500
-
-export const runInstallmentAutoPostInstallmentsAutoPostPostQueryParams = zod.object({
-  batch_size: zod
-    .number()
-    .min(1)
-    .max(runInstallmentAutoPostInstallmentsAutoPostPostQueryBatchSizeMax)
-    .default(runInstallmentAutoPostInstallmentsAutoPostPostQueryBatchSizeDefault),
-})
-
-export const runInstallmentAutoPostInstallmentsAutoPostPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const runInstallmentAutoPostInstallmentsAutoPostPostResponseStatusDefault = 'available'
-export const runInstallmentAutoPostInstallmentsAutoPostPostResponseFailureCountDefault = 0
-export const runInstallmentAutoPostInstallmentsAutoPostPostResponseBatchSizeDefault = 100
-export const runInstallmentAutoPostInstallmentsAutoPostPostResponseHasMoreDefault = false
-
-export const runInstallmentAutoPostInstallmentsAutoPostPostResponse = zod.object({
-  as_of: zod.string(),
-  status: zod
-    .enum(['available', 'partial', 'unavailable'])
-    .default(runInstallmentAutoPostInstallmentsAutoPostPostResponseStatusDefault),
-  posted_count: zod.number(),
-  posted: zod.array(
-    zod.object({
-      installment_id: zod.string(),
-      transaction_id: zod.string(),
-      name: zod.string(),
-      amount: zod.number(),
-      currency: zod.string(),
-      payment_number: zod.number(),
-      posted_date: zod.string(),
-      next_due_date: zod.union([zod.string(), zod.null()]).optional(),
-      status: zod.string(),
-    })
-  ),
-  failure_count: zod.number().optional(),
-  failures: zod
-    .array(
-      zod.object({
-        installment_id: zod.string(),
-        name: zod.string(),
-        code: zod.enum(['contract_invalid', 'posting_failed']),
-        message: zod.string(),
-      })
-    )
-    .optional(),
-  batch_size: zod
-    .number()
-    .default(runInstallmentAutoPostInstallmentsAutoPostPostResponseBatchSizeDefault),
-  has_more: zod.boolean().optional(),
 })
 
 /**
@@ -21217,6 +21112,784 @@ export const markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostRespons
 })
 
 /**
+ * @summary List Financial Missions
+ */
+export const listFinancialMissionsFinancialMissionsGetQueryLimitDefault = 20
+export const listFinancialMissionsFinancialMissionsGetQueryLimitMax = 100
+
+export const listFinancialMissionsFinancialMissionsGetQueryParams = zod.object({
+  ledger_id: zod.union([zod.string().uuid(), zod.null()]).optional(),
+  status: zod
+    .union([
+      zod.array(zod.enum(['active', 'blocked', 'completed', 'failed', 'cancelled'])),
+      zod.null(),
+    ])
+    .optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(listFinancialMissionsFinancialMissionsGetQueryLimitMax)
+    .default(listFinancialMissionsFinancialMissionsGetQueryLimitDefault),
+  cursor: zod.union([zod.string().min(1), zod.null()]).optional(),
+})
+
+export const listFinancialMissionsFinancialMissionsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemClauseIdMax = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemTypeDefault =
+  'required_scenario'
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemScenarioIdMax = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemRequiredMetricsDefault =
+  []
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemClauseIdMaxOne = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemTypeDefaultOne =
+  'required_metric'
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemMetricKeyMax = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemScenarioIdMaxTwo = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemClauseIdMaxTwo = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemTypeDefaultTwo =
+  'required_evidence'
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemEvidenceKeyMax = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemClauseIdMaxThree = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemTypeDefaultThree =
+  'required_deliverable'
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemDeliverableKeyMax = 191
+
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemOutcomeEvaluationPlanSchemaVersionDefault = 1
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemOutcomeEvaluationPlanMethodDefault =
+  'all_clauses'
+export const listFinancialMissionsFinancialMissionsGetResponseMissionsItemOutcomeEvaluationPlanClauseIdsDefault =
+  []
+export const listFinancialMissionsFinancialMissionsGetResponseHasMoreDefault = false
+
+export const listFinancialMissionsFinancialMissionsGetResponse = zod.object({
+  missions: zod.array(
+    zod.object({
+      id: zod.string().uuid(),
+      user_id: zod.string(),
+      ledger_id: zod.string().uuid(),
+      origin_session_id: zod.union([zod.string(), zod.null()]),
+      objective: zod.string(),
+      acceptance_clauses: zod.array(
+        zod.union([
+          zod.object({
+            clause_id: zod
+              .string()
+              .min(1)
+              .max(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemClauseIdMax
+              ),
+            type: zod
+              .literal('required_scenario')
+              .default(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemTypeDefault
+              ),
+            scenario_id: zod
+              .string()
+              .min(1)
+              .max(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemScenarioIdMax
+              ),
+            required_metrics: zod
+              .array(zod.string())
+              .default(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemRequiredMetricsDefault
+              ),
+          }),
+          zod.object({
+            clause_id: zod
+              .string()
+              .min(1)
+              .max(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemClauseIdMaxOne
+              ),
+            type: zod
+              .literal('required_metric')
+              .default(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemTypeDefaultOne
+              ),
+            metric_key: zod
+              .string()
+              .min(1)
+              .max(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemMetricKeyMax
+              ),
+            scenario_id: zod
+              .union([
+                zod
+                  .string()
+                  .min(1)
+                  .max(
+                    listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemScenarioIdMaxTwo
+                  ),
+                zod.null(),
+              ])
+              .optional(),
+          }),
+          zod.object({
+            clause_id: zod
+              .string()
+              .min(1)
+              .max(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemClauseIdMaxTwo
+              ),
+            type: zod
+              .literal('required_evidence')
+              .default(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemTypeDefaultTwo
+              ),
+            evidence_key: zod
+              .string()
+              .min(1)
+              .max(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemEvidenceKeyMax
+              ),
+          }),
+          zod.object({
+            clause_id: zod
+              .string()
+              .min(1)
+              .max(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemClauseIdMaxThree
+              ),
+            type: zod
+              .literal('required_deliverable')
+              .default(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemTypeDefaultThree
+              ),
+            deliverable_key: zod
+              .string()
+              .min(1)
+              .max(
+                listFinancialMissionsFinancialMissionsGetResponseMissionsItemAcceptanceClausesItemDeliverableKeyMax
+              ),
+          }),
+        ])
+      ),
+      outcome_evaluation_plan: zod.object({
+        schema_version: zod
+          .number()
+          .default(
+            listFinancialMissionsFinancialMissionsGetResponseMissionsItemOutcomeEvaluationPlanSchemaVersionDefault
+          ),
+        method: zod
+          .literal('all_clauses')
+          .default(
+            listFinancialMissionsFinancialMissionsGetResponseMissionsItemOutcomeEvaluationPlanMethodDefault
+          ),
+        clause_ids: zod
+          .array(zod.string())
+          .default(
+            listFinancialMissionsFinancialMissionsGetResponseMissionsItemOutcomeEvaluationPlanClauseIdsDefault
+          ),
+      }),
+      status: zod.enum(['active', 'blocked', 'completed', 'failed', 'cancelled']),
+      active_ledger_revision: zod.union([zod.number(), zod.null()]),
+      token_budget: zod.union([zod.number(), zod.null()]),
+      tokens_used: zod.number(),
+      deadline_at: zod.union([zod.string().datetime({}), zod.null()]),
+      version: zod.number(),
+      completed_at: zod.union([zod.string().datetime({}), zod.null()]),
+      created_at: zod.string().datetime({}),
+      updated_at: zod.string().datetime({}),
+    })
+  ),
+  next_cursor: zod.union([zod.string(), zod.null()]).optional(),
+  has_more: zod.boolean().optional(),
+})
+
+/**
+ * @summary Get Financial Mission By Session
+ */
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetParams = zod.object({
+  session_id: zod.string(),
+})
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemClauseIdMax = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemTypeDefault =
+  'required_scenario'
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemScenarioIdMax = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemRequiredMetricsDefault =
+  []
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemClauseIdMaxOne = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemTypeDefaultOne =
+  'required_metric'
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemMetricKeyMax = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemScenarioIdMaxTwo = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemClauseIdMaxTwo = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemTypeDefaultTwo =
+  'required_evidence'
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemEvidenceKeyMax = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemClauseIdMaxThree = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemTypeDefaultThree =
+  'required_deliverable'
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemDeliverableKeyMax = 191
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseOutcomeEvaluationPlanSchemaVersionDefault = 1
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseOutcomeEvaluationPlanMethodDefault =
+  'all_clauses'
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseOutcomeEvaluationPlanClauseIdsDefault =
+  []
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseNodesDefault =
+  []
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseEdgesDefault =
+  []
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseResourcesDefault =
+  []
+
+export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponse = zod
+  .object({
+    id: zod.string().uuid(),
+    user_id: zod.string(),
+    ledger_id: zod.string().uuid(),
+    origin_session_id: zod.union([zod.string(), zod.null()]),
+    objective: zod.string(),
+    acceptance_clauses: zod.array(
+      zod.union([
+        zod.object({
+          clause_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemClauseIdMax
+            ),
+          type: zod
+            .literal('required_scenario')
+            .default(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemTypeDefault
+            ),
+          scenario_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemScenarioIdMax
+            ),
+          required_metrics: zod
+            .array(zod.string())
+            .default(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemRequiredMetricsDefault
+            ),
+        }),
+        zod.object({
+          clause_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemClauseIdMaxOne
+            ),
+          type: zod
+            .literal('required_metric')
+            .default(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemTypeDefaultOne
+            ),
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemMetricKeyMax
+            ),
+          scenario_id: zod
+            .union([
+              zod
+                .string()
+                .min(1)
+                .max(
+                  getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemScenarioIdMaxTwo
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+        zod.object({
+          clause_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemClauseIdMaxTwo
+            ),
+          type: zod
+            .literal('required_evidence')
+            .default(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemTypeDefaultTwo
+            ),
+          evidence_key: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemEvidenceKeyMax
+            ),
+        }),
+        zod.object({
+          clause_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemClauseIdMaxThree
+            ),
+          type: zod
+            .literal('required_deliverable')
+            .default(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemTypeDefaultThree
+            ),
+          deliverable_key: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseAcceptanceClausesItemDeliverableKeyMax
+            ),
+        }),
+      ])
+    ),
+    outcome_evaluation_plan: zod.object({
+      schema_version: zod
+        .number()
+        .default(
+          getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseOutcomeEvaluationPlanSchemaVersionDefault
+        ),
+      method: zod
+        .literal('all_clauses')
+        .default(
+          getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseOutcomeEvaluationPlanMethodDefault
+        ),
+      clause_ids: zod
+        .array(zod.string())
+        .default(
+          getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseOutcomeEvaluationPlanClauseIdsDefault
+        ),
+    }),
+    status: zod.enum(['active', 'blocked', 'completed', 'failed', 'cancelled']),
+    active_ledger_revision: zod.union([zod.number(), zod.null()]),
+    token_budget: zod.union([zod.number(), zod.null()]),
+    tokens_used: zod.number(),
+    deadline_at: zod.union([zod.string().datetime({}), zod.null()]),
+    version: zod.number(),
+    completed_at: zod.union([zod.string().datetime({}), zod.null()]),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+    nodes: zod
+      .array(
+        zod.object({
+          id: zod.string().uuid(),
+          mission_id: zod.string().uuid(),
+          user_id: zod.string(),
+          node_key: zod.string(),
+          kind: zod.enum([
+            'research',
+            'compute',
+            'compare',
+            'verify',
+            'synthesize',
+            'evaluate',
+            'publish',
+            'monitor',
+          ]),
+          executor: zod.string(),
+          title: zod.string(),
+          instruction: zod.string(),
+          spec: zod.record(zod.string(), zod.unknown()),
+          status: zod.enum(['pending', 'running', 'succeeded', 'failed', 'cancelled']),
+          position: zod.number(),
+          input_fingerprint: zod.string(),
+          executed_input_fingerprint: zod.union([zod.string(), zod.null()]),
+          executed_ledger_revision: zod.union([zod.number(), zod.null()]),
+          output_fingerprint: zod.union([zod.string(), zod.null()]),
+          last_error: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+          effective_state: zod.enum([
+            'pending',
+            'ready',
+            'running',
+            'succeeded',
+            'stale',
+            'failed',
+            'blocked',
+            'cancelled',
+          ]),
+        })
+      )
+      .default(
+        getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseNodesDefault
+      ),
+    edges: zod
+      .array(
+        zod.object({
+          mission_id: zod.string().uuid(),
+          user_id: zod.string(),
+          prerequisite_node_id: zod.string().uuid(),
+          dependent_node_id: zod.string().uuid(),
+          created_at: zod.string().datetime({}),
+        })
+      )
+      .default(
+        getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseEdgesDefault
+      ),
+    resources: zod
+      .array(
+        zod.object({
+          id: zod.string().uuid(),
+          mission_id: zod.string().uuid(),
+          user_id: zod.string(),
+          node_id: zod.union([zod.string().uuid(), zod.null()]),
+          kind: zod.enum(['decision', 'finding', 'evidence_link', 'artifact', 'deliverable']),
+          resource_key: zod.string(),
+          payload: zod.record(zod.string(), zod.unknown()),
+          content_hash: zod.string(),
+          created_version: zod.number(),
+          updated_version: zod.number(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+      )
+      .default(
+        getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetResponseResourcesDefault
+      ),
+  })
+  .describe('Flattened Mission projection consumed by the Mission board.')
+
+/**
+ * @summary Get Financial Mission Events
+ */
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetParams = zod.object({
+  mission_id: zod.string().uuid(),
+})
+
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryAfterSeqDefault = 0
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryAfterSeqMin = 0
+
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryLimitDefault = 100
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryLimitMax = 200
+
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryParams = zod.object({
+  after_seq: zod
+    .number()
+    .min(getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryAfterSeqMin)
+    .optional(),
+  limit: zod
+    .number()
+    .min(1)
+    .max(getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryLimitMax)
+    .default(getFinancialMissionEventsFinancialMissionsMissionIdEventsGetQueryLimitDefault),
+})
+
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetResponseEventsItemCommandHashRegExp =
+  new RegExp('^sha256:[0-9a-f]{64}$')
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetResponseNextAfterSeqMin = 0
+
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetResponseHasMoreDefault = false
+
+export const getFinancialMissionEventsFinancialMissionsMissionIdEventsGetResponse = zod.object({
+  events: zod.array(
+    zod.object({
+      global_seq: zod.number(),
+      mission_id: zod.string().uuid(),
+      seq: zod.number(),
+      event_type: zod.enum([
+        'mission_created',
+        'mission_definition_updated',
+        'mission_graph_replaced',
+        'mission_progress_updated',
+        'mission_chat_terminal_archived',
+        'mission_invalidated',
+        'mission_resumed',
+        'mission_cancelled',
+        'mission_completed',
+      ]),
+      command_id: zod.string(),
+      command_hash: zod
+        .string()
+        .regex(
+          getFinancialMissionEventsFinancialMissionsMissionIdEventsGetResponseEventsItemCommandHashRegExp
+        ),
+      payload: zod.record(zod.string(), zod.unknown()),
+      created_at: zod.string().datetime({}),
+    })
+  ),
+  next_after_seq: zod
+    .number()
+    .min(getFinancialMissionEventsFinancialMissionsMissionIdEventsGetResponseNextAfterSeqMin),
+  has_more: zod.boolean().optional(),
+})
+
+/**
+ * @summary Get Financial Mission
+ */
+export const getFinancialMissionFinancialMissionsMissionIdGetParams = zod.object({
+  mission_id: zod.string().uuid(),
+})
+
+export const getFinancialMissionFinancialMissionsMissionIdGetHeader = zod.object({
+  authorization: zod.union([zod.string(), zod.null()]).optional(),
+})
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemClauseIdMax = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemTypeDefault =
+  'required_scenario'
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemScenarioIdMax = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemRequiredMetricsDefault =
+  []
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemClauseIdMaxOne = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemTypeDefaultOne =
+  'required_metric'
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemMetricKeyMax = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemScenarioIdMaxTwo = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemClauseIdMaxTwo = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemTypeDefaultTwo =
+  'required_evidence'
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemEvidenceKeyMax = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemClauseIdMaxThree = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemTypeDefaultThree =
+  'required_deliverable'
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemDeliverableKeyMax = 191
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseOutcomeEvaluationPlanSchemaVersionDefault = 1
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseOutcomeEvaluationPlanMethodDefault =
+  'all_clauses'
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseOutcomeEvaluationPlanClauseIdsDefault =
+  []
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseNodesDefault = []
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseEdgesDefault = []
+export const getFinancialMissionFinancialMissionsMissionIdGetResponseResourcesDefault = []
+
+export const getFinancialMissionFinancialMissionsMissionIdGetResponse = zod
+  .object({
+    id: zod.string().uuid(),
+    user_id: zod.string(),
+    ledger_id: zod.string().uuid(),
+    origin_session_id: zod.union([zod.string(), zod.null()]),
+    objective: zod.string(),
+    acceptance_clauses: zod.array(
+      zod.union([
+        zod.object({
+          clause_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemClauseIdMax
+            ),
+          type: zod
+            .literal('required_scenario')
+            .default(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemTypeDefault
+            ),
+          scenario_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemScenarioIdMax
+            ),
+          required_metrics: zod
+            .array(zod.string())
+            .default(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemRequiredMetricsDefault
+            ),
+        }),
+        zod.object({
+          clause_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemClauseIdMaxOne
+            ),
+          type: zod
+            .literal('required_metric')
+            .default(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemTypeDefaultOne
+            ),
+          metric_key: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemMetricKeyMax
+            ),
+          scenario_id: zod
+            .union([
+              zod
+                .string()
+                .min(1)
+                .max(
+                  getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemScenarioIdMaxTwo
+                ),
+              zod.null(),
+            ])
+            .optional(),
+        }),
+        zod.object({
+          clause_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemClauseIdMaxTwo
+            ),
+          type: zod
+            .literal('required_evidence')
+            .default(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemTypeDefaultTwo
+            ),
+          evidence_key: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemEvidenceKeyMax
+            ),
+        }),
+        zod.object({
+          clause_id: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemClauseIdMaxThree
+            ),
+          type: zod
+            .literal('required_deliverable')
+            .default(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemTypeDefaultThree
+            ),
+          deliverable_key: zod
+            .string()
+            .min(1)
+            .max(
+              getFinancialMissionFinancialMissionsMissionIdGetResponseAcceptanceClausesItemDeliverableKeyMax
+            ),
+        }),
+      ])
+    ),
+    outcome_evaluation_plan: zod.object({
+      schema_version: zod
+        .number()
+        .default(
+          getFinancialMissionFinancialMissionsMissionIdGetResponseOutcomeEvaluationPlanSchemaVersionDefault
+        ),
+      method: zod
+        .literal('all_clauses')
+        .default(
+          getFinancialMissionFinancialMissionsMissionIdGetResponseOutcomeEvaluationPlanMethodDefault
+        ),
+      clause_ids: zod
+        .array(zod.string())
+        .default(
+          getFinancialMissionFinancialMissionsMissionIdGetResponseOutcomeEvaluationPlanClauseIdsDefault
+        ),
+    }),
+    status: zod.enum(['active', 'blocked', 'completed', 'failed', 'cancelled']),
+    active_ledger_revision: zod.union([zod.number(), zod.null()]),
+    token_budget: zod.union([zod.number(), zod.null()]),
+    tokens_used: zod.number(),
+    deadline_at: zod.union([zod.string().datetime({}), zod.null()]),
+    version: zod.number(),
+    completed_at: zod.union([zod.string().datetime({}), zod.null()]),
+    created_at: zod.string().datetime({}),
+    updated_at: zod.string().datetime({}),
+    nodes: zod
+      .array(
+        zod.object({
+          id: zod.string().uuid(),
+          mission_id: zod.string().uuid(),
+          user_id: zod.string(),
+          node_key: zod.string(),
+          kind: zod.enum([
+            'research',
+            'compute',
+            'compare',
+            'verify',
+            'synthesize',
+            'evaluate',
+            'publish',
+            'monitor',
+          ]),
+          executor: zod.string(),
+          title: zod.string(),
+          instruction: zod.string(),
+          spec: zod.record(zod.string(), zod.unknown()),
+          status: zod.enum(['pending', 'running', 'succeeded', 'failed', 'cancelled']),
+          position: zod.number(),
+          input_fingerprint: zod.string(),
+          executed_input_fingerprint: zod.union([zod.string(), zod.null()]),
+          executed_ledger_revision: zod.union([zod.number(), zod.null()]),
+          output_fingerprint: zod.union([zod.string(), zod.null()]),
+          last_error: zod.union([zod.record(zod.string(), zod.unknown()), zod.null()]),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+          effective_state: zod.enum([
+            'pending',
+            'ready',
+            'running',
+            'succeeded',
+            'stale',
+            'failed',
+            'blocked',
+            'cancelled',
+          ]),
+        })
+      )
+      .default(getFinancialMissionFinancialMissionsMissionIdGetResponseNodesDefault),
+    edges: zod
+      .array(
+        zod.object({
+          mission_id: zod.string().uuid(),
+          user_id: zod.string(),
+          prerequisite_node_id: zod.string().uuid(),
+          dependent_node_id: zod.string().uuid(),
+          created_at: zod.string().datetime({}),
+        })
+      )
+      .default(getFinancialMissionFinancialMissionsMissionIdGetResponseEdgesDefault),
+    resources: zod
+      .array(
+        zod.object({
+          id: zod.string().uuid(),
+          mission_id: zod.string().uuid(),
+          user_id: zod.string(),
+          node_id: zod.union([zod.string().uuid(), zod.null()]),
+          kind: zod.enum(['decision', 'finding', 'evidence_link', 'artifact', 'deliverable']),
+          resource_key: zod.string(),
+          payload: zod.record(zod.string(), zod.unknown()),
+          content_hash: zod.string(),
+          created_version: zod.number(),
+          updated_version: zod.number(),
+          created_at: zod.string().datetime({}),
+          updated_at: zod.string().datetime({}),
+        })
+      )
+      .default(getFinancialMissionFinancialMissionsMissionIdGetResponseResourcesDefault),
+  })
+  .describe('Flattened Mission projection consumed by the Mission board.')
+
+/**
  * Get market data for the dashboard header.
 
 Returns real-time quotes for:
@@ -23847,7 +24520,6 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                   'semantic_confirmation_required',
                   'missing_category',
                   'category_type_mismatch',
-                  'source_parent_category_requires_leaf',
                   'unapproved_counter_account',
                   'same_transfer_account',
                   'withdrawal_account_unresolved',
@@ -23899,7 +24571,6 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                     'same_transfer_account',
                     'missing_category',
                     'category_type_mismatch',
-                    'source_parent_category_requires_leaf',
                     'fx_settlement',
                     'ledger_rejected',
                   ]),
@@ -24932,7 +25603,6 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
               'semantic_confirmation_required',
               'missing_category',
               'category_type_mismatch',
-              'source_parent_category_requires_leaf',
               'unapproved_counter_account',
               'same_transfer_account',
               'withdrawal_account_unresolved',
@@ -24984,7 +25654,6 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                 'same_transfer_account',
                 'missing_category',
                 'category_type_mismatch',
-                'source_parent_category_requires_leaf',
                 'fx_settlement',
                 'ledger_rejected',
               ]),
@@ -25993,7 +26662,6 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
               'semantic_confirmation_required',
               'missing_category',
               'category_type_mismatch',
-              'source_parent_category_requires_leaf',
               'unapproved_counter_account',
               'same_transfer_account',
               'withdrawal_account_unresolved',
@@ -26045,7 +26713,6 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                 'same_transfer_account',
                 'missing_category',
                 'category_type_mismatch',
-                'source_parent_category_requires_leaf',
                 'fx_settlement',
                 'ledger_rejected',
               ]),

@@ -20,12 +20,17 @@ from vestry.application.services.installment_policy import (
 )
 from vestry.domain.financial_metrics import LiquidityCoverage, MetricAvailability
 from vestry.ledger.account_visibility import (
+    account_lifetime_visible_as_of,
     user_or_active_goal_funding_account,
     user_or_goal_funding_account_visible_as_of,
 )
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.ledger.cashflow_windows import (
+    CalendarMonthComparisonWindow,
+    CashFlowWindow,
+    CashFlowWindowMode,
+)
 from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import (
@@ -150,13 +155,7 @@ def _net_worth_account_visible_as_of(
 ) -> bool:
     """Canonical real/system account lifetime rule for balance-sheet reads."""
 
-    if account.is_system and account.system_purpose != "goal_funding":
-        return False
-    if as_of is None:
-        return account.archived_at is None
-    if account.created_at.date() > as_of:
-        return False
-    return account.archived_at is None or account.archived_at.date() > as_of
+    return account_lifetime_visible_as_of(account, as_of=as_of)
 
 
 class LedgerAnalyticsRepository(LedgerRepositoryBase):
@@ -2974,6 +2973,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         compare_mode = (compare_to or "").lower()
         if compare_mode == "yoy":
             return self._shift_year(start_bound, -1), self._shift_year(end_bound, -1)
+        if compare_mode == "calendar_month":
+            window = CalendarMonthComparisonWindow.resolve(
+                current_start_date=start_bound,
+                current_end_date=end_bound,
+                trailing_months=1,
+            )
+            return window.trailing_periods[0]
         # prev_period by default
         span_days = (end_bound - start_bound).days + 1
         end_prev = start_bound - timedelta(days=1)

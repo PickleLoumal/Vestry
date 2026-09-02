@@ -7,6 +7,6 @@
  */
 
 /**
- * Leaf category ID (optional)
+ * Category ID (optional; parent or child)
  */
 export type TransactionCreateRequestCategoryId = string | null

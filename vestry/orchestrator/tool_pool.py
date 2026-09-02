@@ -323,10 +323,15 @@ def is_tool_admitted(
 
     explicitly_enabled = _matches_requested_name(tool_def, request.enabled_tool_names)
     is_automation = request.mode == "automation" or request.automation_id is not None
+    is_explicit_allowlist_mode = (
+        is_automation
+        or request.mode == "financial_mission_planning"
+    )
     # Chat preserves the historical "empty means the default catalog" behavior.
-    # An unattended Automation is the opposite: its frozen enabled-tool set is a
-    # capability allowlist, so an empty set must expose nothing.
-    if is_automation and not explicitly_enabled:
+    # Automation and the opening Mission planning phase execute from a frozen
+    # capability allowlist. Once the Mission is attached, the same turn
+    # recompiles to the normal Chat catalog plus its snapshot reader.
+    if is_explicit_allowlist_mode and not explicitly_enabled:
         return False
 
     if (

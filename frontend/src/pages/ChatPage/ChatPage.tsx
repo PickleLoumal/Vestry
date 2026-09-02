@@ -1,4 +1,5 @@
 import { VestryLogo } from '@/components/brand/VestryLogo'
+import type { ChatTurnSendPayload, FinancialMissionIntent } from '@/components/chat/chatTurnQueue'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
   APP_SIDEBAR_RESIZE_END_EVENT,
@@ -17,8 +18,8 @@ import {
   approveCsvImport,
   getCsvImport,
   retryCsvImport,
-  uploadCsvImport,
 } from '@/features/csv-import'
+import { useFinancialMission } from '@/features/missions'
 import { cn } from '@/lib/utils'
 import { createClientTextAnswer } from '@/shared/api/attribution'
 import {
@@ -200,6 +201,7 @@ export default function ChatPage({
     pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT)
   )
   const [appliedSuggestedTask, setAppliedSuggestedTask] = useState<SuggestedTask | null>(null)
+  const [missionArmed, setMissionArmed] = useState(false)
   const [transcriptView, setTranscriptView] = useState<ChatTranscriptView>('answer')
   const [composerReservePx, setComposerReservePx] = useState(160)
   const [csvImportSession, setCsvImportSession] = useState<CsvImportSession | null>(null)
@@ -259,28 +261,6 @@ export default function ChatPage({
     }
   }, [csvImportSession, rememberCsvImportSession])
 
-  const handleCsvFiles = useCallback(
-    async (files: FileList) => {
-      const file = files[0] ?? files.item?.(0)
-      if (!file || csvActionPending) return
-      if (!file.name.toLocaleLowerCase().endsWith('.csv') && file.type !== 'text/csv') {
-        setCsvImportError('Choose a transaction CSV file.')
-        return
-      }
-      setCsvActionPending(true)
-      setCsvImportError(null)
-      try {
-        const next = await uploadCsvImport(file)
-        rememberCsvImportSession(next)
-      } catch (error: unknown) {
-        setCsvImportError(error instanceof Error ? error.message : 'Unable to upload this CSV')
-      } finally {
-        setCsvActionPending(false)
-      }
-    },
-    [csvActionPending, rememberCsvImportSession]
-  )
-
   const handleCsvApprove = useCallback(async () => {
     if (!csvImportSession || csvActionPending) return
     const keyScope = `${csvImportSession.id}:${csvImportSession.version}`
@@ -333,6 +313,7 @@ export default function ChatPage({
     chatHistory,
     contextWindowUsage,
     isProcessing,
+    activeRunId,
     turnQueueSnapshot,
     isSessionHistoryLoading,
     isEmptySession,
@@ -368,8 +349,10 @@ export default function ChatPage({
     messagesEndRef,
     tailSpacerRef,
     scrollContainerRef,
+    scrollViewportContentRef,
     scrollContentRef,
   } = useChatPageController({ fixedSessionId, onSessionSettled })
+  const { mission, missionRunId } = useFinancialMission(isOnboarding ? null : sessionId)
 
   const applySuggestedTask = useCallback(
     (task: SuggestedTask) => {
@@ -390,6 +373,33 @@ export default function ChatPage({
       setAppliedSuggestedTask(null)
     }
   }, [appliedSuggestedTask, input])
+
+  const handleComposerSend = useCallback(
+    async (payload?: ChatTurnSendPayload) => {
+      const query = payload?.query ?? input
+      const selectedTask = appliedSuggestedTask
+      const financialMissionIntent: FinancialMissionIntent | undefined =
+        selectedTask && query === selectedTask.prompt
+          ? {
+              mode: 'required',
+              sourceId: selectedTask.id,
+              expectedNodes: selectedTask.nodes,
+            }
+          : missionArmed
+            ? { mode: 'required' }
+            : undefined
+
+      setAppliedSuggestedTask(null)
+      setMissionArmed(false)
+      await handleSend({
+        query,
+        mentions: payload?.mentions ?? mentions,
+        images: payload?.images ?? [],
+        ...(financialMissionIntent ? { financialMissionIntent } : {}),
+      })
+    },
+    [appliedSuggestedTask, handleSend, input, mentions, missionArmed]
+  )
 
   const draftUpdateKeysRef = useRef(new Set<string>())
   const showOnboardingIntro = isOnboarding && isEmptySession && Boolean(onboardingIntro)
@@ -588,6 +598,7 @@ export default function ChatPage({
     for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
       const message = chatHistory[messageIndex]
       if (!message || message.role !== 'strategist') continue
+      if (message.streamComplete === true || message.isLoading !== true) continue
       const permissions = message.toolPermissions ?? []
       const permissionsByCallId = new Map(
         permissions.map((permission) => [permission.callId, permission] as const)
@@ -624,10 +635,15 @@ export default function ChatPage({
     }
     return null
   }, [chatHistory])
+  const activeInteractionRunId = pendingQuestion?.message.interactionId ?? activeRunId
+  const activeTurnMission =
+    missionRunId !== null && missionRunId === activeInteractionRunId ? mission : null
+  const showFinancialMissionStep = isProcessing && activeTurnMission !== null
   const pendingToolPermission = useMemo(() => {
     for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
       const message = chatHistory[messageIndex]
       if (!message || message.role !== 'strategist') continue
+      if (message.streamComplete === true || message.isLoading !== true) continue
       const permissions = message.toolPermissions ?? []
       const permissionsByCallId = new Map(
         permissions.map((permission) => [permission.callId, permission] as const)
@@ -836,9 +852,12 @@ export default function ChatPage({
     [handleToolPermissionDecision]
   )
 
-  const handleTranscriptScrollIntent = useCallback(() => {
-    handleUserScrollIntent()
-  }, [handleUserScrollIntent])
+  const handleTranscriptScrollIntent = useCallback(
+    (event: { type: string; deltaY?: number }) => {
+      handleUserScrollIntent({ type: event.type, deltaY: event.deltaY })
+    },
+    [handleUserScrollIntent]
+  )
 
   useEffect(() => {
     if (isOnboarding) {
@@ -895,7 +914,8 @@ export default function ChatPage({
             <div
               data-testid="pending-question-dock"
               className={cn(
-                'mx-auto mb-2 max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
+                'mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
+                showFinancialMissionStep ? 'mb-14' : 'mb-2',
                 isOnboarding ? 'max-w-[30rem]' : 'max-w-[700px]'
               )}
             >
@@ -1022,7 +1042,7 @@ export default function ChatPage({
             mentions={mentions}
             setMentions={setMentions}
             isProcessing={isProcessing}
-            handleSend={handleSend}
+            handleSend={handleComposerSend}
             onStopGeneration={abortActiveStream}
             turnQueue={turnQueueSnapshot}
             onSteerQueuedTurn={handleSteerQueuedTurn}
@@ -1039,11 +1059,16 @@ export default function ChatPage({
             model={modelPreference}
             onModelChange={setModelPreference}
             focusMode={isOnboarding}
-            onAddFiles={handleCsvFiles}
+            missionArmed={missionArmed || Boolean(appliedSuggestedTask)}
+            onMissionArmedChange={(armed) => {
+              setMissionArmed(armed)
+              if (!armed) setAppliedSuggestedTask(null)
+            }}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
             composerPlaceholder={composerPlaceholder}
             agentActivityState={agentActivityState}
+            financialMission={activeTurnMission}
             contextWindowUsage={contextWindowUsage}
           />
         </div>
@@ -1241,22 +1266,23 @@ export default function ChatPage({
                   >
                     <ChatScrollLayoutProvider coordinator={scrollLayoutCoordinator}>
                       <div
-                        ref={scrollContentRef}
+                        ref={scrollViewportContentRef}
                         className={cn(
                           'px-8 pt-12 md:px-16',
                           showOnboardingIntro && 'flex min-h-full items-center pt-0'
                         )}
-                        style={{
-                          paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
-                        }}
                       >
                         <div
+                          ref={scrollContentRef}
                           className={cn(
                             'mx-auto w-full',
                             showOnboardingIntro
                               ? 'flex max-w-5xl items-center justify-center'
                               : 'max-w-3xl'
                           )}
+                          style={{
+                            paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
+                          }}
                         >
                           {showOnboardingIntro ? (
                             <motion.section
@@ -1326,8 +1352,8 @@ export default function ChatPage({
                             </div>
                           )}
                           <div ref={messagesEndRef} />
-                          <div ref={tailSpacerRef} aria-hidden />
                         </div>
+                        <div ref={tailSpacerRef} aria-hidden />
                       </div>
                     </ChatScrollLayoutProvider>
                   </div>

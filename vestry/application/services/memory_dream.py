@@ -10,6 +10,10 @@ from vestry.application.services.use_case_context import UseCaseContext
 from vestry.infrastructure.rag.dream_profile import DreamProfileService
 
 
+class CuratedMemoryPolicyError(ValueError):
+    """Raised when a current-user curated-memory write needs an override."""
+
+
 class MemoryDreamFacade:
     """Application facade for user-owned memory and Dream profile data.
 
@@ -108,7 +112,13 @@ class MemoryDreamFacade:
         body: str,
         source_session_id: str | None,
         confidence: float,
+        force: bool = False,
     ) -> Any:
+        if memory_type == "financial_state" and not force:
+            raise CuratedMemoryPolicyError(
+                "refusing to create financial_state from UI without "
+                "force=true (financial numbers should come from tools)"
+            )
         return await self._curated.write(
             user_id=ctx.subject_user_id,
             memory_type=memory_type,
@@ -143,4 +153,4 @@ class MemoryDreamFacade:
             memory_id=memory_id,
         )
 
-__all__ = ["MemoryDreamFacade"]
+__all__ = ["CuratedMemoryPolicyError", "MemoryDreamFacade"]

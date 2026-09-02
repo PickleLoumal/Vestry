@@ -1,5 +1,5 @@
 import type { MaterializedToolEvidence } from '@/shared/api/attribution'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeAll, describe, expect, it, vi } from 'vitest'
 
@@ -7,6 +7,7 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
   useReportingCurrency: () => ({ currency: 'HKD' }),
 }))
 
+import { ChatScrollLayoutProvider } from '../ChatScrollLayoutContext'
 import { RunActivityTimeline } from '../RunActivityTimeline'
 import type { RunTimelineRenderContext } from '../RunActivityTimeline'
 import { ToolActivityRow, webSearchActivityAction } from '../ThinkingBlock'
@@ -420,7 +421,11 @@ describe('RunActivityTimeline tool groups', () => {
         items={[permission, completedTool]}
         renderItem={(item) => (
           <div data-testid={`lifecycle-${item.kind}`}>
-            {item.kind === 'permission' ? 'Authorized' : item.kind === 'tool' ? item.step.action : ''}
+            {item.kind === 'permission'
+              ? 'Authorized'
+              : item.kind === 'tool'
+                ? item.step.action
+                : ''}
           </div>
         )}
       />
@@ -506,6 +511,107 @@ describe('RunActivityTimeline tool groups', () => {
     ).toEqual(['tool-row-command-1', 'tool-row-command-2', 'tool-row-read-1'])
   })
 
+  it('coordinates preparation-group disclosure animations with the transcript scroll owner', async () => {
+    const user = userEvent.setup()
+    const beginLayoutChange = vi.fn()
+    const finishLayoutChange = vi.fn()
+
+    render(
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <RunActivityTimeline
+          messageScopeId="message-preparation-layout-change"
+          renderItem={renderTimelineItem}
+          items={[
+            {
+              kind: 'work_activity',
+              itemId: 'work:run-1:preparing',
+              activityKey: 'preparing',
+              status: 'completed',
+              durationMs: 25,
+              metadata: {},
+            },
+          ]}
+        />
+      </ChatScrollLayoutProvider>
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Prepared model analysis' }))
+
+    expect(beginLayoutChange).toHaveBeenCalledTimes(1)
+    expect(beginLayoutChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'timeline-group',
+        action: 'expand',
+        timelineKind: 'work_activity_group',
+      })
+    )
+    await waitFor(() => expect(finishLayoutChange).toHaveBeenCalledTimes(1))
+  })
+
+  it('keeps context compaction outside the preparation activity group', () => {
+    const { container } = render(
+      <RunActivityTimeline
+        messageScopeId="message-context-compaction"
+        items={[
+          {
+            kind: 'work_activity',
+            itemId: 'work:run-1:preparing',
+            activityKey: 'preparing',
+            status: 'completed',
+            metadata: {},
+          },
+          {
+            kind: 'context_compaction',
+            itemId: 'context-compaction:run-1:cw_1',
+            source: 'automatic',
+            status: 'completed',
+            durationMs: 42,
+          },
+        ]}
+        renderItem={(item) =>
+          item.kind === 'context_compaction' ? <span>Optimized the conversation</span> : null
+        }
+      />
+    )
+
+    const group = container.querySelector('[data-run-timeline-item="work_activity_group"]')
+    const compaction = container.querySelector('[data-run-timeline-item="context_compaction"]')
+    expect(group).toBeInTheDocument()
+    expect(compaction).toHaveTextContent('Optimized the conversation')
+    expect(group).not.toContainElement(compaction)
+  })
+
+  it('coordinates grouped-tool disclosure animations with the transcript scroll owner', async () => {
+    const user = userEvent.setup()
+    const beginLayoutChange = vi.fn()
+    const finishLayoutChange = vi.fn()
+
+    render(
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <RunActivityTimeline
+          messageScopeId="message-tool-group-layout-change"
+          renderItem={renderTimelineItem}
+          items={[
+            tool({ callId: 'layout-1', label: 'Read accounts', collapseKind: 'read' }),
+            tool({ callId: 'layout-2', label: 'Read transactions', collapseKind: 'read' }),
+          ]}
+        />
+      </ChatScrollLayoutProvider>
+    )
+
+    await user.click(screen.getByRole('button', { name: 'Loaded 2 tools' }))
+
+    expect(beginLayoutChange).toHaveBeenCalledTimes(1)
+    expect(beginLayoutChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'timeline-group',
+        action: 'expand',
+        timelineKind: 'tool_group',
+      })
+    )
+    await waitFor(() => expect(finishLayoutChange).toHaveBeenCalledTimes(1))
+  })
+
   it('keeps a live serial tool group open between calls and collapses when the run settles', () => {
     const completedItems = [
       tool({
@@ -577,6 +683,64 @@ describe('RunActivityTimeline tool groups', () => {
     expect(
       screen.getByRole('button', { name: /Read 1 book, searched 1 source, ran 1 command/i })
     ).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('renders one live serial tool directly, then coordinates promotion when a second arrives', () => {
+    const beginLayoutChange = vi.fn()
+    const finishLayoutChange = vi.fn()
+    const first = tool({
+      callId: 'clarification-first',
+      label: 'Loading expenses',
+      collapseKind: 'default',
+      capabilityKind: 'analysis',
+      state: 'running',
+    })
+    const { rerender } = render(
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <RunActivityTimeline
+          active
+          messageScopeId="message-clarification-resume"
+          renderItem={renderTimelineItem}
+          items={[first]}
+        />
+      </ChatScrollLayoutProvider>
+    )
+
+    expect(
+      screen.queryByTestId('consecutive-tool-group-clarification-first')
+    ).not.toBeInTheDocument()
+    expect(screen.getByTestId('tool-row-clarification-first')).toBeInTheDocument()
+    expect(screen.queryByText('Loading 1 tool')).not.toBeInTheDocument()
+
+    rerender(
+      <ChatScrollLayoutProvider coordinator={{ beginLayoutChange, finishLayoutChange }}>
+        <RunActivityTimeline
+          active
+          messageScopeId="message-clarification-resume"
+          renderItem={renderTimelineItem}
+          items={[
+            { ...first, step: { ...first.step, action: 'Loaded expenses' } },
+            tool({
+              callId: 'clarification-second',
+              label: 'Reading transactions',
+              collapseKind: 'read',
+              capabilityKind: 'read',
+              state: 'running',
+            }),
+          ]}
+        />
+      </ChatScrollLayoutProvider>
+    )
+
+    const promotedGroup = screen.getByTestId('consecutive-tool-group-clarification-first')
+    expect(within(promotedGroup).getAllByTestId(/^tool-row-/)).toHaveLength(2)
+    expect(beginLayoutChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        source: 'timeline-group',
+        action: 'auto-expand',
+        timelineKind: 'tool_group',
+      })
+    )
   })
 
   it('marks only the latest running item active and ignores stale or terminal rows', () => {

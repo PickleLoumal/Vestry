@@ -187,6 +187,96 @@ def test_quant_balance_contract_rejects_scope_currency_mismatch() -> None:
         )
 
 
+def test_quant_expense_contract_accepts_native_calendar_comparison() -> None:
+    from vestry.application.services.quant_tool_contract import (
+        make_quant_query_scope,
+        validate_quant_tool_result,
+    )
+
+    arguments = {
+        "period": "this_month",
+        "compare_to": "calendar_month",
+        "trailing_months": 3,
+    }
+    scope = make_quant_query_scope(
+        ledger_id="ledger-expense-comparison",
+        tool_name="quant_get_expenses",
+        as_of="2026-09-10",
+        timezone="Asia/Hong_Kong",
+        reporting_currency="HKD",
+        arguments=arguments,
+        start_date="2026-09-01",
+        end_date="2026-09-10",
+    )
+    result = validate_quant_tool_result(
+        "quant_get_expenses",
+        {
+            "availability": "available",
+            "query_scope": scope,
+            "scope_fingerprint": scope["scope_fingerprint"],
+            "summary_text": "Expenses retrieved.",
+            "reporting_currency": "HKD",
+            "claim_constraints": [],
+            "expense_breakdown": {
+                "period": "this_month",
+                "start_date": "2026-09-01",
+                "end_date": "2026-09-10",
+                "total_expense": 450,
+                "categories": [],
+                "currency": "HKD",
+                "filters": {
+                    "categories": None,
+                    "exclude_categories": None,
+                    "min_amount": None,
+                    "max_amount": None,
+                    "group_by": "category",
+                    "sort_by": "amount",
+                    "category_match": "exact",
+                    "category_view": "full_path",
+                    "exclude_from_ei": True,
+                },
+                "comparison": {
+                    "compare_to": "calendar_month",
+                    "current_start_date": "2026-09-01",
+                    "current_end_date": "2026-09-10",
+                    "previous_start_date": "2026-08-01",
+                    "previous_end_date": "2026-08-10",
+                    "prev_total": 300,
+                    "change_pct": 50,
+                    "percentage_state": "available",
+                    "percentage_unavailable_reason": None,
+                    "change_amount": 150,
+                    "alignment": "calendar_month_to_date",
+                    "trailing_months": 3,
+                    "trailing_average": 240,
+                    "change_from_trailing_average": 210,
+                    "change_from_trailing_average_pct": 87.5,
+                    "current_period_state": "partial",
+                    "trailing_periods": [
+                        {
+                            "start_date": "2026-08-01",
+                            "end_date": "2026-08-10",
+                            "amount": 300,
+                        },
+                        {
+                            "start_date": "2026-07-01",
+                            "end_date": "2026-07-10",
+                            "amount": 210,
+                        },
+                        {
+                            "start_date": "2026-06-01",
+                            "end_date": "2026-06-10",
+                            "amount": 210,
+                        },
+                    ],
+                },
+            },
+        },
+    )
+
+    assert result["expense_breakdown"]["comparison"]["trailing_average"] == 240
+
+
 @pytest.mark.parametrize(
     "arguments",
     [
@@ -797,6 +887,107 @@ async def test_expense_tool_compares_categories_across_equal_periods() -> None:
     assert [item["category_id"] for item in comparison] == ["social"]
     assert comparison[0]["change_amount"] == 60.0
     assert comparison[0]["change_pct"] == 300.0
+
+
+@pytest.mark.asyncio
+async def test_expense_tool_compares_calendar_month_to_aligned_trailing_average(
+) -> None:
+    from vestry.agents.quant.tools import quant_get_expenses_impl
+
+    class _ExpenseRepo:
+        def __init__(self) -> None:
+            self.calls: list[dict] = []
+
+        async def get_expenses_by_period(self, **kwargs):
+            self.calls.append(kwargs)
+            window = (kwargs.get("start_date"), kwargs.get("end_date"))
+            rows_by_window = {
+                (None, None): ("2026-09-01", "2026-09-10", 450, 300, 150),
+                ("2026-08-01", "2026-08-10"): (
+                    "2026-08-01",
+                    "2026-08-10",
+                    300,
+                    200,
+                    100,
+                ),
+                ("2026-07-01", "2026-07-10"): (
+                    "2026-07-01",
+                    "2026-07-10",
+                    210,
+                    100,
+                    110,
+                ),
+                ("2026-06-01", "2026-06-10"): (
+                    "2026-06-01",
+                    "2026-06-10",
+                    210,
+                    90,
+                    120,
+                ),
+            }
+            start, end, total, dining, social = rows_by_window[window]
+            return {
+                "currency": "HKD",
+                "period": kwargs.get("period", "custom"),
+                "start_date": start,
+                "end_date": end,
+                "total_expense": total,
+                "categories": [
+                    {
+                        "category_id": "dining",
+                        "name": "Dining",
+                        "path": "Dining",
+                        "amount": dining,
+                        "percentage": round(dining / total * 100, 2),
+                    },
+                    {
+                        "category_id": "social",
+                        "name": "Social",
+                        "path": "Social",
+                        "amount": social,
+                        "percentage": round(social / total * 100, 2),
+                    },
+                ],
+            }
+
+    repo = _ExpenseRepo()
+    out = await quant_get_expenses_impl(
+        SimpleNamespace(sql_repo=repo),
+        period="this_month",
+        compare_to="calendar_month",
+        trailing_months=3,
+        top_n=1,
+    )
+
+    assert [
+        (call["start_date"], call["end_date"]) for call in repo.calls
+    ] == [
+        (None, None),
+        ("2026-08-01", "2026-08-10"),
+        ("2026-07-01", "2026-07-10"),
+        ("2026-06-01", "2026-06-10"),
+    ]
+    comparison = out["expense_breakdown"]["comparison"]
+    assert comparison["alignment"] == "calendar_month_to_date"
+    assert comparison["trailing_months"] == 3
+    assert comparison["trailing_average"] == 240.0
+    assert comparison["change_from_trailing_average"] == 210.0
+    assert comparison["change_from_trailing_average_pct"] == 87.5
+    assert comparison["current_period_state"] == "partial"
+    assert [row["category_id"] for row in comparison["categories"]] == ["dining"]
+    dining = comparison["categories"][0]
+    assert dining["current_amount"] == 300.0
+    assert dining["previous_amount"] == 200.0
+    assert dining["change_amount"] == 100.0
+    assert dining["change_pct"] == 50.0
+    assert dining["trailing_average"] == 130.0
+    assert dining["change_from_trailing_average"] == 170.0
+    assert dining["change_from_trailing_average_pct"] == 130.77
+    assert [row["amount"] for row in dining["trailing_periods"]] == [
+        200.0,
+        100.0,
+        90.0,
+    ]
 
 
 @pytest.mark.asyncio

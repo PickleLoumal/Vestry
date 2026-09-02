@@ -272,6 +272,29 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 
 ### Budgeting workspace
 
+- The app-toolbar monthly-budget hover stays a compact summary: `Budget used`
+  and `Savings rate` use restrained `20px` values, and the only visible
+  values directly beneath those two metrics are their signed percentage
+  changes. Omit explanatory sentences, saved-amount narration, the redundant
+  Budget position summary, and its repeated linear strip; keep Actual /
+  Expected / Projected and daily-budget detail rows. Those two primary
+  percentages render through the Overview KPI
+  `vestry-type-money` role at weight `400` and tracking `-0.02em`; only their
+  size is locally reduced to `20px`.
+- Place a compact segmented utilization ring directly to the left of the
+  `Budget used` percentage. It has no decorative wrapper and shares the linear
+  `KpiTickStrip` actual / expected / projected / deficit colors and progress
+  ratios. Use a compact `24px`, sparse 16-segment rhythm with slightly longer,
+  heavier radial ticks rather than a dense gear-like ring; align the signed
+  change beneath the percentage, not beneath the ring.
+- Keep the toolbar budget hover as one continuous surface with no internal
+  separators. Removing a hairline also removes the margin and padding band that
+  existed only to frame it; use the normal row/section gap instead of leaving
+  separator-shaped blank space.
+- The trigger and card share one explicit hover/focus disclosure owner. Keep
+  the card open through a short delayed close while the pointer crosses the
+  visual gap, and cancel that close when the card is entered. Do not emulate
+  this interaction with transparent pseudo-element hit bridges.
 - Load historical utilization through one `/budgets/plan/history` request for
   the selected month range. Do not issue one plan request per bar.
 - A month without a saved plan may display real spending under an explicit
@@ -572,7 +595,7 @@ Two catalogs, one picker component:
 
 | Catalog | Models | Surfaces |
 | --- | --- | --- |
-| `CHAT_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1, **DeepSeek V4 Flash**, **DeepSeek V4 Pro** | ChatInput, Automations |
+| `CHAT_MODEL_PROVIDERS` | GLM 5.2, GLM 5.1, **DeepSeek V4 Flash Vision**, **DeepSeek V4 Pro** | ChatInput, Automations |
 | `SETTINGS_MODEL_PROVIDERS` | Chat catalog plus **GLM 4.7 Flash**, **GLM 4.7 FlashX** | AI Models settings slots |
 
 - Chat turn model is owned by **ChatInput only**. AI Models settings must **not**
@@ -594,7 +617,7 @@ Two catalogs, one picker component:
 | --- | --- |
 | GLM 5.2 | Off / High / Max. Normalize compatibility aliases: Minimal→Off, Low/Medium→High, XHigh→Max. |
 | GLM 5.1 | Off / High only (thinking on/off; no `reasoning_effort` on the wire) |
-| DeepSeek V4 Flash / Pro | Low / High / Max. These are the only canonical native Responses efforts; retired Off / Medium / XHigh values are storage-migration inputs, not selectable modes. |
+| DeepSeek V4 Flash Vision / Pro | Low / High / Max. These are the only canonical native Responses efforts; retired Off / Medium / XHigh values are storage-migration inputs, not selectable modes. |
 | GLM 4.7 Flash / FlashX | **No Effort NavRow**. Mode id is the provider model string |
 
 - Switching Model clamps Effort to what the target supports (`coerceEffortForProvider`).
@@ -1116,24 +1139,25 @@ shadcn `Command` / `cmdk` for these attribute menus.
 
 ### Hierarchical category picker
 
-- Treat category IDs and leaf rows as the write contract. Parent categories
-  organize navigation; only leaves are selectable transaction values.
+- Treat category IDs as the write contract. Parent and child categories are
+  both selectable transaction values; hierarchy organizes navigation and
+  offers more specific choices without making them mandatory.
 - Category filter navigation uses one explicit hierarchy rather than a flat
   dump of leaf labels: L1 `Category` -> L2 `Expense` / `Income` -> L3 parent
-  category -> L4 leaf category. Keep each level in the shared right-hand
+  category -> L4 parent itself plus any child categories. Keep each level in the shared right-hand
   `VestrySelectionMenuCascade`; do not flatten Expense/Income, parents, and
   leaves into one long panel.
-- The primary menu lists root leaves and parent groups. A parent with children
-  shows one compact right arrow and opens a right-hand submenu rather than
-  expanding a long indented tree inside the same popover.
+- The primary menu lists root categories and parent groups. A parent with
+  children shows one compact right arrow and opens a right-hand submenu whose
+  first selectable value is the parent itself, followed by its children.
 - Keep only one parent submenu active at a time. Open it on hover or focus and
   support keyboard selection that moves focus into the submenu.
 - Position the submenu approximately `8px` to the right with collision padding
   so it remains visible near viewport edges.
 - Submenu rows may show the child name because the visible parent already
-  establishes context. Search results must show the full leaf path because the
-  parent context is no longer spatially present.
-- Search across both leaf name and full path. Duplicate leaf names under
+  establishes context. Search results must show the full category path because
+  the parent context is no longer spatially present.
+- Search across both category name and full path. Duplicate child names under
   different parents must remain distinguishable.
 - Selecting `No category` writes the explicit empty state; selecting a parent
   must never silently coerce to its first child.
@@ -1487,6 +1511,26 @@ target, the endpoint circles, and one continuous connecting band.
 The journal is a dense activity stream. Filtering, transaction identity, and
 amount hierarchy must remain legible without turning every row into a card.
 
+- Category-led transaction rows reuse `SubscriptionBrandMark size="sm"` outer
+  geometry exactly: a `24×24px` 1:1 rounded square (`rounded-md`) with a cool
+  gray-blue surface (`#EEF3F6`) and the resolved category glyph at `12px` in
+  muted steel blue (`#4B6F86`). This deliberately adapts the
+  reference's colored icon disc to Vestry's light theme without using a generic
+  saturated SaaS blue; do not copy its dark canvas or orange palette.
+  Subscription brands use native artwork when a canonical App Store source is
+  known; do not substitute a generic vendor glyph when that artwork is
+  available. Their presentation is deterministic identity metadata, never a
+  runtime inspection of SVG paths or colors: `app_store` and explicitly
+  registered native artwork render full bleed; brand logos and favicons use
+  fixed optical padding. The brand-mark wrapper owns only size, radius, clipping,
+  and alignment—no white tile, border, ring, or shadow. Do not restore
+  per-vendor full-bleed URL markers or caller-level chrome overrides.
+  Transfers/FX, installments, and reconciliation use the same
+  `24×24px` rounded-square geometry and `12px` glyph scale as categories, with
+  distinct muted semantic surfaces rather than bare gray icons. Current pairs:
+  transfer `#EEF2F8`/`#506B95`, installment `#F3EFF7`/`#766887`, and
+  reconciliation `#F3F1EA`/`#7A6E4F`.
+
 ### Business-tag filtering
 
 - Business tags are one dropdown selection, not a row of tabs competing with
@@ -1631,7 +1675,7 @@ Empty Chat session suggestions are **pills**, not tall cards:
 - Base matching motion on the real request state (`isFetching` after the
   debounced input is ready), not on typing, focus, or an arbitrary timer.
 - Keep stale user choices stable while the next eligible request is in flight.
-- Constrain suggested accounts, leaf categories, and tags to canonical ledger
+- Constrain suggested accounts, categories, and tags to canonical ledger
   values before rendering them. UI polish does not make invented model values
   safe to write.
 - Ledger-tag controls expose only the three user budget classifications. Backend
@@ -1680,7 +1724,7 @@ When a new surface must match that outline depth, **read and reuse this token**
 | Property | Baseline |
 | --- | --- |
 | Shell | `h-6`, white background, dashed zinc border (same as prefill) |
-| Label | short action copy such as `Add currency`, `Add account`, `Add category`, `Choose leaf category`, `Add received amount` |
+| Label | short action copy such as `Add currency`, `Add account`, `Add category`, `Add received amount` |
 | Leading mark | when the field is currency, always show `CurrencyFlag` (empty code = grey placeholder circle) |
 
 - Never use a solid grey fill for these empty states.
@@ -1817,12 +1861,11 @@ table.
   use `AccountCardPill` (same as the queue Account column). Do not stack
   `From account` / `To account` as two heavy rows.
 - Category is its own section below Properties for non-transfers. Render the
-  path with `CategoryTreeMarker` / `CategoryTreeChildConnector` so parent and
-  leaf are visually separated. When a leaf is still required, place the shared
-  dashed `Choose leaf category` pill as the leaf slot beside the subtree.
-- Keep the assigned parent category in the same filled pill shell after a leaf
-  is selected. The parent becomes a static identity pill without a dropdown
-  arrow; the child pill owns further category edits.
+  selected path with `CategoryTreeMarker` / `CategoryTreeChildConnector` when
+  it has multiple levels. A directly assigned parent is already complete and
+  must not render a required-child placeholder.
+- Keep the assigned path in the same filled pill language. The selected
+  category pill owns edits whether it points to a parent or a child.
 - Related / duplicate matches get their own bottom `Related` section, only when
   relevant. Each item must name the concrete match (CSV row number and/or
   ledger transaction summary). Do not stop at “Possible match”.
@@ -2189,7 +2232,7 @@ Treat these as the accepted baseline from the July 2026 settings pass:
 - AI models page is catalog-driven: group by product surface, one row per
   **settings** ModelSlot, right-side control is `ChatModelEffortPicker` with
   `SETTINGS_MODEL_PROVIDERS` (GLM 5.2 / 5.1 / 4.7 Flash / 4.7 FlashX plus
-  DeepSeek V4 Flash / Pro — same cascade as ChatInput, not shadcn `Select`),
+  DeepSeek V4 Flash Vision / Pro — same cascade as ChatInput, not shadcn `Select`),
   optional enable switch when the slot supports it, single footer Save.
 - Do **not** show Default chat model / `chat_default` on AI Models. Chat turn
   model lives only in ChatInput. Backend may keep the enum as a legacy id that
@@ -2490,6 +2533,19 @@ invariant rather than as requests for accumulating pixel overrides.
 7. Stop tuning once the relationship is correct. Avoid drive-by polish on
    neighboring nodes that the screenshot did not identify.
 
+For repeated left/right padding, alignment, or optical-balance feedback, do not
+pick the midpoint between the previous values and assume convergence. Inspect
+the rendered content box or supplied screenshot at its actual scale, compare
+both sides against the same visible anchor, and change the owning spacing token
+or shared primitive. If browser/desktop control was not authorized and no
+current screenshot proves the result, report the geometry as implemented but
+not visually accepted.
+
+When the user explicitly preserves an identity—an ellipsis icon, named shared
+component, source pattern, label, or interaction—keep that identity while
+adjusting the requested relationship. Do not substitute a semantically similar
+element and then tune around the substitution.
+
 ### Reference-image interpretation
 
 - Copy structure, proportion, rhythm, and interaction from a reference; map
@@ -2561,7 +2617,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Transaction Account / Chat `@` menus use `AccountVestrySelectionOption` (mark · name · last4); no trailing `MoneyParts` on those menu rows. Balance-led tables may still put `MoneyParts` on the right.
 - [ ] Long transaction pickers retain wheel, trackpad, touch, and keyboard scrolling without moving the dialog behind them — and **never** clip Option `-mx-2` hover wash (scrollport `-mx-3` + `px-1`, rows `mx-0 w-full`).
 - [ ] Every scrolling Vestry selection uses one complete accepted pair: `-mx-3 px-1` + `mx-0 w-full`, or `-mx-3 px-3` + default Option bleed.
-- [ ] Category parents open right-hand submenus; only leaf IDs are written, and search results show full paths.
+- [ ] Category parents open right-hand submenus; parent and child IDs are both writable, and search results show full paths.
 - [ ] Transaction Type / Account / Tag / Date + `CategoryPicker` / Chat `@` use VestrySelection (not Command); category search is transparent + inset separator; Type / Account / Date / category root / Chat `@` have no section title.
 - [ ] Type options are icon + short label only (no description line). Tag UI uses `shortBusinessTagLabel` (Fixed / Daily / Unexpected).
 - [ ] Details chips truncate when closed and expand to full label when open; empty mention preview is centered, not title + body.
@@ -2590,6 +2646,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Electron titlebar and toolbar display-only surfaces remain draggable; only exact hover, click, focus, or selection targets opt out with `electron-no-drag`.
 - [ ] Categories is primary Core Ledger navigation; Settings redirects and no category/CSV tree DnD or drag handle remains.
 - [ ] Budget history uses one batched request, explicit assumed-plan identity, completed-month averages, keyboard-selectable bars, and scrollable month menus.
+- [ ] The app-toolbar budget hover uses compact `20px` Budget used / Savings rate values with the Overview KPI `vestry-type-money` weight/tracking, places an unwrapped segmented ring with matching budget-strip semantics to the left of Budget used, shows only signed percentage changes directly beneath the values, omits the redundant Budget position + repeated linear strip, preserves Actual / Expected / Projected and Daily budget, has no internal separators or separator-reserved spacing, and owns pointer/focus disclosure state with delayed close instead of a transparent hit-bridge patch.
 - [ ] Accounts KPI row is Net worth · Cash · Liabilities · Accounts (not Burn / Runway).
 - [ ] KPI strips use the shared `MetricCard` KPI variant, have no empty bottom gap, and render money through `MoneyParts`.
 - [ ] Money outside metric cards—top bars, account balances, table cells, comparisons, and zero values—also renders through `MoneyParts`.
@@ -2597,7 +2654,7 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Business-tag filtering uses the shared Chat selection-menu primitives rather than copied Select styling.
 - [ ] `VestrySelectionMenuContent` resets Popover padding with `p-0` before its own `px/pt/pb`; Model · Effort uses symmetric `pt-1 pb-1`.
 - [ ] Model · Effort is one connected `ChatModelEffortPicker` cascade; it does not auto-open a submenu or dismiss on option select.
-- [ ] Chat/Automations catalogs offer GLM 5.1/5.2 and DeepSeek V4 Flash/Pro; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
+- [ ] Chat/Automations catalogs offer GLM 5.1/5.2 and DeepSeek V4 Flash Vision/Pro; AI Models settings also offer GLM 4.7 Flash/FlashX and never show Default chat model.
 - [ ] GLM 4.7 hides the Effort row; GLM 5.2 uses canonical Off / High / Max ids (`glm-5.2-effort-none`, `glm-5.2-effort-high`, `glm-5.2-effort-max`).
 - [ ] DeepSeek V4 uses only the native Responses effort ids Low / High / Max; retired Off / Medium / XHigh values are removed by the one-time storage migration, and tool/search continuation is preserved as typed Responses items rather than Chat-Completions `reasoning_content`.
 - [ ] Settings header subtitles are full-width; Privacy copy does not name EU/Germany hosting.
@@ -2637,3 +2694,8 @@ Before closing a Vestry frontend design task, check the relevant items:
 - [ ] Copy is short, sentence-cased, and user-facing.
 - [ ] New or touched icons use Hugeicons (arrows via `sharpArrowIcons`).
 - [ ] Targeted tests cover state and behavior; presentational-only changes receive proportionate validation.
+- [ ] Repeated padding/alignment feedback was resolved from rendered geometry
+      or a current screenshot, not by averaging another arbitrary pixel nudge;
+      unobserved visual acceptance remains disclosed.
+- [ ] Any user-preserved icon, component, label, or interaction retained its
+      exact identity through the refinement.

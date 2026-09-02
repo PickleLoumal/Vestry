@@ -10,7 +10,8 @@
   --color-card-foreground: #18181b;
   --color-popover: #ffffff;
   --color-popover-foreground: #18181b;
-  --color-primary: #18181b;
+  /* Slate blue — low-chroma accent; not pure zinc black */
+  --color-primary: #3b4a63;
   --color-primary-foreground: #fafafa;
   --color-secondary: #f4f4f5;
   --color-secondary-foreground: #18181b;
@@ -22,7 +23,7 @@
   --color-destructive-foreground: #fafafa;
   --color-border: #e4e4e7;
   --color-input: #e4e4e7;
-  --color-ring: #18181b;
+  --color-ring: #3b4a63;
 
   --color-red-700: #b91c1c;
   --color-vestry-accent: #34d399;
@@ -923,6 +924,18 @@ input[type="number"] {
   -webkit-font-smoothing: antialiased;
 }
 
+/* Shared source-backed user-message primitive. Codex's
+   `bg-token-foreground/5`, `text-token-foreground`, and `text-size-chat` are
+   app-theme utilities rather than portable Tailwind colors, so Vestry maps
+   their semantics once for both ordinary and in-turn steering messages. */
+.vestry-user-message-bubble {
+  background-color: color-mix(in oklab, var(--color-foreground) 5%, transparent);
+  color: var(--color-foreground);
+  font-size: var(--vestry-type-normal-size);
+  font-weight: var(--vestry-type-normal-weight);
+  line-height: var(--vestry-type-normal-line-height);
+}
+
 .vestry-chat-working .vestry-type-normal,
 .vestry-chat-working [data-work-status-text] {
   font-family: inherit;
@@ -1177,6 +1190,7 @@ input[type="number"] {
   max-height: 224px;
   min-width: 0;
   flex-direction: column;
+  padding-top: var(--conversation-grouped-item-gap);
   overflow-x: hidden;
   overflow-y: auto;
 }
@@ -1311,13 +1325,19 @@ input[type="number"] {
   --shimmer-highlight: #0d0d0d;
 }
 
-.chat-input-before-surface [data-chat-input-mode="default"] {
+.vestry-chat-composer-surface {
+  background: rgba(255, 255, 255, 0.6);
+  border-color: transparent;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.024), 0 0 0 1px rgba(0, 0, 0, 0.036);
+}
+
+.chat-input-before-surface .vestry-chat-composer-surface {
   background: white;
   border-color: rgb(228 228 231 / 85%);
   box-shadow: 0 8px 18px -18px rgba(0, 0, 0, 0.18);
 }
 
-.chat-input-before-surface [data-chat-input-mode="default"]:focus-within {
+.chat-input-before-surface .vestry-chat-composer-surface:focus-within {
   border-color: rgb(228 228 231 / 85%);
   box-shadow: 0 8px 18px -18px rgba(0, 0, 0, 0.18);
 }

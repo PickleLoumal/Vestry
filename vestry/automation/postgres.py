@@ -29,7 +29,10 @@ from vestry.automation.models import (
     AutomationStatus,
     ClaimedAutomationRun,
 )
-from vestry.automation.session_identity import automation_attempt_session_id
+from vestry.automation.session_identity import (
+    automation_attempt_run_id,
+    automation_attempt_session_id,
+)
 from vestry.automation.triggers import (
     DEFAULT_COALESCE_SECONDS,
     compute_next_schedule_match,
@@ -1055,7 +1058,7 @@ class PostgresAutomationStore:
                 run_row["id"],
                 run_row["user_id"],
                 run_row["attempt_count"],
-                f"automation-attempt:{attempt_id}",
+                automation_attempt_run_id(attempt_id),
                 attempt_session_id,
                 worker_id,
                 lease_expires_at,

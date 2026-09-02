@@ -1353,7 +1353,9 @@ async def test_deepseek_chat_stream_yields_canonical_assistant_deltas(
             return _generator()
 
     monkeypatch.setattr(settings, "deepseek_api_key", "deepseek-test-key")
-    monkeypatch.setattr(settings, "deepseek_model", "deepseek-v4-flash")
+    monkeypatch.setattr(
+        settings, "deepseek_model", "deepseek-v4-flash-vision-exp"
+    )
     monkeypatch.setattr(
         llm_module,
         "DeepSeekResponsesClient",
@@ -1370,7 +1372,7 @@ async def test_deepseek_chat_stream_yields_canonical_assistant_deltas(
 
     assert chunks == ["现金跑道", "正在缩短。"]
     assert create_calls[0]["stream"] is True
-    assert create_calls[0]["model"] == "deepseek-v4-flash"
+    assert create_calls[0]["model"] == "deepseek-v4-flash-vision-exp"
 
 
 @pytest.mark.asyncio

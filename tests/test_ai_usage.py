@@ -118,7 +118,7 @@ def test_normalize_ai_usage_and_cost_read_deepseek_v4_cache_details() -> None:
     assert (
         estimate_ai_cost_usd_ticks(
             provider="deepseek",
-            model="deepseek-v4-flash",
+            model="deepseek-v4-flash-vision-exp",
             input_tokens=usage.input_tokens,
             cached_input_tokens=usage.cached_input_tokens,
             output_tokens=usage.output_tokens,

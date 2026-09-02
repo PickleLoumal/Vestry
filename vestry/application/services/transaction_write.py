@@ -1374,9 +1374,9 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         """
         Validate and resolve an expense category for the ledger (type + ownership).
 
-        Categories are modeled as 分类 → 子分类; postings use a leaf category row.
-        Subscription and manual writes share this validation through the Ledger
-        transaction Module.
+        Parent and child categories are both valid posting targets. Subscription
+        and manual writes share this validation through the Ledger transaction
+        Module.
         """
         if not category_id:
             return None
@@ -1409,16 +1409,6 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         if row.type != category_type:
             raise ValueError("Category type does not match transaction type")
 
-        child_id = await session.scalar(
-            select(CategoryModel.id)
-            .where(
-                CategoryModel.ledger_id == ledger_id,
-                CategoryModel.parent_id == row.id,
-            )
-            .limit(1)
-        )
-        if child_id is not None:
-            raise ValueError("Transactions must be assigned to a leaf category")
         return self._uuid_str(row.id)
 
     async def _ensure_named_category(

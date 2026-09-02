@@ -241,6 +241,53 @@ async def test_non_retryable_chat_failure_stays_terminal_for_its_attempt() -> No
 
 
 @pytest.mark.asyncio
+async def test_retryable_checkpoint_corruption_failure_requeues_the_attempt() -> None:
+    """A corrupt durable checkpoint abandons its frontier and fails the chat
+    run with retryable=True; the bridge must forward that flag so the
+    automation service schedules one brand-new attempt from admission."""
+
+    service = SimpleNamespace(
+        handle_chat_runtime_event=AsyncMock(),
+        touch_attempt=AsyncMock(),
+    )
+    listener = build_automation_event_listener(service)
+    record = ChatRunEventRecord(
+        global_seq=6,
+        run_id="automation-attempt:attempt-2",
+        session_id="automation:automation-1",
+        user_id="tenant-1",
+        seq=5,
+        item_kind="emitted_event",
+        event={
+            "event": "run_failed",
+            "error": {
+                "code": "SESSION_TURN_FAILED",
+                "message": (
+                    "The saved analysis state failed integrity validation. "
+                    "The corrupted checkpoint was discarded and this run "
+                    "will be retried from the beginning."
+                ),
+                "retryable": True,
+            },
+        },
+        created_at=datetime(2026, 7, 10, tzinfo=UTC),
+    )
+
+    await listener(record)
+
+    service.handle_chat_runtime_event.assert_awaited_once_with(
+        chat_run_id=record.run_id,
+        event_type="run_failed",
+        error=(
+            "The saved analysis state failed integrity validation. "
+            "The corrupted checkpoint was discarded and this run "
+            "will be retried from the beginning."
+        ),
+        retryable=True,
+    )
+
+
+@pytest.mark.asyncio
 async def test_tool_error_is_activity_until_the_chat_reports_terminal_status() -> None:
     service = SimpleNamespace(
         handle_chat_runtime_event=AsyncMock(),

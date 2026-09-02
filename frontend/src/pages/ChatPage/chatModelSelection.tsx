@@ -45,7 +45,7 @@ const glm52ModeIds: ChatModelProvider['effortModeIds'] = {
 }
 
 const deepseekModeIds = (
-  model: 'deepseek-v4-flash' | 'deepseek-v4-pro'
+  model: 'deepseek-v4-flash-vision-exp' | 'deepseek-v4-pro'
 ): ChatModelProvider['effortModeIds'] => ({
   low: `${model}-effort-low`,
   high: `${model}-effort-high`,
@@ -73,13 +73,13 @@ export const CHAT_MODEL_PROVIDERS: ChatModelProvider[] = [
     effortModeIds: { off: 'glm-5.1', high: 'glm-5.1-thinking' },
   },
   {
-    key: 'deepseek-v4-flash',
+    key: 'deepseek-v4-flash-vision-exp',
     provider: 'deepseek',
-    label: 'DeepSeek V4 Flash',
+    label: 'DeepSeek V4 Flash Vision',
     icon: (s) => <BrandIcon src={deepseekIconUrl} size={s} />,
-    providerModel: 'deepseek-v4-flash',
+    providerModel: 'deepseek-v4-flash-vision-exp',
     supportsReasoningEffort: true,
-    effortModeIds: deepseekModeIds('deepseek-v4-flash'),
+    effortModeIds: deepseekModeIds('deepseek-v4-flash-vision-exp'),
   },
   {
     key: 'deepseek-v4-pro',

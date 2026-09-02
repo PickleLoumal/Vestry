@@ -12,6 +12,22 @@ import {
 } from './chatModelSelection'
 
 describe('DeepSeek V4 chat model selection', () => {
+  it('binds the Flash profile directly to the multimodal provider model', () => {
+    const provider = CHAT_MODEL_PROVIDERS.find(
+      (item) => item.key === 'deepseek-v4-flash-vision-exp'
+    )
+    if (!provider) throw new Error('DeepSeek V4 Flash Vision is missing from the chat catalog')
+
+    const modeId = chatModelIdForEffort(provider, 'high')
+    expect(modeId).toBe('deepseek-v4-flash-vision-exp-effort-high')
+    expect(getModelById(modeId)).toEqual({
+      id: modeId,
+      provider: 'deepseek',
+      providerModel: 'deepseek-v4-flash-vision-exp',
+      label: 'DeepSeek V4 Flash Vision',
+    })
+  })
+
   it('keeps provider, model, and effort in one canonical profile id', () => {
     const provider = CHAT_MODEL_PROVIDERS.find((item) => item.key === 'deepseek-v4-pro')
     if (!provider) throw new Error('DeepSeek V4 Pro is missing from the chat catalog')

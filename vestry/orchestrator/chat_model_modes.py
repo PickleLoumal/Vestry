@@ -22,6 +22,7 @@ _GLM_REASONING_EFFORT_ALIASES = {
 # DeepSeek V4's native Responses catalog exposes exactly low/high/max.
 _DEEPSEEK_REASONING_EFFORTS = ("low", "high", "max")
 _DEEPSEEK_REASONING_EFFORT_SET = frozenset(_DEEPSEEK_REASONING_EFFORTS)
+_DEEPSEEK_FLASH_MODEL = "deepseek-v4-flash-vision-exp"
 
 
 @dataclass(frozen=True, slots=True)
@@ -154,9 +155,9 @@ CHAT_MODEL_MODES: tuple[ChatModelMode, ...] = (
     ),
     *(
         _deepseek_mode(
-            mode_id=f"deepseek-v4-flash-effort-{effort}",
-            provider_model="deepseek-v4-flash",
-            label="DeepSeek V4 Flash",
+            mode_id=f"{_DEEPSEEK_FLASH_MODEL}-effort-{effort}",
+            provider_model=_DEEPSEEK_FLASH_MODEL,
+            label="DeepSeek V4 Flash Vision",
             reasoning_effort=effort,
         )
         for effort in _DEEPSEEK_REASONING_EFFORTS
@@ -202,6 +203,8 @@ def resolve_chat_model_mode(mode_id: str | None) -> ChatModelMode:
     for mode in CHAT_MODEL_MODES:
         if mode.id == normalized:
             return mode
+    if raw.startswith("deepseek-"):
+        raise ValueError(f"Unsupported chat model mode: {raw}")
     return resolve_chat_model_mode(DEFAULT_CHAT_MODEL_MODE_ID)
 
 

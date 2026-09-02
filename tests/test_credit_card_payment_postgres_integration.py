@@ -9,9 +9,14 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from vestry.application.services.credit_card_payment import CreditCardPaymentService
+from vestry.application.services.proposals import ProposalService
 from vestry.application.services.reconciliation import AccountReconciliationService
 from vestry.application.services.transaction_write import LedgerTransactionModule
-from vestry.ledger.db import close_ledger_engine, session_scope
+from vestry.ledger.db import (
+    close_ledger_engine,
+    ledger_unit_of_work_scope,
+    session_scope,
+)
 from vestry.ledger.maintenance import purge_ledger_contents
 from vestry.ledger.models import (
     AccountModel,
@@ -30,6 +35,7 @@ from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
 from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.repositories.proposal_store import PostgresProposalStore
 from vestry.ledger.services.credit_card_statements import CardCycle, DraftStatement
 from vestry.ledger.tenancy import ledger_owner_scope
 
@@ -153,6 +159,98 @@ async def _create_reconciliation_payment_case(
     db.add(statement)
     await db.flush()
     return str(card.id), str(funding.id), str(statement.id)
+
+
+async def test_proposal_approval_persists_credit_card_payment_result_as_json() -> None:
+    owner_user_id = f"card-payment-proposal-{uuid.uuid4().hex[:12]}"
+    idempotency_key = f"card-payment-proposal-{uuid.uuid4()}"
+
+    with ledger_owner_scope(owner_user_id):
+        async with session_scope() as db:
+            try:
+                with ledger_unit_of_work_scope(db):
+                    ledger_id = await LedgerRepository(
+                        owner_user_id=owner_user_id
+                    ).ensure_primary_ledger()
+                    closing_date = date.today() - timedelta(days=1)
+                    (
+                        card_id,
+                        funding_id,
+                        statement_id,
+                    ) = await _create_reconciliation_payment_case(
+                        db,
+                        ledger_id=ledger_id,
+                        closing_date=closing_date,
+                        currency="HKD",
+                        card_opening_balance=Decimal("-1000.00"),
+                        statement_balance=Decimal("1000.00"),
+                        installment_remaining=None,
+                    )
+
+                    async def _pay_statement(
+                        _payload: dict[str, object],
+                    ) -> dict[str, object]:
+                        return await CreditCardPaymentService(
+                            owner_user_id=owner_user_id
+                        ).pay_statement(
+                            account_id=card_id,
+                            statement_id=statement_id,
+                            mode="full",
+                            funding_account_id=funding_id,
+                            idempotency_key=idempotency_key,
+                        )
+
+                    service = ProposalService(
+                        store=PostgresProposalStore(),
+                        executors={"pay_credit_card_statement": _pay_statement},
+                    )
+                    created = await service.create_single_item_group(
+                        session_id=f"card-payment-session-{uuid.uuid4()}",
+                        actor=owner_user_id,
+                        action_type="pay_credit_card_statement",
+                        title="Pay credit-card statement",
+                        summary="Pay the latest statement in full",
+                        payload={
+                            "account_id": card_id,
+                            "statement_id": statement_id,
+                            "funding_account_id": funding_id,
+                        },
+                    )
+                    await db.flush()
+
+                    approved = await service.approve_all(
+                        created.group_id,
+                        actor=owner_user_id,
+                        expected_version=created.version,
+                    )
+                    await db.flush()
+                    reloaded = await service.get_group_document(
+                        created.group_id,
+                        actor=owner_user_id,
+                    )
+
+                    assert approved.status == "approved"
+                    assert reloaded is not None
+                    assert reloaded.status == "approved"
+                    execution_result = reloaded.items[0].execution_result
+                    assert execution_result is not None
+                    statement_result = execution_result["statement"]
+                    assert isinstance(statement_result, dict)
+                    statement_balance = statement_result["statement_balance"]
+                    assert isinstance(statement_balance, str)
+                    assert Decimal(statement_balance) == Decimal("1000.00")
+
+                    payment_count = await db.scalar(
+                        select(func.count(CreditCardStatementPaymentModel.id)).where(
+                            CreditCardStatementPaymentModel.statement_id
+                            == uuid.UUID(statement_id)
+                        )
+                    )
+                    assert payment_count == 1
+            finally:
+                # Exercise a real PostgreSQL flush/read without leaving fixtures
+                # behind in an integration database.
+                await db.rollback()
 
 
 async def test_cross_currency_statement_payment_records_sent_and_received_money() -> (

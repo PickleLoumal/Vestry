@@ -10,6 +10,7 @@ from decimal import Decimal
 from typing import ClassVar
 
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     CheckConstraint,
     Date,
@@ -98,6 +99,101 @@ class AutomationEventOutboxModel(Base):
     lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
     lease_expires_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class LedgerMutationFrontierModel(Base):
+    """Commit-ordered revision frontier for one owner Ledger."""
+
+    __tablename__ = "ledger_mutation_frontiers"
+    __table_args__ = (
+        CheckConstraint(
+            "revision >= 0",
+            name="ck_ledger_mutation_frontiers_revision_nonnegative",
+        ),
+    )
+
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+    )
+    revision: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+        default=0,
+        server_default="0",
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class MissionLedgerEventOutboxModel(Base):
+    """Durable Ledger-to-Mission invalidation handoff."""
+
+    __tablename__ = "mission_ledger_event_outbox"
+    __table_args__ = (
+        CheckConstraint(
+            "frontier_revision > 0",
+            name="ck_mission_ledger_event_outbox_revision_positive",
+        ),
+        CheckConstraint(
+            "attempt_count >= 0",
+            name="ck_mission_ledger_event_outbox_attempts_nonnegative",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(payload) = 'object'",
+            name="ck_mission_ledger_event_outbox_payload_object",
+        ),
+        UniqueConstraint(
+            "ledger_id",
+            "frontier_revision",
+            name="uq_mission_ledger_event_outbox_revision",
+        ),
+        UniqueConstraint(
+            "ledger_id",
+            "origin_xid",
+            name="uq_mission_ledger_event_outbox_origin_xid",
+        ),
+        Index(
+            "ix_mission_ledger_event_outbox_pending",
+            "lease_expires_at",
+            "frontier_revision",
+            postgresql_where=text("delivered_at IS NULL"),
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    ledger_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False, index=True
+    )
+    frontier_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    origin_xid: Mapped[str] = mapped_column(String(32), nullable=False)
+    payload: Mapped[dict[str, object]] = mapped_column(JSONB, nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    delivered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    lease_owner: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    lease_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()

@@ -387,6 +387,31 @@ class ToolOutcome:
         )
 
     @classmethod
+    def nonretryable_retry_blocked(
+        cls,
+        *,
+        tool_name: str,
+        prior_error_code: str,
+    ) -> ToolOutcome:
+        return cls(
+            tool_name=tool_name,
+            kind=ToolOutcomeKind.BLOCKED,
+            execution_state=ToolHandlerExecutionState.NOT_STARTED,
+            side_effect_state=ToolSideEffectState.NONE,
+            publication_state=ToolPublicationState.PUBLISHED,
+            response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
+            summary=(
+                f"{tool_name} was not run again because its prior failure was "
+                "declared non-retryable."
+            ),
+            error_code="tool_nonretryable_retry_blocked",
+            details={
+                "retryable": False,
+                "prior_error_code": prior_error_code,
+            },
+        )
+
+    @classmethod
     def permission_denied(
         cls,
         *,

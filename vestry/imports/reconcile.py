@@ -79,6 +79,9 @@ _RECOMPUTED_ISSUE_CODES = frozenset(
         "settled_currency_mismatch",
         "missing_category",
         "category_type_mismatch",
+        # Persisted imports created under the former leaf-only contract may
+        # still carry this issue. It is now always stale and is never re-added.
+        "source_parent_category_requires_leaf",
         "unresolved_account",
         "unapproved_account",
         "unapproved_counter_account",
@@ -100,6 +103,23 @@ FACTUAL_ISSUE_CODES = frozenset(
 # Reconcile only runs after a mutation, so the snapshot is stale by
 # definition: clear it and let the next approve re-validate at the ledger.
 _CLEARED_ON_EDIT_ISSUE_CODES = frozenset({LEDGER_REJECTED_CODE})
+
+_OBSOLETE_LEAF_REJECTION_PHRASES = (
+    "transactions must be assigned to a leaf category",
+    "choose a leaf category",
+)
+
+
+def _is_obsolete_leaf_rejection(issue: Mapping[str, object]) -> bool:
+    """Recognize persisted failures emitted by the retired leaf-only contract."""
+
+    if str(issue.get("code") or "") != LEDGER_REJECTED_CODE:
+        return False
+    if str(issue.get("reason_code") or "") == "category_not_leaf":
+        return True
+    message = " ".join(str(issue.get("message") or "").casefold().split())
+    return any(phrase in message for phrase in _OBSOLETE_LEAF_REJECTION_PHRASES)
+
 
 _UNRESOLVED_ACCOUNT_ISSUE = {
     "code": "unresolved_account",
@@ -184,9 +204,7 @@ def _reference_fact(
     if not isinstance(value, Mapping):
         return _confirmation_fact(value)
     return {
-        field: _confirmation_fact(value[field])
-        for field in fields
-        if field in value
+        field: _confirmation_fact(value[field]) for field in fields if field in value
     }
 
 
@@ -226,9 +244,7 @@ def semantic_confirmation_basis(
                 "category_type",
             ),
         ),
-        "transaction_type": str(
-            normalized_data.get("transaction_type") or ""
-        ).strip(),
+        "transaction_type": str(normalized_data.get("transaction_type") or "").strip(),
     }
 
 
@@ -271,8 +287,7 @@ def _reconcile_semantic_confirmation(
     restored_issue = relationship.get("confirmation_issue")
     if not (
         isinstance(restored_issue, Mapping)
-        and str(restored_issue.get("code") or "")
-        == "semantic_confirmation_required"
+        and str(restored_issue.get("code") or "") == "semantic_confirmation_required"
     ):
         restored_issue = {
             "code": "semantic_confirmation_required",
@@ -445,11 +460,7 @@ def _derivable_issue_satisfied(
             return False
         source = _entity_identity(account)
         destination = _entity_identity(counter_account)
-        return (
-            source is not None
-            and destination is not None
-            and source != destination
-        )
+        return source is not None and destination is not None and source != destination
 
     if code == "currency_confirmation_required":
         return bool(data.get("currency_confirmed"))
@@ -577,6 +588,8 @@ def reconcile_row_issues(
         if not isinstance(issue, dict):
             kept.append(issue)
             continue
+        if _is_obsolete_leaf_rejection(issue):
+            continue
         code = str(issue.get("code") or "")
         if code in _RECOMPUTED_ISSUE_CODES:
             continue  # re-added fresh below when still applicable
@@ -600,8 +613,7 @@ def reconcile_row_issues(
             for issue in kept
             if not (
                 isinstance(issue, dict)
-                and str(issue.get("code") or "")
-                == "semantic_confirmation_required"
+                and str(issue.get("code") or "") == "semantic_confirmation_required"
             )
         ]
         kept.append(restored_semantic_issue)

@@ -980,6 +980,7 @@ function DesktopSidebarPeek({
   setSize: (size: number) => void
 }) {
   const [open, setOpen] = useState(false)
+  const [portalActive, setPortalActive] = useState(false)
   const openRef = useRef(false)
   const pointerXRef = useRef<number | null>(null)
   const triggerHoveredRef = useRef(false)
@@ -1041,6 +1042,7 @@ function DesktopSidebarPeek({
   const handleBlockingDialogOpenChange = useCallback(
     (nextOpen: boolean) => {
       blockingDialogOpenRef.current = nextOpen
+      setPortalActive(nextOpen)
       if (nextOpen) close()
       else updateOpenState()
     },
@@ -1050,6 +1052,7 @@ function DesktopSidebarPeek({
   const handlePopupOpenChange = useCallback(
     (nextOpen: boolean) => {
       popupOpenRef.current = nextOpen
+      setPortalActive(nextOpen)
       updateOpenState()
     },
     [updateOpenState]
@@ -1109,8 +1112,10 @@ function DesktopSidebarPeek({
         data-app-sidebar-peek-layer
         aria-hidden={!open}
         inert={open ? undefined : true}
+        data-app-sidebar-peek-portal-active={portalActive || undefined}
         className={cn(
-          'electron-no-drag fixed inset-y-0 left-0 z-[250] hidden min-h-0 md:block',
+          'electron-no-drag fixed inset-y-0 left-0 hidden min-h-0 md:block',
+          open && !portalActive ? 'z-[250]' : 'z-[40]',
           open ? 'pointer-events-auto' : 'pointer-events-none',
           resizingRef.current && 'cursor-col-resize'
         )}

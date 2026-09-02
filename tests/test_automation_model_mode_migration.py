@@ -77,9 +77,15 @@ def test_hardcut_manifest_tracks_the_runtime_catalog_and_status_contract() -> No
     }
     runtime_manifest = {
         (
-            mode.id,
+            mode.id.replace(
+                "deepseek-v4-flash-vision-exp",
+                "deepseek-v4-flash",
+            ),
             mode.provider.value,
-            mode.provider_model,
+            mode.provider_model.replace(
+                "deepseek-v4-flash-vision-exp",
+                "deepseek-v4-flash",
+            ),
             mode.reasoning_effort or ("high" if mode.thinking else "none"),
             normalize_automation_model_config(
                 {

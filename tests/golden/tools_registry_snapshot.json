@@ -723,14 +723,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "proposal",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:476a40ab8e7ba663201e6001b8d5cd097501ccc2ed1612761b68ae597499395b",
-        "tool_ref": "bookkeeping_suggest_defaults@1"
+        "tool_ref": "bookkeeping_suggest_defaults@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1666,14 +1666,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:1657a29916ad43148f999f00f6601cbb2356d83e48893f41c209349c3ba1d1c2",
-        "tool_ref": "ledger_credit_card_payment_options_read@2"
+        "tool_ref": "ledger_credit_card_payment_options_read@3"
       },
       "display": {
         "activity_surface": "work",
@@ -1707,7 +1707,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Read-only intake for paying a credit-card statement through chat. Returns exact finalized unpaid statement IDs and eligible asset funding account IDs. Open-cycle forecasts are never returned as payable. Reminder suppression remains visible but does not erase a finalized unpaid obligation. Call this before propose_credit_card_payment; do not guess IDs, currencies, remaining balances, or funding accounts.",
+        "description": "Read-only intake for paying a credit-card statement through chat. Returns exact payable statement IDs and eligible asset funding account IDs. Finalized unpaid statements and the accruing open cycle are both payable; an open-cycle entry (cycle_state='open', obligation_state='forecast') supports mid-cycle prepayment of any amount. Reminder suppression remains visible but does not erase a finalized unpaid obligation. Call this before propose_credit_card_payment; do not guess IDs, currencies, remaining balances, or funding accounts.",
         "name": "ledger_credit_card_payment_options_read",
         "parameters": {
           "additionalProperties": false,
@@ -2441,7 +2441,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:74f35a204bd98d6c4c061d7870ce4f124d16c8417c51688ae5c4369f27414e9e",
+        "schema_digest": "sha256:a9aae745ff925ac26b8e944cadf1abda35fbc6161ae1a44db8b8589d51eedd31",
         "tool_ref": "market_snapshot@1"
       },
       "display": {
@@ -2482,10 +2482,13 @@
           "additionalProperties": false,
           "properties": {
             "tickers": {
-              "description": "Ticker symbols (e.g. [\"TSLA\", \"NVDA\"]).",
+              "description": "Ticker symbols (e.g. [\"TSLA\", \"NVDA\"]); up to 25 symbols per call.",
               "items": {
+                "maxLength": 32,
+                "minLength": 1,
                 "type": "string"
               },
+              "maxItems": 25,
               "type": "array"
             }
           },
@@ -3928,7 +3931,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact finalized statement_id, card account_id, and asset funding_account_id. Open-cycle forecasts are not payable. The approved amount and statement snapshot are immutable; approval fails if the statement changes. Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. Reconcile treats the approved payment as authoritative and posts a balance correction for the statement variance, so neither an unpaid remainder nor excess card credit carries forward. The proposal creates no ledger transaction until approved.",
+        "description": "Prepare one credit-card statement payment for explicit approval. Always call ledger_credit_card_payment_options_read first and use its exact payable statement_id, card account_id, and asset funding_account_id. Finalized statements and the accruing open cycle are both payable; an open-cycle payment is a mid-cycle prepayment against the live forecast. The approved amount and statement snapshot are immutable; approval fails if the statement changes (an open cycle keeps accruing, so approve promptly or refresh options). Custom mode requires custom_amount. For cross-currency funding, funding_amount is the exact amount debited in the funding account currency and must come from the user, not an estimate. Underpayment requires carry or reconcile; overpayment requires overpay or reconcile. Reconcile treats the approved payment as authoritative and posts a balance correction for the statement variance, so neither an unpaid remainder nor excess card credit carries forward. The proposal creates no ledger transaction until approved.",
         "name": "propose_credit_card_payment",
         "parameters": {
           "additionalProperties": false,
@@ -5405,14 +5408,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:a9a0696042c316c8533ee49b2820e1e18a68cd5f2ba1d63f46a5f77af24e5ade",
-        "tool_ref": "propose_installment@1"
+        "schema_digest": "sha256:fa3d177ef10c3f0fda88875b3fa4c7bb752cac4d5f7115d39589b15d115eb636",
+        "tool_ref": "propose_installment@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5468,10 +5471,11 @@
             },
             "auto_post": {
               "default": false,
-              "description": "Include due periods when the user runs installment auto-post.",
+              "description": "Post due installment periods automatically.",
               "type": "boolean"
             },
             "category_id": {
+              "description": "Canonical parent or child expense category id.",
               "type": "string"
             },
             "conversion_context": {
@@ -5575,14 +5579,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:6e7dd5971683187dd47303b62847033f52f09d6015057f5cd20d31d95b7af216",
-        "tool_ref": "propose_subscription_change@2"
+        "schema_digest": "sha256:afd267f8d09307b03cbfacbd6230167f2b301c103e77138bb05343dcd1dc3982",
+        "tool_ref": "propose_subscription_change@3"
       },
       "display": {
         "activity_surface": "work",
@@ -5647,6 +5651,7 @@
                     "type": "boolean"
                   },
                   "category_id": {
+                    "description": "Canonical parent or child expense category id.",
                     "type": "string"
                   },
                   "currency": {
@@ -5668,6 +5673,7 @@
                         "type": "boolean"
                       },
                       "category_id": {
+                        "description": "Canonical parent or child expense category id.",
                         "type": [
                           "string",
                           "null"
@@ -6053,14 +6059,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:ebd662da470f55bdc3593c4e8c5b527aa044bfc25f1abb01eee63e1598fb73f7",
-        "tool_ref": "propose_transaction@1"
+        "schema_digest": "sha256:34980e64d0c2bbb256a04377a1de4108f36625ec09b28bcf89e4b4312776fab5",
+        "tool_ref": "propose_transaction@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6092,7 +6098,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
+        "description": "Prepare a transaction write proposal that requires explicit user approval before execution. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For expense or income whose currency differs from the paying account, pass the original charge amount and currency; the ledger FX-converts to the account currency the same way the manual bookkeeping form does. If the user stated the bank's posted account-currency amount, pass it as settled_amount with settled_currency. For a transfer whose source and destination account currencies differ, settled_amount must be the actual amount received in the destination account and settled_currency must be the destination account currency. If it is missing, call ask_user_question first. After success, do not repeat row details in prose—one short line directing the user to the proposal UI is enough.",
         "name": "propose_transaction",
         "parameters": {
           "additionalProperties": false,
@@ -6101,10 +6107,11 @@
               "type": "number"
             },
             "category_id": {
-              "description": "Canonical category id, or the exact ledger category path/name shown in the bookkeeping schema.",
+              "description": "Canonical parent or child category id, or the exact ledger category path/name shown in the bookkeeping schema.",
               "type": "string"
             },
             "currency": {
+              "description": "Original/charge currency. For expense or income this may differ from the paying account currency; the ledger converts to the account currency.",
               "type": "string"
             },
             "date": {
@@ -6122,11 +6129,11 @@
               "type": "string"
             },
             "settled_amount": {
-              "description": "Actual amount received by the destination account. Required only for cross-currency transfers.",
+              "description": "Account-currency amount after FX. Required for cross-currency transfers (actual amount received). Optional for foreign expense or income: the amount posted to the paying account. If omitted, ledger FX converts the original amount.",
               "type": "number"
             },
             "settled_currency": {
-              "description": "Destination account currency for settled_amount.",
+              "description": "Currency of settled_amount: destination account for transfers, paying account for foreign expense or income.",
               "type": "string"
             },
             "source_account_id": {
@@ -6165,14 +6172,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:adfe895f31d713d29abf41e1ff21e70b083a5a03774bd0f37658d13f6662dcd0",
-        "tool_ref": "propose_transactions@1"
+        "schema_digest": "sha256:742ea192178f6f9cf7cb93dd37b4ccd204e45fd2d6e8653bd9cad3fc54021501",
+        "tool_ref": "propose_transactions@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6204,7 +6211,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, on its own line as a standalone paragraph, and keep any relative wording consistent with that position.",
+        "description": "Prepare one or more transaction write proposals in a single batch. Requires one user approval gate to commit all rows atomically. An existing real account bound to a funded Goal remains an ordinary account for normal income, spending, and transfers. Do not use this tool for a system-managed virtual Goal account or try to supply internal Goal source fields; use propose_goal_funds_transfer for Goal contributions and releases so their provenance is preserved. For expense or income whose currency differs from the paying account, pass the original charge amount and currency; the ledger FX-converts to the account currency the same way the manual bookkeeping form does. If the user stated the bank's posted account-currency amount, pass it as settled_amount with settled_currency. For a transfer whose account currencies differ, settled_amount is the actual amount received in the destination account and settled_currency is that account's currency. If the user did not provide it, call ask_user_question first; do not silently substitute a market estimate. After success, do not narrate each row in the assistant message—the UI shows the table. Put the returned answer_token exactly once at the semantic position where the card belongs, on its own line as a standalone paragraph, and keep any relative wording consistent with that position.",
         "name": "propose_transactions",
         "parameters": {
           "additionalProperties": false,
@@ -6217,9 +6224,11 @@
                     "type": "number"
                   },
                   "category_id": {
+                    "description": "Canonical parent or child category id for expense or income.",
                     "type": "string"
                   },
                   "currency": {
+                    "description": "Original/charge currency. For expense or income this may differ from the paying account currency; the ledger converts to the account currency.",
                     "type": "string"
                   },
                   "date": {
@@ -6232,11 +6241,11 @@
                     "type": "string"
                   },
                   "settled_amount": {
-                    "description": "Actual amount received by the destination account. Required only for cross-currency transfers.",
+                    "description": "Account-currency amount after FX. Required for cross-currency transfers (actual amount received). Optional for foreign expense or income: the amount posted to the paying account. If omitted, ledger FX converts the original amount.",
                     "type": "number"
                   },
                   "settled_currency": {
-                    "description": "Destination account currency for settled_amount.",
+                    "description": "Currency of settled_amount: destination account for transfers, paying account for foreign expense or income.",
                     "type": "string"
                   },
                   "source_account_id": {
@@ -6515,14 +6524,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:930baf2146e3470cdd180d9b231e83acf285e0024b96a478cad27ff27bffd614",
-        "tool_ref": "quant_eval_formula@2"
+        "schema_digest": "sha256:a78a5381c3409faded4e884ce8afd5715442d0833d310ab2416d6d4509a5f4d2",
+        "tool_ref": "quant_eval_formula@3"
       },
       "display": {
         "activity_surface": "work",
@@ -6584,7 +6593,8 @@
                       "conversion": {
                         "enum": [
                           "ratio_to_percentage",
-                          "months_per_year"
+                          "months_per_year",
+                          "months_per_quarter"
                         ],
                         "type": "string"
                       },
@@ -6605,6 +6615,12 @@
                       },
                       "end_date": {
                         "description": "ISO end date for analysis_horizon.",
+                        "type": "string"
+                      },
+                      "month_count": {
+                        "enum": [
+                          "complete_calendar_months"
+                        ],
                         "type": "string"
                       },
                       "provenance": {
@@ -6630,7 +6646,7 @@
                   }
                 ]
               },
-              "description": "Named inputs. Each financial quantity object contains only evidence_ref; the runtime resolves its canonical value. Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
+              "description": "Named inputs. Each financial quantity object contains only evidence_ref; the runtime resolves its canonical value. Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; a complete calendar-month count requires dimension=month, the same provenance and dates, and month_count=complete_calendar_months; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; quarterly/monthly conversion uses value=3, provenance=unit_conversion, conversion=months_per_quarter; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
               "type": "object"
             },
             "formulas": {
@@ -6926,14 +6942,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:2f74b006c1e2fe26cf0cf39f7c62908b4e90a9502b4de17bf0376fdf04b05216",
-        "tool_ref": "quant_get_expenses@1"
+        "schema_digest": "sha256:6982633724bcfaa7c2c3bf8172feb6aa1fb125781af2a0c26a7dcf757762a0bd",
+        "tool_ref": "quant_get_expenses@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6967,7 +6983,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, and optional period-over-period comparison. With compare_to and group_by=category, returns ranked category amounts, rates, and period shares for equal-length windows. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
+        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, and optional period-over-period comparison. With compare_to and group_by=category, returns ranked category amounts, rates, and period shares for equal-length windows. compare_to=calendar_month additionally returns the prior aligned calendar period, a trailing aligned monthly average, and both changes for each category in one result. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
         "name": "quant_get_expenses",
         "parameters": {
           "additionalProperties": false,
@@ -6998,7 +7014,7 @@
               "type": "string"
             },
             "compare_to": {
-              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, or yoy for the prior-year same window. Requires a bounded relative period or both start_date and end_date. Omit to disable comparison.",
+              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, yoy for the prior-year same window, or calendar_month for the previous aligned calendar month plus a trailing aligned monthly average. Requires a bounded relative period or both start_date and end_date. Omit to disable comparison.",
               "type": "string"
             },
             "end_date": {
@@ -7036,6 +7052,13 @@
               "description": "Cap for ranked categories. Use 0 to return all categories. Ignored for pure time-series group_by.",
               "maximum": 50,
               "minimum": 0,
+              "type": "integer"
+            },
+            "trailing_months": {
+              "default": 3,
+              "description": "Number of aligned prior calendar months included in the trailing average when compare_to=calendar_month.",
+              "maximum": 12,
+              "minimum": 1,
               "type": "integer"
             }
           },

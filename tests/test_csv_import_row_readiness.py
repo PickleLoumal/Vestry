@@ -101,7 +101,7 @@ def test_category_type_mismatch_keeps_row_in_review() -> None:
     assert category_item["done"] is False
 
 
-def test_parent_category_requires_a_leaf_before_import() -> None:
+def test_legacy_parent_category_issue_does_not_block_import() -> None:
     row = _row(
         normalized_data={
             "date": "2026-03-03",
@@ -109,6 +109,7 @@ def test_parent_category_requires_a_leaf_before_import() -> None:
             "currency": "USD",
             "account": {"id": str(uuid4()), "name": "Card"},
             "category": {
+                "id": str(uuid4()),
                 "name": "App 订阅",
                 "path": ["App 订阅"],
                 "type": "expense",
@@ -127,11 +128,8 @@ def test_parent_category_requires_a_leaf_before_import() -> None:
 
     readiness = compute_row_readiness(row)
 
-    assert readiness["complete"] is False
-    assert {
-        "code": "source_parent_category_requires_leaf",
-        "label": "a leaf category",
-    } in readiness["blockers"]
+    assert readiness["complete"] is True
+    assert readiness["blockers"] == []
 
 
 def test_decision_never_gates_review_only_readiness_does() -> None:

@@ -1292,7 +1292,7 @@ export function AccountTransactionCreateForm({
       : null
   const startingCategoryId = transaction?.category_id ?? initialCategoryId
   const initialCategory = categories.find(
-    (category) => category.id === startingCategoryId && category.is_leaf
+    (category) => category.id === startingCategoryId
   )
   const initialType: TransactionType =
     transactionType ??
@@ -1423,7 +1423,7 @@ export function AccountTransactionCreateForm({
   useEffect(() => {
     if (!transaction || categoryTouched || type !== transactionType) return
     const existingCategory = categoryRows.find(
-      (category) => category.id === transaction.category_id && category.is_leaf
+      (category) => category.id === transaction.category_id
     )
     if (!existingCategory) return
     setCategoryId(existingCategory.id)

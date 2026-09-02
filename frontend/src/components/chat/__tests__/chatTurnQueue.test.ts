@@ -241,7 +241,14 @@ describe('QueuedFollowUpsStore', () => {
     const firstWindow = new QueuedFollowUpsStore()
     await firstWindow.bindActor(actorId)
     firstWindow.observeTurnStarted('thread', 'turn-1')
-    await firstWindow.routeForTransport('thread', submission('persisted', 'survive refresh'))
+    await firstWindow.routeForTransport('thread', {
+      ...submission('persisted', 'survive refresh'),
+      financialMissionIntent: {
+        mode: 'required',
+        sourceId: 'cash-safety-45-days',
+        expectedNodes: 3,
+      },
+    })
     await firstWindow.setQueueingPreferenceForMutation('thread', 'steer')
 
     const refreshedWindow = new QueuedFollowUpsStore()
@@ -249,7 +256,14 @@ describe('QueuedFollowUpsStore', () => {
 
     expect(refreshedWindow.snapshot('thread').items).toEqual([
       expect.objectContaining({
-        submission: expect.objectContaining({ clientUserMessageId: 'persisted' }),
+        submission: expect.objectContaining({
+          clientUserMessageId: 'persisted',
+          financialMissionIntent: {
+            mode: 'required',
+            sourceId: 'cash-safety-45-days',
+            expectedNodes: 3,
+          },
+        }),
       }),
     ])
     expect(refreshedWindow.snapshot('thread').queueingPreference).toBe('steer')

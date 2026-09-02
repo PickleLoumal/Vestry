@@ -75,6 +75,7 @@ from vestry.orchestrator.tools.spec import (
 )
 from vestry.orchestrator.tools_automation import make_automation_tool_defs
 from vestry.orchestrator.tools_dream_profile import make_dream_profile_tool_defs
+from vestry.orchestrator.tools_mission import make_financial_mission_tool_defs
 from vestry.orchestrator.tools_remember import (
     REMEMBER_TOOL_NAME,
     make_remember_handler,
@@ -89,6 +90,7 @@ if TYPE_CHECKING:
     )
     from vestry.automation.service import AutomationService
     from vestry.infrastructure.rag.curated import CuratedMemoryService
+    from vestry.mission.service import FinancialMissionService
     from vestry.orchestrator.onboarding_runtime import OnboardingFacadeFactory
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
@@ -109,6 +111,7 @@ def create_tool_registry(
     curated: CuratedMemoryService | None = None,
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
+    financial_mission_service: FinancialMissionService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
@@ -258,6 +261,8 @@ def create_tool_registry(
                 catalog_provider=lambda: tuple(tool_defs),
             )
         )
+    if financial_mission_service is not None:
+        tool_defs.extend(make_financial_mission_tool_defs(financial_mission_service))
     tool_defs = list(apply_catalog_exposure_policy(tool_defs))
     tool_search_handler = CapabilitySearchHandler()
     finalized_tool_defs = (
@@ -281,6 +286,7 @@ def create_request_tool_pool(
     include_runtime_skill_tool: bool = True,
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
+    financial_mission_service: FinancialMissionService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolExecutionSnapshot:
     registry = create_tool_registry(
@@ -289,6 +295,7 @@ def create_request_tool_pool(
         include_runtime_skill_tool=include_runtime_skill_tool,
         dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
+        financial_mission_service=financial_mission_service,
         onboarding_facade_factory=onboarding_facade_factory,
     )
     return compile_tool_execution_snapshot(registry, request_ctx)
@@ -302,6 +309,7 @@ def create_all_tools(
     include_runtime_skill_tool: bool = True,
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
+    financial_mission_service: FinancialMissionService | None = None,
     onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolExecutionSnapshot:
     registry = create_tool_registry(
@@ -310,6 +318,7 @@ def create_all_tools(
         include_runtime_skill_tool=include_runtime_skill_tool,
         dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
+        financial_mission_service=financial_mission_service,
         onboarding_facade_factory=onboarding_facade_factory,
     )
     return compile_tool_execution_snapshot(registry, request_ctx)

@@ -215,15 +215,14 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     assert "as_of" in upcoming_parameters["required"]
     assert "manual close or disabled carry-forward" in preview_description
     assert "never an amount currently due or overdue" in accounts_description
-    assert "Open-cycle forecasts are never returned as payable" in (
-        payment_read_description
-    )
+    assert "the accruing open cycle are both payable" in payment_read_description
+    assert "mid-cycle prepayment" in payment_read_description
     assert "Reminder suppression" in payment_read_description
     assert set(payment_read_parameters["required"]) == {"as_of", "account_id"}
     assert defs_by_name["ledger_credit_card_payment_options_read"].tool_ref == (
-        "ledger_credit_card_payment_options_read@2"
+        "ledger_credit_card_payment_options_read@3"
     )
-    assert "exact finalized statement_id" in payment_write_description
+    assert "exact payable statement_id" in payment_write_description
     assert "creates no ledger transaction until approved" in (payment_write_description)
     assert defs_by_name["propose_credit_card_payment"].tool_ref == (
         "propose_credit_card_payment@3"

@@ -95,7 +95,7 @@ def create_transaction(
         None, "--date", click_type=DATE_TYPE, help="Transaction date (YYYY-MM-DD). Defaults to today."
     ),
     category_id: str | None = typer.Option(
-        None, "--category-id", help="Leaf category ID."
+        None, "--category-id", help="Category ID."
     ),
     tag: list[str] | None = typer.Option(None, "--tag", help="Repeatable tag."),
     notes: str | None = typer.Option(None, "--notes", help="Optional notes."),
@@ -161,7 +161,7 @@ def update_transaction(
         None, "--date", click_type=DATE_TYPE, help="Updated date (YYYY-MM-DD)."
     ),
     category_id: str | None = typer.Option(
-        None, "--category-id", help="Updated leaf category ID."
+        None, "--category-id", help="Updated category ID."
     ),
     tag: list[str] | None = typer.Option(None, "--tag", help="Updated repeatable tags."),
     ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),

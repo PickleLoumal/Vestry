@@ -93,9 +93,9 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
         ModelSlot.MEMORY_EXTRACTOR: ("glm", "glm-5.2", False, "glm-5.2-effort-high"),
         ModelSlot.ONBOARDING: (
             "deepseek",
-            "deepseek-v4-flash",
+            "deepseek-v4-flash-vision-exp",
             True,
-            "deepseek-v4-flash-effort-high",
+            "deepseek-v4-flash-vision-exp-effort-high",
         ),
         ModelSlot.TRANSACTION_PARSE: (
             "qwen",
@@ -146,17 +146,17 @@ def test_resolve_accepts_deepseek_v4_actor_override() -> None:
         overrides={
             ModelSlot.SKILL_DISCOVERY: SlotOverride(
                 provider="deepseek",
-                model="deepseek-v4-flash",
+                model="deepseek-v4-flash-vision-exp",
                 enabled=True,
-                mode="deepseek-v4-flash-effort-high",
+                mode="deepseek-v4-flash-vision-exp-effort-high",
             )
         }
     )
 
     binding = resolve(ModelSlot.SKILL_DISCOVERY, prefs=prefs)
     assert binding.provider == "deepseek"
-    assert binding.model == "deepseek-v4-flash"
-    assert binding.mode == "deepseek-v4-flash-effort-high"
+    assert binding.model == "deepseek-v4-flash-vision-exp"
+    assert binding.mode == "deepseek-v4-flash-vision-exp-effort-high"
 
 
 def test_open_llm_carries_deepseek_effort_into_the_client(
@@ -265,14 +265,16 @@ def test_transaction_parse_model_only_override_infers_provider(
     assert binding.source == "settings"
 
 
-def test_transaction_parse_environment_model_alias_infers_provider(
+def test_transaction_parse_environment_model_infers_provider(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry import config as config_module
 
     monkeypatch.delenv("TRANSACTION_PARSE_PROVIDER", raising=False)
     monkeypatch.delenv("transaction_parse_provider", raising=False)
-    monkeypatch.setenv("TRANSACTION_PARSE_MODEL", "deepseek-v4-flash")
+    monkeypatch.setenv(
+        "TRANSACTION_PARSE_MODEL", "deepseek-v4-flash-vision-exp"
+    )
     configured = Settings(_env_file=None)
     monkeypatch.setattr(config_module, "get_settings", lambda: configured)
 
@@ -281,7 +283,7 @@ def test_transaction_parse_environment_model_alias_infers_provider(
     assert "transaction_parse_model" in configured.model_fields_set
     assert (binding.provider, binding.model) == (
         "deepseek",
-        "deepseek-v4-flash",
+        "deepseek-v4-flash-vision-exp",
     )
     assert binding.source == "settings"
 

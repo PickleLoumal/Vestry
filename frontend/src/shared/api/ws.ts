@@ -92,6 +92,11 @@ export type ChatClientRequest =
 export type ChatUserInput =
   | { type: 'text'; text: string; textElements?: Record<string, unknown>[] }
   | { type: 'mention'; name: string; path: string }
+  | {
+      type: 'image'
+      url: string
+      detail?: 'auto' | 'low' | 'high' | 'original'
+    }
 
 export interface ChatTurnWire {
   id: string
@@ -119,6 +124,13 @@ export type ChatThreadItem =
       status?: 'completed' | 'retracted'
     }
   | { type: 'reasoning'; id: string; summary: string[]; content: string[] }
+  | {
+      type: 'contextCompaction'
+      id: string
+      source: 'automatic' | 'manual'
+      status: 'inProgress' | 'completed' | 'failed'
+      durationMs: number | null
+    }
   | {
       type: 'commandExecution'
       id: string
@@ -300,6 +312,14 @@ const isChatThreadItem = (value: unknown): value is ChatThreadItem => {
       )
     case 'reasoning':
       return Array.isArray(value.summary) && Array.isArray(value.content)
+    case 'contextCompaction':
+      return (
+        (value.source === 'automatic' || value.source === 'manual') &&
+        (value.status === 'inProgress' ||
+          value.status === 'completed' ||
+          value.status === 'failed') &&
+        (value.durationMs === null || typeof value.durationMs === 'number')
+      )
     case 'commandExecution':
       return typeof value.command === 'string' && typeof value.status === 'string'
     case 'fileChange':
@@ -570,6 +590,8 @@ export class ChatWsClient {
       case 'vestry/toolPermission/requested':
       case 'vestry/toolPermission/resolved':
       case 'vestry/tool/result':
+      case 'vestry/evidence/frontierUpdated':
+      case 'vestry/financialMission/updated':
       case 'vestry/verification/updated':
       case 'vestry/answer/document':
       case 'vestry/artifact/created': {
@@ -582,6 +604,8 @@ export class ChatWsClient {
           'vestry/toolPermission/requested': 'tool_permission_request',
           'vestry/toolPermission/resolved': 'tool_permission_resolved',
           'vestry/tool/result': 'tool_result',
+          'vestry/evidence/frontierUpdated': 'evidence_frontier_updated',
+          'vestry/financialMission/updated': 'financial_mission_updated',
           'vestry/verification/updated': 'verification',
           'vestry/answer/document': 'answer_document',
           'vestry/artifact/created': 'artifact',

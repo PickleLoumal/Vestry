@@ -66,21 +66,21 @@ The first payment:
 
 When settle date is earlier than first due date, no period is posted during settlement.
 
-## Use Run auto-post
+## Use automatic posting
 
-**Run auto-post** processes all active installment plans in the ledger that:
+Vestry's recurring posting lifecycle processes all installment plans in the ledger that:
 
-- have **Include in Run auto-post** enabled;
+- have **Automatic posting** enabled;
 - have a next due date on or before the current ledger-local date;
 - still have unpaid periods.
 
-The action is ledger-wide, not limited to the plan you most recently opened.
+The lifecycle is ledger-wide, not limited to the plan you most recently opened.
 
-If a plan has several overdue periods, one run catches up each due period through the run date in canonical order. Every posted item uses its scheduled due date and advances progress.
+If a plan has several overdue periods, the next pass catches up every due period through the ledger-local date in canonical order. Every posted item uses its scheduled due date and advances progress.
 
-If nothing is eligible, the run creates no transactions.
+If nothing is eligible, the pass creates no transactions.
 
-The Installments workspace does not independently run this process in the background. Enablement makes a plan eligible; the visible **Run auto-post** action starts the posting pass.
+No manual posting action is required. Enabling **Automatic posting** on the plan is the complete instruction; the shared background lifecycle performs the posting.
 
 ## Understand duplicate safety
 
@@ -114,11 +114,10 @@ For an active plan:
 
 Booked and remaining amounts follow the contract schedule. For the final period, the precise posted value can include the rounding remainder.
 
-## Verify a posting run
+## Verify automatic posting
 
-After **Run auto-post**, confirm:
+After a due date passes, confirm:
 
-- posted count;
 - affected plans;
 - payment number;
 - amount and currency;
