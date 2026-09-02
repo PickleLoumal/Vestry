@@ -4703,4 +4703,115 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.8',
+    'Sep 2, 2026',
+    ['Missions', 'Chat', 'Ledger', 'Quant', 'Goals', 'Subscriptions', 'Desktop'],
+    'Financial plans that stay connected to the work behind them',
+    'Vestry 0.2.8 turns a financial objective into an ongoing Mission with a visible plan, explicit acceptance criteria, and progress that stays connected to the latest ledger state. Chat can now work with images while preserving evidence, context compression, and reading position across long-running turns. Everyday bookkeeping also becomes more complete: parent categories work throughout the product, subscriptions and installments post automatically, foreign-currency purchases retain both sides of the settlement, and credit-card payments can be recorded before a statement closes.',
+    [
+      group('Highlights', [
+        item(
+          'Financial Missions carry a plan from question to outcome',
+          'Start a Mission from Chat or a suggested task, inspect its plan beside the active conversation, and follow each required calculation, scenario, and deliverable through completion. The plan remains attached to the user and updates from the same run that is doing the work.'
+        ),
+        item(
+          'Mission progress follows the ledger',
+          'Financial work is pinned to a known ledger revision. When a transaction or other journal change affects the inputs, Vestry marks the relevant Mission work for refresh instead of presenting an old result as current.'
+        ),
+        item(
+          'Images are native Chat input',
+          'Add an image from the file picker or drag it into the composer, inspect it before sending, and reopen it from the transcript. Vestry keeps the image with the durable turn and selects a vision-capable model when the request requires one.'
+        ),
+        item(
+          'Long answers remain readable while work continues',
+          'Working activity, context compression, evidence updates, permission state, and tool outcomes update in place. Scrolling follows the active response when wanted but respects a reader who drags the scrollbar or moves back to inspect earlier work.'
+        ),
+        item(
+          'Recurring bookkeeping runs across the whole ledger',
+          'Subscriptions and installment schedules post automatically from one background service for every active ledger owner. Duplicate manual posting routes and controls are removed, so one schedule cannot be processed through competing paths.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Mission acceptance graphs',
+          'Each Mission can describe the metrics, scenarios, evidence, and deliverables required for completion. Every acceptance item is linked to a declared output, preventing a plan from completing before its promised result exists.'
+        ),
+        item(
+          'Live evidence status',
+          'Evidence appears as tools finish, with proof status moving from pending to available or missing without holding back the rest of the response. Reconnects reuse the same evidence identity instead of adding duplicates.'
+        ),
+        item(
+          'Calendar-month spending comparisons',
+          'Quant can compare the selected month with the previous calendar month and a trailing average for both total spending and leading categories, using aligned complete-month periods and inspectable calculation evidence.'
+        ),
+        item(
+          'Mid-cycle credit-card payments',
+          'Record a real payment against the open statement cycle before it closes. Vestry preserves finalized-statement behavior while treating the currently accrued balance as payable for a prepayment plan.'
+        ),
+        item(
+          'Plugin-to-Chat handoff',
+          'Open Chat directly from a Plugin with a typed mention already in the composer. The visible plugin name remains distinct from the @ trigger and participates in the normal editable message flow.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Parent categories work end to end',
+          'Transactions, proposals, recurring charges, CSV review, filters, and automation forms can use a parent category directly. Vestry still rejects missing, cross-ledger, or financially incompatible categories.'
+        ),
+        item(
+          'Foreign purchases retain settlement meaning',
+          'A purchase keeps its original charge currency and records the amount settled from the paying account. Review cards show both values, while cross-currency transfers continue to use the amount actually received.'
+        ),
+        item(
+          'Goal funding puts the bound account in reach',
+          'The funding header shows the linked account, current amount, target, and progress together. Deposit and Withdraw remain the main actions, while including the account balance, changing the binding, and archiving stay in one account menu.'
+        ),
+        item(
+          'Subscription dates use one shared calendar',
+          'Subscription pages, Overview, and date pickers now share the same month header, selected-day behavior, and billed-day markers. Native app artwork fills its tile, while external logos keep a consistent contained treatment.'
+        ),
+        item(
+          'DeepSeek Flash uses the vision-capable profile',
+          'Saved preferences and scheduled work move to the current multimodal Flash model through one upgrade path. Thinking-mode requests keep only the tool options supported by the provider.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Working disclosure no longer jumps during streaming',
+          'Opening or closing activity, shrinking transient content, dragging the scrollbar, and receiving new tokens all use the same viewport ownership rules. Manual reading position is preserved until the user returns to follow mode.'
+        ),
+        item(
+          'Orphaned permission requests retire cleanly',
+          'A permission card that cannot recover its private continuation after restart is closed instead of leaving the conversation permanently blocked. Terminal turns remove their pending interactions from the active transcript.'
+        ),
+        item(
+          'Payment approvals survive persistence',
+          'Credit-card proposal snapshots and results now use durable JSON values with stable decimal and date representations, so approving one item or the full group produces the same recoverable payment state.'
+        ),
+        item(
+          'Business dates govern account lifetime',
+          'Created and archived accounts are evaluated in the ledger timezone for historical net worth and Goal funding, eliminating boundary errors around midnight UTC.'
+        ),
+        item(
+          'Getting Started remembers completion',
+          'Checklist marks persist across sessions and the card dismisses itself once every step is complete, rather than asking a returning user to repeat onboarding work.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'WebSocket identity follows the explicit token',
+          'When a connection supplies an access token, that identity takes precedence over an ambient browser session cookie, preventing the connection from inheriting the wrong signed-in context.'
+        ),
+        item(
+          'Provider secrets stay out of validation errors',
+          'Oversized API keys are rejected at the settings boundary without echoing the submitted value. Valid credentials still reach encrypted storage unchanged.'
+        ),
+        item(
+          'Financial memory creation stays tool-owned',
+          'The interface cannot create a financial-state memory unless the action is explicitly forced, preserving the boundary between user-authored notes and numeric state produced by financial tools.'
+        ),
+      ]),
+    ]
+  ),
 ]
