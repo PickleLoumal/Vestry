@@ -171,8 +171,13 @@ def test_runtime_state_has_distinct_durable_and_session_projections() -> None:
             body_markdown="Dream profile evaluation complete.",
         ),
     )
+    state.record_nonretryable_tool_failure(
+        tool_name="quant_eval_formula",
+        error_code="formula_batch_failed",
+    )
 
     assert "automation_finalization" in state.to_dict()
+    assert "nonretryable_tool_failures" in state.to_dict()
     assert state.to_session_dict() == {
         "discovered_capabilities": [],
         "permission_overrides": {},

@@ -604,6 +604,20 @@ class ToolSchedulerV2:
         event_sink: SchedulerEventSink | None,
     ) -> None:
         outcome = raw_result.outcome
+        canonical_output = outcome.canonical_payload()
+        if (
+            isinstance(canonical_output, Mapping)
+            and canonical_output.get("error") is True
+            and canonical_output.get("retryable") is False
+        ):
+            self._tool_runtime_state.record_nonretryable_tool_failure(
+                tool_name=raw_result.call.effective_tool_name,
+                error_code=str(
+                    canonical_output.get("error_code")
+                    or outcome.error_code
+                    or "tool_reported_failure"
+                ),
+            )
         if self._record_discovery_grants is not None:
             self._record_discovery_grants(raw_result.call, outcome)
 
@@ -782,6 +796,20 @@ class ToolSchedulerV2:
         execution_group: SchedulerExecutionGroup | None = None,
     ) -> _RawToolExecution:
         started_at = time.perf_counter()
+
+        prior_error_code = self._tool_runtime_state.nonretryable_failure_for(
+            call.effective_tool_name
+        )
+        if prior_error_code is not None:
+            return _RawToolExecution(
+                call=call,
+                outcome=ToolOutcome.nonretryable_retry_blocked(
+                    tool_name=call.effective_tool_name,
+                    prior_error_code=prior_error_code,
+                ),
+                duration_ms=0,
+                execution_group=execution_group,
+            )
 
         decision = self._skill_hook_engine.pre_tool_call(
             call.effective_tool_name,

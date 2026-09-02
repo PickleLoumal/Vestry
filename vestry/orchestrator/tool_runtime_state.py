@@ -224,6 +224,7 @@ class ToolRuntimeState:
     active_skills: list[str] = field(default_factory=list)
     automation_finalization: AutomationFinalizationDraft | None = None
     financial_mission_binding: FinancialMissionBinding | None = None
+    nonretryable_tool_failures: dict[str, str] = field(default_factory=dict)
     _content_replacements: dict[str, ContentReplacementRecord] = field(
         default_factory=dict,
         init=False,
@@ -245,6 +246,11 @@ class ToolRuntimeState:
             str(call_id): str(decision)
             for call_id, decision in self.permission_overrides.items()
             if str(call_id).strip()
+        }
+        self.nonretryable_tool_failures = {
+            str(tool_name).strip(): str(error_code).strip()
+            for tool_name, error_code in self.nonretryable_tool_failures.items()
+            if str(tool_name).strip() and str(error_code).strip()
         }
         seen: set[str] = set()
         deduped: list[str] = []
@@ -281,6 +287,7 @@ class ToolRuntimeState:
             or self.active_skills
             or self.automation_finalization is not None
             or self.financial_mission_binding is not None
+            or self.nonretryable_tool_failures
             or self._content_replacements
             or self._tool_result_refs
         )
@@ -295,6 +302,7 @@ class ToolRuntimeState:
             or self.invoked_skills
             or self.automation_finalization is not None
             or self.financial_mission_binding is not None
+            or self.nonretryable_tool_failures
             or self._tool_result_refs
             or self._content_replacements
         )
@@ -342,6 +350,23 @@ class ToolRuntimeState:
         ):
             raise ValueError("This turn is already bound to another Financial Mission")
         self.financial_mission_binding = binding
+
+    def record_nonretryable_tool_failure(
+        self,
+        *,
+        tool_name: str,
+        error_code: str,
+    ) -> None:
+        """Quarantine a tool for the remainder of this durable turn."""
+
+        normalized_tool = tool_name.strip()
+        normalized_code = error_code.strip()
+        if not normalized_tool or not normalized_code:
+            raise ValueError("non-retryable tool failures require tool and error codes")
+        self.nonretryable_tool_failures.setdefault(normalized_tool, normalized_code)
+
+    def nonretryable_failure_for(self, tool_name: str) -> str | None:
+        return self.nonretryable_tool_failures.get(tool_name.strip())
 
     def grant_capability(self, grant: DiscoveredCapability) -> None:
         self.discovered_capabilities[grant.tool_ref] = grant
@@ -436,6 +461,10 @@ class ToolRuntimeState:
             payload["financial_mission_binding"] = (
                 self.financial_mission_binding.to_dict()
             )
+        if self.nonretryable_tool_failures:
+            payload["nonretryable_tool_failures"] = dict(
+                self.nonretryable_tool_failures
+            )
         return payload
 
     def to_session_dict(self) -> dict[str, Any] | None:
@@ -446,6 +475,7 @@ class ToolRuntimeState:
         payload = self.to_dict()
         payload.pop("automation_finalization", None)
         payload.pop("financial_mission_binding", None)
+        payload.pop("nonretryable_tool_failures", None)
         return payload
 
     @classmethod
@@ -486,6 +516,11 @@ class ToolRuntimeState:
                 if isinstance(payload, dict)
                 and isinstance(payload.get("financial_mission_binding"), dict)
                 else None
+            ),
+            nonretryable_tool_failures=(
+                dict(payload.get("nonretryable_tool_failures") or {})
+                if isinstance(payload, dict)
+                else {}
             ),
         )
         if not isinstance(payload, dict):
