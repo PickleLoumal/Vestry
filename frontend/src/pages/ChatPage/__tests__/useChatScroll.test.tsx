@@ -483,6 +483,147 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     nowSpy.mockRestore()
   })
 
+  it('gives scrollbar dragging ownership before its first movement inside the pin tolerance', () => {
+    let resizeCallback: ResizeObserverCallback | null = null
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resizeCallback = callback
+        }
+        observe = vi.fn()
+        disconnect = vi.fn()
+        unobserve = vi.fn()
+      }
+    )
+
+    const container = document.createElement('div')
+    const activeMessage = document.createElement('div')
+    const viewportContent = document.createElement('div')
+    const observedContent = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    let naturalContentHeight = 600
+    let scrollTop = 0
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 600 })
+    Object.defineProperty(container, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value
+      },
+    })
+    Object.defineProperty(container, 'scrollHeight', {
+      configurable: true,
+      get: () =>
+        Math.max(
+          naturalContentHeight + Number.parseFloat(tailSpacer.style.height || '0'),
+          Number.parseFloat(viewportContent.style.minHeight || '0')
+        ),
+    })
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') scrollTop = options.top
+    })
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    mockAnchorContentGeometry(container, activeMessage, 348)
+    vi.spyOn(observedContent, 'getBoundingClientRect').mockImplementation(
+      () => ({ height: naturalContentHeight }) as DOMRect
+    )
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      { initialProps: { chatHistory: [] as { id: number; role: string }[] } }
+    )
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.scrollViewportContentRef(viewportContent)
+    result.current.scrollContentRef(observedContent)
+    result.current.requestScrollToActiveMessage()
+    rerender({ chatHistory: [{ id: 1, role: 'user' }] })
+    expect(container.scrollTop).toBe(300)
+    scrollTo.mockClear()
+
+    act(() => {
+      result.current.handleUserScrollIntent({ type: 'pointerdown' })
+      scrollTop = 295
+      result.current.handleScroll()
+    })
+
+    naturalContentHeight = 650
+    act(() => {
+      resizeCallback?.(
+        [{ contentRect: { height: 650 } } as ResizeObserverEntry],
+        {} as ResizeObserver
+      )
+    })
+
+    expect(container.scrollTop).toBe(295)
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    act(() => {
+      scrollTop = 250
+      result.current.handleScroll()
+      scrollTop = 300
+      result.current.handleScroll()
+    })
+    expect(activeMessage.getBoundingClientRect().top).toBe(48)
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    vi.unstubAllGlobals()
+  })
+
+  it('does not reacquire scrollbar ownership after the turn has settled', () => {
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') container.scrollTop = options.top
+    })
+    const container = document.createElement('div')
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    setScrollMetrics(container, { scrollHeight: 900, scrollTop: 300, clientHeight: 600 })
+    const activeMessage = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    tailSpacer.style.height = '300px'
+    mockAnchorContentGeometry(container, activeMessage, 348)
+
+    const settledHistory = [
+      { id: 1, role: 'user', content: 'Question' },
+      {
+        id: 2,
+        role: 'strategist',
+        content: 'Settled answer',
+        isLoading: false,
+        streamComplete: true,
+      },
+    ]
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: false }),
+      { initialProps: { chatHistory: settledHistory } }
+    )
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.requestScrollToActiveMessage()
+    rerender({ chatHistory: settledHistory.map((message) => ({ ...message })) })
+    scrollTo.mockClear()
+
+    act(() => {
+      result.current.handleUserScrollIntent({ type: 'pointerdown' })
+      container.scrollTop = 295
+      result.current.handleScroll()
+    })
+    rerender({
+      chatHistory: [settledHistory[0], { ...settledHistory[1], content: 'Settled answer.' }],
+    })
+
+    expect(container.scrollTop).toBe(295)
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    act(() => {
+      container.scrollTop = 300
+      result.current.handleScroll()
+    })
+    expect(activeMessage.getBoundingClientRect().top).toBe(48)
+  })
+
   it('keeps the anchor spacer in sync while paused so content growth shrinks it without scrolling', () => {
     let resizeCallback: ResizeObserverCallback | null = null
     const observe = vi.fn()
@@ -694,6 +835,101 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
 
     expect(scrollTo).toHaveBeenCalledWith({ top: 352, behavior: 'auto' })
     expect(container.scrollTop).toBe(352)
+  })
+
+  it('keeps the active-turn scroll range stable across transient runtime height shrink', () => {
+    let resizeCallback: ResizeObserverCallback | null = null
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resizeCallback = callback
+        }
+        observe = vi.fn()
+        disconnect = vi.fn()
+        unobserve = vi.fn()
+      }
+    )
+
+    const container = document.createElement('div')
+    const activeMessage = document.createElement('div')
+    const viewportContent = document.createElement('div')
+    const observedContent = document.createElement('div')
+    const tailSpacer = document.createElement('div')
+    let naturalContentHeight = 600
+    let scrollTop = 0
+
+    Object.defineProperty(container, 'clientHeight', { configurable: true, value: 600 })
+    Object.defineProperty(container, 'scrollTop', {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        scrollTop = value
+      },
+    })
+    Object.defineProperty(container, 'scrollHeight', {
+      configurable: true,
+      get: () => {
+        const tailHeight = Number.parseFloat(tailSpacer.style.height || '0')
+        const viewportFloor = Number.parseFloat(viewportContent.style.minHeight || '0')
+        return Math.max(naturalContentHeight + tailHeight, viewportFloor)
+      },
+    })
+    const scrollTo = vi.fn((options: ScrollToOptions) => {
+      if (typeof options.top === 'number') scrollTop = options.top
+    })
+    ;(container as HTMLDivElement & { scrollTo: typeof scrollTo }).scrollTo = scrollTo
+    mockAnchorContentGeometry(container, activeMessage, 348)
+    vi.spyOn(observedContent, 'getBoundingClientRect').mockImplementation(
+      () => ({ height: naturalContentHeight }) as DOMRect
+    )
+
+    const { result, rerender } = renderHook(
+      ({ chatHistory }) => useChatScroll({ chatHistory, isProcessing: true }),
+      { initialProps: { chatHistory: [] as { id: number; role: string; content?: string }[] } }
+    )
+
+    assignRef(result.current.scrollContainerRef, container)
+    assignRef(result.current.activeMessageRef, activeMessage)
+    assignRef(result.current.tailSpacerRef, tailSpacer)
+    result.current.scrollViewportContentRef(viewportContent)
+    result.current.scrollContentRef(observedContent)
+    result.current.requestScrollToActiveMessage()
+    rerender({ chatHistory: [{ id: 1, role: 'user' }] })
+
+    expect(container.scrollTop).toBe(300)
+    expect(activeMessage.getBoundingClientRect().top).toBe(48)
+
+    naturalContentHeight = 780
+    act(() => {
+      resizeCallback?.(
+        [{ contentRect: { height: 780 } } as ResizeObserverEntry],
+        {} as ResizeObserver
+      )
+    })
+    expect(container.scrollTop).toBe(300)
+    scrollTo.mockClear()
+
+    // Runtime topology can briefly replace a tall live row with a shorter grouped
+    // row before the next ResizeObserver delivery. The scroll range itself must
+    // not collapse in that browser-layout frame and then be repaired afterwards.
+    naturalContentHeight = 650
+    scrollTop = Math.min(scrollTop, container.scrollHeight - container.clientHeight)
+
+    expect(container.scrollTop).toBe(300)
+    expect(activeMessage.getBoundingClientRect().top).toBe(48)
+
+    act(() => {
+      resizeCallback?.(
+        [{ contentRect: { height: 650 } } as ResizeObserverEntry],
+        {} as ResizeObserver
+      )
+    })
+    expect(container.scrollTop).toBe(300)
+    expect(activeMessage.getBoundingClientRect().top).toBe(48)
+    expect(scrollTo).not.toHaveBeenCalled()
+
+    vi.unstubAllGlobals()
   })
 
   it('releases the active turn lock when the user scrolls away during streaming', () => {
@@ -984,14 +1220,18 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     })
     Object.defineProperty(container, 'scrollHeight', {
       configurable: true,
-      get: () => 400 + Number.parseFloat(tailSpacer.style.height || '0'),
+      get: () =>
+        Math.max(
+          400 + Number.parseFloat(tailSpacer.style.height || '0'),
+          Number.parseFloat(viewportContent.style.minHeight || '0')
+        ),
     })
     act(() => {
       result.current.finishLayoutChange()
     })
 
-    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
-    expect(tailSpacer.style.height).toBe('500px')
+    await waitFor(() => expect(tailSpacer.style.height).toBe('0px'))
+    expect(viewportContent.style.minHeight).toBe('900px')
     expect(container.scrollTop).toBe(300)
 
     scrollTo.mockClear()
@@ -999,6 +1239,10 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       scrollHeight: 760,
       scrollTop: container.scrollTop,
       clientHeight: 600,
+    })
+    Object.defineProperty(container, 'scrollHeight', {
+      configurable: true,
+      get: () => Math.max(760, Number.parseFloat(viewportContent.style.minHeight || '0')),
     })
     rerender({
       chatHistory: [
@@ -1194,7 +1438,8 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     expect(viewportContent.style.minHeight).toBe('900px')
     expect(tailSpacer.style.height).toBe('300px')
 
-    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
+    await waitFor(() => expect(tailSpacer.style.height).toBe('0px'))
+    expect(viewportContent.style.minHeight).toBe('900px')
 
     scrollTo.mockClear()
     setScrollMetrics(container, {
@@ -1272,7 +1517,8 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
       result.current.finishLayoutChange()
     })
 
-    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
+    await waitFor(() => expect(tailSpacer.style.height).toBe('0px'))
+    expect(viewportContent.style.minHeight).toBe('900px')
     expect(container.scrollTop).toBe(400)
   })
 
@@ -1337,8 +1583,8 @@ describe('useChatScroll (ChatGPT-style active turn lock)', () => {
     act(() => {
       result.current.finishLayoutChange()
     })
-    await waitFor(() => expect(viewportContent.style.minHeight).toBe(''))
-    expect(tailSpacer.style.height).toBe('200px')
+    await waitFor(() => expect(tailSpacer.style.height).toBe('0px'))
+    expect(viewportContent.style.minHeight).toBe('900px')
 
     act(() => {
       result.current.handleUserScrollIntent({ type: 'wheel', deltaY: -120 })
