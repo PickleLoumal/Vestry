@@ -100,9 +100,7 @@ def _terminal_tool_snapshot(*, automation_id: str):
         ),
         catalog=ToolCatalogSpec(
             permission_class="write",
-            resource_claims=(
-                ResourceClaim("dream_profile", "*", "write"),
-            ),
+            resource_claims=(ResourceClaim("dream_profile", "*", "write"),),
         ),
         display=ToolDisplaySpec(capability_kind="action"),
     )
@@ -280,8 +278,7 @@ async def test_terminal_tool_replaces_model_authored_publication_protocol(
 
 
 @pytest.mark.asyncio
-async def test_system_prompt_does_not_duplicate_active_intent_contract(
-) -> None:
+async def test_system_prompt_does_not_duplicate_active_intent_contract() -> None:
     from vestry.runtime.loop import execution
 
     query = "请用中文排名过去 90 天商户, 找小额重复扣款并给削减顺序。"
@@ -360,9 +357,7 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
     assert outcome.draft_markdown == "你好!"
     assert captured["constructor"]["tool_registry"].provider_tools() == []
     assert (
-        captured["constructor"][
-            "requires_tool_free_finalization_for_unphased_text"
-        ]
+        captured["constructor"]["requires_tool_free_finalization_for_unphased_text"]
         is True
     )
     assert "custom_tool_handlers" not in captured["constructor"]
@@ -402,15 +397,11 @@ async def test_reporting_currency_dependency_is_conditional_and_injected() -> No
 
     money_dependencies = await executor._prepare_dependencies(
         context=money_context,
-        turn_context=TurnContextSnapshot.from_turn_request(
-            money_context.request
-        ),
+        turn_context=TurnContextSnapshot.from_turn_request(money_context.request),
     )
     count_dependencies = await executor._prepare_dependencies(
         context=count_context,
-        turn_context=TurnContextSnapshot.from_turn_request(
-            count_context.request
-        ),
+        turn_context=TurnContextSnapshot.from_turn_request(count_context.request),
     )
 
     assert money_dependencies.reporting_context == LedgerReportingContext(
@@ -459,23 +450,8 @@ async def test_deepseek_thinking_uses_provider_specific_output_budget(
     assert captured["run"]["max_output_tokens"] == 32_768
 
 
-def test_explicit_tool_admission_requires_exact_canonical_identifier() -> None:
-    from vestry.runtime.loop.execution import _explicitly_named_tools
-
-    available = ("quant_get_balance", "quant_get_cashflow")
-
-    assert _explicitly_named_tools(
-        "请只调用 quant_get_balance(include_breakdown=false)。",
-        available_names=available,
-    ) == ("quant_get_balance",)
-    assert _explicitly_named_tools(
-        "不要把 quant_get_balance_preview 当成真实工具。",
-        available_names=available,
-    ) == ()
-
-
 @pytest.mark.asyncio
-async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
+async def test_agentic_chat_query_tool_names_do_not_mutate_request_capabilities(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.runtime.loop import execution
@@ -486,22 +462,6 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         return arguments
 
     def _tool(name: str) -> ToolDef:
-        if name == "use_tool":
-            return ToolDef(
-                name=name,
-                input_schema={
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": False,
-                },
-                handler=None,
-                description_builder=f"Execute {name}.",
-                catalog=ToolCatalogSpec(permission_class="dynamic"),
-                display=ToolDisplaySpec(
-                    capability_kind="command",
-                    transparent_wrapper=True,
-                ),
-            )
         return ToolDef(
             name=name,
             input_schema={
@@ -534,11 +494,12 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
         return "system"
 
     tool_names = (
+        "Skill",
         "quant_get_balance",
         "quant_get_expenses",
+        "ledger_transactions_query",
         "tool_result_fetch",
         "tool_search",
-        "use_tool",
     )
     tool_defs = tuple(_tool(name) for name in tool_names)
     registry = compile_tool_execution_snapshot(
@@ -554,29 +515,19 @@ async def test_agentic_explicit_tool_admission_is_narrowed_and_checkpointed(
     await executor(
         _execution_context(
             query=(
-                "只调用 quant_get_balance(include_breakdown=false), 不要调用其他工具。"
+                "我最近3个月花了哪些不该花的钱, 我要怎么控制, 加载必要的skill。"
+                "只调用 quant_get_balance(include_breakdown=false)。"
             )
         )
     )
 
-    expected = {
-        "quant_get_balance",
-        "tool_result_fetch",
-        "tool_search",
-        "use_tool",
-    }
+    expected = set(tool_names)
     assert {
         tool["name"]
         for tool in captured["constructor"]["tool_registry"].provider_tools()
     } == expected
     assert captured["prompt_tool_names"] == expected
-    assert set(
-        captured["run"]["runtime_metadata"]["admitted_tool_names"]
-    ) == expected
-    assert "quant_get_expenses" not in {
-        tool["name"]
-        for tool in captured["constructor"]["tool_registry"].provider_tools()
-    }
+    assert "admitted_tool_names" not in captured["run"]["runtime_metadata"]
 
 
 @pytest.mark.asyncio
@@ -711,9 +662,7 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
         session_id=context.request.session_id or "session-loop-execution",
     ).freeze()
     agent = AgentOutcome(
-        draft_markdown=(
-            "Observed count: 3 [value:e_00000000000000000000]."
-        ),
+        draft_markdown=("Observed count: 3 [value:e_00000000000000000000]."),
         draft_visibility="user",
         final_response_identity=_final_identity(),
         attribution_snapshot=snapshot,
@@ -729,10 +678,7 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
         "UNKNOWN_EVIDENCE_ALIAS",
     }
     claim_id = result.answer.attribution.claims[0].claim_id
-    assert all(
-        issue.claim_id == claim_id
-        for issue in result.answer.attribution.issues
-    )
+    assert all(issue.claim_id == claim_id for issue in result.answer.attribution.issues)
     assert result.answer.attribution.assessments[0].status in {
         "unsupported",
         "unverifiable",

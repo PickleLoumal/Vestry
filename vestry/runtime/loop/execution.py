@@ -447,20 +447,6 @@ _MODEL_OPEN_WORLD_TOOL_NAMES = frozenset(
     }
 )
 _MENTION_SCOPED_ACCOUNT_TOOL_NAMES = frozenset({"quant_account_snapshot"})
-_ADMITTED_TOOL_NAMES_METADATA_KEY = "admitted_tool_names"
-_EXPLICIT_ADMISSION_SUPPORT_TOOL_NAMES = frozenset(
-    {
-        # Preserve the model's bounded escape hatch when the explicitly named
-        # capability turns out not to be sufficient.  ``tool_search`` exposes
-        # only catalog-searchable tools and ``use_tool`` requires the exact
-        # versioned ref returned by that search, so this does not silently
-        # widen the admitted direct schema set.
-        "tool_search",
-        "use_tool",
-        # Large results may be stored out-of-band by any admitted tool.
-        "tool_result_fetch",
-    }
-)
 _TOOL_OUTPUT_ARTIFACTS_KEY = "_artifacts"
 _DIRECT_SYSTEM_PROMPT = (
     "You are Vestry. Reply warmly, naturally, and concisely to this casual "
@@ -469,49 +455,6 @@ _DIRECT_SYSTEM_PROMPT = (
     "actually asks for analysis or an action, say briefly what detail is needed "
     "instead of pretending the work was performed."
 )
-
-
-def _explicitly_named_tools(
-    query: str,
-    *,
-    available_names: Iterable[str],
-) -> tuple[str, ...]:
-    """Return canonical tool names explicitly written in the user request.
-
-    This is an exact capability admission signal, not semantic tool routing.
-    Natural-language guesses stay on the full request-scoped catalog.  ASCII
-    identifier boundaries are used because canonical tool names are ASCII
-    while the surrounding request may be Chinese or any other Unicode text.
-    """
-
-    selected: list[str] = []
-    for raw_name in available_names:
-        name = raw_name.strip()
-        if not name:
-            continue
-        pattern = rf"(?<![A-Za-z0-9_]){re.escape(name)}(?![A-Za-z0-9_])"
-        if re.search(pattern, query, flags=re.IGNORECASE):
-            selected.append(name)
-    return tuple(selected)
-
-
-def _coerce_persisted_admitted_tool_names(
-    raw: object,
-    *,
-    available_names: set[str],
-) -> tuple[str, ...]:
-    """Validate the durable capability snapshot against the current catalog."""
-
-    if not isinstance(raw, (list, tuple)):
-        return ()
-    selected: list[str] = []
-    for value in raw:
-        if not isinstance(value, str):
-            continue
-        name = value.strip()
-        if name in available_names and name not in selected:
-            selected.append(name)
-    return tuple(selected)
 
 
 def _rendered_tool_names(tools: Iterable[Mapping[str, Any]]) -> tuple[str, ...]:
@@ -1157,7 +1100,6 @@ class AgentTurnExecutor:
         is_resume = isinstance(resume_payload, Mapping) and not restart_from_admission
 
         is_direct = context.route is TurnRoute.DIRECT and not is_resume
-        admitted_tool_names: tuple[str, ...] = ()
         session_transcript_store: CompactionTranscriptStore | None = None
         reporting_context: LedgerReportingContext | None = None
         if is_direct:
@@ -1231,52 +1173,6 @@ class AgentTurnExecutor:
                 request_metadata=turn_context.to_metadata(),
                 request_ctx=request_tool_pool,
             )
-            available_tool_names = _rendered_tool_names(tool_registry.provider_tools())
-            available_tool_name_set = set(available_tool_names)
-            if is_resume and persisted_tool_pool_request is None:
-                raw_admission = turn_context.extra_metadata.get(
-                    _ADMITTED_TOOL_NAMES_METADATA_KEY
-                )
-                restored_names = _coerce_persisted_admitted_tool_names(
-                    raw_admission,
-                    available_names=available_tool_name_set,
-                )
-                if raw_admission is not None and not restored_names:
-                    raise AttributionContractError(
-                        "Durable intent capability admission no longer matches "
-                        "the active tool catalog"
-                    )
-                admitted_tool_names = restored_names
-            elif (
-                request_tool_pool.mode == "chat"
-                and not request_tool_pool.enabled_tool_names
-            ):
-                explicitly_named = _explicitly_named_tools(
-                    turn_context.query,
-                    available_names=available_tool_names,
-                )
-                if explicitly_named:
-                    admitted_set = {
-                        *explicitly_named,
-                        *(
-                            _EXPLICIT_ADMISSION_SUPPORT_TOOL_NAMES
-                            & available_tool_name_set
-                        ),
-                    }
-                    admitted_tool_names = tuple(
-                        name for name in available_tool_names if name in admitted_set
-                    )
-
-            if admitted_tool_names:
-                request_tool_pool = replace(
-                    request_tool_pool,
-                    enabled_tool_names=frozenset(admitted_tool_names),
-                )
-                tool_registry = compile_tool_snapshot_for_turn(
-                    self._tool_registry,
-                    request_metadata=turn_context.to_metadata(),
-                    request_ctx=request_tool_pool,
-                )
             system_prompt = await self._build_system_prompt(
                 context,
                 account_schema=dependencies.bookkeeping_schema,
@@ -1445,10 +1341,6 @@ class AgentTurnExecutor:
             checkpoint_store = DurableIntentCheckpointStore(memory=self._memory_service)
             if not is_resume:
                 admission_metadata = turn_context.to_resume_snapshot()
-                if admitted_tool_names:
-                    admission_metadata[_ADMITTED_TOOL_NAMES_METADATA_KEY] = list(
-                        admitted_tool_names
-                    )
                 admission_metadata.pop("intent_resume", None)
                 admission_metadata.pop("tool_permission_resume", None)
                 admission_metadata.pop("intent_lease_id", None)
@@ -1938,10 +1830,6 @@ class AgentTurnExecutor:
         metadata["run_id"] = run_id
         loop_kwargs["metadata"] = metadata
         runtime_metadata = turn_context.to_resume_snapshot()
-        if admitted_tool_names:
-            runtime_metadata[_ADMITTED_TOOL_NAMES_METADATA_KEY] = list(
-                admitted_tool_names
-            )
         runtime_metadata["provider"] = context.provider.name.value
         runtime_metadata["provider_model"] = context.provider.model
         loop_kwargs["runtime_metadata"] = runtime_metadata
@@ -1954,10 +1842,6 @@ class AgentTurnExecutor:
             and intent_lease_id is not None
         ):
             checkpoint_metadata = turn_context.to_resume_snapshot()
-            if admitted_tool_names:
-                checkpoint_metadata[_ADMITTED_TOOL_NAMES_METADATA_KEY] = list(
-                    admitted_tool_names
-                )
             checkpoint_metadata.pop("intent_resume", None)
             checkpoint_metadata.pop("tool_permission_resume", None)
             checkpoint_metadata.pop("intent_lease_id", None)
