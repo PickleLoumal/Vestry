@@ -18,6 +18,7 @@ from vestry.application.services.proposal_models import (
     ProposalItem,
     ProposalRevision,
     build_proposal_group_document,
+    canonicalize_proposal_json_object,
     new_revision_id,
     proposal_group_status_for_items,
 )
@@ -311,7 +312,10 @@ class ProposalService:
             ledger_unit_of_work_scope(session),
         ):
             execution_result = await executor(dict(revision.payload))
-        return revision, execution_result
+        return revision, canonicalize_proposal_json_object(
+            execution_result,
+            field_name=f"proposal executor result ({item.action_type})",
+        )
 
     async def create_group_transaction_batch(
         self,

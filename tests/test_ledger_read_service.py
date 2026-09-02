@@ -120,7 +120,13 @@ class _AccountRepo:
     def __init__(self, rows: list[dict[str, Any]]) -> None:
         self.rows = rows
 
-    async def list_accounts(self, account_type: str | None = None):
+    async def list_accounts(
+        self,
+        account_type: str | None = None,
+        *,
+        balance_as_of: date | None = None,
+    ):
+        del balance_as_of
         return [
             row
             for row in self.rows

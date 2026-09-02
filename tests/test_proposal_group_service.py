@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from contextlib import asynccontextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 
@@ -20,6 +22,62 @@ from vestry.application.services.proposals import (
 )
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.ledger.db import session_scope
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("approval_method", ["approve_all", "approve_item"])
+async def test_approval_canonicalizes_executor_result_for_durable_json(
+    approval_method: str,
+) -> None:
+    async def _pay_statement(_payload: dict[str, object]) -> dict[str, object]:
+        return {
+            "statement": {
+                "statement_balance": Decimal("234.36"),
+                "closing_date": date(2026, 9, 1),
+            },
+            "transaction": {"id": "tx-1"},
+        }
+
+    store = InMemoryProposalStore()
+    service = ProposalService(
+        store=store,
+        executors={"pay_credit_card_statement": _pay_statement},
+    )
+    document = await service.create_single_item_group(
+        session_id="s-json-result",
+        actor="a1",
+        action_type="pay_credit_card_statement",
+        title="Pay card statement",
+        summary="Pay latest statement",
+        payload={"statement_id": "statement-1"},
+    )
+
+    if approval_method == "approve_all":
+        approved = await service.approve_all(
+            document.group_id,
+            actor="a1",
+            expected_version=document.version,
+        )
+    else:
+        approved = await service.approve_item(
+            document.group_id,
+            document.items[0].item_id,
+            actor="a1",
+            expected_version=document.version,
+        )
+
+    execution_result = approved.items[0].execution_result
+    assert execution_result == {
+        "statement": {
+            "statement_balance": "234.36",
+            "closing_date": "2026-09-01",
+        },
+        "transaction": {"id": "tx-1"},
+    }
+    json.dumps(execution_result, allow_nan=False)
+    reloaded = await service.get_group_document(document.group_id, actor="a1")
+    assert reloaded is not None
+    assert reloaded.items[0].execution_result == execution_result
 
 
 def test_grouped_tool_result_fails_closed_on_anchor_mismatch() -> None:
