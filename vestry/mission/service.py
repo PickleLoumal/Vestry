@@ -280,11 +280,13 @@ class FinancialMissionService:
         expected_version: int,
         command_id: str,
         changes: UpdateFinancialMissionDefinition,
+        graph: ReplaceFinancialMissionGraph | None = None,
     ) -> FinancialMissionCommit:
         canonical_command_id = _command_id(command_id)
         payload = {
             "operation": "update_definition",
             "changes": changes.model_dump(mode="json"),
+            "graph": graph.model_dump(mode="json") if graph is not None else None,
         }
         return await self._store.update_definition(
             user_id=user_id,
@@ -293,6 +295,7 @@ class FinancialMissionService:
             command_id=canonical_command_id,
             command_hash=canonical_payload_sha256(payload),
             changes=changes,
+            graph=graph,
             now=self._now(),
         )
 

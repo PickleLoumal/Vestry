@@ -153,7 +153,14 @@ class FinancialMissionNodeDefinition(_Contract):
     executor: str = Field(min_length=1, max_length=191)
     title: str = Field(min_length=1, max_length=500)
     instruction: str = Field(min_length=1, max_length=12_000)
-    spec: dict[str, JsonValue] = Field(default_factory=dict)
+    spec: dict[str, JsonValue] = Field(
+        default_factory=dict,
+        description=(
+            "Node output contract. Acceptance clauses bind to one producer "
+            "through matching produces_evidence_keys, produces_deliverable_keys, "
+            "produces_metric_keys, and produces_scenario_ids."
+        ),
+    )
 
 
 class FinancialMissionEdgeDefinition(_Contract):
@@ -398,6 +405,67 @@ class FinancialMissionResource(_Contract):
     updated_version: int
     created_at: datetime
     updated_at: datetime
+
+
+FinancialMissionNodeLike = FinancialMissionNodeDefinition | FinancialMissionNode
+
+
+def _node_spec_keys(
+    node: FinancialMissionNodeLike,
+    key: str,
+) -> tuple[str, ...]:
+    raw = node.spec.get(key)
+    if raw is None:
+        return ()
+    if not isinstance(raw, (list, tuple)):
+        raise FinancialMissionInvariantError(
+            f"Mission node {node.node_key!r} spec {key} must be an array"
+        )
+    values = tuple(str(item).strip() for item in raw)
+    if any(not item for item in values) or len(values) != len(set(values)):
+        raise FinancialMissionInvariantError(
+            f"Mission node {node.node_key!r} spec {key} must contain unique "
+            "non-empty strings"
+        )
+    return values
+
+
+def validate_financial_mission_acceptance_bindings(
+    clauses: tuple[FinancialMissionAcceptanceClause, ...]
+    | list[FinancialMissionAcceptanceClause],
+    nodes: tuple[FinancialMissionNodeLike, ...] | list[FinancialMissionNodeLike],
+) -> dict[str, FinancialMissionNodeLike]:
+    """Require one graph producer and a matching output key per acceptance clause."""
+
+    producers: dict[str, FinancialMissionNodeLike] = {}
+    for clause in clauses:
+        bound_nodes: list[FinancialMissionNodeLike] = []
+        for node in nodes:
+            evidence_keys = _node_spec_keys(node, "produces_evidence_keys")
+            deliverable_keys = _node_spec_keys(node, "produces_deliverable_keys")
+            metric_keys = _node_spec_keys(node, "produces_metric_keys")
+            scenario_ids = _node_spec_keys(node, "produces_scenario_ids")
+            if clause.type == "required_evidence":
+                declares_output = clause.evidence_key in evidence_keys
+            elif clause.type == "required_deliverable":
+                declares_output = clause.deliverable_key in deliverable_keys
+            elif clause.type == "required_metric":
+                declares_output = clause.metric_key in metric_keys and (
+                    clause.scenario_id is None or clause.scenario_id in scenario_ids
+                )
+            else:
+                declares_output = clause.scenario_id in scenario_ids and set(
+                    clause.required_metrics
+                ).issubset(metric_keys)
+            if declares_output:
+                bound_nodes.append(node)
+        if len(bound_nodes) != 1:
+            raise FinancialMissionInvariantError(
+                f"Mission acceptance clause {clause.clause_id!r} must match "
+                "exactly one node output contract"
+            )
+        producers[clause.clause_id] = bound_nodes[0]
+    return producers
 
 
 class FinancialMissionEvent(_Contract):
@@ -646,4 +714,5 @@ __all__ += [
     "node_execution_is_current",
     "project_financial_mission",
     "topological_node_keys",
+    "validate_financial_mission_acceptance_bindings",
 ]

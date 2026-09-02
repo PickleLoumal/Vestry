@@ -165,6 +165,7 @@ class _MissionUpdateDefinition(_ToolContract):
     mission_id: UUID
     expected_version: int = Field(ge=1)
     changes: FinancialMissionDefinitionChanges
+    graph: ReplaceFinancialMissionGraph | None = None
 
 
 class _MissionReplaceGraph(_ToolContract):
@@ -478,6 +479,7 @@ def make_financial_mission_tool_defs(
                 expected_version=args.expected_version,
                 command_id=args.command_id,
                 changes=args.changes.to_domain(),
+                graph=args.graph,
             )
         elif isinstance(args, _MissionReplaceGraph):
             commit = await service.replace_graph(

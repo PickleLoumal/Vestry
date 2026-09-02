@@ -1857,6 +1857,8 @@ async def test_financial_mission_forwards_exact_turn_model_to_coordinator() -> N
             provider_options={"thinking": True, "reasoning_effort": "high"},
             runtime_metadata={
                 "financial_mission_mode": "required",
+                "financial_mission_source_id": "fastest-rising-categories",
+                "financial_mission_expected_nodes": 2,
                 "model_profile_id": (
                     "deepseek-v4-flash-vision-exp-effort-high"
                 ),
@@ -1874,6 +1876,15 @@ async def test_financial_mission_forwards_exact_turn_model_to_coordinator() -> N
     }
     assert coordinator.calls[0]["_runtime_metadata"]["financial_mission_mode"] == (
         "required"
+    )
+    assert coordinator.calls[0]["_runtime_metadata"][
+        "financial_mission_source_id"
+    ] == "fastest-rising-categories"
+    assert (
+        coordinator.calls[0]["_runtime_metadata"][
+            "financial_mission_expected_nodes"
+        ]
+        == 2
     )
 
 

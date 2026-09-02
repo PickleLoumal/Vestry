@@ -15,6 +15,7 @@ from vestry.mission.contracts import (
     CreateFinancialMission,
     FinancialMissionChatTerminalStatus,
     FinancialMissionEdgeDefinition,
+    FinancialMissionInvariantError,
     FinancialMissionNodeDefinition,
     FinancialMissionNodeKind,
     FinancialMissionNodeProgressUpdate,
@@ -23,6 +24,7 @@ from vestry.mission.contracts import (
     FinancialMissionResourceKind,
     FinancialMissionStatus,
     ReplaceFinancialMissionGraph,
+    RequiredEvidenceClause,
     UpdateFinancialMissionProgress,
     canonical_payload_sha256,
 )
@@ -304,3 +306,125 @@ async def test_original_chat_terminal_archives_resources_and_replays_safely(
     assert replay.event.global_seq == commit.event.global_seq
     assert replay.snapshot.mission.version == snapshot.mission.version
     assert len(replay.snapshot.resources) == len(snapshot.resources)
+
+
+@pytest.mark.asyncio
+async def test_acceptance_bound_node_cannot_remain_succeeded_without_its_resource(
+    mission_store,
+) -> None:
+    _memory, store, user_id = mission_store
+    now = datetime(2026, 8, 28, 1, 30, tzinfo=UTC)
+    mission_id = uuid4()
+    clause = RequiredEvidenceClause(
+        clause_id="category-comparison-evidence",
+        evidence_key="category-comparison",
+    )
+    command = CreateFinancialMission(
+        mission_id=mission_id,
+        user_id=user_id,
+        ledger_id=uuid4(),
+        origin_session_id="chat-session-acceptance",
+        objective="Compare rising spending categories.",
+        acceptance_clauses=(clause,),
+        active_ledger_revision=0,
+    )
+    graph = ReplaceFinancialMissionGraph(
+        nodes=(
+            FinancialMissionNodeDefinition(
+                node_key="compute",
+                kind=FinancialMissionNodeKind.COMPUTE,
+                executor="vestry",
+                title="Compute category changes",
+                instruction="Compare category periods.",
+                spec={
+                    "produces_evidence_keys": [clause.evidence_key],
+                },
+            ),
+        )
+    )
+    with ledger_owner_scope(user_id):
+        created = await store.create_mission(
+            command,
+            command_id=f"create:{mission_id}",
+            command_hash=canonical_payload_sha256({"create": str(mission_id)}),
+            graph=graph,
+            now=now,
+        )
+        progress = UpdateFinancialMissionProgress(
+            expected_version=created.snapshot.mission.version,
+            command_id=f"progress:{mission_id}",
+            updates=(
+                FinancialMissionNodeProgressUpdate(
+                    node_key="compute",
+                    status=FinancialMissionNodeStatus.SUCCEEDED,
+                ),
+            ),
+        )
+        progress_payload = progress.model_dump(mode="json")
+        progress_payload.pop("command_id")
+        progress_payload.pop("expected_version")
+        with pytest.raises(FinancialMissionInvariantError, match="cannot succeed"):
+            await store.update_progress(
+                user_id=user_id,
+                mission_id=mission_id,
+                expected_version=progress.expected_version,
+                command_id=progress.command_id,
+                command_hash=canonical_payload_sha256(
+                    {"operation": "update_progress", "command": progress_payload}
+                ),
+                updates=progress.updates,
+                tokens_used=0,
+                now=now,
+            )
+
+        after_rejected_progress = await store.get_mission(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+        assert after_rejected_progress is not None
+        assert (
+            after_rejected_progress.nodes[0].status
+            == FinancialMissionNodeStatus.RUNNING
+        )
+
+        terminal = ArchiveFinancialMissionChatTerminal(
+            command_id=f"archive:{mission_id}",
+            origin_session_id="chat-session-acceptance",
+            chat_run_id="chat-run-acceptance",
+            status=FinancialMissionChatTerminalStatus.COMPLETED,
+            document_id="document-acceptance",
+            graph_id="graph-acceptance",
+        )
+        terminal_payload = terminal.model_dump(mode="json")
+        terminal_payload.pop("command_id")
+        archived = await store.archive_chat_terminal(
+            user_id=user_id,
+            mission_id=mission_id,
+            command_id=terminal.command_id,
+            command_hash=canonical_payload_sha256(
+                {"operation": "archive_chat_terminal", "command": terminal_payload}
+            ),
+            origin_session_id=terminal.origin_session_id,
+            chat_run_id=terminal.chat_run_id,
+            status=terminal.status,
+            document_id=terminal.document_id,
+            graph_id=terminal.graph_id,
+            artifact_ids=terminal.artifact_ids,
+            usage=terminal.usage,
+            tokens_used=terminal.tokens_used,
+            resources=terminal.resources,
+            error=terminal.error,
+            now=now,
+        )
+
+    assert archived.snapshot.mission.status == FinancialMissionStatus.BLOCKED
+    node = archived.snapshot.nodes[0]
+    assert node.status == FinancialMissionNodeStatus.FAILED
+    assert node.last_error == {
+        "code": "mission_acceptance_unmet",
+        "message": (
+            "The node's verified resources did not satisfy its bound acceptance "
+            "clauses."
+        ),
+        "unsatisfied_clause_ids": [clause.clause_id],
+    }

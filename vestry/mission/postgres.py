@@ -39,6 +39,7 @@ from vestry.mission.contracts import (
     mission_semantic_fingerprint,
     node_execution_is_current,
     topological_node_keys,
+    validate_financial_mission_acceptance_bindings,
 )
 
 if TYPE_CHECKING:
@@ -317,6 +318,15 @@ class PostgresFinancialMissionStore:
         now: datetime,
     ) -> FinancialMissionCommit:
         mission_id = command.mission_id or uuid4()
+        if graph is not None:
+            validate_financial_mission_acceptance_bindings(
+                command.acceptance_clauses,
+                graph.nodes,
+            )
+        elif command.acceptance_clauses:
+            raise FinancialMissionInvariantError(
+                "a Mission with acceptance clauses requires a bound graph"
+            )
         async with self._memory._transaction_connection() as conn:
             await conn.execute(
                 """
@@ -483,6 +493,10 @@ class PostgresFinancialMissionStore:
                 raise FinancialMissionConflictError(
                     f"cannot replace a {mission.status} Mission graph"
                 )
+            validate_financial_mission_acceptance_bindings(
+                mission.acceptance_clauses,
+                graph.nodes,
+            )
             new_version = mission.version + 1
             await self._replace_graph_on_connection(
                 conn,
@@ -542,6 +556,7 @@ class PostgresFinancialMissionStore:
         command_id: str,
         command_hash: str,
         changes: UpdateFinancialMissionDefinition,
+        graph: ReplaceFinancialMissionGraph | None = None,
         now: datetime,
     ) -> FinancialMissionCommit:
         async with self._memory._transaction_connection() as conn:
@@ -579,6 +594,15 @@ class PostgresFinancialMissionStore:
                 raise FinancialMissionInvariantError(
                     "outcome evaluation plan must reference every acceptance clause"
                 )
+            current = await self._required_snapshot_on_connection(
+                conn,
+                user_id=user_id,
+                mission_id=mission_id,
+            )
+            validate_financial_mission_acceptance_bindings(
+                acceptance,
+                list(graph.nodes if graph is not None else current.nodes),
+            )
             token_budget = (
                 None
                 if changes.clear_token_budget
@@ -628,6 +652,13 @@ class PostgresFinancialMissionStore:
             if row is None:
                 raise FinancialMissionConflictError("Mission version changed")
             updated = _mission_from_row(row)
+            if graph is not None:
+                await self._replace_graph_on_connection(
+                    conn,
+                    mission=updated,
+                    graph=graph,
+                    now=now,
+                )
             await self._refresh_graph_fingerprints_on_connection(
                 conn,
                 mission=updated,
@@ -638,20 +669,31 @@ class PostgresFinancialMissionStore:
                 user_id=user_id,
                 mission_id=mission_id,
             )
+            event_changes: list[dict[str, Any]] = [
+                {
+                    "kind": "mission_definition_updated",
+                    "definition": changes.model_dump(mode="json"),
+                }
+            ]
+            if graph is not None:
+                event_changes.append(
+                    {
+                        "kind": "graph_replaced",
+                        "nodes": [
+                            item.model_dump(mode="json") for item in snapshot.nodes
+                        ],
+                        "edges": [
+                            item.model_dump(mode="json") for item in snapshot.edges
+                        ],
+                    }
+                )
             event = await self._append_event_on_connection(
                 conn,
                 mission=snapshot.mission,
                 event_type=FinancialMissionEventType.DEFINITION_UPDATED,
                 command_id=command_id,
                 command_hash=command_hash,
-                payload={
-                    "changes": [
-                        {
-                            "kind": "mission_definition_updated",
-                            "definition": changes.model_dump(mode="json"),
-                        }
-                    ]
-                },
+                payload={"changes": event_changes},
             )
             return FinancialMissionCommit(snapshot=snapshot, event=event)
 
@@ -1347,6 +1389,10 @@ class PostgresFinancialMissionStore:
     def _evaluate_acceptance(
         snapshot: FinancialMissionSnapshot,
     ) -> FinancialMissionAcceptanceEvaluation:
+        bindings = validate_financial_mission_acceptance_bindings(
+            list(snapshot.mission.acceptance_clauses),
+            list(snapshot.nodes),
+        )
         valid_resources = [
             item
             for item in snapshot.resources
@@ -1355,35 +1401,6 @@ class PostgresFinancialMissionStore:
                 item,
             )
         ]
-        evidence_keys = {
-            item.resource_key
-            for item in valid_resources
-            if item.kind == FinancialMissionResourceKind.EVIDENCE_LINK
-            and item.payload.get("declared_evidence_key") is True
-        }
-        deliverable_keys = {
-            item.resource_key
-            for item in valid_resources
-            if item.kind == FinancialMissionResourceKind.DELIVERABLE
-        }
-        metric_pairs = {
-            (
-                str(item.payload.get("metric_key")),
-                (
-                    str(item.payload["scenario_id"])
-                    if item.payload.get("scenario_id") is not None
-                    else None
-                ),
-            )
-            for item in valid_resources
-            if item.kind == FinancialMissionResourceKind.FINDING
-            and item.payload.get("metric_key") is not None
-        }
-        scenario_ids = {
-            scenario_id
-            for _metric_key, scenario_id in metric_pairs
-            if scenario_id is not None
-        }
         selected_ids = set(
             snapshot.mission.outcome_evaluation_plan.clause_ids
             or tuple(clause.clause_id for clause in snapshot.mission.acceptance_clauses)
@@ -1393,6 +1410,34 @@ class PostgresFinancialMissionStore:
         for clause in snapshot.mission.acceptance_clauses:
             if clause.clause_id not in selected_ids:
                 continue
+            producer = bindings[clause.clause_id]
+            producer_resources = [
+                item for item in valid_resources if item.node_id == producer.id
+            ]
+            evidence_keys = {
+                item.resource_key
+                for item in producer_resources
+                if item.kind == FinancialMissionResourceKind.EVIDENCE_LINK
+                and item.payload.get("declared_evidence_key") is True
+            }
+            deliverable_keys = {
+                item.resource_key
+                for item in producer_resources
+                if item.kind == FinancialMissionResourceKind.DELIVERABLE
+            }
+            metric_pairs = {
+                (
+                    str(item.payload.get("metric_key")),
+                    (
+                        str(item.payload["scenario_id"])
+                        if item.payload.get("scenario_id") is not None
+                        else None
+                    ),
+                )
+                for item in producer_resources
+                if item.kind == FinancialMissionResourceKind.FINDING
+                and item.payload.get("metric_key") is not None
+            }
             if clause.type == "required_evidence":
                 clause_satisfied = clause.evidence_key in evidence_keys
             elif clause.type == "required_deliverable":
@@ -1403,7 +1448,10 @@ class PostgresFinancialMissionStore:
                     clause.scenario_id,
                 ) in metric_pairs
             else:
-                clause_satisfied = clause.scenario_id in scenario_ids and all(
+                clause_satisfied = any(
+                    scenario_id == clause.scenario_id
+                    for _metric_key, scenario_id in metric_pairs
+                ) and all(
                     (metric_key, clause.scenario_id) in metric_pairs
                     for metric_key in clause.required_metrics
                 )
@@ -1516,6 +1564,55 @@ class PostgresFinancialMissionStore:
             mission_id=mission.id,
         )
         evaluation = self._evaluate_acceptance(current)
+        bindings = validate_financial_mission_acceptance_bindings(
+            list(current.mission.acceptance_clauses),
+            list(current.nodes),
+        )
+        unsatisfied_by_node: dict[UUID, list[str]] = defaultdict(list)
+        for clause_id in evaluation.unsatisfied_clause_ids:
+            producer = bindings[clause_id]
+            if producer.status == FinancialMissionNodeStatus.SUCCEEDED:
+                unsatisfied_by_node[producer.id].append(clause_id)
+        if unsatisfied_by_node:
+            if not (block_if_incomplete or forced_status is not None):
+                node_keys = {node.id: node.node_key for node in current.nodes}
+                details = ", ".join(
+                    f"{node_keys[node_id]}=[{', '.join(clause_ids)}]"
+                    for node_id, clause_ids in unsatisfied_by_node.items()
+                )
+                raise FinancialMissionInvariantError(
+                    "Mission nodes cannot succeed before their bound acceptance "
+                    f"clauses are satisfied: {details}"
+                )
+            for node_id, clause_ids in unsatisfied_by_node.items():
+                await conn.execute(
+                    """
+                    UPDATE memory.financial_mission_nodes
+                    SET status = 'failed', last_error = $4::jsonb, updated_at = $5
+                    WHERE user_id = $1 AND mission_id = $2 AND id = $3
+                    """,
+                    mission.user_id,
+                    mission.id,
+                    node_id,
+                    json.dumps(
+                        {
+                            "code": "mission_acceptance_unmet",
+                            "message": (
+                                "The node's verified resources did not satisfy its "
+                                "bound acceptance clauses."
+                            ),
+                            "unsatisfied_clause_ids": clause_ids,
+                        },
+                        ensure_ascii=False,
+                    ),
+                    now,
+                )
+            current = await self._required_snapshot_on_connection(
+                conn,
+                user_id=mission.user_id,
+                mission_id=mission.id,
+            )
+            evaluation = self._evaluate_acceptance(current)
         active_nodes = [
             node
             for node in current.nodes

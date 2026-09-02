@@ -275,8 +275,11 @@ Automation, a background job, or a replacement answer.
    public acceptance contract, its all-clauses evaluation plan, and the entire
    acyclic graph. The runtime owns the idempotency command id and pins the
    final objective to the exact current request. {node_contract}
-4. Use `executor=\"vestry\"`. Every node must declare its evidence and
-   deliverable keys.
+4. Use `executor=\"vestry\"`. Every acceptance key or scenario must match
+   exactly one producer node through its `produces_evidence_keys`,
+   `produces_deliverable_keys`, `produces_metric_keys`, and/or
+   `produces_scenario_ids`. Do not declare the same accepted output on multiple
+   nodes.
 5. Once the Mission result commits, continue the user's full financial analysis
    in this exact ModelToolLoop. Keep normal commentary and tool calls visible.
    Read personal financial state with the normal Ledger and Quant tools — a
@@ -285,8 +288,10 @@ Automation, a background job, or a replacement answer.
    must always be the node you are actually working on. The moment a node's
    work is done, your next action batch must call `financial_mission_manage`
    with `action="update_progress"` to mark it succeeded and start the next
-   ready node — before any further analysis tools. Never batch several
-   completed steps into one late report.
+   ready node — before any further analysis tools. A node bound to acceptance
+   clauses may be marked succeeded only with resources that satisfy those
+   clauses; otherwise keep it running. Never batch several completed steps
+   into one late report.
 7. Produce the requested evidence-backed financial answer normally. A Mission
    creation/attachment acknowledgement is never a final answer.
 

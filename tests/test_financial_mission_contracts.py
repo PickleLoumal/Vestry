@@ -23,12 +23,15 @@ from vestry.mission.contracts import (
     FinancialMissionSnapshot,
     FinancialMissionStatus,
     ReplaceFinancialMissionGraph,
+    RequiredDeliverableClause,
+    RequiredEvidenceClause,
     RequiredMetricClause,
     UpdateFinancialMissionProgress,
     canonical_payload_sha256,
     derive_node_effective_states,
     financial_mission_id_for_command,
     node_execution_is_current,
+    validate_financial_mission_acceptance_bindings,
 )
 from vestry.mission.postgres import PostgresFinancialMissionStore
 from vestry.mission.schema import FINANCIAL_MISSION_SCHEMA_SQL
@@ -60,6 +63,59 @@ def test_graph_contract_rejects_cycles() -> None:
                     },
                 ],
             }
+        )
+
+
+def test_acceptance_clauses_have_one_declared_graph_producer() -> None:
+    clauses = (
+        RequiredEvidenceClause(
+            clause_id="category-comparison-evidence",
+            evidence_key="category-comparison",
+        ),
+        RequiredDeliverableClause(
+            clause_id="ranked-leak-report",
+            deliverable_key="ranked-leak-report",
+        ),
+    )
+    graph = ReplaceFinancialMissionGraph(
+        nodes=(
+            FinancialMissionNodeDefinition(
+                node_key="compute",
+                kind=FinancialMissionNodeKind.COMPUTE,
+                executor="vestry",
+                title="Compute",
+                instruction="Compare categories.",
+                spec={
+                    "produces_evidence_keys": ["category-comparison"],
+                },
+            ),
+            FinancialMissionNodeDefinition(
+                node_key="publish",
+                kind=FinancialMissionNodeKind.PUBLISH,
+                executor="vestry",
+                title="Publish",
+                instruction="Rank the leak.",
+                spec={
+                    "produces_deliverable_keys": ["ranked-leak-report"],
+                },
+            ),
+        )
+    )
+
+    validate_financial_mission_acceptance_bindings(clauses, graph.nodes)
+
+    missing_output = graph.model_copy(
+        update={
+            "nodes": (
+                graph.nodes[0].model_copy(update={"spec": {}}),
+                graph.nodes[1],
+            )
+        }
+    )
+    with pytest.raises(ValueError, match="exactly one node"):
+        validate_financial_mission_acceptance_bindings(
+            clauses,
+            missing_output.nodes,
         )
 
 
@@ -117,7 +173,9 @@ def test_node_resource_satisfies_acceptance_only_when_producer_is_current() -> N
         executor="vestry",
         title="Compute",
         instruction="Compute NPV.",
-        spec={},
+        spec={
+            "produces_metric_keys": ["npv"],
+        },
         status=FinancialMissionNodeStatus.SUCCEEDED,
         position=0,
         input_fingerprint=current_fingerprint,
@@ -149,6 +207,23 @@ def test_node_resource_satisfies_acceptance_only_when_producer_is_current() -> N
     )
     assert PostgresFinancialMissionStore._evaluate_acceptance(snapshot).satisfied
 
+    other_node = node.model_copy(
+        update={
+            "id": uuid4(),
+            "node_key": "other",
+            "spec": {},
+        }
+    )
+    wrong_producer = snapshot.model_copy(
+        update={
+            "nodes": (node, other_node),
+            "resources": (resource.model_copy(update={"node_id": other_node.id}),),
+        }
+    )
+    assert not PostgresFinancialMissionStore._evaluate_acceptance(
+        wrong_producer
+    ).satisfied
+
     for stale_node in (
         node.model_copy(update={"status": FinancialMissionNodeStatus.RUNNING}),
         node.model_copy(
@@ -159,7 +234,7 @@ def test_node_resource_satisfies_acceptance_only_when_producer_is_current() -> N
         assert not PostgresFinancialMissionStore._evaluate_acceptance(stale).satisfied
 
 
-def test_mission_scoped_resource_requires_an_explicit_scope_marker() -> None:
+def test_mission_scoped_resource_cannot_satisfy_node_bound_acceptance() -> None:
     now = datetime(2026, 8, 28, tzinfo=UTC)
     mission_id = uuid4()
     mission = FinancialMission(
@@ -184,6 +259,28 @@ def test_mission_scoped_resource_requires_an_explicit_scope_marker() -> None:
         created_at=now,
         updated_at=now,
     )
+    node = FinancialMissionNode(
+        id=uuid4(),
+        mission_id=mission_id,
+        user_id="user-1",
+        node_key="compute",
+        kind=FinancialMissionNodeKind.COMPUTE,
+        executor="vestry",
+        title="Compute",
+        instruction="Compute NPV.",
+        spec={
+            "produces_metric_keys": ["npv"],
+        },
+        status=FinancialMissionNodeStatus.SUCCEEDED,
+        position=0,
+        input_fingerprint=canonical_payload_sha256({"input": 1}),
+        executed_input_fingerprint=canonical_payload_sha256({"input": 1}),
+        executed_ledger_revision=1,
+        output_fingerprint=canonical_payload_sha256({"output": 1}),
+        last_error=None,
+        created_at=now,
+        updated_at=now,
+    )
     resource = FinancialMissionResource(
         id=uuid4(),
         mission_id=mission_id,
@@ -198,7 +295,11 @@ def test_mission_scoped_resource_requires_an_explicit_scope_marker() -> None:
         created_at=now,
         updated_at=now,
     )
-    snapshot = FinancialMissionSnapshot(mission=mission, resources=(resource,))
+    snapshot = FinancialMissionSnapshot(
+        mission=mission,
+        nodes=(node,),
+        resources=(resource,),
+    )
     assert not PostgresFinancialMissionStore._evaluate_acceptance(snapshot).satisfied
 
     scoped = snapshot.model_copy(
@@ -216,7 +317,7 @@ def test_mission_scoped_resource_requires_an_explicit_scope_marker() -> None:
             )
         }
     )
-    assert PostgresFinancialMissionStore._evaluate_acceptance(scoped).satisfied
+    assert not PostgresFinancialMissionStore._evaluate_acceptance(scoped).satisfied
 
 
 def test_progress_contract_allows_one_atomic_node_handoff() -> None:
