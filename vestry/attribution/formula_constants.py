@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import date
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -9,7 +10,15 @@ from typing import Any
 from vestry.attribution.contracts import CanonicalQuantity, QuantitySemanticKey
 
 _ANALYSIS_HORIZON_KEYS = frozenset(
-    {"value", "dimension", "provenance", "start_date", "end_date", "day_count"}
+    {
+        "value",
+        "dimension",
+        "provenance",
+        "start_date",
+        "end_date",
+        "day_count",
+        "month_count",
+    }
 )
 _UNIT_CONVERSION_KEYS = frozenset(
     {"value", "dimension", "provenance", "conversion"}
@@ -49,9 +58,10 @@ def normalize_typed_formula_constant(
                 f"Formula input {name!r} has unsupported horizon fields: "
                 f"{', '.join(sorted(unknown))}"
             )
-        if dimension != "day":
+        if dimension not in {"day", "month"}:
             raise ValueError(
-                f"Formula input {name!r} analysis_horizon dimension must be day"
+                f"Formula input {name!r} analysis_horizon dimension must be "
+                "day or month"
             )
         try:
             start = date.fromisoformat(str(raw.get("start_date") or ""))
@@ -62,6 +72,55 @@ def normalize_typed_formula_constant(
             ) from exc
         if end < start:
             raise ValueError(f"Formula input {name!r} horizon is inverted")
+        if dimension == "month":
+            if "day_count" in raw:
+                raise ValueError(
+                    f"Formula input {name!r} month horizon cannot declare day_count"
+                )
+            if raw.get("month_count") != "complete_calendar_months":
+                raise ValueError(
+                    f"Formula input {name!r} month horizon requires "
+                    "month_count=complete_calendar_months"
+                )
+            if start.day != 1 or end.day != monthrange(end.year, end.month)[1]:
+                raise ValueError(
+                    f"Formula input {name!r} month horizon must span complete "
+                    "calendar months"
+                )
+            recomputed = Decimal(
+                (end.year - start.year) * 12 + end.month - start.month + 1
+            )
+            if supplied != recomputed:
+                raise ValueError(
+                    f"Formula input {name!r} value differs from its analysis horizon"
+                )
+            normalized = {
+                "value": format(supplied, "f"),
+                "source": "constant",
+                "unit": "month",
+                "dimension": "month",
+                "provenance": "analysis_horizon",
+                "start_date": start.isoformat(),
+                "end_date": end.isoformat(),
+                "month_count": "complete_calendar_months",
+            }
+            return normalized, CanonicalQuantity(
+                decimal_value=supplied,
+                dimension="duration",
+                canonical_unit="month",
+                semantic_role="formula_constant",
+                temporal_scope=f"{start.isoformat()}/{end.isoformat()}",
+                measure="analysis_horizon",
+                semantic_key=QuantitySemanticKey(
+                    metric_id="analysis_horizon",
+                    period_id=f"{start.isoformat()}/{end.isoformat()}",
+                    canonical_unit="month",
+                ),
+            )
+        if "month_count" in raw:
+            raise ValueError(
+                f"Formula input {name!r} day horizon cannot declare month_count"
+            )
         if "day_count" not in raw or not str(raw.get("day_count") or "").strip():
             raise ValueError(
                 f"Formula input {name!r} requires an explicit day_count"

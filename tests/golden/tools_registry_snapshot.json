@@ -6530,7 +6530,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:a6c95d9665a63f8a0fab0c0b869352cbdf4ffd93f7fc03fb52778a2d2f44771f",
+        "schema_digest": "sha256:a78a5381c3409faded4e884ce8afd5715442d0833d310ab2416d6d4509a5f4d2",
         "tool_ref": "quant_eval_formula@2"
       },
       "display": {
@@ -6617,6 +6617,12 @@
                         "description": "ISO end date for analysis_horizon.",
                         "type": "string"
                       },
+                      "month_count": {
+                        "enum": [
+                          "complete_calendar_months"
+                        ],
+                        "type": "string"
+                      },
                       "provenance": {
                         "enum": [
                           "analysis_horizon",
@@ -6640,7 +6646,7 @@
                   }
                 ]
               },
-              "description": "Named inputs. Each financial quantity object contains only evidence_ref; the runtime resolves its canonical value. Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; quarterly/monthly conversion uses value=3, provenance=unit_conversion, conversion=months_per_quarter; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
+              "description": "Named inputs. Each financial quantity object contains only evidence_ref; the runtime resolves its canonical value. Do not attach unit, currency, label, or display text here — those belong on the formula row. Financial quantities require evidence_ref. A remaining day count instead requires dimension=day, provenance=analysis_horizon, start_date, end_date, and day_count; a complete calendar-month count requires dimension=month, the same provenance and dates, and month_count=complete_calendar_months; ratio-to-percent conversion uses provenance=unit_conversion, conversion=ratio_to_percentage, and value=100; dimension defaults deterministically to scalar and a conflicting explicit dimension is rejected. Annual/monthly conversion uses value=12, provenance=unit_conversion, conversion=months_per_year; quarterly/monthly conversion uses value=3, provenance=unit_conversion, conversion=months_per_quarter; dimension defaults deterministically to month. Bare formula literals other than 0 and 1 are rejected.",
               "type": "object"
             },
             "formulas": {
@@ -6936,14 +6942,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "direct",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:2f74b006c1e2fe26cf0cf39f7c62908b4e90a9502b4de17bf0376fdf04b05216",
-        "tool_ref": "quant_get_expenses@1"
+        "schema_digest": "sha256:6982633724bcfaa7c2c3bf8172feb6aa1fb125781af2a0c26a7dcf757762a0bd",
+        "tool_ref": "quant_get_expenses@2"
       },
       "display": {
         "activity_surface": "work",
@@ -6977,7 +6983,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, and optional period-over-period comparison. With compare_to and group_by=category, returns ranked category amounts, rates, and period shares for equal-length windows. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
+        "description": "Expense aggregation from the ledger: totals, category (or time-bucket) breakdown, and optional period-over-period comparison. With compare_to and group_by=category, returns ranked category amounts, rates, and period shares for equal-length windows. compare_to=calendar_month additionally returns the prior aligned calendar period, a trailing aligned monthly average, and both changes for each category in one result. Use group_by day/week/month for spend trends; category for ranking. Do not use this for merchant/item-specific transaction questions like '麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; use ledger_transactions_query with text_query instead.",
         "name": "quant_get_expenses",
         "parameters": {
           "additionalProperties": false,
@@ -7008,7 +7014,7 @@
               "type": "string"
             },
             "compare_to": {
-              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, or yoy for the prior-year same window. Requires a bounded relative period or both start_date and end_date. Omit to disable comparison.",
+              "description": "Comparison baseline: prev_period for the immediately preceding equal-length window, yoy for the prior-year same window, or calendar_month for the previous aligned calendar month plus a trailing aligned monthly average. Requires a bounded relative period or both start_date and end_date. Omit to disable comparison.",
               "type": "string"
             },
             "end_date": {
@@ -7046,6 +7052,13 @@
               "description": "Cap for ranked categories. Use 0 to return all categories. Ignored for pure time-series group_by.",
               "maximum": 50,
               "minimum": 0,
+              "type": "integer"
+            },
+            "trailing_months": {
+              "default": 3,
+              "description": "Number of aligned prior calendar months included in the trailing average when compare_to=calendar_month.",
+              "maximum": 12,
+              "minimum": 1,
               "type": "integer"
             }
           },

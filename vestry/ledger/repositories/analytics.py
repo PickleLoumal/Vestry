@@ -26,7 +26,11 @@ from vestry.ledger.account_visibility import (
 )
 from vestry.ledger.analysis_scope import CategoryView, FinancialAnalysisScope
 from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.ledger.cashflow_windows import (
+    CalendarMonthComparisonWindow,
+    CashFlowWindow,
+    CashFlowWindowMode,
+)
 from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import (
@@ -2969,6 +2973,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         compare_mode = (compare_to or "").lower()
         if compare_mode == "yoy":
             return self._shift_year(start_bound, -1), self._shift_year(end_bound, -1)
+        if compare_mode == "calendar_month":
+            window = CalendarMonthComparisonWindow.resolve(
+                current_start_date=start_bound,
+                current_end_date=end_bound,
+                trailing_months=1,
+            )
+            return window.trailing_periods[0]
         # prev_period by default
         span_days = (end_bound - start_bound).days + 1
         end_prev = start_bound - timedelta(days=1)

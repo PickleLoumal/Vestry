@@ -878,7 +878,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "Expense aggregation from the ledger: totals, category (or time-bucket) "
             "breakdown, and optional period-over-period comparison. With compare_to and "
             "group_by=category, returns ranked category amounts, rates, and period shares "
-            "for equal-length windows. Use group_by day/week/month for spend trends; "
+            "for equal-length windows. compare_to=calendar_month additionally returns "
+            "the prior aligned calendar period, a trailing aligned monthly average, and "
+            "both changes for each category in one result. Use group_by day/week/month for spend trends; "
             "category for ranking. "
             "Do not use this for merchant/item-specific transaction questions like "
             "'麦当劳呢', 'how many times did I eat pizza', or 'list recent expenses'; "
@@ -909,9 +911,21 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": (
                         "Comparison baseline: prev_period for the immediately preceding "
-                        "equal-length window, or yoy for the prior-year same window. "
+                        "equal-length window, yoy for the prior-year same window, or "
+                        "calendar_month for the previous aligned calendar month plus a "
+                        "trailing aligned monthly average. "
                         "Requires a bounded relative period or both start_date and "
                         "end_date. Omit to disable comparison."
+                    ),
+                },
+                "trailing_months": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12,
+                    "default": 3,
+                    "description": (
+                        "Number of aligned prior calendar months included in the "
+                        "trailing average when compare_to=calendar_month."
                     ),
                 },
                 "categories": {
@@ -1366,6 +1380,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                         "type": "string",
                                         "enum": ["inclusive", "exclusive_start"],
                                     },
+                                    "month_count": {
+                                        "type": "string",
+                                        "enum": ["complete_calendar_months"],
+                                    },
                                     "conversion": {
                                         "type": "string",
                                         "enum": [
@@ -1387,6 +1405,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                         "belong on the formula row. Financial quantities require evidence_ref. "
                         "A remaining day count instead requires dimension=day, "
                         "provenance=analysis_horizon, start_date, end_date, and day_count; "
+                        "a complete calendar-month count requires dimension=month, the "
+                        "same provenance and dates, and "
+                        "month_count=complete_calendar_months; "
                         "ratio-to-percent conversion uses provenance=unit_conversion, "
                         "conversion=ratio_to_percentage, and value=100; dimension defaults "
                         "deterministically to scalar and a conflicting explicit dimension is "
@@ -2374,6 +2395,7 @@ def _custom_tool_def(
                 "market_macro_indicators": "2",
                 "scoring_burn_stats": "2",
                 "quant_eval_formula": "2",
+                "quant_get_expenses": "2",
                 "goal_health_series_read": "2",
             }.get(name, "1"),
             open_input_schema_paths={

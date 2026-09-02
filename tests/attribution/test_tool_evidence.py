@@ -663,6 +663,115 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
     )
 
 
+def test_category_trailing_average_materializes_replayable_comparison_evidence(
+) -> None:
+    observations = extract_quant_evidence(
+        {
+            "expense_breakdown": {
+                "currency": "HKD",
+                "period": "this_month",
+                "start_date": "2026-09-01",
+                "end_date": "2026-09-10",
+                "total_expense": "450",
+                "categories": [
+                    {
+                        "category_id": "dining",
+                        "name": "Dining",
+                        "path": "Dining",
+                        "amount": "300",
+                        "percentage": "66.67",
+                    }
+                ],
+                "comparison": {
+                    "compare_to": "calendar_month",
+                    "alignment": "calendar_month_to_date",
+                    "current_start_date": "2026-09-01",
+                    "current_end_date": "2026-09-10",
+                    "previous_start_date": "2026-08-01",
+                    "previous_end_date": "2026-08-10",
+                    "prev_total": "300",
+                    "change_amount": "150",
+                    "change_pct": "50",
+                    "trailing_months": 3,
+                    "trailing_average": "240",
+                    "change_from_trailing_average": "210",
+                    "change_from_trailing_average_pct": "87.5",
+                    "current_period_state": "partial",
+                    "trailing_periods": [
+                        {
+                            "start_date": "2026-08-01",
+                            "end_date": "2026-08-10",
+                            "amount": "300",
+                        },
+                        {
+                            "start_date": "2026-07-01",
+                            "end_date": "2026-07-10",
+                            "amount": "210",
+                        },
+                        {
+                            "start_date": "2026-06-01",
+                            "end_date": "2026-06-10",
+                            "amount": "210",
+                        },
+                    ],
+                    "categories": [
+                        {
+                            "category_id": "dining",
+                            "name": "Dining",
+                            "path": "Dining",
+                            "category_view": "full_path",
+                            "current_amount": "300",
+                            "previous_amount": "200",
+                            "change_amount": "100",
+                            "change_pct": "50",
+                            "current_percentage": "66.67",
+                            "previous_percentage": "66.67",
+                            "share_change_points": "0",
+                            "trailing_average": "130",
+                            "change_from_trailing_average": "170",
+                            "change_from_trailing_average_pct": "130.77",
+                            "trailing_periods": [
+                                {
+                                    "start_date": "2026-08-01",
+                                    "end_date": "2026-08-10",
+                                    "amount": "200",
+                                },
+                                {
+                                    "start_date": "2026-07-01",
+                                    "end_date": "2026-07-10",
+                                    "amount": "100",
+                                },
+                                {
+                                    "start_date": "2026-06-01",
+                                    "end_date": "2026-06-10",
+                                    "amount": "90",
+                                },
+                            ],
+                        }
+                    ],
+                },
+            }
+        }
+    )
+
+    by_locator = {item.locator: item for item in observations}
+    base = "expense_breakdown.comparison.categories.dining"
+    assert by_locator[
+        "expense_breakdown.comparison.trailing_average"
+    ].numeric_value == Decimal("240")
+    assert by_locator[
+        "expense_breakdown.comparison.change_from_trailing_average"
+    ].numeric_value == Decimal("210")
+    assert by_locator[f"{base}.trailing_average"].numeric_value == Decimal("130")
+    assert by_locator[
+        f"{base}.change_from_trailing_average"
+    ].numeric_value == Decimal("170")
+    assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in _formula_issue_codes(
+        observations,
+        run_id="category-trailing-average-quantity-identity",
+    )
+
+
 def test_period_comparison_omits_undefined_rate_when_previous_total_is_zero() -> None:
     observations = extract_quant_evidence(
         {
@@ -1087,6 +1196,122 @@ async def test_formula_tool_rejects_ambiguous_horizon_and_invalid_per_unit() -> 
         invalid_per_unit["results"][0]["error_code"]
         == "formula_output_per_unit_invalid"
     )
+
+
+@pytest.mark.asyncio
+async def test_formula_normalizes_full_calendar_months_before_comparison() -> None:
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+
+    alias = "e_11111111111111111111"
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "label": "Monthly change",
+                "formula": (
+                    "last_month_total / last_month_horizon "
+                    "- trailing_total / trailing_horizon"
+                ),
+                "unit": "currency",
+                "currency": "HKD",
+                "per_unit": "month",
+            }
+        ],
+        extra_context={
+            "last_month_total": {"value": "300", "evidence_alias": alias},
+            "trailing_total": {"value": "600", "evidence_alias": alias},
+            "last_month_horizon": {
+                "value": 1,
+                "dimension": "month",
+                "provenance": "analysis_horizon",
+                "start_date": "2026-08-01",
+                "end_date": "2026-08-31",
+                "month_count": "complete_calendar_months",
+            },
+            "trailing_horizon": {
+                "value": 3,
+                "dimension": "month",
+                "provenance": "analysis_horizon",
+                "start_date": "2026-06-01",
+                "end_date": "2026-08-31",
+                "month_count": "complete_calendar_months",
+            },
+        },
+        _quantity_context={
+            "last_month_total": {
+                "decimal_value": Decimal("300"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+                "measure": "cash_flow_amount",
+            },
+            "trailing_total": {
+                "decimal_value": Decimal("600"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+                "measure": "cash_flow_amount",
+            },
+        },
+    )
+
+    result = payload["results"][0]
+    assert result["ok"] is True
+    assert result["computed"] == "100"
+    assert result["per_unit"] == "month"
+
+
+@pytest.mark.asyncio
+async def test_formula_identity_error_returns_actual_expected_and_correction() -> None:
+    from vestry.agents.quant.tools import quant_eval_formula_impl
+
+    payload = await quant_eval_formula_impl(
+        SimpleNamespace(),
+        formulas=[
+            {
+                "formula": "month_total - monthly_average",
+                "unit": "currency",
+                "currency": "HKD",
+            }
+        ],
+        extra_context={
+            "month_total": {
+                "value": "300",
+                "evidence_alias": "e_11111111111111111111",
+            },
+            "monthly_average": {
+                "value": "200",
+                "evidence_alias": "e_22222222222222222222",
+            },
+        },
+        _quantity_context={
+            "month_total": {
+                "decimal_value": Decimal("300"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+                "measure": "cash_flow_amount",
+            },
+            "monthly_average": {
+                "decimal_value": Decimal("200"),
+                "dimension": "currency",
+                "canonical_unit": "HKD",
+                "currency": "HKD",
+                "per_unit": "month",
+                "measure": "cash_flow_amount",
+            },
+        },
+    )
+
+    result = payload["results"][0]
+    assert result["ok"] is False
+    assert result["error_code"] == "formula_quantity_identity_mismatch"
+    assert result["actual_identity"]["operands"][0]["per_unit"] is None
+    assert result["actual_identity"]["operands"][1]["per_unit"] == "month"
+    assert result["expected_identity"]["per_unit"] is None
+    assert result["available_corrections"] == [
+        "normalize_period_totals_to_the_same_calendar_unit_before_addition_or_subtraction"
+    ]
 
 
 @pytest.mark.asyncio

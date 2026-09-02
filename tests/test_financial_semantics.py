@@ -7,7 +7,12 @@ import pytest
 
 from vestry.domain.entities.cash_flow import CashFlowItem
 from vestry.domain.financial_metrics import SavingsRate
-from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.ledger.cashflow_windows import (
+    CalendarMonthComparisonWindow,
+    CalendarMonthPeriodState,
+    CashFlowWindow,
+    CashFlowWindowMode,
+)
 from vestry.ledger.transaction_duplicates import (
     ExistingTransaction,
     detect_duplicate_review_groups,
@@ -25,6 +30,31 @@ def test_complete_cashflow_window_has_exact_zero_ambiguity_calendar_scope() -> N
     assert window.start_date == date(2026, 4, 1)
     assert window.end_date == date(2026, 6, 30)
     assert window.partial_periods == ()
+
+
+def test_calendar_month_comparison_aligns_complete_months_to_month_end() -> None:
+    window = CalendarMonthComparisonWindow.resolve(
+        current_start_date=date(2026, 9, 1),
+        current_end_date=date(2026, 9, 30),
+        trailing_months=3,
+    )
+
+    assert window.period_state is CalendarMonthPeriodState.COMPLETE
+    assert window.alignment == "calendar_month"
+    assert window.trailing_periods == (
+        (date(2026, 8, 1), date(2026, 8, 31)),
+        (date(2026, 7, 1), date(2026, 7, 31)),
+        (date(2026, 6, 1), date(2026, 6, 30)),
+    )
+
+
+def test_calendar_month_comparison_rejects_out_of_contract_trailing_count() -> None:
+    with pytest.raises(ValueError, match="between 1 and 12"):
+        CalendarMonthComparisonWindow.resolve(
+            current_start_date=date(2026, 9, 1),
+            current_end_date=date(2026, 9, 10),
+            trailing_months=13,
+        )
 
 
 def test_savings_rate_exposes_ratio_and_percentage_points() -> None:

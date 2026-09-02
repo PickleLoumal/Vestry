@@ -274,6 +274,22 @@ def _append_period_comparison_evidence(
             },
         }
     )
+    _append_trailing_average_evidence(
+        rows,
+        current_locator=total_locator,
+        trailing_periods=comparison.get("trailing_periods"),
+        trailing_average=comparison.get("trailing_average"),
+        change_from_average=comparison.get("change_from_trailing_average"),
+        change_from_average_pct=comparison.get(
+            "change_from_trailing_average_pct"
+        ),
+        base_locator=comparison_locator,
+        label=f"Total {metric_label}",
+        currency=currency,
+        measure=quantity_measure,
+        metric_id=metric_id,
+        entity_scope=None,
+    )
     if previous_total <= 0 or change_percentage is None:
         return
     rows.append(
@@ -685,6 +701,172 @@ def _append_income_breakdown_evidence(
         )
 
 
+def _append_trailing_average_evidence(
+    rows: list[dict[str, Any]],
+    *,
+    current_locator: str,
+    trailing_periods: Any,
+    trailing_average: Any,
+    change_from_average: Any,
+    change_from_average_pct: Any,
+    base_locator: str,
+    label: str,
+    currency: str,
+    measure: str,
+    metric_id: str,
+    entity_scope: str | None,
+) -> None:
+    if not isinstance(trailing_periods, list) or not trailing_periods:
+        return
+    average = _coerce_decimal(trailing_average)
+    change = _coerce_decimal(change_from_average)
+    if average is None or change is None:
+        return
+
+    period_values: list[Decimal] = []
+    period_locators: list[str] = []
+    period_ids: list[str] = []
+    for index, period in enumerate(trailing_periods):
+        if not isinstance(period, dict):
+            return
+        start_date = str(period.get("start_date") or "").strip()
+        end_date = str(period.get("end_date") or "").strip()
+        amount = _coerce_decimal(period.get("amount"))
+        if not start_date or not end_date or amount is None:
+            return
+        period_id = f"{start_date}/{end_date}"
+        locator = f"{base_locator}.trailing_periods.{index}.amount"
+        period_values.append(amount)
+        period_locators.append(locator)
+        period_ids.append(period_id)
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": f"{label} trailing period {index + 1}",
+                "numeric_value": amount,
+                "display_value": _display_currency_amount(amount, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "user_financial",
+                "locator": locator,
+                "api_endpoint": "ledger_sql/get_expenses_by_period",
+                "group": f"{metric_id}_trailing_average",
+                "temporal_scope": period_id,
+                "period_id": period_id,
+                "entity_scope": entity_scope,
+                "measure": measure,
+                "metric_id": f"{metric_id}_period_total",
+                "aggregation": "sum",
+            }
+        )
+
+    divisor = Decimal(len(period_values))
+    computed_average = sum(period_values, Decimal("0")) / divisor
+    if computed_average.quantize(Decimal("0.01")) != average.quantize(
+        Decimal("0.01")
+    ):
+        return
+    comparison_period = "::vs::".join(period_ids)
+    average_locator = f"{base_locator}.trailing_average"
+    comparison_metadata = {
+        "scope_relation": "comparison",
+        "trailing_months": len(period_values),
+        "trailing_periods": period_ids,
+    }
+    average_expression = (
+        "(" + " + ".join(f"x{index}" for index in range(len(period_values))) + ")"
+        f" / {len(period_values)}"
+    )
+    rows.append(
+        {
+            "source": "calc",
+            "kind": "derived",
+            "label": f"{label} trailing average",
+            "numeric_value": average,
+            "display_value": _display_currency_amount(average, currency),
+            "unit": "currency",
+            "currency": currency,
+            "scope": "derived",
+            "locator": average_locator,
+            "api_endpoint": "ledger_sql/get_expenses_by_period",
+            "group": f"{metric_id}_trailing_average",
+            "period_id": comparison_period,
+            "entity_scope": entity_scope,
+            "measure": measure,
+            "metric_id": f"{metric_id}_trailing_average",
+            "aggregation": "average",
+            "metadata": comparison_metadata,
+            "derivation": {
+                "expression": average_expression,
+                "evaluator_version": "decimal-expression-v1",
+                "inputs": tuple({"locator": item} for item in period_locators),
+            },
+        }
+    )
+    change_locator = f"{base_locator}.change_from_trailing_average"
+    rows.append(
+        {
+            "source": "calc",
+            "kind": "derived",
+            "label": f"{label} change from trailing average",
+            "numeric_value": change,
+            "display_value": _display_currency_amount(change, currency),
+            "unit": "currency",
+            "currency": currency,
+            "scope": "derived",
+            "locator": change_locator,
+            "api_endpoint": "ledger_sql/get_expenses_by_period",
+            "group": f"{metric_id}_trailing_average",
+            "period_id": comparison_period,
+            "entity_scope": entity_scope,
+            "measure": measure,
+            "metric_id": f"{metric_id}_change_from_trailing_average",
+            "aggregation": "comparison",
+            "metadata": comparison_metadata,
+            "derivation": {
+                "expression": "x0 - x1",
+                "evaluator_version": "decimal-expression-v1",
+                "inputs": (
+                    {"locator": current_locator},
+                    {"locator": average_locator},
+                ),
+            },
+        }
+    )
+    change_pct = _coerce_decimal(change_from_average_pct)
+    if average <= 0 or change_pct is None:
+        return
+    rows.append(
+        {
+            "source": "calc",
+            "kind": "derived",
+            "label": f"{label} change rate from trailing average",
+            "numeric_value": change_pct,
+            "display_value": _display_percent(change_pct, decimal_places=2),
+            "unit": "percent",
+            "scope": "derived",
+            "locator": f"{base_locator}.change_from_trailing_average_pct",
+            "api_endpoint": "ledger_sql/get_expenses_by_period",
+            "group": f"{metric_id}_trailing_average",
+            "period_id": comparison_period,
+            "entity_scope": entity_scope,
+            "measure": f"{metric_id}_change_rate",
+            "metric_id": f"{metric_id}_change_from_trailing_average_pct",
+            "aggregation": "comparison",
+            "metadata": comparison_metadata,
+            "derivation": {
+                "expression": "round((x0 - x1) / x1 * 100, 2)",
+                "evaluator_version": "decimal-expression-v1",
+                "inputs": (
+                    {"locator": current_locator},
+                    {"locator": average_locator},
+                ),
+            },
+        }
+    )
+
+
 def _append_expense_category_comparison_evidence(
     rows: list[dict[str, Any]],
     breakdown: dict[str, Any],
@@ -734,6 +916,20 @@ def _append_expense_category_comparison_evidence(
                 "category_view": item.get("category_view"),
                 "scope_relation": "comparison",
             }
+        )
+        _append_trailing_average_evidence(
+            rows,
+            current_locator=current_locator,
+            trailing_periods=item.get("trailing_periods"),
+            trailing_average=item.get("trailing_average"),
+            change_from_average=item.get("change_from_trailing_average"),
+            change_from_average_pct=item.get("change_from_trailing_average_pct"),
+            base_locator=base_locator,
+            label=f"Category Expense: {category_name}",
+            currency=currency,
+            measure="cash_flow_amount",
+            metric_id="expense_category",
+            entity_scope=entity_scope,
         )
         rows.extend(
             (

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import ast
 import re
-from typing import TypeAlias
+from collections.abc import Sequence
+from typing import Any, TypeAlias
 
 from vestry.attribution.contracts import CanonicalQuantity
 from vestry.attribution.quantity_parser import normalize_visible_unit
@@ -81,6 +82,50 @@ def quantity_signatures_compatible(
         left[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
         and right[0] in DIMENSIONLESS_QUANTITY_DIMENSIONS
     )
+
+
+def quantity_signature_payload(signature: QuantitySignature) -> dict[str, str | None]:
+    dimension, unit, currency, per_unit, measure = signature
+    return {
+        "dimension": dimension,
+        "unit": unit,
+        "currency": currency,
+        "per_unit": per_unit,
+        "measure": measure,
+    }
+
+
+def formula_quantity_identity_error_details(
+    *,
+    input_names: Sequence[str],
+    input_signatures: Sequence[QuantitySignature],
+    expected_signature: QuantitySignature,
+    error: ValueError,
+) -> dict[str, Any]:
+    """Expose stable identities and correction classes for formula repair."""
+
+    operands = [
+        {"input": name, **quantity_signature_payload(signature)}
+        for name, signature in zip(input_names, input_signatures, strict=True)
+    ]
+    message = str(error)
+    if (
+        "additive operands have different identities" in message
+        and len(input_signatures) >= 2
+        and len({signature[3] for signature in input_signatures}) > 1
+    ):
+        corrections = [
+            "normalize_period_totals_to_the_same_calendar_unit_before_addition_or_subtraction"
+        ]
+    elif "declared output identity" in message:
+        corrections = ["align_declared_output_with_the_expression_quantity_identity"]
+    else:
+        corrections = ["normalize_formula_operands_to_compatible_quantity_identities"]
+    return {
+        "actual_identity": {"operands": operands},
+        "expected_identity": quantity_signature_payload(expected_signature),
+        "available_corrections": corrections,
+    }
 
 
 def additive_quantity_signature(
@@ -317,7 +362,9 @@ __all__ = [
     "QuantitySignature",
     "additive_quantity_signature",
     "declared_quantity_signature",
+    "formula_quantity_identity_error_details",
     "infer_formula_quantity_signature",
     "quantity_signature",
+    "quantity_signature_payload",
     "quantity_signatures_compatible",
 ]
