@@ -75,6 +75,7 @@ Build Vestry as a quiet, dense, desktop financial workspace:
 - Prefer one sentence of product-facing copy. Drop second sentences that restate privacy architecture, storage policy, or “what is never stored here” unless the user asks for that reassurance on that page.
 - Remove breadcrumb-like labels such as `Account ->` when the navigation shell already supplies context.
 - Remove redundant outer cards. A page shell is not another card around the page's actual content.
+- Grouped form sections shared by Settings, Goal Settings, and Automation create/detail use the neutral `GROUPED_FORM_SURFACE_CLASS`: `18px` radius, `black/[0.06]` border, white background, and no card shadow. Do not recreate this frame with page-local `rounded-[16px]`, `border-zinc-200`, or Settings-named primitives.
 - Keep settings content focused rather than full-bleed unless the content is inherently tabular.
 - Make the desktop settings header region draggable through the existing desktop/window pattern; keep interactive controls non-draggable.
 - Apply `select-none` to settings chrome and labels while preserving text selection in inputs, textareas, code, and intentional content.

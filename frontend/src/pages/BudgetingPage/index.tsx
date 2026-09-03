@@ -5,10 +5,6 @@ import { BudgetUtilizationHistory } from '@/components/budgeting/BudgetUtilizati
 import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
-import {
-  SETTINGS_GROUP_DIVIDER_CLASS,
-  SETTINGS_GROUP_SURFACE_CLASS,
-} from '@/components/settings/settingsSurface'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
@@ -21,6 +17,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  GROUPED_FORM_DIVIDER_CLASS,
+  GROUPED_FORM_SURFACE_CLASS,
+} from '@/components/ui/grouped-form-surface'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { Skeleton } from '@/components/ui/skeleton'
 import { VestrySelection } from '@/components/ui/vestry-selection-menu'
@@ -350,9 +350,7 @@ export function BudgetingPage() {
               <OverviewSectionTitle id="budgeting-plan-settings-heading">
                 Plan settings
               </OverviewSectionTitle>
-              <div
-                className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS} w-full`}
-              >
+              <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS} w-full`}>
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div className="min-w-0">
                     <label className="text-sm font-normal text-zinc-900" htmlFor="budget-month">

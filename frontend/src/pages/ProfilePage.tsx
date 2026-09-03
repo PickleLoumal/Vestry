@@ -4,14 +4,14 @@ import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { TimezoneMapSelectDialog } from '@/components/profile/TimezoneMapSelectDialog'
 import { getTimezoneDisplayParts } from '@/components/profile/timezoneDisplay'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
-import {
-  SETTINGS_GROUP_DIVIDER_CLASS,
-  SETTINGS_GROUP_SURFACE_CLASS,
-} from '@/components/settings/settingsSurface'
 import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
 import { Card } from '@/components/ui/Card'
 import { Input } from '@/components/ui/Input'
+import {
+  GROUPED_FORM_DIVIDER_CLASS,
+  GROUPED_FORM_SURFACE_CLASS,
+} from '@/components/ui/grouped-form-surface'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { UserApiError } from '@/lib/userClient'
@@ -350,9 +350,7 @@ export function ProfilePage() {
                 onEdit={() => fileInputRef.current?.click()}
               />
 
-              <div
-                className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS} w-full`}
-              >
+              <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS} w-full`}>
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <label
                     className="text-sm font-normal text-zinc-900"
@@ -427,10 +425,7 @@ export function ProfilePage() {
               {error ? <p className="w-full text-sm text-red-600">{error}</p> : null}
             </section>
 
-            <Card
-              data-profile-card
-              className={`${SETTINGS_GROUP_SURFACE_CLASS} w-full shadow-none`}
-            >
+            <Card data-profile-card className={`${GROUPED_FORM_SURFACE_CLASS} w-full shadow-none`}>
               <div className="flex flex-col gap-4 px-4 py-3">
                 <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div className="min-w-0">

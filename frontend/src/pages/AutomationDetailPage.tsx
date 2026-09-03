@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { GROUPED_FORM_SURFACE_CLASS } from '@/components/ui/grouped-form-surface'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuContent,
@@ -360,7 +361,10 @@ export function AutomationDetailPage() {
                     void updateInline({ instruction: nextInstruction })
                   }
                 }}
-                className="min-h-[140px] w-full resize-y rounded-2xl border border-zinc-200 bg-transparent px-5 py-5 text-[13px] leading-6 text-zinc-800 outline-none transition-colors placeholder:text-zinc-400 hover:border-zinc-300 focus:border-zinc-400"
+                className={cn(
+                  GROUPED_FORM_SURFACE_CLASS,
+                  'min-h-[140px] w-full resize-y overflow-auto px-5 py-5 text-[13px] leading-6 text-zinc-800 shadow-none outline-none transition-colors placeholder:text-zinc-400 hover:border-black/[0.1] focus:border-black/[0.14]'
+                )}
               />
             </section>
 
@@ -400,7 +404,7 @@ export function AutomationDetailPage() {
               {memoryOpen ? (
                 <div
                   id="automation-memory-panel"
-                  className="min-h-[120px] rounded-2xl border border-zinc-200 px-5 py-4"
+                  className={cn(GROUPED_FORM_SURFACE_CLASS, 'min-h-[120px] px-5 py-4')}
                 >
                   {memory.isLoading ? (
                     <p className="text-[12px] text-zinc-400">Loading memory…</p>
@@ -468,7 +472,7 @@ export function AutomationDetailPage() {
               >
                 Triggers
               </h2>
-              <div className="overflow-hidden rounded-2xl border border-zinc-200">
+              <div className={GROUPED_FORM_SURFACE_CLASS}>
                 <div className="flex h-[46px] items-center justify-between border-b border-zinc-100 px-4 text-[12px]">
                   <span className="text-zinc-700">Condition</span>
                   <span className="max-w-[70%] truncate text-right text-zinc-500">

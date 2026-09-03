@@ -1,6 +1,6 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
-import { SETTINGS_GROUP_SURFACE_CLASS } from '@/components/settings/settingsSurface'
+import { GROUPED_FORM_SURFACE_CLASS } from '@/components/ui/grouped-form-surface'
 import { Switch } from '@/components/ui/switch'
 import type { DesktopMenuBarPreferences } from '@/types/vestry-desktop'
 import { ComputerIcon } from '@hugeicons/core-free-icons'
@@ -65,7 +65,7 @@ export function DesktopSettingsPage() {
             </p>
           </header>
 
-          <section className={SETTINGS_GROUP_SURFACE_CLASS}>
+          <section className={GROUPED_FORM_SURFACE_CLASS}>
             <div className="grid min-h-16 gap-4 p-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:gap-8">
               <div>
                 <SettingsRowTitle description="Adds Vestry to the macOS menu bar using a native system menu.">
