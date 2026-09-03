@@ -6,14 +6,21 @@ import SwiftData
 @Observable
 final class CaptureViewModel {
     var draft = TransactionDraft()
-    var analysis: BookkeepingAnalysis?
-    var isAnalyzing = false
     var errorMessage: String?
 
-    private var analysisTask: Task<Void, Never>?
-
-    deinit {
-        analysisTask?.cancel()
+    init(transaction: CapturedTransaction? = nil) {
+        guard let transaction else { return }
+        draft = TransactionDraft(
+            kind: transaction.kind,
+            amountText: MoneyInput.editingText(from: transaction.amountMinorUnits),
+            currencyCode: transaction.currencyCode,
+            descriptionText: transaction.descriptionText,
+            transactionDate: transaction.transactionDate,
+            sourceAccountID: transaction.sourceAccountID,
+            destinationAccountID: transaction.destinationAccountID,
+            categoryID: transaction.categoryID,
+            businessTag: transaction.businessTag
+        )
     }
 
     func prepare(accounts: [AccountSnapshot]) {
@@ -26,7 +33,6 @@ final class CaptureViewModel {
         draft.categoryID = nil
         draft.destinationAccountID = nil
         draft.businessTag = nil
-        analysis = nil
         if draft.sourceAccountID == nil { prepare(accounts: accounts) }
     }
 
@@ -35,55 +41,8 @@ final class CaptureViewModel {
         draft.currencyCode = account.currencyCode
     }
 
-    func scheduleAnalysis(
-        accounts: [AccountSnapshot],
-        categories: [CategorySnapshot],
-        recent: [CapturedTransaction]
-    ) {
-        analysisTask?.cancel()
-        let snapshot = draft
-        guard snapshot.amountMinorUnits != nil,
-              snapshot.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines).count >= 2
-        else {
-            analysis = nil
-            isAnalyzing = false
-            return
-        }
-
-        isAnalyzing = true
-        analysisTask = Task {
-            try? await Task.sleep(for: .milliseconds(450))
-            guard !Task.isCancelled else { return }
-            let result = await BookkeepingAnalysisService.shared.analyze(
-                draft: snapshot,
-                accounts: accounts,
-                categories: categories,
-                recent: recent
-            )
-            guard !Task.isCancelled else { return }
-            analysis = result
-            isAnalyzing = false
-        }
-    }
-
-    func acceptAnalysis() {
-        guard let analysis else { return }
-        if let accountID = analysis.suggestedAccountID {
-            draft.sourceAccountID = accountID
-        }
-        if draft.kind != .transfer {
-            if let categoryID = analysis.suggestedCategoryID {
-                draft.categoryID = categoryID
-            }
-            if let suggestedTag = analysis.suggestedTag,
-               BusinessTag(rawValue: suggestedTag) != nil
-            {
-                draft.businessTag = suggestedTag
-            }
-        }
-    }
-
     func save(
+        transaction editingTransaction: CapturedTransaction? = nil,
         context: ModelContext,
         accounts: [AccountSnapshot],
         categories: [CategorySnapshot]
@@ -103,31 +62,52 @@ final class CaptureViewModel {
 
         let category = categories.first { $0.id == draft.categoryID }
         let destination = accounts.first { $0.id == draft.destinationAccountID }
-        let transaction = CapturedTransaction(
-            kind: draft.kind,
-            amountMinorUnits: amount,
-            currencyCode: draft.currencyCode,
-            descriptionText: draft.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines),
-            transactionDate: draft.transactionDate,
-            sourceAccountID: account.id,
-            sourceAccountName: account.displayName,
-            destinationAccountID: destination?.id,
-            destinationAccountName: destination?.displayName,
-            categoryID: draft.kind == .transfer ? nil : (category?.id ?? analysis?.suggestedCategoryID),
-            categoryPath: draft.kind == .transfer ? nil : (category?.fullPath ?? analysis?.suggestedCategoryPath),
-            businessTag: draft.kind == .transfer ? nil : (draft.businessTag ?? analysis?.suggestedTag),
-            note: draft.note,
-            receiptImageData: draft.receiptImageData,
-            receiptFilename: draft.receiptFilename,
-            aiSummary: analysis?.summary,
-            aiMerchant: analysis?.merchant,
-            aiConfidence: analysis?.confidence,
-            duplicateRisk: analysis?.duplicateRisk ?? false,
-            syncState: .queued
-        )
-        context.insert(transaction)
-        try context.save()
-        reset(keeping: account)
+        let description = draft.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let transaction: CapturedTransaction
+
+        if let editingTransaction {
+            transaction = editingTransaction
+            transaction.kind = draft.kind
+            transaction.amountMinorUnits = amount
+            transaction.currencyCode = draft.currencyCode.uppercased()
+            transaction.descriptionText = description
+            transaction.transactionDate = draft.transactionDate
+            transaction.sourceAccountID = account.id
+            transaction.sourceAccountName = account.displayName
+            transaction.destinationAccountID = draft.kind == .transfer ? destination?.id : nil
+            transaction.destinationAccountName = draft.kind == .transfer ? destination?.displayName : nil
+            transaction.categoryID = draft.kind == .transfer ? nil : category?.id
+            transaction.categoryPath = draft.kind == .transfer ? nil : category?.fullPath
+            transaction.businessTag = draft.kind == .transfer ? nil : draft.businessTag
+            transaction.markChanged()
+        } else {
+            transaction = CapturedTransaction(
+                kind: draft.kind,
+                amountMinorUnits: amount,
+                currencyCode: draft.currencyCode,
+                descriptionText: description,
+                transactionDate: draft.transactionDate,
+                sourceAccountID: account.id,
+                sourceAccountName: account.displayName,
+                destinationAccountID: destination?.id,
+                destinationAccountName: destination?.displayName,
+                categoryID: draft.kind == .transfer ? nil : category?.id,
+                categoryPath: draft.kind == .transfer ? nil : category?.fullPath,
+                businessTag: draft.kind == .transfer ? nil : draft.businessTag,
+                syncState: .queued
+            )
+            context.insert(transaction)
+        }
+
+        do {
+            try context.save()
+        } catch {
+            context.rollback()
+            throw error
+        }
+        if editingTransaction == nil {
+            reset(keeping: account)
+        }
         return transaction
     }
 
@@ -138,7 +118,6 @@ final class CaptureViewModel {
             currencyCode: account.currencyCode,
             sourceAccountID: account.id
         )
-        analysis = nil
         errorMessage = nil
     }
 

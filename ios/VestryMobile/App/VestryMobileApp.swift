@@ -24,14 +24,16 @@ struct VestryMobileApp: App {
         WindowGroup {
             RootTabView()
                 .environment(syncCoordinator)
-                .tint(VestryDesign.cobalt)
+                .tint(VestryDesign.accent)
                 .task {
                     await syncCoordinator.synchronize(context: modelContainer.mainContext)
                 }
         }
         .modelContainer(modelContainer)
         .backgroundTask(.appRefresh(BackgroundSyncScheduler.identifier)) {
-            await syncCoordinator.synchronize(context: modelContainer.mainContext)
+            await Task { @MainActor in
+                await syncCoordinator.synchronize(context: modelContainer.mainContext)
+            }.value
             BackgroundSyncScheduler.schedule()
         }
     }

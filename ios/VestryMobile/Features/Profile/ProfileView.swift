@@ -9,7 +9,6 @@ struct ProfileView: View {
 
     @AppStorage("vestry.faceIDEnabled") private var faceIDEnabled = false
     @State private var showingBinding = false
-    @State private var showingUnbindConfirmation = false
 
     private var pendingCount: Int {
         allTransactions.filter { !$0.isTombstoned && $0.syncState != .posted }.count
@@ -19,42 +18,32 @@ struct ProfileView: View {
         NavigationStack {
             ZStack {
                 VestryCanvas()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
-                        identityCard
-                        syncSection
-                        securitySection
-                        dataSection
+                VStack(spacing: 0) {
+                    profileHeader
+
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 28) {
+                            identityCard
+                            syncSection
+                            securitySection
+                        }
+                        .padding(.horizontal, 20)
+                        .padding(.top, 8)
+                        .padding(.bottom, 120)
                     }
-                    .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    .padding(.bottom, 120)
-                }
-                .vestryScrollEdgeEffect()
-            }
-            .navigationTitle("我的")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        showingBinding = true
-                    } label: {
-                        Image(systemName: "gearshape")
-                    }
-                    .accessibilityLabel("账户设置")
+                    .vestryScrollEdgeEffect()
                 }
             }
-            .sheet(isPresented: $showingBinding) {
-                AccountBindingView()
-            }
-            .confirmationDialog("解除这台 iPhone 的绑定？", isPresented: $showingUnbindConfirmation) {
-                Button("解除绑定", role: .destructive) {
-                    try? syncCoordinator.unbind()
-                }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("本机流水不会被删除；重新绑定同一账户后可以继续同步。")
-            }
+            .toolbar(.hidden, for: .navigationBar)
+        }
+        .sheet(isPresented: $showingBinding) {
+            AccountBindingView()
+        }
+    }
+
+    private var profileHeader: some View {
+        VestryPageHeader("我的") {
+            EmptyView()
         }
     }
 
@@ -64,21 +53,21 @@ struct ProfileView: View {
                 RoundedRectangle(cornerRadius: 17)
                     .fill(.black.gradient)
                 Text("V")
-                    .font(.system(size: 30, weight: .light, design: .serif))
+                    .font(.system(size: 24, weight: .regular, design: .serif))
                     .foregroundStyle(.white)
             }
-            .frame(width: 62, height: 62)
+            .frame(width: 52, height: 52)
 
             VStack(alignment: .leading, spacing: 4) {
-                Text("Vestry").font(.title3.weight(.semibold))
+                Text("Vestry").font(.headline)
                 Text(syncCoordinator.accountEmail)
-                    .font(.subheadline)
+                    .font(.footnote)
                     .foregroundStyle(.secondary)
             }
             Spacer()
             Image(systemName: syncCoordinator.isBound ? "checkmark.seal.fill" : "person.crop.circle.badge.plus")
-                .font(.title2)
-                .foregroundStyle(syncCoordinator.isBound ? VestryDesign.success : VestryDesign.cobalt)
+                .font(.body)
+                .foregroundStyle(syncCoordinator.isBound ? VestryDesign.success : VestryDesign.accent)
         }
         .padding(18)
         .background(.background.opacity(0.78), in: .rect(cornerRadius: 24))
@@ -90,14 +79,14 @@ struct ProfileView: View {
             VStack(spacing: 0) {
                 HStack(spacing: 14) {
                     Image(systemName: "macbook")
-                        .font(.title2)
-                        .frame(width: 44, height: 44)
+                        .font(.body)
+                        .frame(width: 38, height: 38)
                         .glassEffect(.regular.tint(syncCoordinator.isBound ? VestryDesign.success.opacity(0.12) : nil), in: .circle)
                     VStack(alignment: .leading, spacing: 4) {
                         Text(syncCoordinator.isBound ? "同账户 Vestry · 已绑定" : "尚未绑定 Vestry")
-                            .font(.body.weight(.semibold))
+                            .font(.subheadline.weight(.semibold))
                         Text(lastSyncText)
-                            .font(.caption)
+                            .font(.caption2)
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -119,6 +108,7 @@ struct ProfileView: View {
                     .buttonStyle(.glass)
                     .disabled(!syncCoordinator.isBound || syncCoordinator.activity == .syncing)
                 }
+                .font(.subheadline)
                 .padding(18)
             }
             .background(.background.opacity(0.76), in: .rect(cornerRadius: 24))
@@ -132,7 +122,7 @@ struct ProfileView: View {
                         .frame(maxWidth: .infinity, minHeight: 52)
                 }
                 .buttonStyle(.glassProminent)
-                .tint(VestryDesign.cobalt)
+                .tint(.blue)
             }
         }
     }
@@ -154,31 +144,9 @@ struct ProfileView: View {
                     Spacer()
                     Text("离开应用后").foregroundStyle(.secondary)
                 }
+                .font(.subheadline)
                 .padding(18)
             }
-            .background(.background.opacity(0.76), in: .rect(cornerRadius: 24))
-        }
-    }
-
-    private var dataSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionEyebrow(text: "数据")
-            VStack(alignment: .leading, spacing: 10) {
-                Label("本机优先，自动同步", systemImage: "iphone.and.arrow.forward")
-                    .font(.body.weight(.semibold))
-                Text("流水先安全存入本机，再与同账户 Vestry 自动同步。AI 不可用或电脑离线，都不会阻止记账。")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if syncCoordinator.isBound {
-                    Button("解除此设备绑定", role: .destructive) {
-                        showingUnbindConfirmation = true
-                    }
-                    .padding(.top, 8)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(18)
             .background(.background.opacity(0.76), in: .rect(cornerRadius: 24))
         }
     }

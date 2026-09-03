@@ -2,7 +2,6 @@ import LocalAuthentication
 import SwiftUI
 
 enum AppTab: Hashable {
-    case capture
     case ledger
     case profile
 }
@@ -12,28 +11,25 @@ struct RootTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(SyncCoordinator.self) private var syncCoordinator
     @AppStorage("vestry.faceIDEnabled") private var faceIDEnabled = false
-    @State private var selection: AppTab = .capture
+    @State private var selection: AppTab = .ledger
     @State private var isLocked = false
     @State private var lockMessage: String?
 
     var body: some View {
         TabView(selection: $selection) {
-            Tab("记一笔", systemImage: "square.and.pencil", value: .capture) {
-                CaptureView {
-                    selection = .ledger
-                }
-            }
-
-            Tab("流水", systemImage: "list.bullet.rectangle.portrait", value: .ledger) {
+            Tab(value: .ledger) {
                 LedgerView()
+            } label: {
+                Image(systemName: "list.bullet.rectangle.portrait")
+                    .accessibilityLabel("流水")
             }
 
-            Tab("我的", systemImage: "person.crop.circle", value: .profile) {
+            Tab(value: .profile) {
                 ProfileView()
+            } label: {
+                Image(systemName: "person.crop.circle")
+                    .accessibilityLabel("我的")
             }
-        }
-        .tabViewBottomAccessory {
-            LocalFirstAccessory()
         }
         .fullScreenCover(isPresented: $isLocked) {
             AppLockView(message: lockMessage, unlock: authenticate)
@@ -99,42 +95,21 @@ private struct AppLockView: View {
             VestryCanvas()
             VStack(spacing: 22) {
                 Image(systemName: "faceid")
-                    .font(.system(size: 54, weight: .light))
-                    .foregroundStyle(VestryDesign.cobalt)
+                    .font(.system(size: 40, weight: .regular))
+                    .foregroundStyle(VestryDesign.accent)
                 VStack(spacing: 7) {
                     Text("Vestry 已锁定")
-                        .font(.title2.weight(.semibold))
+                        .font(.title3.weight(.semibold))
                     Text(message ?? "使用 Face ID 查看你的流水。")
-                        .font(.subheadline)
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                 }
                 Button("使用 Face ID 解锁", action: unlock)
                     .buttonStyle(.glassProminent)
-                    .tint(VestryDesign.cobalt)
+                    .tint(VestryDesign.primaryAction)
             }
             .padding(30)
         }
-    }
-}
-
-private struct LocalFirstAccessory: View {
-    @Environment(SyncCoordinator.self) private var syncCoordinator
-
-    var body: some View {
-        Group {
-            switch syncCoordinator.activity {
-            case .syncing:
-                Label("正在与 Vestry 同步", systemImage: "arrow.trianglehead.2.clockwise.rotate.90")
-            case .failed:
-                Label("同步将在稍后重试", systemImage: "exclamationmark.arrow.trianglehead.2.clockwise.rotate.90")
-            case .blocked:
-                Label("流水会先安全保存在此 iPhone", systemImage: "iphone")
-            case .idle:
-                EmptyView()
-            }
-        }
-        .font(.caption.weight(.medium))
-        .foregroundStyle(.secondary)
     }
 }
