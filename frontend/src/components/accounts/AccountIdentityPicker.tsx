@@ -166,7 +166,9 @@ export function AccountIdentityPicker({
   emptyMessage = 'No real asset accounts found.',
   disabled = false,
   loading = false,
+  ariaInvalid = false,
   className,
+  contentClassName,
 }: {
   id: string
   label: string
@@ -177,7 +179,9 @@ export function AccountIdentityPicker({
   emptyMessage?: string
   disabled?: boolean
   loading?: boolean
+  ariaInvalid?: boolean
   className?: string
+  contentClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value) ?? null
@@ -198,6 +202,7 @@ export function AccountIdentityPicker({
           // biome-ignore lint/a11y/useSemanticElements: Vestry account selection follows the ARIA combobox-button pattern.
           role="combobox"
           aria-label={label}
+          aria-invalid={ariaInvalid || undefined}
           aria-expanded={open}
           disabled={disabled || loading}
           className={cn(
@@ -234,6 +239,7 @@ export function AccountIdentityPicker({
         value={value}
         accounts={accounts}
         emptyMessage={emptyMessage}
+        className={contentClassName}
         onSelect={(account) => {
           onValueChange(account.id)
           setOpen(false)

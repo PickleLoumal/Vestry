@@ -4,6 +4,7 @@ import {
   compareGoalDecimals,
   divideGoalDecimals,
   formatGoalDecimalExact,
+  formatGoalDecimalInput,
   formatGoalDecimalValue,
   multiplyGoalDecimals,
   normalizeGoalDecimal,
@@ -38,6 +39,11 @@ describe('Goal decimal identity', () => {
     )
     expect(formatGoalDecimalValue('-0.000001', 'percent')).toBe('-0.000001%')
     expect(formatGoalDecimalValue('1.2300', 'months', { monthsLabel: 'mo' })).toBe('1.2300 mo')
+  })
+
+  it('groups an in-progress amount without changing its decimal identity', () => {
+    expect(formatGoalDecimalInput('20000')).toBe('20,000')
+    expect(formatGoalDecimalInput('-9007199254740993.')).toBe('-9,007,199,254,740,993.')
   })
 
   it('derives settlement values with explicit decimal rounding', () => {

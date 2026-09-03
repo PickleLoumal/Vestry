@@ -1,10 +1,10 @@
+import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
 import {
   Calendar,
   calendarEnlargedClassName,
   calendarEnlargedClassNames,
 } from '@/components/ui/calendar'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
 import { vestrySelectionMenuShellClassName } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { useState } from 'react'
@@ -44,11 +44,13 @@ export function VestryDatePicker({
   minimumValue,
   onChange,
   ariaLabel = 'Select date',
+  disabled = false,
 }: {
   value: string
   minimumValue?: string
   onChange: (value: string) => void
   ariaLabel?: string
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const selected = dateKeyToLocalDate(value)
@@ -62,8 +64,9 @@ export function VestryDatePicker({
 
   return (
     <Popover
-      open={open}
+      open={disabled ? false : open}
       onOpenChange={(nextOpen) => {
+        if (disabled) return
         if (nextOpen) setCalendarMonth(selected ?? currentMonth)
         setOpen(nextOpen)
       }}
@@ -72,7 +75,8 @@ export function VestryDatePicker({
         <button
           type="button"
           aria-label={ariaLabel}
-          className="h-7 w-[7.75rem] shrink-0 rounded-[8px] border border-zinc-200 bg-white px-2 text-left text-[13px] tabular-nums text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:border-zinc-300 focus-visible:outline-none data-[state=open]:border-zinc-300 data-[state=open]:ring-2 data-[state=open]:ring-zinc-300/60"
+          disabled={disabled}
+          className="h-7 w-[7.75rem] shrink-0 rounded-[8px] border border-zinc-200 bg-white px-2 text-left text-[13px] tabular-nums text-zinc-900 transition-colors hover:bg-zinc-50 focus-visible:border-zinc-300 focus-visible:outline-none data-[state=open]:border-zinc-300 data-[state=open]:ring-2 data-[state=open]:ring-zinc-300/60 disabled:cursor-not-allowed disabled:opacity-50"
         >
           {dateKeyDisplayLabel(value)}
         </button>

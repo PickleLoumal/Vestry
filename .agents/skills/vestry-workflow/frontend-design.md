@@ -315,6 +315,14 @@ Build Vestry as a quiet, dense, desktop financial workspace:
   search, and one source-shaped Goal library list; do not expose aggregate
   charts, factors, health details, funding details, or a selected-Goal panel on
   the index.
+- Goal creation uses the independent `/goals/new` route and follows the
+  Automation creation page shell, cancel behavior, submission feedback, and
+  post-create navigation. Its fields and validation come from the same Goal
+  Settings form used on Goal detail; do not restore a modal or maintain a
+  second create-only form. Optional funding setup belongs in that page and
+  uses the canonical create -> preview binding -> bind command sequence before
+  navigating to Goal detail; a partial binding failure retries against the
+  already-created Goal instead of creating a duplicate.
 - Keep the index content at `760px` maximum width. The list owns the recovered
   three-column grid (`minmax(0,1fr)`, `minmax(120px,160px)`, `auto`); its header
   and rows span the parent grid and inherit those tracks with `subgrid`. Never

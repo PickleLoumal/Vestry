@@ -43,6 +43,7 @@ describe('AccountIdentityPicker', () => {
           },
         ]}
         onValueChange={vi.fn()}
+        contentClassName="w-[var(--radix-popover-trigger-width)] min-w-0"
       />
     )
 
@@ -51,5 +52,8 @@ describe('AccountIdentityPicker', () => {
 
     expect(screen.getByLabelText('Operating account preview')).toBeInTheDocument()
     expect(screen.getByText('No recent transactions')).toBeInTheDocument()
+    const menu = document.querySelector('[data-radix-popper-content-wrapper]')?.firstElementChild
+    expect(menu).toHaveClass('w-[var(--radix-popover-trigger-width)]', 'min-w-0')
+    expect(menu).not.toHaveClass('w-[210px]')
   })
 })
