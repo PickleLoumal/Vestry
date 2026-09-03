@@ -19,7 +19,7 @@ export const Default: Story = {
   render: () => (
     <MemoryRouter>
       <main className="flex min-h-screen items-center justify-center bg-[#fbfbfc] px-6 py-12">
-        <GettingStartedChecklist className="max-w-[320px]" />
+        <GettingStartedChecklist userId="storybook-user" className="max-w-[320px]" />
       </main>
     </MemoryRouter>
   ),

@@ -12,6 +12,7 @@ const REMOTE_ICON_CONNECT_SOURCES = ['https://cdn.jsdelivr.net']
 
 interface DesktopCspOptions {
   allowViteDev?: boolean
+  documentType?: 'main' | 'same-origin-frame'
   localConnectOrigins?: string[]
 }
 
@@ -54,6 +55,8 @@ export function buildDesktopCsp(
     workerSources.push('blob:')
   }
 
+  const isSameOriginFrame = options.documentType === 'same-origin-frame'
+
   return [
     "default-src 'self'",
     `script-src ${scriptSources.join(' ')}`,
@@ -66,7 +69,7 @@ export function buildDesktopCsp(
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
-    "frame-src 'none'",
-    "frame-ancestors 'none'",
+    `frame-src ${isSameOriginFrame ? "'none'" : "'self'"}`,
+    `frame-ancestors ${isSameOriginFrame ? "'self'" : "'none'"}`,
   ].join('; ')
 }

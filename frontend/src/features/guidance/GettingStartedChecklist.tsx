@@ -4,6 +4,10 @@ import { VestryCard } from '@/components/ui/VestryCard'
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
 import {
+  GETTING_STARTED_CHECKLIST_STORAGE_PREFIX,
+  scopedUserStorageKey,
+} from '@/shared/userStorage'
+import {
   BubbleChatIcon,
   CircleIcon,
   DashboardSpeed01Icon,
@@ -15,6 +19,7 @@ import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useId, useRef, useState } from 'react'
 import { Link } from 'react-router'
+import { NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND } from './checklistVisuals'
 
 type ChecklistItem = {
   title: string
@@ -68,45 +73,47 @@ const CHECKLIST_ITEMS: readonly ChecklistItem[] = [
   },
 ]
 
-const CHECKLIST_SKIPPED_STORAGE_KEY = 'vestry_getting_started_skipped_v1'
-const CHECKLIST_DONE_STORAGE_KEY = 'vestry_getting_started_done_v1'
-const CHECKLIST_COMPLETED_STORAGE_KEY = 'vestry_getting_started_completed_v1'
-
-function checklistWasDismissed() {
-  if (typeof window === 'undefined') return false
-  try {
-    return (
-      window.localStorage.getItem(CHECKLIST_SKIPPED_STORAGE_KEY) === 'true' ||
-      window.localStorage.getItem(CHECKLIST_DONE_STORAGE_KEY) === 'true'
-    )
-  } catch {
-    return false
-  }
+type PersistedChecklistState = {
+  completedItems: ReadonlySet<string>
+  dismissed: boolean
 }
 
-function loadCompletedItems(): ReadonlySet<string> {
-  if (typeof window === 'undefined') return new Set()
+function checklistStorageKey(userId: string) {
+  return scopedUserStorageKey(GETTING_STARTED_CHECKLIST_STORAGE_PREFIX, userId)
+}
+
+function loadChecklistState(userId: string): PersistedChecklistState {
+  if (typeof window === 'undefined') return { completedItems: new Set(), dismissed: false }
   try {
-    const raw = window.localStorage.getItem(CHECKLIST_COMPLETED_STORAGE_KEY)
-    if (!raw) return new Set()
+    const raw = window.localStorage.getItem(checklistStorageKey(userId))
+    if (!raw) return { completedItems: new Set(), dismissed: false }
     const parsed: unknown = JSON.parse(raw)
-    if (!Array.isArray(parsed)) return new Set()
+    if (typeof parsed !== 'object' || parsed === null) {
+      return { completedItems: new Set(), dismissed: false }
+    }
+    const stored = parsed as { completedItems?: unknown; dismissed?: unknown }
     const validTitles = new Set(CHECKLIST_ITEMS.map((item) => item.title))
-    return new Set(
-      parsed.filter((title): title is string => {
-        return typeof title === 'string' && validTitles.has(title)
-      })
-    )
+    const completedItems = Array.isArray(stored.completedItems)
+      ? new Set(
+          stored.completedItems.filter((title): title is string => {
+            return typeof title === 'string' && validTitles.has(title)
+          })
+        )
+      : new Set<string>()
+    return { completedItems, dismissed: stored.dismissed === true }
   } catch {
-    return new Set()
+    return { completedItems: new Set(), dismissed: false }
   }
 }
 
-function persistCompletedItems(completed: ReadonlySet<string>) {
+function persistChecklistState(userId: string, state: PersistedChecklistState) {
   try {
-    window.localStorage.setItem(CHECKLIST_COMPLETED_STORAGE_KEY, JSON.stringify([...completed]))
+    window.localStorage.setItem(
+      checklistStorageKey(userId),
+      JSON.stringify({ completedItems: [...state.completedItems], dismissed: state.dismissed })
+    )
   } catch {
-    // The current session still keeps the in-memory check state.
+    // Persistence is optional; the mounted checklist still retains its state.
   }
 }
 
@@ -204,7 +211,10 @@ function ChecklistPreview({
         className="rounded-[22px] bg-white p-4 text-zinc-950 shadow-[0_0_0_1px_rgba(0,0,0,0.045),0_22px_60px_-28px_rgba(0,0,0,0.28)]"
         aria-label={`${item.title} preview`}
       >
-        <div className="flex h-32 items-center justify-center rounded-[14px] bg-[radial-gradient(circle_at_78%_18%,rgba(125,177,207,0.24),transparent_44%),radial-gradient(circle_at_16%_88%,rgba(148,175,194,0.2),transparent_46%),linear-gradient(135deg,#f4f8fa,#e8f0f5)] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.48)]">
+        <div
+          className="flex h-32 items-center justify-center rounded-[14px] shadow-[inset_0_0_0_1px_rgba(255,255,255,0.48)]"
+          style={{ backgroundImage: NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND }}
+        >
           <span className="flex size-10 items-center justify-center rounded-[12px] border border-white/60 bg-white/[0.45] shadow-[0_8px_24px_-14px_rgba(39,39,42,0.28),inset_0_1px_0_rgba(255,255,255,0.72)] backdrop-blur-md">
             <HugeiconsIcon
               icon={item.previewIcon}
@@ -232,17 +242,20 @@ function ChecklistPreview({
 
 type GettingStartedChecklistProps = {
   className?: string
+  userId: string
 }
 
-export function GettingStartedChecklist({ className }: GettingStartedChecklistProps) {
+export function GettingStartedChecklist({ className, userId }: GettingStartedChecklistProps) {
   const titleId = useId()
   const itemsId = useId()
-  const [completedItems, setCompletedItems] = useState<ReadonlySet<string>>(loadCompletedItems)
+  const [persistedState, setPersistedState] = useState<PersistedChecklistState>(() =>
+    loadChecklistState(userId)
+  )
   const [isExpanded, setIsExpanded] = useState(true)
   const [previewItem, setPreviewItem] = useState<ChecklistItem | null>(null)
-  const [isDismissed, setIsDismissed] = useState(checklistWasDismissed)
   const previewCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const prefersReducedMotion = useReducedMotion()
+  const { completedItems, dismissed: isDismissed } = persistedState
 
   function cancelPreviewClose() {
     if (previewCloseTimerRef.current === null) return
@@ -268,23 +281,23 @@ export function GettingStartedChecklist({ className }: GettingStartedChecklistPr
   )
 
   function toggleItem(title: string) {
-    setCompletedItems((current) => {
-      const next = new Set(current)
-      if (next.has(title)) next.delete(title)
-      else next.add(title)
-      persistCompletedItems(next)
+    setPersistedState((current) => {
+      const completedItems = new Set(current.completedItems)
+      if (completedItems.has(title)) completedItems.delete(title)
+      else completedItems.add(title)
+      const next = { ...current, completedItems }
+      persistChecklistState(userId, next)
       return next
     })
   }
 
   function skipChecklist() {
-    try {
-      window.localStorage.setItem(CHECKLIST_SKIPPED_STORAGE_KEY, 'true')
-    } catch {
-      // The current session can still dismiss the checklist when storage is unavailable.
-    }
     setPreviewItem(null)
-    setIsDismissed(true)
+    setPersistedState((current) => {
+      const next = { ...current, dismissed: true }
+      persistChecklistState(userId, next)
+      return next
+    })
   }
 
   const allComplete = completedItems.size === CHECKLIST_ITEMS.length
@@ -294,16 +307,15 @@ export function GettingStartedChecklist({ className }: GettingStartedChecklistPr
   useEffect(() => {
     if (!allComplete || isDismissed) return
     const timer = setTimeout(() => {
-      try {
-        window.localStorage.setItem(CHECKLIST_DONE_STORAGE_KEY, 'true')
-      } catch {
-        // Dismissal still applies for the current session.
-      }
       setPreviewItem(null)
-      setIsDismissed(true)
+      setPersistedState((current) => {
+        const next = { ...current, dismissed: true }
+        persistChecklistState(userId, next)
+        return next
+      })
     }, 900)
     return () => clearTimeout(timer)
-  }, [allComplete, isDismissed])
+  }, [allComplete, isDismissed, userId])
 
   if (isDismissed) return null
 

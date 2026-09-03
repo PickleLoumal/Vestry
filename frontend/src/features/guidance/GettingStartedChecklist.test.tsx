@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 
 import { GettingStartedChecklist } from './GettingStartedChecklist'
 
-function renderChecklist(children?: ReactNode) {
+function renderChecklist(children?: ReactNode, userId = 'test-user') {
   return render(
     <MemoryRouter initialEntries={['/goals']}>
-      <GettingStartedChecklist />
+      <GettingStartedChecklist userId={userId} />
       {children}
     </MemoryRouter>
   )
@@ -96,7 +96,23 @@ describe('GettingStartedChecklist', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }))
 
     expect(screen.queryByText('Getting Started')).not.toBeInTheDocument()
-    expect(window.localStorage.getItem('vestry_getting_started_skipped_v1')).toBe('true')
+    expect(
+      JSON.parse(window.localStorage.getItem('vestry_getting_started_v2:test-user') ?? '')
+    ).toEqual({
+      completedItems: [],
+      dismissed: true,
+    })
+  })
+
+  it('does not inherit dismissal from another user on the same app installation', () => {
+    window.localStorage.setItem(
+      'vestry_getting_started_v2:other-user',
+      JSON.stringify({ completedItems: [], dismissed: true })
+    )
+
+    renderChecklist()
+
+    expect(screen.getByText('Getting Started')).toBeInTheDocument()
   })
 
   it('closes the final task preview when Skip is hovered', () => {

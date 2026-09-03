@@ -210,4 +210,45 @@ describe('AppLayout chat session navigation', () => {
     expect(screen.getByRole('link', { name: 'Budgeting' })).toHaveAttribute('href', '/budgeting')
     expect(screen.getByRole('link', { name: 'Categories' })).toHaveAttribute('href', '/categories')
   })
+
+  it('shows the Storybook welcome on first entry and remembers its dismissal', () => {
+    const firstRender = render(
+      <MemoryRouter initialEntries={['/subscriptions']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/subscriptions" element={<div>Subscriptions</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    const welcome = screen.getByTitle('Welcome to Vestry') as HTMLIFrameElement
+    expect(welcome.parentElement).toHaveClass('bg-black/20', 'backdrop-blur-[6px]')
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        source: welcome.contentWindow,
+        data: {
+          source: 'vestry-codex-migration-announcement',
+          type: 'dismissed',
+        },
+      })
+    )
+
+    expect(screen.queryByTitle('Welcome to Vestry')).not.toBeInTheDocument()
+    expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBe('1')
+
+    firstRender.unmount()
+    render(
+      <MemoryRouter initialEntries={['/subscriptions']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/subscriptions" element={<div>Subscriptions</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.queryByTitle('Welcome to Vestry')).not.toBeInTheDocument()
+  })
 })

@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { Knowledge02Icon, MoneyReceiveFlow01Icon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 const RENDERER_URL = '/codex-migration/renderer.html'
 const MESSAGE_SOURCE = 'vestry-codex-migration-announcement'
@@ -11,7 +14,7 @@ export type ChatGPTMigrationAnnouncementProps = {
 
 type MigrationMessage = {
   source: typeof MESSAGE_SOURCE
-  type: 'dismissed'
+  type: 'dismissed' | 'ready'
 }
 
 export function ChatGPTMigrationAnnouncement({
@@ -20,10 +23,22 @@ export function ChatGPTMigrationAnnouncement({
   reduceMotion = false,
 }: ChatGPTMigrationAnnouncementProps) {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const [benefitIconTargets, setBenefitIconTargets] = useState<Array<HTMLElement | null>>([])
+  const syncBenefitIconTargets = useCallback(() => {
+    const frameDocument = frameRef.current?.contentDocument
+    setBenefitIconTargets(
+      [0, 1].map(
+        (index) =>
+          frameDocument?.querySelector<HTMLElement>(
+            `[data-vestry-benefit-icon-index="${index}"]`
+          ) ?? null
+      )
+    )
+  }, [])
   const src = useMemo(() => {
     const parameters = new URLSearchParams({
       reduceMotion: String(reduceMotion),
-      revision: 'vestry-copy-5',
+      revision: 'vestry-welcome-6',
     })
     return `${RENDERER_URL}?${parameters}`
   }, [reduceMotion])
@@ -36,14 +51,35 @@ export function ChatGPTMigrationAnnouncement({
       ) {
         return
       }
-      if (event.data.type === 'dismissed') onDismissed?.()
+      if (event.data.type === 'dismissed') {
+        onDismissed?.()
+        return
+      }
+      syncBenefitIconTargets()
     }
 
     window.addEventListener('message', handleMessage)
     return () => window.removeEventListener('message', handleMessage)
-  }, [onDismissed])
+  }, [onDismissed, syncBenefitIconTargets])
 
   return (
-    <iframe className={className} ref={frameRef} src={src} title="Welcome to Vestry" />
+    <>
+      <iframe
+        className={className}
+        ref={frameRef}
+        src={src}
+        title="Welcome to Vestry"
+        onLoad={syncBenefitIconTargets}
+      />
+      {benefitIconTargets[0]
+        ? createPortal(
+            <HugeiconsIcon icon={MoneyReceiveFlow01Icon} aria-hidden />,
+            benefitIconTargets[0]
+          )
+        : null}
+      {benefitIconTargets[1]
+        ? createPortal(<HugeiconsIcon icon={Knowledge02Icon} aria-hidden />, benefitIconTargets[1])
+        : null}
+    </>
   )
 }

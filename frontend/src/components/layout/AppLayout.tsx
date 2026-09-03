@@ -1,3 +1,4 @@
+import { ChatGPTMigrationAnnouncement } from '@/components/codex/ChatGPTMigrationAnnouncement'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { PerformanceMonitor } from '@/components/dev/PerformanceMonitor'
 import { TransactionEditorDialog } from '@/components/transactions/TransactionEditorDialog'
@@ -24,6 +25,7 @@ import {
 } from '@/pages/ChatPage/ChatSessionSidebar'
 import type { MarketDataResponse } from '@/shared/api/generated/model'
 import { isLocalAppMode } from '@/shared/api/runtime'
+import { hasSeenFirstEntryWelcome, markFirstEntryWelcomeSeen } from '@/shared/userStorage'
 import {
   AddMoneyCircleIcon,
   BookOpen02Icon,
@@ -841,6 +843,7 @@ type AppSidebarContentProps = {
   refreshTrigger: number
   sections: SidebarSection[]
   setChatListCollapsed: (value: boolean | ((current: boolean) => boolean)) => void
+  userId: string
 }
 
 function AppSidebarContent({
@@ -867,6 +870,7 @@ function AppSidebarContent({
   refreshTrigger,
   sections,
   setChatListCollapsed,
+  userId,
 }: AppSidebarContentProps & {
   onBlockingDialogOpenChange?: (open: boolean) => void
   onPopupOpenChange?: (open: boolean) => void
@@ -952,7 +956,13 @@ function AppSidebarContent({
           onSessionTitleChange={onSessionTitleChange}
         />
       </div>
-      <GettingStartedChecklist className="absolute inset-x-2 bottom-2 z-[120] w-auto" />
+      {userId ? (
+        <GettingStartedChecklist
+          key={userId}
+          userId={userId}
+          className="absolute inset-x-2 bottom-2 z-[120] w-auto"
+        />
+      ) : null}
     </div>
   )
 }
@@ -1157,6 +1167,9 @@ function DesktopSidebarPeek({
 }
 
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
+  const { me } = useUserAuth()
+  const userId = me?.id ?? ''
+  const [dismissedWelcomeUserId, setDismissedWelcomeUserId] = useState<string | null>(null)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [dockedSidebarContentMounted, setDockedSidebarContentMounted] = useState(true)
@@ -1182,6 +1195,9 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   const isDesktopShell =
     isLocalAppMode() || (typeof window !== 'undefined' && Boolean(window.vestryDesktop))
   const shouldReduceMotion = Boolean(useReducedMotion())
+  const showFirstEntryWelcome = Boolean(
+    userId && dismissedWelcomeUserId !== userId && !hasSeenFirstEntryWelcome(userId)
+  )
   const titlebarGeometry = useElectronTitlebarGeometry(isDesktopShell)
   const preferredSidebarWidthMotion = useMotionValue(sidebarWidth)
   const dockedSidebarVisibility = useMotionValue(sidebarCollapsed ? 0 : 1)
@@ -1233,6 +1249,12 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     sidebarPeekApiRef.current?.close()
     setCreateTransactionOpen(true)
   }, [])
+
+  const handleFirstEntryWelcomeDismissed = useCallback(() => {
+    if (!userId) return
+    markFirstEntryWelcomeSeen(userId)
+    setDismissedWelcomeUserId(userId)
+  }, [userId])
 
   const handleFallbackChatNavigate = useCallback(
     (to: string) => {
@@ -1437,19 +1459,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       (chatSessionApi?.sessionRefreshTrigger ?? 0) + unreadAutomationRunCountQuery.dataUpdatedAt,
     sections: sidebarSections,
     setChatListCollapsed,
-  }
-
-  if (location.pathname === '/onboarding') {
-    return (
-      <div
-        className="relative flex h-screen w-full flex-col overflow-hidden bg-[#f7f7f6] text-zinc-900 font-sans"
-        data-onboarding-focus-layout
-      >
-        <main className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
-          <StableLayoutOutlet context={layoutOutletContext} />
-        </main>
-      </div>
-    )
+    userId: me?.id ?? '',
   }
 
   return (
@@ -1723,6 +1733,18 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         fxRatesLoading={marketLoading}
         onOpenChange={setCreateTransactionOpen}
       />
+      {showFirstEntryWelcome ? (
+        <div
+          data-first-entry-welcome-modal
+          className="electron-no-drag fixed inset-0 z-[500] bg-black/20 backdrop-blur-[6px]"
+        >
+          <ChatGPTMigrationAnnouncement
+            className="absolute inset-0 h-full w-full border-0 bg-transparent"
+            reduceMotion={shouldReduceMotion}
+            onDismissed={handleFirstEntryWelcomeDismissed}
+          />
+        </div>
+      ) : null}
     </div>
   )
 }
