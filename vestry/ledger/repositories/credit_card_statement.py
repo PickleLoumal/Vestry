@@ -656,18 +656,27 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
         # when schedule settings or later transactions change.
         if row.is_confirmed or row.source == "reconciled" or row.status != "open":
             return row
-        row.cycle_start_date = draft.cycle.cycle_start
-        row.due_date = draft.cycle.due_date
-        row.previous_balance = draft.previous_balance
-        row.new_charges = draft.new_charges
-        row.payments_credits = draft.payments_credits
-        row.statement_balance = draft.statement_balance
-        row.minimum_payment_due = draft.minimum_payment_due
-        row.paid_amount = draft.paid_amount
-        row.cash_paid_amount = draft.cash_payments
-        row.statement_credit_amount = draft.statement_credits
-        row.status = self._status_for_draft(draft, as_of)
-        row.updated_at = datetime.now()
+        projection = {
+            "cycle_start_date": draft.cycle.cycle_start,
+            "due_date": draft.cycle.due_date,
+            "previous_balance": draft.previous_balance,
+            "new_charges": draft.new_charges,
+            "payments_credits": draft.payments_credits,
+            "statement_balance": draft.statement_balance,
+            "minimum_payment_due": draft.minimum_payment_due,
+            "paid_amount": draft.paid_amount,
+            "cash_paid_amount": draft.cash_payments,
+            "statement_credit_amount": draft.statement_credits,
+            "status": self._status_for_draft(draft, as_of),
+        }
+        changed = False
+        for field_name, value in projection.items():
+            if getattr(row, field_name) == value:
+                continue
+            setattr(row, field_name, value)
+            changed = True
+        if changed:
+            row.updated_at = datetime.now()
         return row
 
     @staticmethod

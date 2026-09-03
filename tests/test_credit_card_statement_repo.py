@@ -95,6 +95,75 @@ async def test_upsert_statement_persists_cash_and_issuer_credit_separately() -> 
     assert row.statement_credit_amount == Decimal("50.00")
 
 
+@pytest.mark.asyncio
+async def test_upsert_open_statement_leaves_unchanged_projection_clean() -> None:
+    class ExistingResult:
+        def __init__(self, row) -> None:
+            self._row = row
+
+        def scalars(self):
+            return self
+
+        def first(self):
+            return self._row
+
+    class RecordingSession:
+        def __init__(self, row) -> None:
+            self._row = row
+
+        async def execute(self, _statement):
+            return ExistingResult(self._row)
+
+    updated_at = datetime(2026, 7, 20, 9, 30, 0)
+    account = SimpleNamespace(id=uuid.uuid4(), ledger_id=uuid.uuid4())
+    row = CreditCardStatementModel(
+        id=uuid.uuid4(),
+        account_id=account.id,
+        ledger_id=account.ledger_id,
+        cycle_start_date=date(2026, 6, 14),
+        closing_date=date(2026, 7, 14),
+        due_date=date(2026, 8, 8),
+        previous_balance=Decimal("1000.00"),
+        new_charges=Decimal("500.00"),
+        payments_credits=Decimal("250.00"),
+        statement_balance=Decimal("1450.00"),
+        minimum_payment_due=Decimal("400.00"),
+        paid_amount=Decimal("200.00"),
+        cash_paid_amount=Decimal("200.00"),
+        statement_credit_amount=Decimal("50.00"),
+        status="open",
+        source="derived",
+        is_confirmed=False,
+        updated_at=updated_at,
+    )
+    draft = DraftStatement(
+        cycle=CardCycle(
+            cycle_start=row.cycle_start_date,
+            closing_date=row.closing_date,
+            due_date=row.due_date,
+        ),
+        previous_balance=row.previous_balance,
+        new_charges=row.new_charges,
+        payments_credits=row.payments_credits,
+        statement_balance=row.statement_balance,
+        minimum_payment_due=row.minimum_payment_due,
+        is_open=True,
+        paid_amount=row.paid_amount,
+        cash_payments=row.cash_paid_amount,
+        statement_credits=row.statement_credit_amount,
+    )
+
+    result = await CreditCardStatementRepository()._upsert_statement(
+        RecordingSession(row),
+        account,
+        draft,
+        date(2026, 7, 10),
+    )
+
+    assert result is row
+    assert row.updated_at == updated_at
+
+
 async def test_statement_flow_projection_uses_card_posting_amount_and_currency() -> None:
     class Result:
         def all(self):
