@@ -307,7 +307,7 @@ def _agentic_request(run_id: str, **overrides: object) -> TurnRequest:
         "provider_model": "glm-test",
         "session_id": "session-lifecycle",
         "assistant_id": "assistant-lifecycle",
-        "metadata": {"onboarding_active": True, "surface": "test"},
+        "metadata": {"surface": "test"},
     }
     values.update(overrides)
     return TurnRequest(**values)  # type: ignore[arg-type]

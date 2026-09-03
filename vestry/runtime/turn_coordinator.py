@@ -25,11 +25,6 @@ from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     merge_user_answers_into_arguments,
 )
-from vestry.orchestrator.onboarding_runtime import (
-    fail_closed_onboarding_turn_context,
-    is_onboarding_route,
-    prepare_onboarding_turn_context,
-)
 from vestry.orchestrator.tool_display import (
     build_tool_call_display,
     build_tool_permission_request_display,
@@ -136,7 +131,6 @@ from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.run_usage import run_usage_registry
 
 if TYPE_CHECKING:
-    from vestry.orchestrator.onboarding_runtime import OnboardingFacadeFactory
     from vestry.runtime.post_turn.memory_extractor import PostTurnMemoryExtractor
 
 logger = get_logger(__name__)
@@ -383,7 +377,6 @@ def _loop_state_after_user_answer(
 
     return loop_state.updated(
         executed_tool_call_count=max(0, deferred_call_count),
-        onboarding_text_only_closeout=False,
     )
 
 
@@ -526,8 +519,7 @@ def _tool_permissions_from_events(
                 snapshot["arguments"] = {
                     **dict(snapshot["arguments"]),
                     "answers": {
-                        str(key): str(value)
-                        for key, value in event.answers.items()
+                        str(key): str(value) for key, value in event.answers.items()
                     },
                 }
         elif isinstance(event, ToolResultEvent):
@@ -616,11 +608,7 @@ def _is_reasoning_runtime_event(event: RuntimeStreamEvent) -> bool:
 def _public_runtime_events(
     events: Iterable[RuntimeStreamEvent],
 ) -> tuple[RuntimeStreamEvent, ...]:
-    return tuple(
-        event
-        for event in events
-        if not _is_reasoning_runtime_event(event)
-    )
+    return tuple(event for event in events if not _is_reasoning_runtime_event(event))
 
 
 def _admission_route_from_events(
@@ -675,7 +663,6 @@ class TurnCoordinator:
         memory_extractor: PostTurnMemoryExtractor | None = None,
         session_title_service: SessionTitleService | None = None,
         background_tasks: set[asyncio.Task[Any]] | None = None,
-        onboarding_facade_factory: OnboardingFacadeFactory | None = None,
         intent_checkpoint_store: DurableIntentCheckpointStore | None = None,
         accounting_barrier_store: RunAccountingBarrierStore | None = None,
     ) -> None:
@@ -695,7 +682,6 @@ class TurnCoordinator:
         self._tool_registry_factory = tool_registry_factory
         self._memory_extractor = memory_extractor
         self._session_title_service = session_title_service
-        self._onboarding_facade_factory = onboarding_facade_factory
         self._accounting_barrier_store = accounting_barrier_store or (
             accounting_barrier_store_for(memory_service)
             if memory_service is not None
@@ -868,32 +854,6 @@ class TurnCoordinator:
                         tool_runtime_state=restored_tool_runtime_state,
                         extra_metadata=_runtime_metadata,
                     )
-                with (
-                    preferences_scope(model_preferences),
-                    provider_credentials_scope(provider_credentials),
-                ):
-                    if self._onboarding_facade_factory is not None:
-                        try:
-                            turn_context = await prepare_onboarding_turn_context(
-                                turn_context,
-                                facade_factory=self._onboarding_facade_factory,
-                            )
-                        except Exception as exc:
-                            logger.exception(
-                                "onboarding_runtime_context_load_failed",
-                                user_id=data_user_id,
-                                session_id=session_id,
-                                error=str(exc),
-                            )
-                            turn_context = fail_closed_onboarding_turn_context(
-                                turn_context,
-                                reason="state_unavailable",
-                            )
-                    elif is_onboarding_route(turn_context.current_route):
-                        turn_context = fail_closed_onboarding_turn_context(
-                            turn_context,
-                            reason="service_unavailable",
-                        )
                 request = turn_context.to_turn_request()
                 producer_state.context = turn_context
                 producer_state.request = request
@@ -1023,18 +983,14 @@ class TurnCoordinator:
                 final_result.status is TurnStatus.COMPLETED
                 and interaction_persistence.persisted
             ):
-                if admission_route is TurnRoute.AGENTIC and not is_onboarding_route(
-                    turn_context.current_route
-                ):
+                if admission_route is TurnRoute.AGENTIC:
                     memory_plan = self._memory_extraction_job_plan(
                         run_id=request.run_id,
                         user_id=actor,
                         session_id=session_id,
                         query=query,
                         events=stream_events,
-                        automation_id=turn_context.extra_metadata.get(
-                            "automation_id"
-                        ),
+                        automation_id=turn_context.extra_metadata.get("automation_id"),
                     )
                     if memory_plan is not None:
                         post_terminal_jobs.append(memory_plan)
@@ -1101,7 +1057,7 @@ class TurnCoordinator:
         if not _intent_lease_id.strip():
             raise ValueError("Detached tool continuation requires an intent lease")
         # Bind actor model preferences for the entire resumed turn: the
-        # approved tool handler, onboarding preparation, the loop resume,
+        # approved tool handler, the loop resume,
         # and the post-turn memory-extraction task all resolve model slots.
         model_preferences = await self._load_model_preferences(actor)
         provider_credentials = await load_actor_provider_credentials(actor)
@@ -1213,29 +1169,6 @@ class TurnCoordinator:
             tool_runtime_state=tool_runtime_state.to_dict(),
             extra_metadata=resume_metadata,
         )
-        if self._onboarding_facade_factory is not None:
-            try:
-                turn_context = await prepare_onboarding_turn_context(
-                    turn_context,
-                    facade_factory=self._onboarding_facade_factory,
-                )
-            except Exception as exc:
-                logger.exception(
-                    "onboarding_runtime_resume_context_load_failed",
-                    user_id=data_user_id,
-                    session_id=session_id,
-                    error=str(exc),
-                )
-                turn_context = fail_closed_onboarding_turn_context(
-                    turn_context,
-                    reason="state_unavailable",
-                )
-        elif is_onboarding_route(turn_context.current_route):
-            turn_context = fail_closed_onboarding_turn_context(
-                turn_context,
-                reason="service_unavailable",
-            )
-
         request_metadata = turn_context.to_metadata()
         tool_registry = self._tool_registry_for_turn(
             turn_context,
@@ -1396,9 +1329,7 @@ class TurnCoordinator:
                     effective_tool_name=next_tool_name,
                     tool_ref=str(next_request["tool_ref"]),
                     tool_snapshot_id=tool_registry.snapshot_id,
-                    tool_pool_request=tool_pool_request_payload(
-                        tool_registry.request
-                    ),
+                    tool_pool_request=tool_pool_request_payload(tool_registry.request),
                     arguments=next_arguments,
                     previous_response_id=pending.previous_response_id,
                     provider=pending.provider,
@@ -1525,9 +1456,7 @@ class TurnCoordinator:
                     attribution_snapshot.model_dump(mode="json")
                 ),
                 "loop_state": loop_state.to_payload(),
-                "tool_pool_request": tool_pool_request_payload(
-                    tool_registry.request
-                ),
+                "tool_pool_request": tool_pool_request_payload(tool_registry.request),
             }
             resumed_context = turn_context.with_tool_permission_resume(
                 resume_payload,
@@ -1607,11 +1536,7 @@ class TurnCoordinator:
                 final_result.status is TurnStatus.COMPLETED
                 and interaction_persistence.persisted
             ):
-                if _admission_route_from_events(
-                    stream_events
-                ) is TurnRoute.AGENTIC and not is_onboarding_route(
-                    resumed_context.current_route
-                ):
+                if _admission_route_from_events(stream_events) is TurnRoute.AGENTIC:
                     memory_plan = self._memory_extraction_job_plan(
                         run_id=request.run_id,
                         user_id=actor,

@@ -157,8 +157,7 @@ def _pending_plugin_skill_instruction(
     if not definitions:
         return None
     mappings = "\n".join(
-        f"- {definition.label}: `{definition.skill_name}`"
-        for definition in definitions
+        f"- {definition.label}: `{definition.skill_name}`" for definition in definitions
     )
     return (
         "The user explicitly mentioned these Vestry plugins:\n"
@@ -284,87 +283,14 @@ class LoopProgressPolicy:
     max_repeated_frontiers: int = 3
 
 
-_ONBOARDING_TRANSITION_RESULT_KIND_BY_TOOL = {
-    "onboarding_stage_review": "onboarding_stage_review",
-    "onboarding_complete": "onboarding_completion",
-}
-
-# A single onboarding answer can legitimately finish one stage and populate the
-# next. Six calls was too small for that path and exposed an internal safety cap to
-# users; 24 still bounds runaway tool loops while covering the full six-stage flow.
-_ONBOARDING_MAX_TOOL_CALLS_PER_HUMAN_ANSWER = 24
-
-_ONBOARDING_FOLLOWUP_TOOL_NAMES_BY_STEP = {
-    "baseline": frozenset(
-        {
-            ASK_USER_QUESTION_TOOL_NAME,
-            "onboarding_state_read",
-            "onboarding_baseline_draft_update",
-            "onboarding_stage_review",
-        }
-    ),
-    "profile": frozenset(
-        {
-            ASK_USER_QUESTION_TOOL_NAME,
-            "onboarding_state_read",
-            "onboarding_profile_draft_update",
-            "onboarding_stage_review",
-        }
-    ),
-    "accounts": frozenset(
-        {
-            ASK_USER_QUESTION_TOOL_NAME,
-            "onboarding_state_read",
-            "onboarding_accounts_draft_update",
-            "onboarding_stage_review",
-        }
-    ),
-    "categories": frozenset(
-        {
-            ASK_USER_QUESTION_TOOL_NAME,
-            "onboarding_state_read",
-            "onboarding_categories_draft_update",
-            "onboarding_stage_review",
-        }
-    ),
-    "budget": frozenset(
-        {
-            ASK_USER_QUESTION_TOOL_NAME,
-            "onboarding_state_read",
-            "onboarding_budget_draft_update",
-            "onboarding_stage_review",
-        }
-    ),
-    "review": frozenset(
-        {
-            ASK_USER_QUESTION_TOOL_NAME,
-            "onboarding_state_read",
-            "onboarding_complete",
-        }
-    ),
-}
-
-
 def _successful_text_only_transition_kind(
     event: SchedulerToolResult,
-) -> Literal["onboarding", "proposal"] | None:
-    expected_kind = _ONBOARDING_TRANSITION_RESULT_KIND_BY_TOOL.get(event.tool_name)
+) -> Literal["proposal"] | None:
     if not event.outcome.succeeded:
         return None
     output = event.outcome.canonical_payload()
     if not isinstance(output, dict):
         return None
-    if (
-        event.tool_name == "onboarding_stage_review"
-        and output.get("kind") == expected_kind
-        and isinstance(output.get("state"), Mapping)
-    ):
-        # A real stage transition returns the fresh server-owned state. Keep the
-        # provider loop live so it can consume facts the user already supplied for
-        # the newly entered stage instead of forcing a synthetic "continue" turn.
-        return None
-    if expected_kind is not None and output.get("kind") == expected_kind:
-        return "onboarding"
     if (
         event.tool_def is not None
         and event.tool_def.display.interaction_kind == "proposal"
@@ -373,42 +299,6 @@ def _successful_text_only_transition_kind(
     if isinstance(output.get("proposal_group"), dict):
         return "proposal"
     return None
-
-
-def _onboarding_followup_tool_names(
-    event: SchedulerToolResult,
-) -> frozenset[str] | None:
-    if event.tool_name != "onboarding_stage_review":
-        return None
-    output = event.outcome.canonical_payload()
-    if not isinstance(output, Mapping):
-        return None
-    if output.get("kind") != "onboarding_stage_review":
-        return None
-    state = output.get("state")
-    if not isinstance(state, Mapping):
-        return None
-    current_step = state.get("current_step")
-    if not isinstance(current_step, str):
-        return None
-    return _ONBOARDING_FOLLOWUP_TOOL_NAMES_BY_STEP.get(current_step)
-
-
-def _onboarding_tool_limit_output(call: BufferedToolCall) -> dict[str, Any]:
-    return function_call_output(
-        call_id=call.call_id,
-        output={
-            "kind": "onboarding_tool_limit_reached",
-            "status": "not_executed",
-            "summary": "No further onboarding actions were executed in this turn.",
-            "instruction": (
-                "Give the user a concise progress update and ask them to continue "
-                "in a new message. Do not mention internal tool-call limits, "
-                "operation limits, or restrictions. Do not call any more tools "
-                "in this turn."
-            ),
-        },
-    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -591,11 +481,7 @@ def _assistant_preview_retractions(
 
     retractions: list[RuntimeAssistantMessage] = []
     for item in items.values():
-        if not (
-            item.published
-            and not item.retracted
-            and item.phase == "final_answer"
-        ):
+        if not (item.published and not item.retracted and item.phase == "final_answer"):
             continue
         item.retracted = True
         retractions.append(
@@ -672,7 +558,6 @@ def _merge_scheduled_turn_results(
 
 @dataclass(frozen=True, slots=True)
 class _ScheduledTurnTransition:
-    closeout_kinds: frozenset[Literal["onboarding", "proposal"]]
     proposal_only: bool
     server_owned_answer: str | None
 
@@ -689,11 +574,6 @@ def _scheduled_turn_transition(
 
     result_events = tuple(
         event for event in result.events if isinstance(event, SchedulerToolResult)
-    )
-    closeout_kinds = frozenset(
-        kind
-        for event in result_events
-        if (kind := _successful_text_only_transition_kind(event)) is not None
     )
     server_owned_tokens = tuple(
         event.outcome.server_owned_answer_token(tool_def=event.tool_def)
@@ -716,7 +596,6 @@ def _scheduled_turn_transition(
             dict.fromkeys(token for token in server_owned_tokens if token is not None)
         )
     return _ScheduledTurnTransition(
-        closeout_kinds=closeout_kinds,
         proposal_only=proposal_only,
         server_owned_answer=server_owned_answer,
     )
@@ -1156,21 +1035,11 @@ class ModelToolLoop:
 
     def _refresh_runtime_state_from_tool_result(
         self,
-        event: SchedulerToolResult,
         *,
         planning_gate_binding: (
             Callable[[], FinancialMissionBinding | None] | None
         ) = None,
     ) -> None:
-        enabled_tool_names = _onboarding_followup_tool_names(event)
-        if enabled_tool_names is not None:
-            next_request = replace(
-                self._execution_snapshot.request,
-                enabled_tool_names=enabled_tool_names,
-            )
-            self._execution_snapshot = self._execution_snapshot.recompile(next_request)
-            return
-
         request = self._execution_snapshot.request
         if (
             request.mode != "financial_mission_planning"
@@ -1663,11 +1532,6 @@ class ModelToolLoop:
             else max_tool_calls
         )
         turn_runtime_metadata = dict(runtime_metadata or metadata or {})
-        if (
-            resolved_max_tool_calls is None
-            and turn_runtime_metadata.get("current_route") == "/onboarding"
-        ):
-            resolved_max_tool_calls = _ONBOARDING_MAX_TOOL_CALLS_PER_HUMAN_ANSWER
         executed_tool_call_count = (
             restored_loop_state.executed_tool_call_count
             if restored_loop_state is not None
@@ -1675,10 +1539,6 @@ class ModelToolLoop:
         )
         turn_index = (
             restored_loop_state.turn_index if restored_loop_state is not None else 0
-        )
-        onboarding_text_only_closeout = bool(
-            restored_loop_state is not None
-            and restored_loop_state.onboarding_text_only_closeout
         )
         proposal_text_only_closeout = bool(
             restored_loop_state is not None
@@ -1776,7 +1636,6 @@ class ModelToolLoop:
                 accumulated_usage=dict(accumulated_usage),
                 executed_tool_call_count=executed_tool_call_count,
                 turn_index=next_turn_index,
-                onboarding_text_only_closeout=onboarding_text_only_closeout,
                 proposal_text_only_closeout=proposal_text_only_closeout,
                 force_final_synthesis=force_final_synthesis,
                 compaction_count=compaction_count,
@@ -2034,13 +1893,10 @@ class ModelToolLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            text_only_closeout = (
-                onboarding_text_only_closeout or proposal_text_only_closeout
-            )
+            text_only_closeout = proposal_text_only_closeout
             resolved_tools = self._resolved_tools()
             caller_disabled_tools = (
-                isinstance(tool_choice, str)
-                and tool_choice.strip().lower() == "none"
+                isinstance(tool_choice, str) and tool_choice.strip().lower() == "none"
             )
             execution_allowed = bool(resolved_tools) and not (
                 text_only_closeout or force_final_synthesis or caller_disabled_tools
@@ -2373,9 +2229,7 @@ class ModelToolLoop:
                     return None
                 if final_candidate_item_id == state.item_id:
                     return None
-                return (
-                    "Provider emitted multiple final assistant items in one turn"
-                )
+                return "Provider emitted multiple final assistant items in one turn"
 
             def _runtime_web_search(
                 activity: ResponseWebSearchActivity,
@@ -2905,9 +2759,8 @@ class ModelToolLoop:
                     if state.phase != "commentary":
                         if state.control_prefix_status == "pending":
                             streamed_prefix = state.control_prefix_buffer
-                            if (
-                                item.text
-                                and not authoritative_text.startswith(streamed_prefix)
+                            if item.text and not authoritative_text.startswith(
+                                streamed_prefix
                             ):
                                 raise RuntimeError(
                                     "Provider assistant-message completion diverged "
@@ -3167,9 +3020,7 @@ class ModelToolLoop:
 
             if terminal_disposition == "incomplete":
                 incomplete_reason = last_completed.finish_reason or "incomplete"
-                cleanup_error = (
-                    "Provider response was incomplete: " f"{incomplete_reason}"
-                )
+                cleanup_error = f"Provider response was incomplete: {incomplete_reason}"
                 incomplete_searches = tuple(active_web_searches.values())
                 for event in _attempt_failure_cleanup(error=cleanup_error):
                     yield event
@@ -3500,17 +3351,7 @@ class ModelToolLoop:
                         and executed_tool_call_count + len(committed_calls)
                         > resolved_max_tool_calls
                     ):
-                        if (
-                            metadata is not None
-                            and metadata.get("current_route") == "/onboarding"
-                        ):
-                            pending_tool_outputs.extend(
-                                _onboarding_tool_limit_output(call)
-                                for call in committed_calls
-                            )
-                            onboarding_text_only_closeout = True
-                        else:
-                            raise RuntimeError("Tool call limit exceeded")
+                        raise RuntimeError("Tool call limit exceeded")
                     else:
                         executed_tool_call_count += len(committed_calls)
                         sealed_result: ScheduledTurnResult | None = None
@@ -3540,13 +3381,8 @@ class ModelToolLoop:
                 for event in turn_result.events:
                     if isinstance(event, SchedulerToolResult):
                         self._refresh_runtime_state_from_tool_result(
-                            event,
                             planning_gate_binding=planning_gate_binding,
                         )
-                onboarding_text_only_closeout = (
-                    onboarding_text_only_closeout
-                    or "onboarding" in transition.closeout_kinds
-                )
                 proposal_text_only_closeout = (
                     proposal_text_only_closeout or transition.proposal_only
                 )
@@ -3769,13 +3605,8 @@ class ModelToolLoop:
                     for event in active_turn_result.events:
                         if isinstance(event, SchedulerToolResult):
                             self._refresh_runtime_state_from_tool_result(
-                                event,
                                 planning_gate_binding=planning_gate_binding,
                             )
-                    onboarding_text_only_closeout = (
-                        onboarding_text_only_closeout
-                        or "onboarding" in transition.closeout_kinds
-                    )
                     proposal_text_only_closeout = (
                         proposal_text_only_closeout or transition.proposal_only
                     )

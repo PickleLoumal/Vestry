@@ -20,6 +20,7 @@ import {
   parseProposalGroupPayload,
 } from '@/shared/api/streaming'
 import { getActiveProfileTimezone } from '@/shared/profileTimezone'
+import { SESSION_STORAGE_KEY } from '@/shared/userStorage'
 import type { ChatMention } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
 import type {
@@ -37,7 +38,7 @@ export const MAX_THINKING_STEPS = 200
 export const THROTTLE_INTERVAL_MS = 50
 
 /** Persist last active session between refreshes */
-export const SESSION_STORAGE_KEY = 'vestry_active_session'
+export { SESSION_STORAGE_KEY }
 export const MODEL_STORAGE_KEY = 'vestry_model'
 
 export const scopedChatStorageKey = (baseKey: string, userId: string | null | undefined): string =>

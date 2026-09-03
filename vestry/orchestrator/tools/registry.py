@@ -91,7 +91,6 @@ if TYPE_CHECKING:
     from vestry.automation.service import AutomationService
     from vestry.infrastructure.rag.curated import CuratedMemoryService
     from vestry.mission.service import FinancialMissionService
-    from vestry.orchestrator.onboarding_runtime import OnboardingFacadeFactory
 
 ToolHandler = Callable[..., Awaitable[dict[str, Any]]]
 EvidenceExtractor = Callable[[dict[str, Any]], list[dict[str, Any]]]
@@ -112,7 +111,6 @@ def create_tool_registry(
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     financial_mission_service: FinancialMissionService | None = None,
-    onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolRegistry:
     resolved_proposal_service = proposal_service or create_default_proposal_service()
 
@@ -219,15 +217,6 @@ def create_tool_registry(
             )
         )
 
-    from vestry.orchestrator.onboarding_runtime import make_onboarding_tool_defs
-
-    onboarding_kwargs = (
-        {"facade_factory": onboarding_facade_factory}
-        if onboarding_facade_factory is not None
-        else {}
-    )
-    tool_defs.extend(make_onboarding_tool_defs(**onboarding_kwargs))
-
     tool_defs.append(
         _ask_user_question_tool_def(
             _ASK_USER_QUESTION_TOOL,
@@ -287,7 +276,6 @@ def create_request_tool_pool(
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     financial_mission_service: FinancialMissionService | None = None,
-    onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolExecutionSnapshot:
     registry = create_tool_registry(
         quant_agent=quant_agent,
@@ -296,7 +284,6 @@ def create_request_tool_pool(
         dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
         financial_mission_service=financial_mission_service,
-        onboarding_facade_factory=onboarding_facade_factory,
     )
     return compile_tool_execution_snapshot(registry, request_ctx)
 
@@ -310,7 +297,6 @@ def create_all_tools(
     dream_consolidation_service: DreamConsolidationService | None = None,
     automation_service: AutomationService | None = None,
     financial_mission_service: FinancialMissionService | None = None,
-    onboarding_facade_factory: OnboardingFacadeFactory | None = None,
 ) -> ToolExecutionSnapshot:
     registry = create_tool_registry(
         quant_agent=quant_agent,
@@ -319,6 +305,5 @@ def create_all_tools(
         dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
         financial_mission_service=financial_mission_service,
-        onboarding_facade_factory=onboarding_facade_factory,
     )
     return compile_tool_execution_snapshot(registry, request_ctx)

@@ -21,7 +21,7 @@ import {
 } from '@/features/csv-import'
 import { useFinancialMission } from '@/features/missions'
 import { cn } from '@/lib/utils'
-import { createClientTextAnswer } from '@/shared/api/attribution'
+import { ACTIVE_CSV_IMPORT_STORAGE_KEY } from '@/shared/userStorage'
 import {
   Activity01Icon,
   AirplaneTakeOff01Icon,
@@ -61,7 +61,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon, type IconSvgElement } from '@hugeicons/react'
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
-import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { toast } from 'sonner'
 import type { AgentActivityState } from './AgentActivityPill'
@@ -76,7 +76,7 @@ import { ToolPermissionCard } from './ToolPermissionCard'
 import { TranscriptRow } from './TranscriptRow'
 import { getStorageItem, resolveTimelineToolPermission, setStorageItem } from './chatStreamUtils'
 import { type SuggestedTask, pickRandomSuggestedTasks } from './suggestedTasks'
-import type { ChatMessage, ToolPermissionState } from './types'
+import type { ToolPermissionState } from './types'
 import { useChatPageController } from './useChatPageController'
 
 const EMPTY_STATE_SUGGESTION_COUNT = 4
@@ -86,18 +86,9 @@ const SUGGESTION_ACCENT_CLASSES = [
   'text-emerald-600',
   'text-orange-600',
 ] as const
-const ACTIVE_CSV_IMPORT_STORAGE_KEY = 'vestry:active-csv-import'
 const CSV_IMPORT_POLLING_STATUSES = new Set(['queued', 'parsing', 'analyzing', 'committing'])
 const COMPOSER_TRANSCRIPT_GAP_PX = 32
 const ACTIVE_COMPOSER_TRANSCRIPT_GAP_PX = 80
-const buildOnboardingGuideAnswer = (text: string, sessionId: string | null) =>
-  createClientTextAnswer({
-    text,
-    documentId: 'client_onboarding_guide',
-    runId: 'client_onboarding_guide_run',
-    sessionId: sessionId ?? 'client_onboarding_session',
-  })
-
 /** Empty-state greetings — professional, simple financial check-in questions (Mark / Humanizer). */
 const EMPTY_STATE_GREETINGS = [
   'What would you like to analyze today?',
@@ -169,12 +160,7 @@ function getSuggestedTaskIcon(taskId: string, _title: string): IconSvgElement {
  */
 
 export interface ChatPageProps {
-  mode?: 'standard' | 'onboarding'
   fixedSessionId?: string | null
-  onboardingIntro?: string | null
-  composerPlaceholder?: string | null
-  composerAccessory?: ReactNode
-  onOnboardingDraftUpdated?: () => void
   onSessionSettled?: () => void
   onInteractionStateChange?: (state: ChatInteractionState) => void
 }
@@ -185,17 +171,11 @@ export interface ChatInteractionState {
 }
 
 export default function ChatPage({
-  mode = 'standard',
   fixedSessionId = null,
-  onboardingIntro = null,
-  composerPlaceholder = null,
-  composerAccessory = null,
-  onOnboardingDraftUpdated,
   onSessionSettled,
   onInteractionStateChange,
 }: ChatPageProps = {}) {
   const { setChatSessionApi } = useOutletContext<AppLayoutChatOutletContext>()
-  const isOnboarding = mode === 'onboarding'
   const prefersReducedMotion = useReducedMotion()
   const [suggestedTasks, setSuggestedTasks] = useState(() =>
     pickRandomSuggestedTasks(EMPTY_STATE_SUGGESTION_COUNT)
@@ -352,7 +332,7 @@ export default function ChatPage({
     scrollViewportContentRef,
     scrollContentRef,
   } = useChatPageController({ fixedSessionId, onSessionSettled })
-  const { mission, missionRunId } = useFinancialMission(isOnboarding ? null : sessionId)
+  const { mission, missionRunId } = useFinancialMission(sessionId)
 
   const applySuggestedTask = useCallback(
     (task: SuggestedTask) => {
@@ -400,52 +380,6 @@ export default function ChatPage({
     },
     [appliedSuggestedTask, handleSend, input, mentions, missionArmed]
   )
-
-  const draftUpdateKeysRef = useRef(new Set<string>())
-  const showOnboardingIntro = isOnboarding && isEmptySession && Boolean(onboardingIntro)
-  const onboardingGuideMessage = useMemo<ChatMessage>(() => {
-    const answer = buildOnboardingGuideAnswer(onboardingIntro ?? '', fixedSessionId)
-    return {
-      id: -1,
-      role: 'strategist',
-      answerItemId: answer.document.document_id,
-      answerRevealOrigin: 'immediate',
-      content: answer.document.plain_text,
-      document: answer.document,
-      attribution: answer.attribution,
-      timestamp: 'onboarding-guide',
-      streamComplete: true,
-    }
-  }, [fixedSessionId, onboardingIntro])
-
-  useEffect(() => {
-    if (!isOnboarding || !onOnboardingDraftUpdated) return
-    for (const message of chatHistory) {
-      const notifyDraftUpdate = (callId: unknown, tool: string) => {
-        if (!tool.startsWith('onboarding_') || !tool.endsWith('_draft_update')) return
-        const key = `${message.id}:${String(callId ?? '')}:${tool}`
-        if (draftUpdateKeysRef.current.has(key)) return
-        draftUpdateKeysRef.current.add(key)
-        onOnboardingDraftUpdated()
-      }
-
-      for (const step of message.thinkingSteps ?? []) {
-        if (step.type !== 'log') continue
-        const tool = typeof step.metadata?.tool === 'string' ? step.metadata.tool : ''
-        notifyDraftUpdate(step.metadata?.call_id, tool)
-      }
-
-      for (const item of message.runTimeline ?? []) {
-        if (
-          item.kind !== 'tool' ||
-          !['success', 'completed'].includes(String(item.step.metadata?.status))
-        ) {
-          continue
-        }
-        notifyDraftUpdate(item.callId, item.toolName)
-      }
-    }
-  }, [chatHistory, isOnboarding, onOnboardingDraftUpdated])
 
   const latestTurnAnchorIndex = useMemo(() => {
     if (chatHistory.length === 0) {
@@ -860,17 +794,13 @@ export default function ChatPage({
   )
 
   useEffect(() => {
-    if (isOnboarding) {
-      setChatSessionApi(null)
-      return
-    }
     setChatSessionApi({
       sessionId,
       sessionRefreshTrigger,
       onSessionDeleted: handleSessionDeleted,
     })
     return () => setChatSessionApi(null)
-  }, [sessionId, sessionRefreshTrigger, handleSessionDeleted, isOnboarding, setChatSessionApi])
+  }, [sessionId, sessionRefreshTrigger, handleSessionDeleted, setChatSessionApi])
 
   const renderComposerStack = ({
     composerPlaceholderVariant = 'followUp',
@@ -905,18 +835,13 @@ export default function ChatPage({
               {csvImportError}
             </p>
           ) : null}
-          {composerAccessory ? (
-            <div data-testid="composer-accessory" className="mb-2 flex w-full justify-center">
-              {composerAccessory}
-            </div>
-          ) : null}
           {pendingQuestion ? (
             <div
               data-testid="pending-question-dock"
               className={cn(
                 'mx-auto max-h-[min(34rem,calc(100vh-12rem))] w-full overflow-y-auto',
                 showFinancialMissionStep ? 'mb-14' : 'mb-2',
-                isOnboarding ? 'max-w-[30rem]' : 'max-w-[700px]'
+                'max-w-[700px]'
               )}
             >
               <AskQuestionCard
@@ -1058,7 +983,6 @@ export default function ChatPage({
             focusKey={composerFocusKey}
             model={modelPreference}
             onModelChange={setModelPreference}
-            focusMode={isOnboarding}
             missionArmed={missionArmed || Boolean(appliedSuggestedTask)}
             onMissionArmedChange={(armed) => {
               setMissionArmed(armed)
@@ -1066,7 +990,6 @@ export default function ChatPage({
             }}
             dropUp
             composerPlaceholderVariant={composerPlaceholderVariant}
-            composerPlaceholder={composerPlaceholder}
             agentActivityState={agentActivityState}
             financialMission={activeTurnMission}
             contextWindowUsage={contextWindowUsage}
@@ -1079,21 +1002,14 @@ export default function ChatPage({
   return (
     <div
       data-testid="chat-page-surface"
-      data-chat-page-mode={mode}
-      className={cn(
-        'vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white',
-        isOnboarding ? 'relative z-10 bg-transparent' : 'bg-white'
-      )}
+      className="vestry-compact-typography vestry-chat-typography vestry-text-primary flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-white [font-family:var(--font-family-sans)] selection:bg-zinc-900 selection:text-white"
     >
       <div className="flex min-h-0 flex-1 flex-col">
         <main
           data-testid="chat-main-surface"
-          className={cn(
-            'relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden',
-            isOnboarding ? 'bg-transparent' : 'bg-white'
-          )}
+          className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-white"
         >
-          {isEmptySession && !isOnboarding ? (
+          {isEmptySession ? (
             /* EMPTY SESSION: greeting → centered composer → suggestion pills below. */
             <div className="relative flex min-h-0 flex-1 flex-col px-5 tracking-normal md:px-10">
               <motion.div
@@ -1230,14 +1146,12 @@ export default function ChatPage({
             <>
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 <div className="relative min-h-0 flex-1 min-w-0">
-                  {!isOnboarding ? (
-                    <div className="absolute top-3 right-3 z-[55]">
-                      <ChatTranscriptViewMenu
-                        value={transcriptView}
-                        onChange={handleTranscriptViewChange}
-                      />
-                    </div>
-                  ) : null}
+                  <div className="absolute top-3 right-3 z-[55]">
+                    <ChatTranscriptViewMenu
+                      value={transcriptView}
+                      onChange={handleTranscriptViewChange}
+                    />
+                  </div>
 
                   {/* Top GradualBlur overlays the scroll parent only */}
                   <GradualBlur
@@ -1265,92 +1179,61 @@ export default function ChatPage({
                     )}
                   >
                     <ChatScrollLayoutProvider coordinator={scrollLayoutCoordinator}>
-                      <div
-                        ref={scrollViewportContentRef}
-                        className={cn(
-                          'px-8 pt-12 md:px-16',
-                          showOnboardingIntro && 'flex min-h-full items-center pt-0'
-                        )}
-                      >
+                      <div ref={scrollViewportContentRef} className="px-8 pt-12 md:px-16">
                         <div
                           ref={scrollContentRef}
-                          className={cn(
-                            'mx-auto w-full',
-                            showOnboardingIntro
-                              ? 'flex max-w-5xl items-center justify-center'
-                              : 'max-w-3xl'
-                          )}
+                          className="mx-auto w-full max-w-3xl"
                           style={{
                             paddingBottom: `calc(${composerReservePx}px + env(safe-area-inset-bottom))`,
                           }}
                         >
-                          {showOnboardingIntro ? (
-                            <motion.section
-                              data-testid="onboarding-intro"
-                              aria-label="onboarding introduction"
-                              initial={{ opacity: 0, y: 10 }}
-                              animate={{ opacity: 1, y: 0 }}
-                              transition={{ duration: 0.55, ease: [0.22, 1, 0.36, 1] }}
-                              className="w-full max-w-3xl text-left"
-                            >
-                              <StructuredStrategistRow
-                                msg={onboardingGuideMessage}
-                                onToolPermissionDecision={handleToolPermissionDecision}
-                                showLogo={false}
-                              />
-                            </motion.section>
-                          ) : (
-                            <div>
-                              {chatHistory.map((msg, index) => (
+                          <div>
+                            {chatHistory.map((msg, index) => (
+                              <div
+                                key={msg.id}
+                                data-chat-message-role={msg.role}
+                                className={cn(
+                                  index > 0 &&
+                                    (msg.role === 'strategist' &&
+                                    chatHistory[index - 1]?.role === 'user'
+                                      ? 'mt-8 md:mt-10'
+                                      : 'mt-16 md:mt-24')
+                                )}
+                              >
                                 <div
-                                  key={msg.id}
-                                  data-chat-message-role={msg.role}
-                                  className={cn(
-                                    index > 0 &&
-                                      (msg.role === 'strategist' &&
-                                      chatHistory[index - 1]?.role === 'user'
-                                        ? 'mt-8 md:mt-10'
-                                        : 'mt-16 md:mt-24')
-                                  )}
+                                  ref={
+                                    index === latestTurnAnchorIndex
+                                      ? handleActiveMessageRef
+                                      : undefined
+                                  }
                                 >
-                                  <div
-                                    ref={
-                                      index === latestTurnAnchorIndex
-                                        ? handleActiveMessageRef
-                                        : undefined
-                                    }
-                                  >
-                                    {msg.role === 'strategist' ? (
-                                      <StructuredStrategistRow
-                                        msg={msg}
-                                        dockedToolPermissionCallId={
-                                          pendingQuestion?.permission.callId ??
-                                          pendingToolPermission?.permission.callId
-                                        }
-                                        dockedProposalGroupId={
-                                          latestComposerProposal?.proposalGroup.group_id
-                                        }
-                                        onApproveProposalGroup={handleApproveProposalGroup}
-                                        onApproveProposalGroupItem={handleApproveProposalGroupItem}
-                                        onRejectProposalGroup={handleRejectProposalGroup}
-                                        onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                                        onEditProposalGroupItem={handleEditProposalGroupItem}
-                                        onFeedback={handleMessageFeedback}
-                                        onToolPermissionDecision={handleToolPermissionDecision}
-                                        onRegenerate={isOnboarding ? undefined : handleRegenerate}
-                                        showLogo={false}
-                                      />
-                                    ) : (
-                                      <TranscriptRow
-                                        msg={msg}
-                                        onEditMessage={isOnboarding ? undefined : handleEditMessage}
-                                      />
-                                    )}
-                                  </div>
+                                  {msg.role === 'strategist' ? (
+                                    <StructuredStrategistRow
+                                      msg={msg}
+                                      dockedToolPermissionCallId={
+                                        pendingQuestion?.permission.callId ??
+                                        pendingToolPermission?.permission.callId
+                                      }
+                                      dockedProposalGroupId={
+                                        latestComposerProposal?.proposalGroup.group_id
+                                      }
+                                      onApproveProposalGroup={handleApproveProposalGroup}
+                                      onApproveProposalGroupItem={handleApproveProposalGroupItem}
+                                      onRejectProposalGroup={handleRejectProposalGroup}
+                                      onRejectProposalGroupItem={handleRejectProposalGroupItem}
+                                      onEditProposalGroupItem={handleEditProposalGroupItem}
+                                      onFeedback={handleMessageFeedback}
+                                      onToolPermissionDecision={handleToolPermissionDecision}
+                                      onRegenerate={handleRegenerate}
+                                      showLogo={false}
+                                    />
+                                  ) : (
+                                    <TranscriptRow msg={msg} onEditMessage={handleEditMessage} />
+                                  )}
                                 </div>
-                              ))}
-                            </div>
-                          )}
+                              </div>
+                            ))}
+                          </div>
                           <div ref={messagesEndRef} />
                         </div>
                         <div ref={tailSpacerRef} aria-hidden />
@@ -1359,7 +1242,6 @@ export default function ChatPage({
                   </div>
 
                   <div
-                    hidden={isOnboarding}
                     className={cn(
                       'absolute inset-0 overflow-y-auto scrollbar-hide',
                       transcriptView === 'sources' ? 'z-[1]' : 'pointer-events-none invisible z-0'
@@ -1379,13 +1261,11 @@ export default function ChatPage({
 
               {transcriptView !== 'sources' && (
                 <div className="pointer-events-none absolute bottom-0 left-0 right-0 z-[50] isolate flex flex-col items-center px-8 md:px-16 pb-4 pt-20">
-                  {!isOnboarding ? (
-                    <div
-                      data-testid="chat-composer-background"
-                      className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
-                      aria-hidden
-                    />
-                  ) : null}
+                  <div
+                    data-testid="chat-composer-background"
+                    className="pointer-events-none absolute inset-0 z-0 bg-gradient-to-t from-white via-white/95 to-transparent"
+                    aria-hidden
+                  />
                   {renderComposerStack({
                     reserveRef: handleComposerReserveRef,
                     showInput: true,

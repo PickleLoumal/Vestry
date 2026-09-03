@@ -2311,17 +2311,17 @@ async def test_runtime_tool_error_keeps_exception_detail_internal() -> None:
         )
 
     handlers = build_runtime_tool_handlers(
-        custom_tool_handlers={"onboarding_stage_review": _handler},
+        custom_tool_handlers={"form_draft_review": _handler},
         tool_defs=(
             ToolDef(
-                name="onboarding_stage_review",
+                name="form_draft_review",
                 input_schema={"type": "object", "properties": {}},
                 handler=_handler,
             ),
         ),
         attribution_run=AttributionRun.open(run_id="run", session_id="session"),
     )
-    outcome = await handlers["onboarding_stage_review"]({}, call_id="call")
+    outcome = await handlers["form_draft_review"]({}, call_id="call")
     output = outcome.public_payload()
 
     assert output["error"] is True

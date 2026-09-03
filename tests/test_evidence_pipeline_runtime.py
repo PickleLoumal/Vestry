@@ -354,7 +354,6 @@ def _turn_request() -> TurnRequest:
             "active_ledger_id": LEDGER_ID,
             "business_date": FIXTURE_AS_OF,
             "timezone": "Asia/Hong_Kong",
-            "onboarding_active": True,
             "surface": "test.evidence_pipeline",
         },
     )
@@ -685,7 +684,7 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
                 active_ledger_id=LEDGER_ID,
                 run_id=RUN_ID,
                 surface="test.evidence_pipeline.postgres",
-                runtime_metadata={"onboarding_active": True},
+                runtime_metadata={},
             )
         )
         task = actor._active_turn

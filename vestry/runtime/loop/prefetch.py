@@ -170,16 +170,6 @@ class TurnPrefetch:
                     classifier_latency_ms=0,
                 ),
             )
-        # Onboarding is an explicit product route and must never be bypassed by
-        # a greeting-shaped first message.
-        if request.metadata.get("onboarding_active") is True:
-            return cls(
-                None,
-                immediate=TurnPlan(
-                    route=TurnRoute.AGENTIC,
-                    execution_kind=TurnExecutionKind.CHAT,
-                ),
-            )
         if _certain_direct_route(request.query):
             return cls(
                 None,

@@ -313,28 +313,6 @@ async def test_narrow_greeting_is_direct_without_model_request(
 
 
 @pytest.mark.asyncio
-async def test_onboarding_always_stays_agentic_without_model_request(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = _FakeClassifierClient({"route": "direct", "skills": []})
-    slots = _wire_classifier(
-        monkeypatch, client, manifests=[_manifest("travel-budget")]
-    )
-
-    prefetch = TurnPrefetch.start(
-        request=_request("hello", metadata={"onboarding_active": True}),
-        provider_registry=object(),
-    )
-    plan = await prefetch.collect()
-    await prefetch.close()
-
-    assert plan.route is TurnRoute.AGENTIC
-    assert plan.recommended_skill_ids == ()
-    assert slots == []
-    assert client.calls == []
-
-
-@pytest.mark.asyncio
 async def test_discovery_disabled_still_uses_one_opening_request(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

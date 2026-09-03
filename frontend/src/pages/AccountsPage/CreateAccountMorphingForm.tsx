@@ -1241,7 +1241,9 @@ export function CreateAccountMorphingFormSurface({
               >
                 {step === 2 ? (
                   <>
-                    <HugeiconsIcon icon={LockIcon} data-icon="inline-start" aria-hidden />
+                    {!onSubmitAndAddAnother ? (
+                      <HugeiconsIcon icon={LockIcon} data-icon="inline-start" aria-hidden />
+                    ) : null}
                     {status === 'processing'
                       ? 'Saving…'
                       : onSubmitAndAddAnother

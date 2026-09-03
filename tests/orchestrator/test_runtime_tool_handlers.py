@@ -497,12 +497,12 @@ async def test_runtime_tool_error_does_not_publish_exception_detail() -> None:
         )
 
     handlers = build_runtime_tool_handlers(
-        custom_tool_handlers={"onboarding_stage_review": invalid_review},
-        tool_defs=(_runtime_def("onboarding_stage_review", invalid_review),),
+        custom_tool_handlers={"form_draft_review": invalid_review},
+        tool_defs=(_runtime_def("form_draft_review", invalid_review),),
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )
 
-    outcome = await handlers["onboarding_stage_review"]({}, call_id="call-1")
+    outcome = await handlers["form_draft_review"]({}, call_id="call-1")
     output = _public(outcome)
 
     assert output["error_code"] == "tool_execution_failed"
@@ -513,7 +513,7 @@ async def test_runtime_tool_error_does_not_publish_exception_detail() -> None:
         sequence=1,
         node="synthesis",
         call_id="call-1",
-        tool_name="onboarding_stage_review",
+        tool_name="form_draft_review",
         status="error",
         output=output,
         outcome=outcome.audit_record(),

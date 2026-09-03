@@ -5,6 +5,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATION = ROOT / "alembic/versions/20260711_0042_ai_onboarding.py"
+FORM_MIGRATION = (
+    ROOT / "alembic/versions/20260903_0094_replace_conversational_onboarding.py"
+)
 
 
 def test_migration_grandfathers_existing_and_initializes_new_users() -> None:
@@ -39,3 +42,18 @@ def test_onboarding_migration_module_imports_in_isolation() -> None:
     spec.loader.exec_module(module)
 
     assert module.revision == "20260711_0042"
+
+
+def test_form_migration_replaces_and_removes_old_incomplete_sessions() -> None:
+    source = FORM_MIGRATION.read_text()
+
+    assert 'revision: str = "20260903_0094"' in source
+    assert 'down_revision: str | None = "20260827_0093"' in source
+    assert "DELETE FROM user_onboarding WHERE status <> 'completed'" in source
+    assert '"draft",' in source
+    assert 'sa.Column("version",' in source
+    assert '"session_id"' in source
+    assert '"steps"' in source
+    assert "def _restore_legacy_bootstrap_functions()" in source
+    assert "def downgrade()" in source
+    assert "raise RuntimeError" not in source

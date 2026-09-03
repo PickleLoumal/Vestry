@@ -589,9 +589,6 @@ def get_turn_coordinator() -> TurnCoordinator:
         ProviderSessionTitleGenerator,
         SessionTitleService,
     )
-    from vestry.orchestrator.onboarding_runtime import (
-        build_onboarding_runtime_facade,
-    )
     from vestry.runtime.turn_coordinator import TurnCoordinator
 
     def provider_resolver(*, provider, provider_model):
@@ -609,7 +606,6 @@ def get_turn_coordinator() -> TurnCoordinator:
             request_ctx=request_ctx
         ),
         memory_extractor=get_memory_extractor(),
-        onboarding_facade_factory=build_onboarding_runtime_facade,
         # No provider/provider_model here: the session_title model slot
         # (settings page) owns the binding per actor.
         session_title_service=SessionTitleService(

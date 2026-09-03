@@ -91,12 +91,6 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
         ),
         ModelSlot.SESSION_TITLE: ("qwen", "Qwen3.6-27B", True, "qwen3.6-27b"),
         ModelSlot.MEMORY_EXTRACTOR: ("glm", "glm-5.2", False, "glm-5.2-effort-high"),
-        ModelSlot.ONBOARDING: (
-            "deepseek",
-            "deepseek-v4-flash-vision-exp",
-            True,
-            "deepseek-v4-flash-vision-exp-effort-high",
-        ),
         ModelSlot.TRANSACTION_PARSE: (
             "qwen",
             "Qwen3.6-27B",

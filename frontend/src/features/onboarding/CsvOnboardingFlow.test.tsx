@@ -33,6 +33,8 @@ describe('CsvOnboardingFlow', () => {
     expect(screen.getByRole('combobox', { name: 'Employment' })).toBeVisible()
 
     await user.type(screen.getByLabelText('What should we call you?'), 'Jane Smith')
+    await user.click(screen.getByRole('combobox', { name: 'Employment' }))
+    await user.click(screen.getByText('Employed'))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => {
@@ -86,7 +88,14 @@ describe('CsvOnboardingFlow', () => {
 
   it('uses the same financial form without CSV prefill', async () => {
     const user = userEvent.setup()
-    render(<CsvOnboardingFlow />)
+    const onCheckpoint = vi.fn()
+    const onConfirmCsvCategories = vi.fn()
+    render(
+      <CsvOnboardingFlow
+        onCheckpoint={onCheckpoint}
+        onConfirmCsvCategories={onConfirmCsvCategories}
+      />
+    )
 
     await user.click(screen.getByRole('button', { name: 'Start from blank' }))
     await user.click(screen.getByRole('button', { name: 'Continue' }))
@@ -118,6 +127,13 @@ describe('CsvOnboardingFlow', () => {
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Add your second account' })).toBeVisible()
     })
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'manual-account',
+      expect.objectContaining({
+        accounts: [expect.objectContaining({ name: 'Main account' })],
+      }),
+      undefined
+    )
     await user.type(screen.getByLabelText('Card number'), '5678')
     expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveTextContent('HKD')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
@@ -142,6 +158,15 @@ describe('CsvOnboardingFlow', () => {
         screen.getByRole('heading', { name: 'Establish your monthly cash flow' })
       ).toBeVisible()
     })
+    expect(onConfirmCsvCategories).not.toHaveBeenCalled()
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'financial-picture',
+      expect.objectContaining({
+        source: 'manual',
+        categoryTree: expect.arrayContaining([expect.objectContaining({ name: 'Housing' })]),
+      }),
+      undefined
+    )
     expect(screen.getByLabelText('Average monthly income')).toHaveValue('')
     expect(screen.getByLabelText('Average monthly spending')).toHaveValue('')
   })
@@ -157,6 +182,8 @@ describe('CsvOnboardingFlow', () => {
           averageMonthlyIncome: '48,600',
           averageMonthlyExpenses: '31,240',
           incomeStability: 'stable',
+          cashFlowAvailability: 'available',
+          cashFlowCompleteMonths: 6,
         }}
       />
     )
@@ -164,9 +191,44 @@ describe('CsvOnboardingFlow', () => {
     const income = screen.getByLabelText('Average monthly income')
     expect(income).toHaveValue('48,600')
     expect(income.parentElement).toHaveTextContent('HKD')
+    expect(
+      screen.getByText(
+        'Calculated from 6 complete months using transaction-date FX. Update where needed.'
+      )
+    ).toBeVisible()
     await user.clear(income)
     await user.type(income, '50000')
     expect(income).toHaveValue('50,000')
+  })
+
+  it('clears CSV-derived amounts when reporting currency changes', async () => {
+    const user = userEvent.setup()
+    render(
+      <CsvOnboardingFlow
+        initialSource="csv"
+        initialStep="financial-picture"
+        prefill={{
+          reportingCurrency: 'HKD',
+          averageMonthlyIncome: '48,600',
+          averageMonthlyExpenses: '31,240',
+          incomeStability: 'stable',
+          cashFlowAvailability: 'available',
+          cashFlowCompleteMonths: 6,
+        }}
+      />
+    )
+
+    await user.click(screen.getByRole('combobox', { name: 'Reporting currency' }))
+    await user.click(screen.getByRole('button', { name: 'CNY' }))
+
+    expect(screen.getByLabelText('Average monthly income')).toHaveValue('')
+    expect(screen.getByLabelText('Average monthly spending')).toHaveValue('')
+    expect(screen.getByText('Enter averages in your selected reporting currency.')).toBeVisible()
+
+    await user.click(screen.getByRole('combobox', { name: 'Reporting currency' }))
+    await user.click(screen.getByRole('button', { name: 'HKD' }))
+    expect(screen.getByLabelText('Average monthly income')).toHaveValue('48,600')
+    expect(screen.getByRole('radio', { name: 'Stable' })).toBeChecked()
   })
 
   it('does not open custom selections when their field titles are clicked', async () => {
@@ -236,7 +298,8 @@ describe('CsvOnboardingFlow', () => {
     expect(submittedValues).not.toHaveProperty('riskPosture')
     expect(submittedValues).not.toHaveProperty('offLedgerAssets')
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'You’re all set' })).toBeVisible()
+      expect(screen.getByRole('heading', { name: 'Hello' })).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Enter Vestry' })).toBeVisible()
     })
   })
 
@@ -280,9 +343,16 @@ describe('CsvOnboardingFlow', () => {
       '[--vestry-type-display-weight:600]'
     )
     expect(within(profileCard).queryByText('Employment')).not.toBeInTheDocument()
+    expect(screen.getByTestId('financial-profile-identity')).toHaveClass(
+      'flex',
+      'flex-col',
+      'gap-1.5'
+    )
     expect(screen.getByTestId('financial-profile-avatar')).toHaveClass('border-4', 'border-white')
-    expect(screen.getByTestId('financial-profile-cover')).toHaveClass('rounded-[20px]')
-    expect(screen.getByTestId('financial-profile-cover').parentElement).toHaveClass('p-3')
+    const profileCover = screen.getByTestId('financial-profile-cover')
+    expect(profileCover).toHaveClass('rounded-[20px]')
+    expect(profileCover.getAttribute('style')).toContain('radial-gradient')
+    expect(profileCover.parentElement).toHaveClass('p-3')
     expect(within(profileCard).getByRole('heading', { name: 'Accounts' })).toBeVisible()
     expect(within(profileCard).queryByText('1 account included')).not.toBeInTheDocument()
     expect(within(profileCard).queryByRole('button', { name: 'Finish' })).not.toBeInTheDocument()

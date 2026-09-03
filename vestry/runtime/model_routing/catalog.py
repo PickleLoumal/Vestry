@@ -36,7 +36,6 @@ class ModelSlot(StrEnum):
     ATTRIBUTION_EVALUATOR = "attribution_evaluator"
     MEMORY_EXTRACTOR = "memory_extractor"
     CSV_IMPORT = "csv_import"
-    ONBOARDING = "onboarding"
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,16 +196,6 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             has_enable_flag=True,
             default_enabled=False,
             default_mode="glm-5.2-effort-high",
-        ),
-        SlotDefinition(
-            slot=ModelSlot.ONBOARDING,
-            group="Chat",
-            title="Onboarding",
-            description="Powers the guided setup conversation.",
-            default_provider="deepseek",
-            default_model=_DEEPSEEK_FLASH_MODEL,
-            allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="deepseek-v4-flash-vision-exp-effort-high",
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_PARSE,

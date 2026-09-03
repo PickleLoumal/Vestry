@@ -1,423 +1,386 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { confirmCsvImportCategories, uploadCsvImport } from '@/features/csv-import/api'
+import { makeSession } from '@/features/csv-import/storyMocks'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
-import type { ReactNode } from 'react'
-import { MemoryRouter, Route, Routes } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { OnboardingGate } from './OnboardingGate'
-import {
-  OnboardingPage,
-  calculateProfileCanvasDragConstraints,
-  calculateProfileCanvasFocusTranslation,
-  calculateProfileCanvasLogoTranslation,
-} from './OnboardingPage'
+import { useEffect, useState } from 'react'
+import { MemoryRouter } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { OnboardingPage } from './OnboardingPage'
 import { onboardingApi } from './api'
-import type { OnboardingState } from './types'
 
+const mocks = vi.hoisted(() => ({
+  updateState: vi.fn(),
+  updateProfile: vi.fn(),
+  uploadAvatar: vi.fn(),
+  flowMounts: 0,
+}))
+
+const state = {
+  status: 'in_progress' as const,
+  currentStep: 'source' as const,
+  version: 1,
+  draft: {
+    preferred_name: 'Ada',
+    age_band: '25–34',
+    employment_status: 'employed',
+  },
+  createdAt: '2026-09-03T00:00:00Z',
+  updatedAt: null,
+  completedAt: null,
+  completionEntityIdsByType: {},
+  initialHealthSnapshot: null,
+}
+
+vi.mock('./OnboardingGate', () => ({
+  useOnboarding: () => {
+    const [currentState, setCurrentState] = useState<Record<string, unknown>>(state)
+    return {
+      state: currentState,
+      updateState: (nextState: Record<string, unknown>) => {
+        mocks.updateState(nextState)
+        setCurrentState(nextState)
+      },
+    }
+  },
+}))
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({
-    status: 'authed',
-    me: { id: 'user-1', authenticated: true },
+    me: {
+      id: 'user-1',
+      username: 'ada@example.com',
+      avatarUrl: null,
+      timezone: 'Asia/Hong_Kong',
+    },
+    updateProfile: mocks.updateProfile,
+    uploadAvatar: mocks.uploadAvatar,
   }),
 }))
-
-vi.mock('@/pages/ChatPage', () => ({
-  default: ({
-    fixedSessionId,
-    onboardingIntro,
-    composerPlaceholder,
-    composerAccessory,
-    onSessionSettled,
-  }: {
-    fixedSessionId: string
-    onboardingIntro?: string | null
-    composerPlaceholder?: string | null
-    composerAccessory?: ReactNode
-    onSessionSettled?: () => void
-  }) => (
-    <div data-testid="shared-chat-page">
-      <span>{fixedSessionId}</span>
-      <span data-testid="onboarding-intro">{onboardingIntro}</span>
-      <span data-testid="composer-placeholder">{composerPlaceholder}</span>
-      {composerAccessory ? (
-        <div data-testid="mock-composer-accessory">{composerAccessory}</div>
-      ) : null}
-      <button type="button" onClick={onSessionSettled}>
-        settle assistant turn
-      </button>
-    </div>
-  ),
-}))
-
 vi.mock('./api', () => ({
-  onboardingApi: {
-    getState: vi.fn(),
-    start: vi.fn(),
-    saveWelcome: vi.fn(),
-    saveDraft: vi.fn(),
-    confirm: vi.fn(),
+  onboardingApi: { saveDraft: vi.fn(), complete: vi.fn() },
+}))
+vi.mock('@/features/csv-import/api', () => ({
+  confirmCsvImportAccounts: vi.fn(),
+  confirmCsvImportCategories: vi.fn(),
+  getCsvImport: vi.fn(),
+  uploadCsvImport: vi.fn(),
+}))
+vi.mock('./CsvOnboardingFlow', () => ({
+  CsvOnboardingFlow: (props: {
+    initialStep: string
+    prefill: { preferredName?: string }
+    onCheckpoint: (
+      step: string,
+      values: Record<string, unknown>,
+      prefill?: Record<string, unknown>
+    ) => Promise<void>
+    onAnalyzeCsv: (file: File) => Promise<unknown>
+    onConfirmCsvCategories: (payload: {
+      source: 'csv' | 'strategy'
+      strategyId: string | null
+      tree: Record<string, unknown>[]
+    }) => Promise<unknown>
+    onComplete: (values: Record<string, unknown>) => Promise<void>
+    onEnterApp: () => void
+  }) => {
+    const [analyzedPrefill, setAnalyzedPrefill] = useState<Record<string, unknown> | null>(null)
+    useEffect(() => {
+      mocks.flowMounts += 1
+    }, [])
+
+    return (
+      <div>
+        <span data-testid="initial-step">{props.initialStep}</span>
+        <span data-testid="preferred-name">{props.prefill.preferredName}</span>
+        <span data-testid="analyzed-prefill">{JSON.stringify(analyzedPrefill)}</span>
+        <button
+          type="button"
+          onClick={() =>
+            void props.onConfirmCsvCategories({
+              source: 'strategy',
+              strategyId: 'balanced',
+              tree: [{ name: 'Housing', category_type: 'expense', children: [] }],
+            })
+          }
+        >
+          confirm category strategy
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            void props.onCheckpoint('manual-account', {
+              source: 'manual',
+              preferredName: 'Ada',
+              ageBand: '25–34',
+              employmentStatus: 'employed',
+              reportingCurrency: 'HKD',
+              averageMonthlyIncome: '50,000',
+              averageMonthlyExpenses: '28,000',
+              incomeStability: 'stable',
+              accounts: [],
+              categories: [],
+              categoryTree: [],
+            })
+          }
+        >
+          checkpoint
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            void props.onAnalyzeCsv(new File(['date,amount'], 'ledger.csv')).then((prefill) => {
+              setAnalyzedPrefill(prefill as Record<string, unknown>)
+              return props.onCheckpoint(
+                'accounts',
+                {
+                  source: 'csv',
+                  preferredName: 'Ada',
+                  ageBand: '25–34',
+                  employmentStatus: 'employed',
+                  reportingCurrency: 'HKD',
+                  averageMonthlyIncome: '',
+                  averageMonthlyExpenses: '',
+                  incomeStability: '',
+                  accounts: [],
+                  categories: [],
+                  categoryTree: [],
+                },
+                prefill as Record<string, unknown>
+              )
+            })
+          }}
+        >
+          upload CSV
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            void props.onComplete({
+              source: 'manual',
+              preferredName: 'Ada',
+              profilePhoto: null,
+              ageBand: '25–34',
+              employmentStatus: 'employed',
+              reportingCurrency: 'HKD',
+              averageMonthlyIncome: '50000',
+              averageMonthlyExpenses: '28000',
+              incomeStability: 'stable',
+              accounts: [],
+              categories: [],
+              categoryTree: [],
+            })
+          }
+        >
+          complete onboarding
+        </button>
+        <button type="button" onClick={props.onEnterApp}>
+          enter Vestry
+        </button>
+      </div>
+    )
   },
 }))
-
-const profileState = (welcomeCompleted: boolean): OnboardingState => ({
-  status: 'in_progress',
-  currentStep: 'baseline',
-  sessionId: 'onboarding-session-1',
-  locale: welcomeCompleted ? 'zh-Hans' : null,
-  welcomeCompleted,
-  profileFocus: 'about_me',
-  sectionCompletion: {
-    about_me: 0,
-    style: 0,
-    goals: 0,
-    accounts: 0,
-    categories: 0,
-    budget: 0,
-  },
-  steps: [
-    {
-      step: 'baseline',
-      status: 'draft',
-      draft: welcomeCompleted
-        ? {
-            reporting_currency: 'HKD',
-            preferred_name: '',
-            average_monthly_take_home_income: 0,
-            average_monthly_all_in_expenses: 0,
-            income_stability: 'stable',
-            expense_tag_percentages: {},
-          }
-        : {},
-      version: welcomeCompleted ? 1 : 0,
-      confirmedEntityIds: [],
-    },
-    {
-      step: 'profile',
-      status: 'pending',
-      draft: {},
-      version: 0,
-      confirmedEntityIds: [],
-    },
-    {
-      step: 'accounts',
-      status: 'pending',
-      draft: {},
-      version: 0,
-      confirmedEntityIds: [],
-    },
-    {
-      step: 'categories',
-      status: 'pending',
-      draft: {},
-      version: 0,
-      confirmedEntityIds: [],
-    },
-    {
-      step: 'budget',
-      status: 'pending',
-      draft: {},
-      version: 0,
-      confirmedEntityIds: [],
-    },
-    {
-      step: 'review',
-      status: 'pending',
-      draft: {},
-      version: 0,
-      confirmedEntityIds: [],
-    },
-  ],
-  createdAt: '2026-07-11T00:00:00Z',
-  updatedAt: '2026-07-11T00:00:00Z',
-  completedAt: null,
-})
-
-const completedProfileState = (): OnboardingState => {
-  const state = profileState(true)
-  return {
-    ...state,
-    status: 'completed',
-    currentStep: null,
-    steps: state.steps.map((step) => ({ ...step, status: 'confirmed' })),
-    completedAt: '2026-07-15T02:00:00Z',
-    initialHealthSnapshot: {
-      metrics: {
-        savings_rate: { value: 0.2, status: 'healthy', source: 'user_estimate' },
-        cash_coverage_months: { value: 6.76, status: 'healthy', source: 'ledger' },
-        debt_service_ratio: { value: 0.08, status: 'healthy', source: 'ledger' },
-      },
-      risks: [],
-      first_action: { risk: 'review_insurance_coverage', severity: 2 },
-      source_legend: {},
-    },
-  }
-}
-
-function renderPage() {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={['/onboarding']}>
-        <Routes>
-          <Route element={<OnboardingGate />}>
-            <Route path="/onboarding" element={<OnboardingPage />} />
-            <Route path="/chat" element={<div>chat home</div>} />
-          </Route>
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>
-  )
-}
 
 describe('OnboardingPage', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
-    vi.mocked(onboardingApi.getState).mockResolvedValue(profileState(false))
-    vi.mocked(onboardingApi.saveWelcome).mockResolvedValue(profileState(true))
+    const values = new Map<string, string>()
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        get length() {
+          return values.size
+        },
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+        key: (index: number) => [...values.keys()][index] ?? null,
+      },
+    })
+    mocks.flowMounts = 0
+    vi.mocked(onboardingApi.saveDraft).mockResolvedValue({
+      ...state,
+      currentStep: 'manual-account',
+      version: 2,
+    })
   })
 
-  afterEach(() => {
-    vi.unstubAllEnvs()
+  it('restores the new form flow and persists canonical draft fields', async () => {
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>
+    )
+
+    expect(screen.getByTestId('initial-step')).toHaveTextContent('source')
+    expect(screen.getByTestId('preferred-name')).toHaveTextContent('Ada')
+    fireEvent.click(screen.getByRole('button', { name: 'checkpoint' }))
+
+    await waitFor(() =>
+      expect(onboardingApi.saveDraft).toHaveBeenCalledWith(
+        'manual-account',
+        expect.objectContaining({
+          preferred_name: 'Ada',
+          reporting_currency: 'HKD',
+          average_monthly_take_home_income: '50000',
+        }),
+        1
+      )
+    )
+    expect(mocks.updateState).toHaveBeenCalled()
   })
 
-  it('allows the scaled canvas to pan far enough to reveal its right edge beside chat', () => {
-    const constraints = calculateProfileCanvasDragConstraints({
-      viewportWidth: 2_000,
-      formWidth: 1_320,
-      scale: 1.7,
-      occludedRightWidth: 680,
+  it('keeps the production flow mounted when an uploaded CSV session arrives', async () => {
+    vi.mocked(uploadCsvImport).mockResolvedValue({
+      ...makeSession({ id: 'uploaded-onboarding-session' }),
+      filename: 'ledger.csv',
+      status: 'ready',
+      cash_flow_summary: {
+        availability: 'available',
+        reporting_currency: 'HKD',
+        period_start: '2026-01-01',
+        period_end: '2026-06-30',
+        complete_months: ['2026-01', '2026-02', '2026-03', '2026-04', '2026-05', '2026-06'],
+        average_monthly_income: '48600.00',
+        average_monthly_spending: '31240.00',
+        income_stability: 'stable',
+        coefficient_of_variation: '0.1000',
+        source_rows: 700,
+        included_rows: 700,
+        converted_rows: 100,
+        omitted_rows: 0,
+        method: 'complete_calendar_months_daily_historical_fx_v1',
+      },
     })
-    const scaledRightEdge = 1_000 + (1_320 * 1.7) / 2
-    const visibleRightEdge = 2_000 - 680
-    const translationNeeded = visibleRightEdge - scaledRightEdge
+    vi.mocked(onboardingApi.saveDraft).mockResolvedValue({
+      ...state,
+      currentStep: 'accounts',
+      version: 2,
+      draft: {
+        ...state.draft,
+        source: 'csv',
+        csv_import_session_id: 'uploaded-onboarding-session',
+      },
+    })
 
-    expect(constraints.left).toBeLessThanOrEqual(translationNeeded)
-    expect(constraints.right).toBeGreaterThanOrEqual(420)
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>
+    )
+
+    expect(mocks.flowMounts).toBe(1)
+    fireEvent.click(screen.getByRole('button', { name: 'upload CSV' }))
+
+    await waitFor(() => expect(uploadCsvImport).toHaveBeenCalledOnce())
+    await waitFor(() => expect(onboardingApi.saveDraft).toHaveBeenCalledOnce())
+    await waitFor(() => expect(mocks.flowMounts).toBe(1))
+    expect(screen.getByTestId('analyzed-prefill')).toHaveTextContent(
+      '"averageMonthlyIncome":"48600.00"'
+    )
+    expect(screen.getByTestId('analyzed-prefill')).toHaveTextContent('"reportingCurrency":"HKD"')
   })
 
-  it('places the focused field center exactly on the viewport horizontal midline', () => {
-    const viewportMidline = 677
-    const formCenter = 640
-    const fieldCenterAfterScroll = 228
-    const targetScale = 1.7
-    const translation = calculateProfileCanvasFocusTranslation({
-      viewportCenter: viewportMidline,
-      formCenter,
-      fieldCenter: fieldCenterAfterScroll,
-      currentTranslation: 0,
-      currentScale: 1,
-      targetScale,
-      minTranslation: -1_000,
-      maxTranslation: 1_000,
-    })
-    const fieldOffset = fieldCenterAfterScroll - formCenter
-    const resultingFieldCenter = formCenter + translation + fieldOffset * targetScale
-
-    expect(resultingFieldCenter).toBeCloseTo(viewportMidline)
-  })
-
-  it('centers the real form logo by translating the whole form canvas', () => {
-    const viewportMidline = 700
-    const formCenter = 650
-    const logoCenter = 184
-    const scale = 1.65
-    const translation = calculateProfileCanvasLogoTranslation({
-      viewportCenter: viewportMidline,
-      formCenter,
-      logoCenter,
-      targetScale: scale,
-    })
-    const resultingLogoCenter = formCenter + translation + (logoCenter - formCenter) * scale
-
-    expect(resultingLogoCenter).toBeCloseTo(viewportMidline)
-  })
-
-  it('shows the localized introduction on its own page before mounting chat', async () => {
-    renderPage()
-
-    expect(await screen.findByRole('heading', { name: 'Hello' })).toBeInTheDocument()
-    expect(screen.queryByTestId('shared-chat-page')).not.toBeInTheDocument()
-
-    const startControl = screen.getByRole('button', { name: 'Start' })
-    expect(startControl).not.toHaveTextContent('Start')
-    expect(startControl).toHaveTextContent('→')
-    fireEvent.click(startControl)
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Language' }), {
-      target: { value: 'zh-Hans' },
-    })
-    fireEvent.click(screen.getByRole('button', { name: '继续' }))
-
-    await waitFor(() => expect(onboardingApi.saveWelcome).toHaveBeenCalledWith('zh-Hans'))
-    expect(await screen.findByTestId('onboarding-welcome-intro')).toHaveTextContent(
-      '欢迎来到 Vestry，你的私人理财顾问'
-    )
-    expect(screen.queryByTestId('shared-chat-page')).not.toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: '继续' }))
-    expect(
-      await screen.findByTestId('shared-chat-page', undefined, { timeout: 5_500 })
-    ).toHaveTextContent('onboarding-session-1')
-    expect(screen.getByTestId('onboarding-intro')).toHaveTextContent(
-      '在接下来的聊天中，我们会逐步建立'
-    )
-    expect(screen.getByTestId('composer-placeholder')).toHaveTextContent('和我对话，完善表单…')
-    const layout = screen.getByTestId('shared-chat-page').closest('[data-onboarding-layout]')
-    const profile = screen.getByTestId('onboarding-profile-region')
-    const dotGrid = screen.getByTestId('onboarding-dot-grid')
-    const primaryDots = screen.getByTestId('onboarding-dot-grid-primary')
-    const boundaryDots = screen.getByTestId('onboarding-dot-grid-boundary')
-    const draggableForm = screen.getByTestId('onboarding-draggable-form')
-    const chat = screen.getByTestId('shared-chat-page')
-    const chatOverlay = screen.getByTestId('onboarding-chat-overlay')
-    const chatBoundary = screen.getByTestId('onboarding-chat-boundary')
-    expect(layout).toHaveAttribute('data-onboarding-layout', 'form-canvas-floating-chat')
-    expect(layout).toHaveClass('bg-zinc-100')
-    expect(profile).toHaveClass('absolute', 'items-center', 'justify-center', 'bg-zinc-100')
-    expect(dotGrid).toHaveClass('overflow-hidden')
-    expect(primaryDots).toHaveClass(
-      'h-[76%]',
-      'w-[72%]',
-      '[background-size:40px_40px]',
-      '[mask-image:radial-gradient(ellipse_at_34%_62%,black_0%,black_68%,transparent_92%)]'
-    )
-    expect(boundaryDots).toHaveClass(
-      'left-[57%]',
-      'w-[24%]',
-      '[background-size:40px_40px]',
-      '[mask-image:radial-gradient(ellipse_at_left_center,black_0%,black_56%,transparent_88%)]'
-    )
-    expect(profile).toContainElement(draggableForm)
-    expect(draggableForm.tagName).toBe('FORM')
-    expect(
-      dotGrid.compareDocumentPosition(draggableForm) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy()
-    expect(draggableForm).toHaveClass(
-      'max-w-[82rem]',
-      'cursor-grab',
-      'touch-none',
-      'rounded-[24px]',
-      'bg-white'
-    )
-    const initialTransform = draggableForm.style.transform
-    fireEvent.pointerDown(draggableForm, {
-      button: 0,
-      pointerId: 1,
-      pointerType: 'mouse',
-      isPrimary: true,
-      clientX: 320,
-      clientY: 320,
-    })
-    fireEvent.pointerMove(window, {
-      buttons: 1,
-      pointerId: 1,
-      pointerType: 'mouse',
-      isPrimary: true,
-      clientX: 400,
-      clientY: 370,
-    })
-    await waitFor(() => expect(draggableForm.style.transform).not.toBe(initialTransform))
-    fireEvent.pointerUp(window, {
-      pointerId: 1,
-      pointerType: 'mouse',
-      isPrimary: true,
-      clientX: 400,
-      clientY: 370,
-    })
-    expect(chatOverlay).toHaveClass('bg-transparent', 'lg:absolute', 'lg:inset-y-0', 'lg:right-0')
-    expect(chatOverlay).not.toHaveClass('lg:rounded-[24px]')
-    expect(chatBoundary).toHaveClass(
-      'bg-[#F4F4F5]',
-      '-left-[18rem]',
-      'right-0',
-      '[mask-image:linear-gradient(to_right,transparent_0,black_18rem,black_100%)]'
-    )
-    expect(chatOverlay).toContainElement(chat)
-    expect(profile.compareDocumentPosition(chat) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-  })
-
-  it('shows the guide message when a saved welcome state has not started the profile', async () => {
-    vi.mocked(onboardingApi.getState).mockResolvedValue(profileState(true))
-    renderPage()
-
-    expect(await screen.findByTestId('shared-chat-page')).toBeInTheDocument()
-    expect(screen.getByTestId('onboarding-intro')).toHaveTextContent(
-      '现金流基线、个人资料、账户、分类和预算'
-    )
-    expect(onboardingApi.saveWelcome).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByRole('button', { name: 'settle assistant turn' }))
-    await waitFor(() => expect(onboardingApi.getState).toHaveBeenCalledTimes(2))
-  })
-
-  it('hides the guide message after profile fields have started filling', async () => {
-    const startedState = profileState(true)
-    startedState.formProgress = {
-      currentField: 'baseline.reporting_currency',
-      completed: 1,
-      total: 18,
-      currentStepIndex: 0,
-      fields: [],
+  it('confirms a selected category strategy through the CSV import contract', async () => {
+    const uploaded = {
+      ...makeSession({ id: 'strategy-session' }),
+      filename: 'ledger.csv',
+      status: 'ready' as const,
     }
-    vi.mocked(onboardingApi.getState).mockResolvedValue(startedState)
-    renderPage()
+    vi.mocked(uploadCsvImport).mockResolvedValue(uploaded)
+    vi.mocked(confirmCsvImportCategories).mockResolvedValue({
+      ...uploaded,
+      version: uploaded.version + 1,
+      entity_setup: {
+        accounts_confirmed_at: '2026-09-03T06:53:43Z',
+        categories_confirmed_at: '2026-09-03T06:54:00Z',
+        category_source: 'strategy',
+        strategy_id: 'balanced',
+      },
+    })
 
-    expect(await screen.findByTestId('shared-chat-page')).toBeInTheDocument()
-    expect(screen.getByTestId('onboarding-intro')).toBeEmptyDOMElement()
-  })
-
-  it('replaces the form and chat with the full-screen completion sequence', async () => {
-    vi.mocked(onboardingApi.getState)
-      .mockResolvedValueOnce(profileState(true))
-      .mockResolvedValueOnce(completedProfileState())
-    renderPage()
-
-    fireEvent.click(await screen.findByRole('button', { name: 'settle assistant turn' }))
-
-    const completion = await screen.findByTestId('onboarding-completion')
-    expect(completion).toHaveClass('min-h-screen', 'items-center', 'justify-center')
-    expect(screen.getByTestId('onboarding-completion-scene')).toHaveTextContent('现金流基线')
-    expect(screen.queryByTestId('shared-chat-page')).not.toBeInTheDocument()
-    expect(screen.queryByRole('form', { name: '你的财务资料' })).not.toBeInTheDocument()
-  })
-
-  it('moves the profile follow control above the onboarding composer', async () => {
-    vi.mocked(onboardingApi.getState).mockResolvedValue(profileState(true))
-    renderPage()
-
-    const profile = await screen.findByTestId('onboarding-profile-region')
-    const scroller = profile.querySelector('[data-profile-scroll-surface]')
-    expect(scroller).not.toBeNull()
-    fireEvent.wheel(scroller as Element)
-
-    const accessory = await screen.findByTestId('mock-composer-accessory')
-    const control = screen.getByRole('button', { name: '回到当前项' })
-    expect(accessory).toContainElement(control)
-    expect(profile).not.toContainElement(control)
-    expect(control).toHaveClass(
-      'shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)]',
-      'active:scale-[0.96]'
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>
     )
 
-    fireEvent.click(control)
-    await waitFor(() => {
-      expect(screen.queryByTestId('mock-composer-accessory')).not.toBeInTheDocument()
-    })
+    fireEvent.click(screen.getByRole('button', { name: 'upload CSV' }))
+    await waitFor(() => expect(uploadCsvImport).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: 'confirm category strategy' }))
+
+    await waitFor(() =>
+      expect(confirmCsvImportCategories).toHaveBeenCalledWith('strategy-session', {
+        version: uploaded.version,
+        source: 'strategy',
+        strategy_id: 'balanced',
+        tree: [{ name: 'Housing', category_type: 'expense', children: [] }],
+      })
+    )
   })
 
-  it('keeps the language screen actionable and shows a localized save error', async () => {
-    vi.mocked(onboardingApi.saveWelcome).mockRejectedValueOnce(new Error('backend unavailable'))
-    renderPage()
-
-    fireEvent.click(await screen.findByRole('button', { name: 'Start' }))
-    fireEvent.change(await screen.findByRole('combobox', { name: 'Language' }), {
-      target: { value: 'zh-Hans' },
+  it('holds the completed route on the welcome frame until the user enters Vestry', async () => {
+    const completedState = {
+      ...state,
+      status: 'completed' as const,
+      currentStep: null,
+      version: 20,
+      completedAt: '2026-09-03T06:05:30Z',
+      initialHealthSnapshot: { metrics: {}, source_legend: {} },
+    }
+    vi.mocked(onboardingApi.complete).mockResolvedValue({
+      state: completedState,
+      entityIdsByType: {},
+      healthSnapshot: completedState.initialHealthSnapshot,
+      idempotentRetry: false,
     })
-    fireEvent.click(screen.getByRole('button', { name: '继续' }))
+    window.localStorage.setItem('vestry_getting_started_v2:user-1', '{"dismissed":true}')
+    window.localStorage.setItem('vestry_first_entry_welcome_v1:user-1', '1')
+    window.localStorage.setItem('vestry_active_session:user-1', 'old-session')
+    window.localStorage.setItem('vestry_chat_draft:old-session:user-1', 'unfinished')
+    window.localStorage.setItem('vestry:active-csv-import', 'old-import')
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('无法继续，请重试。')
-    expect(screen.getByRole('button', { name: '继续' })).toBeEnabled()
-    expect(screen.queryByTestId('shared-chat-page')).not.toBeInTheDocument()
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'complete onboarding' }))
+
+    await waitFor(() => expect(onboardingApi.complete).toHaveBeenCalledWith(1))
+    await waitFor(() => expect(mocks.updateState).toHaveBeenCalledWith(completedState))
+    expect(window.localStorage.getItem('vestry_onboarding_completion_pending:user-1')).toBe('1')
+    expect(window.localStorage.getItem('vestry_getting_started_v2:user-1')).toBeNull()
+    expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBeNull()
+    expect(window.localStorage.getItem('vestry_active_session:user-1')).toBeNull()
+    expect(window.localStorage.getItem('vestry_chat_draft:old-session:user-1')).toBeNull()
+    expect(window.localStorage.getItem('vestry:active-csv-import')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'enter Vestry' }))
+    expect(window.localStorage.getItem('vestry_onboarding_completion_pending:user-1')).toBeNull()
+  })
+
+  it('stops draft writes after the server reports completed onboarding', async () => {
+    const completedState = {
+      ...state,
+      status: 'completed' as const,
+      currentStep: null,
+      version: 20,
+      completedAt: '2026-09-03T06:05:30Z',
+    }
+    vi.mocked(onboardingApi.saveDraft).mockResolvedValueOnce(completedState)
+
+    render(
+      <MemoryRouter>
+        <OnboardingPage />
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'checkpoint' }))
+
+    await waitFor(() => expect(mocks.updateState).toHaveBeenCalledWith(completedState))
+    expect(onboardingApi.saveDraft).toHaveBeenCalledOnce()
+
+    fireEvent.click(screen.getByRole('button', { name: 'checkpoint' }))
+    expect(onboardingApi.saveDraft).toHaveBeenCalledOnce()
   })
 })

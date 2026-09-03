@@ -8,6 +8,7 @@ import { getVestryPlugin } from '@/pages/PluginsPage/catalog'
 import { ApiError, customFetch } from '@/shared/api'
 import type { SessionReadStateResponse } from '@/shared/api/generated/model'
 import { ChatWsRequestError } from '@/shared/api/ws'
+import { CHAT_DRAFT_STORAGE_PREFIX } from '@/shared/userStorage'
 import { useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useLocation, useNavigate } from 'react-router'
@@ -34,7 +35,6 @@ import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
 
 const DEFAULT_MODEL = DEFAULT_CHAT_MODEL_ID
-const CHAT_DRAFT_PREFIX = 'vestry_chat_draft:'
 const CHAT_DRAFT_PERSIST_DELAY_MS = 250
 
 type InteractionFeedbackResponse = {
@@ -94,7 +94,7 @@ export function chatLocationSessionId(search: string) {
 }
 
 function draftStorageKey(sessionId: string, userId: string | null | undefined) {
-  return scopedChatStorageKey(`${CHAT_DRAFT_PREFIX}${sessionId}`, userId)
+  return scopedChatStorageKey(`${CHAT_DRAFT_STORAGE_PREFIX}${sessionId}`, userId)
 }
 
 type EditingMessageDraft = {

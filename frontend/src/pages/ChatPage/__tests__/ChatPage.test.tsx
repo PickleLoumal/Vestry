@@ -594,17 +594,6 @@ describe('ChatPage (event-sourced)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
   })
 
-  it('binds a guided chat to its server-owned session', async () => {
-    renderChatPage({ mode: 'onboarding', fixedSessionId: 'onboarding-session-1' })
-
-    await waitFor(() => {
-      expect(client()?.connect).toHaveBeenCalledWith('onboarding-session-1', 0)
-    })
-    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-transparent')
-    expect(screen.getByTestId('chat-main-surface')).toHaveClass('bg-transparent')
-    expect(screen.queryByTestId('chat-composer-background')).not.toBeInTheDocument()
-  })
-
   it('groups each user message more closely with its strategist answer', async () => {
     const sessionId = 'message-spacing-session'
     const { container } = renderChatPage({ fixedSessionId: sessionId })
@@ -633,70 +622,6 @@ describe('ChatPage (event-sourced)', () => {
     expect(nextQuestion).toHaveClass('mt-16', 'md:mt-24')
   })
 
-  it('hides strategist logos from real onboarding messages', async () => {
-    const sessionId = 'onboarding-session-1'
-    const answer = attributedAnswerFixture('Let’s continue your profile.', {
-      runId: 'run-onboarding',
-      sessionId,
-    })
-    renderChatPage({ mode: 'onboarding', fixedSessionId: sessionId })
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
-
-    act(() => {
-      transcriptStore?.dispatch(
-        sessionId,
-        chatPageActions.replaceHistory([
-          {
-            id: 1,
-            role: 'strategist',
-            answerItemId: 'run-onboarding:assistant',
-            content: 'Let’s continue your profile.',
-            timestamp: '10:00:00',
-            isLoading: false,
-            streamComplete: true,
-            document: answer.document,
-            attribution: answer.attribution,
-          },
-        ])
-      )
-    })
-
-    expect(await screen.findByText('Let’s continue your profile.')).toBeInTheDocument()
-    expect(screen.queryByTestId('strategist-row-logo')).not.toBeInTheDocument()
-  })
-
-  it('renders the onboarding guide without strategist logo or thinking chrome', async () => {
-    renderChatPage({
-      mode: 'onboarding',
-      fixedSessionId: 'onboarding-session-1',
-      onboardingIntro: 'Hello, I am Vestry, your personal financial advisor.',
-    })
-
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
-    act(() => {
-      client()?.replayComplete()
-    })
-
-    const intro = await screen.findByTestId('onboarding-intro')
-    expect(intro).toHaveTextContent('Hello, I am Vestry, your personal financial advisor.')
-    expect(screen.queryByTestId('strategist-row-logo')).not.toBeInTheDocument()
-    expect(screen.queryByTestId('thinking-block')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Copy response' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'More options' })).not.toBeInTheDocument()
-    expect(sentOps()).not.toContainEqual(expect.objectContaining({ method: 'turn/start' }))
-  })
-
-  it('keeps guided onboarding on the answer transcript without evidence tabs', async () => {
-    renderChatPage({ mode: 'onboarding', fixedSessionId: 'onboarding-session-1' })
-    await completeInitialReplay()
-    sendMessage('I want a concise plan')
-
-    await waitFor(() => {
-      expect(screen.getAllByText('I want a concise plan').length).toBeGreaterThan(0)
-    })
-    expect(screen.queryByRole('navigation', { name: 'Transcript view' })).not.toBeInTheDocument()
-  })
-
   it('uses the top-right view menu instead of transcript tabs in an active chat', async () => {
     renderChatPage()
     await completeInitialReplay()
@@ -707,99 +632,6 @@ describe('ChatPage (event-sourced)', () => {
     })
     expect(screen.getByRole('button', { name: 'Chat view menu' })).toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Transcript view' })).not.toBeInTheDocument()
-  })
-
-  it('notifies a guided flow when an assistant turn settles', async () => {
-    const onSessionSettled = vi.fn()
-    renderChatPage({
-      mode: 'onboarding',
-      fixedSessionId: 'onboarding-session-1',
-      onSessionSettled,
-    })
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
-    act(() => {
-      client()?.replayComplete()
-    })
-    sendMessage('Add my savings account')
-    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('true'))
-
-    act(() => {
-      client()?.emitCanonicals(turnStarted('run_draft', 'Add my savings account'))
-    })
-    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('true'))
-    act(() => {
-      client()?.emitFrames(answerCompleted('run_draft', 'I added it to your draft.'))
-    })
-
-    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('false'))
-    await waitFor(() => expect(onSessionSettled).toHaveBeenCalledTimes(1))
-  })
-
-  it('notifies onboarding as soon as the draft tool result arrives', async () => {
-    const onOnboardingDraftUpdated = vi.fn()
-    renderChatPage({
-      mode: 'onboarding',
-      fixedSessionId: 'onboarding-session-1',
-      onOnboardingDraftUpdated,
-    })
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
-    act(() => {
-      client()?.replayComplete()
-    })
-    sendMessage('Call me Jacky')
-    act(() => {
-      client()?.emitCanonicals(turnStarted('run_profile', 'Call me Jacky'))
-      client()?.emitCanonical(
-        toolCompleted('run_profile', 'call-draft-1', 'onboarding_profile_goals_draft_update')
-      )
-    })
-
-    await waitFor(() => expect(onOnboardingDraftUpdated).toHaveBeenCalledTimes(1))
-    expect(screen.getByTestId('processing-state')).toHaveTextContent('true')
-
-    act(() => {
-      client()?.emitFrames(answerCompleted('run_profile', 'Nice to meet you, Jacky.'))
-    })
-    await waitFor(() => expect(screen.getByTestId('processing-state')).toHaveTextContent('false'))
-  })
-
-  it('reports processing and pending-question states to a guided parent flow', async () => {
-    const onInteractionStateChange = vi.fn()
-    renderChatPage({
-      mode: 'onboarding',
-      fixedSessionId: 'onboarding-session-1',
-      onInteractionStateChange,
-    })
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
-    expect(onInteractionStateChange).not.toHaveBeenCalled()
-    act(() => {
-      client()?.replayComplete()
-    })
-    await waitFor(() =>
-      expect(onInteractionStateChange).toHaveBeenCalledWith({
-        isProcessing: false,
-        hasPendingQuestion: false,
-      })
-    )
-
-    sendMessage('Add my current account')
-    await waitFor(() =>
-      expect(onInteractionStateChange).toHaveBeenCalledWith({
-        isProcessing: true,
-        hasPendingQuestion: false,
-      })
-    )
-    act(() => {
-      client()?.emitCanonicals(turnStarted('run_question', 'Add my current account'))
-      client()?.emitSidecar(env(askUserQuestion('run_question')))
-    })
-
-    await waitFor(() =>
-      expect(onInteractionStateChange).toHaveBeenCalledWith({
-        isProcessing: true,
-        hasPendingQuestion: true,
-      })
-    )
   })
 
   it('docks a live pending question once and adds its compact timeline event after resolution', async () => {
@@ -899,7 +731,9 @@ describe('ChatPage (event-sourced)', () => {
       client()?.emitCanonicals(turnStarted('run-previous-mission', 'Run a mission'))
       client()?.emitSidecar(env(financialMissionUpdated('run-previous-mission', sessionId)))
     })
-    await waitFor(() => expect(screen.getByTestId('chat-input-mission')).toHaveTextContent('mission-1'))
+    await waitFor(() =>
+      expect(screen.getByTestId('chat-input-mission')).toHaveTextContent('mission-1')
+    )
     act(() => {
       client()?.emitCanonical({
         type: 'turn/completed',
@@ -1128,134 +962,6 @@ describe('ChatPage (event-sourced)', () => {
     }
   )
 
-  it('docks a timeline-only pending question before its tool-permission effect arrives', async () => {
-    const sessionId = 'timeline-only-question'
-    const { container } = renderChatPage({ mode: 'onboarding', fixedSessionId: sessionId })
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
-
-    act(() => {
-      transcriptStore?.dispatch(
-        sessionId,
-        chatPageActions.replaceHistory([
-          {
-            id: 1,
-            role: 'strategist',
-            content: '',
-            timestamp: '10:00:00',
-            isLoading: true,
-            streamComplete: false,
-            toolPermissions: [],
-            runTimeline: [
-              {
-                kind: 'ask_question',
-                callId: 'call-timeline-only',
-                permission: {
-                  callId: 'call-timeline-only',
-                  toolName: 'ask_user_question',
-                  decision: 'ask',
-                  status: 'pending',
-                  reason: 'More context is needed.',
-                  matchedRule: 'ask-user',
-                  arguments: {
-                    request_id: 'request-timeline-only',
-                    questions: [
-                      {
-                        question_id: 'question-timeline-only',
-                        header: 'Account',
-                        question: 'Which timeline account?',
-                        multiSelect: false,
-                        options: [
-                          { label: 'Checking', description: 'Daily spending' },
-                          { label: 'Savings', description: 'Cash reserve' },
-                        ],
-                      },
-                    ],
-                  },
-                },
-              },
-            ],
-          },
-        ])
-      )
-    })
-
-    const dock = await screen.findByTestId('pending-question-dock')
-    expect(dock).toHaveTextContent('Which timeline account?')
-    expect(dock).toHaveClass('mx-auto', 'max-w-[30rem]')
-    expect(dock).not.toHaveClass('max-w-[700px]')
-    const timelineItem = container.querySelector('[data-run-timeline-item="ask_question"]')
-    expect(timelineItem).toBeNull()
-    expect(screen.getAllByText('Which timeline account?')).toHaveLength(1)
-  })
-
-  it('does not reopen the dock when a stale pending snapshot trails a resolved timeline item', async () => {
-    const sessionId = 'resolved-timeline-stale-permission'
-    renderChatPage({ mode: 'onboarding', fixedSessionId: sessionId })
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalledWith(sessionId, 0))
-    const argumentsPayload = {
-      questions: [
-        {
-          question_id: 'question-stable-income',
-          header: 'Income',
-          question: 'How stable is your income?',
-          multiSelect: false,
-          options: [
-            { label: 'Stable', description: 'Predictable income' },
-            { label: 'Variable', description: 'Income changes' },
-          ],
-        },
-      ],
-    }
-
-    act(() => {
-      transcriptStore?.dispatch(
-        sessionId,
-        chatPageActions.replaceHistory([
-          {
-            id: 1,
-            role: 'strategist',
-            content: '',
-            timestamp: '10:00:00',
-            isLoading: false,
-            streamComplete: true,
-            toolPermissions: [
-              {
-                callId: 'call-stable-income',
-                toolName: 'ask_user_question',
-                decision: 'ask',
-                status: 'pending',
-                arguments: argumentsPayload,
-              },
-            ],
-            runTimeline: [
-              {
-                kind: 'ask_question',
-                callId: 'call-stable-income',
-                permission: {
-                  callId: 'call-stable-income',
-                  toolName: 'ask_user_question',
-                  decision: 'allow',
-                  status: 'allowed',
-                  arguments: {
-                    ...argumentsPayload,
-                    answers: { 'question-stable-income': 'Stable' },
-                  },
-                },
-              },
-            ],
-          },
-        ])
-      )
-    })
-
-    expect(transcriptStore?.getSnapshot(sessionId).messages[0]?.runTimeline?.[0]).toMatchObject({
-      kind: 'ask_question',
-      permission: { status: 'allowed' },
-    })
-    expect(screen.queryByTestId('pending-question-dock')).not.toBeInTheDocument()
-    expect(await screen.findByRole('button', { name: /Asked 1 question/ })).toBeInTheDocument()
-  })
-
   it('replays a resolved question as one collapsed timeline disclosure', async () => {
     const { container } = renderChatPage()
     await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
@@ -1288,26 +994,6 @@ describe('ChatPage (event-sourced)', () => {
       )
     )
     expect(screen.getByText('How should I classify this account?')).toBeVisible()
-  })
-
-  it('uses the standalone onboarding introduction instead of standard greeting tasks', async () => {
-    renderChatPage({
-      mode: 'onboarding',
-      fixedSessionId: 'onboarding-session-1',
-      onboardingIntro: 'Welcome to your financial setup.',
-    })
-    await waitFor(() => expect(client()?.connect).toHaveBeenCalled())
-    act(() => {
-      client()?.replayComplete()
-    })
-
-    expect(await screen.findByTestId('onboarding-intro')).toHaveTextContent(
-      'Welcome to your financial setup.'
-    )
-    expect(screen.queryByText(/Alex Chen/)).not.toBeInTheDocument()
-    expect(screen.queryByText('Shuffle')).not.toBeInTheDocument()
-    expect(screen.getByText(/No web sources/)).not.toBeVisible()
-    expect(screen.getByLabelText('chat-input')).toBeInTheDocument()
   })
 
   it('keeps the chat surface visible (no greeting interstitial) while a history session replays', async () => {
