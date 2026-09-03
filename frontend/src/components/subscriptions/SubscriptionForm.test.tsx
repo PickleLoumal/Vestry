@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -57,6 +58,17 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 
 import { SubscriptionForm } from './SubscriptionForm'
 
+function renderForm(props: React.ComponentProps<typeof SubscriptionForm>) {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <SubscriptionForm {...props} />
+    </QueryClientProvider>
+  )
+}
+
 describe('SubscriptionForm', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -73,16 +85,14 @@ describe('SubscriptionForm', () => {
 
   it('edits and submits the subscription category', async () => {
     const user = userEvent.setup()
-    render(
-      <SubscriptionForm
-        open
-        editing={buildSubscriptionFixture({
-          account_id: 'account-1',
-          category_id: 'category-apps',
-        })}
-        onClose={vi.fn()}
-      />
-    )
+    renderForm({
+      open: true,
+      editing: buildSubscriptionFixture({
+        account_id: 'account-1',
+        category_id: 'category-apps',
+      }),
+      onClose: vi.fn(),
+    })
 
     const category = screen.getByRole('combobox', { name: 'Category' })
     await user.click(category)
@@ -96,5 +106,87 @@ describe('SubscriptionForm', () => {
         patch: expect.objectContaining({ category_id: 'category-media' }),
       })
     )
+  })
+
+  it('uses the subscription date as the monthly billing-day anchor', async () => {
+    const user = userEvent.setup()
+    renderForm({
+      open: true,
+      editing: buildSubscriptionFixture({ account_id: 'account-1' }),
+      onClose: vi.fn(),
+    })
+
+    await user.clear(screen.getByLabelText('Subscription date'))
+    await user.type(screen.getByLabelText('Subscription date'), '2026-12-12')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+
+    await waitFor(() => expect(subscriptionMocks.update).toHaveBeenCalledTimes(1))
+    const request = subscriptionMocks.update.mock.calls[0]?.[0]
+    expect(request.schedule_change).toEqual({
+      effective_from: '2026-12-12',
+      timezone: 'Asia/Hong_Kong',
+      frequency: 'monthly',
+    })
+    expect(request.schedule_change).not.toHaveProperty('day_of_month')
+  })
+
+  it('uses the compact shared form controls without redundant explanatory chrome', () => {
+    renderForm({ open: true, onClose: vi.fn() })
+
+    const dialog = screen.getByRole('dialog', { name: 'Create subscription' })
+    expect(screen.getByRole('heading', { name: 'Create subscription' })).toHaveClass('sr-only')
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+    expect(dialog.querySelector('[data-currency-picker]')).not.toBeNull()
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Account' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Category' })).toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'Configure the service identity, billing cadence, and optional automatic posting.'
+      )
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByText(
+        'Known services use curated app icons; service links fill in unknown brands.'
+      )
+    ).not.toBeInTheDocument()
+    expect(screen.queryByText('Behavior')).not.toBeInTheDocument()
+    expect(screen.queryByText('Billing day rule')).not.toBeInTheDocument()
+    expect(screen.queryByText('Day of month')).not.toBeInTheDocument()
+    expect(screen.queryByText('Rule effective from')).not.toBeInTheDocument()
+    expect(screen.getByText('Subscription date')).toBeInTheDocument()
+  })
+
+  it('reveals required errors on submit without permanent red asterisks', async () => {
+    const user = userEvent.setup()
+    renderForm({ open: true, onClose: vi.fn() })
+
+    expect(screen.getByText('Name')).toHaveTextContent(/^Name$/)
+    expect(screen.getByText('Amount')).toHaveTextContent(/^Amount$/)
+    expect(screen.getByText('Subscription date')).toHaveTextContent(/^Subscription date$/)
+    expect(screen.getByText('Account')).toHaveTextContent(/^Account$/)
+
+    await user.click(screen.getByRole('button', { name: 'Create subscription' }))
+
+    expect(await screen.findByText('Required')).toBeInTheDocument()
+    expect(screen.getByText('Enter an amount greater than zero')).toBeInTheDocument()
+
+    const name = screen.getByLabelText('Name')
+    const amount = screen.getByLabelText('Amount')
+    expect(name).toHaveAttribute('aria-invalid', 'true')
+    expect(name).toHaveClass(
+      'border-destructive',
+      'outline-2',
+      'outline-destructive/20',
+      'outline-offset-0'
+    )
+    expect(amount).toHaveAttribute('aria-invalid', 'true')
+    expect(amount).toHaveClass(
+      'border-destructive',
+      'outline-2',
+      'outline-destructive/20',
+      'outline-offset-0'
+    )
+    await waitFor(() => expect(name).toHaveFocus())
   })
 })

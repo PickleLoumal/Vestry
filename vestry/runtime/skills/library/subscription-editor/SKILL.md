@@ -29,14 +29,14 @@ Operational protocol for subscription create/update/pause/resume/delete intents.
 3. Missing required subscription fields for create/update/pause/resume/delete require `ask_user_question` rather than guessing or asking in a normal chat reply.
 4. Prefer pause over delete unless the user explicitly asks to delete; delete only removes the subscription plan, not history.
 5. Never claim a subscription was created, changed, paused, resumed, or deleted unless `propose_subscription_change` actually ran; the proposal card is the approval surface.
-6. A recurring rule and its effective date are separate facts. “Change the monthly billing day to the 20th” means a monthly `day_of_month=20` rule whose `effective_from` is the explicit change date; it does not mean moving the first/anchor date to the 20th of a later month.
+6. `effective_from` is the subscription date and the calendar-day anchor. For monthly, quarterly, and yearly schedules, its day is reused for later occurrences and clamped to the target month's last day when necessary.
 7. Never calculate or carry a mutable next-due field. The tool preview and execution response project `next_due_date` from the versioned schedule and posted occurrence bindings.
 
 ## Operation contracts
 
 - Every search and proposal requires explicit `as_of` in `YYYY-MM-DD`, resolved in the actor's profile timezone.
 - Create requires explicit `name`, `amount`, `currency`, typed `schedule`, `account_id`, `category_id`, `tags`, and `auto_post`; no agent-side defaulting. A schedule contains `frequency`, `effective_from`, `timezone`, and exactly the rule fields required by that frequency.
-- Weekly schedules use `weekday` (`Monday=0` through `Sunday=6`). Monthly schedules use `day_mode` plus `day_of_month` when the mode is `day_of_month`. Quarterly schedules additionally use `quarter_phase_month` (`1..3`). Yearly schedules additionally use `month_of_year` (`1..12`). `end_of_month` omits `day_of_month`.
+- Weekly schedules use `weekday` (`Monday=0` through `Sunday=6`). Monthly schedules need no additional rule field. Quarterly schedules additionally use `quarter_phase_month` (`1..3`). Yearly schedules additionally use `month_of_year` (`1..12`).
 - Update uses `subscription_id` plus metadata `patch`, typed `schedule_change`, or both. Schedule fields never belong inside `patch`. The tool snapshots the current version into the approval payload and rejects execution if that version becomes stale.
 - Enabling or pausing a subscription must use `pause`/`resume`; `update` must not contain status fields.
 - pause/resume/delete target `subscription_id` and the proposal-level `as_of`; no inline edits.

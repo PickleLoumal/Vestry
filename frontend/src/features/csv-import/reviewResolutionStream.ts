@@ -121,23 +121,10 @@ function isRecurringSchedule(value: unknown): boolean {
     )
   }
   if (!['monthly', 'quarterly', 'yearly'].includes(String(value.frequency))) return false
-  const allowed = ['frequency', 'effective_from', 'timezone', 'day_mode', 'day_of_month']
+  const allowed = ['frequency', 'effective_from', 'timezone']
   if (value.frequency === 'quarterly') allowed.push('quarter_phase_month')
   if (value.frequency === 'yearly') allowed.push('month_of_year')
   if (!hasOnlyKeys(value, allowed)) return false
-  if (!['day_of_month', 'end_of_month'].includes(String(value.day_mode))) return false
-  if (value.day_mode === 'day_of_month') {
-    if (
-      typeof value.day_of_month !== 'number' ||
-      !Number.isInteger(value.day_of_month) ||
-      value.day_of_month < 1 ||
-      value.day_of_month > 31
-    ) {
-      return false
-    }
-  } else if (value.day_of_month !== undefined && value.day_of_month !== null) {
-    return false
-  }
   if (
     value.frequency === 'quarterly' &&
     (typeof value.quarter_phase_month !== 'number' ||

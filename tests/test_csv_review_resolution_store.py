@@ -1926,8 +1926,6 @@ async def test_accepts_multiple_recurring_items_after_a_partial_run_failure() ->
                         "frequency": "monthly",
                         "effective_from": f"2026-08-{row.row_number:02d}",
                         "timezone": "Asia/Hong_Kong",
-                        "day_mode": "day_of_month",
-                        "day_of_month": row.row_number,
                     },
                 },
                 confirmed_fields=("recurring_type", "schedule"),

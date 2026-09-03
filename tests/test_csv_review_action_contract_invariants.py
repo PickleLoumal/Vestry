@@ -217,8 +217,6 @@ def test_recurring_actions_use_exact_branch_contracts_and_decimal_strings() -> N
                     "frequency": "monthly",
                     "effective_from": "2026-04-01",
                     "timezone": "Asia/Hong_Kong",
-                    "day_mode": "day_of_month",
-                    "day_of_month": 1,
                 },
             },
             "confirmed_fields": ["recurring_type", "schedule"],

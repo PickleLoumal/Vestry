@@ -1483,7 +1483,6 @@ function RecurringReviewProperties({
     effectiveFrom: string
   ): NonNullable<CsvImportRecurringDraftDetails['schedule']> => {
     const parsed = new Date(`${effectiveFrom}T00:00:00`)
-    const dayOfMonth = parsed.getUTCDate()
     const month = parsed.getUTCMonth() + 1
     const base = {
       effective_from: effectiveFrom,
@@ -1492,18 +1491,17 @@ function RecurringReviewProperties({
     if (frequency === 'weekly') {
       return { ...base, frequency: 'weekly', weekday: (parsed.getUTCDay() + 6) % 7 }
     }
-    const calendar = { ...base, day_mode: 'day_of_month' as const, day_of_month: dayOfMonth }
     if (frequency === 'quarterly') {
       return {
-        ...calendar,
+        ...base,
         frequency: 'quarterly',
         quarter_phase_month: ((month - 1) % 3) + 1,
       }
     }
     if (frequency === 'yearly') {
-      return { ...calendar, frequency: 'yearly', month_of_year: month }
+      return { ...base, frequency: 'yearly', month_of_year: month }
     }
-    return { ...calendar, frequency: 'monthly' }
+    return { ...base, frequency: 'monthly' }
   }
   const updateSubscriptionSchedule = (
     frequency: 'weekly' | 'monthly' | 'quarterly' | 'yearly',

@@ -9,11 +9,9 @@ export function buildSubscriptionFixture(
   const schedule: SubscriptionScheduleRevisionResponse = {
     revision_id: 'revision_1',
     frequency: 'monthly',
-    effective_from: '2026-05-01',
+    effective_from: '2026-05-03',
     effective_until: null,
     timezone: 'Asia/Hong_Kong',
-    day_mode: 'day_of_month',
-    day_of_month: 3,
   }
   return {
     id: 'sub_1',

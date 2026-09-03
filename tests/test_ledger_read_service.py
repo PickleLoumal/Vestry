@@ -461,8 +461,7 @@ async def test_merchant_spending_summary_ranks_and_finds_small_repeats() -> None
 
 
 @pytest.mark.asyncio
-async def test_merchant_summary_cursor_pages_one_complete_ranked_sequence(
-) -> None:
+async def test_merchant_summary_cursor_pages_one_complete_ranked_sequence() -> None:
     service = _service(
         transactions=[
             _tx("hkd-large", amount="100", description="Large HKD"),
@@ -765,8 +764,6 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                     "frequency": "monthly",
                     "effective_from": "2026-01-12",
                     "timezone": "Asia/Hong_Kong",
-                    "day_mode": "day_of_month",
-                    "day_of_month": 12,
                 },
                 "next_due_date": "2026-06-12",
                 "account_id": "card-1",
@@ -841,9 +838,7 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
                 "full_path": "Expense / Cloud services",
             }
         ],
-    ).upcoming_payments(
-        as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True
-    )
+    ).upcoming_payments(as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True)
 
     assert [item["source_type"] for item in out["obligations"]] == [
         "installment",
@@ -877,7 +872,7 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
     assert installment["detail_snapshot"]["source_transaction_id"] is None
     assert subscription["occurrence_key"] == ("subscription:sub-1:rev-1:2026-06-12")
     assert subscription["status"] == "upcoming"
-    assert subscription["detail_snapshot"]["schedule"]["day_of_month"] == 12
+    assert "day_of_month" not in subscription["detail_snapshot"]["schedule"]
     assert subscription["detail_snapshot"]["tags"] == ["Fixed Expenses"]
     assert subscription["detail_snapshot"]["category_name"] == "Cloud services"
     assert subscription["detail_snapshot"]["category_path"] == (
@@ -925,9 +920,7 @@ async def test_upcoming_installment_uses_contract_remainder_for_final_period() -
                 "currency_code": "JPY",
             }
         ],
-    ).upcoming_payments(
-        as_of=date(2026, 6, 10), horizon_days=80, include_overdue=True
-    )
+    ).upcoming_payments(as_of=date(2026, 6, 10), horizon_days=80, include_overdue=True)
 
     assert [item["amount"] for item in out["obligations"]] == [334.0, 334.0, 333.0]
     assert out["summary"] == [
@@ -1000,8 +993,6 @@ async def test_upcoming_payments_applies_source_filter_to_scope_and_projection()
                     "frequency": "monthly",
                     "effective_from": "2026-01-12",
                     "timezone": "Asia/Hong_Kong",
-                    "day_mode": "day_of_month",
-                    "day_of_month": 12,
                 },
                 "next_due_date": "2026-06-12",
                 "account_id": "card-1",
@@ -1021,9 +1012,7 @@ async def test_upcoming_payments_applies_source_filter_to_scope_and_projection()
                 "status": "active",
             }
         ],
-    ).upcoming_payments(
-        as_of=date(2026, 6, 10), source_types=["subscription"]
-    )
+    ).upcoming_payments(as_of=date(2026, 6, 10), source_types=["subscription"])
 
     assert [item["source_type"] for item in out["obligations"]] == ["subscription"]
     assert out["source_types"] == ["subscription"]
@@ -1060,9 +1049,7 @@ async def test_upcoming_payments_excludes_suppressed_and_open_card_statements() 
                 },
             ]
         },
-    ).upcoming_payments(
-        as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True
-    )
+    ).upcoming_payments(as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True)
 
     assert out["obligations"] == []
     assert out["summary"] == []
@@ -1117,9 +1104,7 @@ async def test_upcoming_payments_keeps_naturally_closed_active_statement() -> No
                 },
             ]
         },
-    ).upcoming_payments(
-        as_of=date(2026, 6, 10), horizon_days=7, include_overdue=True
-    )
+    ).upcoming_payments(as_of=date(2026, 6, 10), horizon_days=7, include_overdue=True)
 
     obligation = out["obligations"][0]
     assert obligation["source_type"] == "card_statement"
@@ -1163,8 +1148,6 @@ async def test_payment_occurrences_maps_subscription_posted_due_and_overdue() ->
                     "frequency": "monthly",
                     "effective_from": "2026-04-08",
                     "timezone": "Asia/Hong_Kong",
-                    "day_mode": "day_of_month",
-                    "day_of_month": 8,
                 },
                 "account_id": "card-1",
                 "category_id": "cat-software",

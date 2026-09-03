@@ -22,11 +22,9 @@ function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): Subsc
   const schedule = {
     revision_id: 'revision_1',
     frequency: 'monthly' as const,
-    effective_from: '2026-05-01',
+    effective_from: '2026-05-24',
     effective_until: null,
     timezone: 'Asia/Hong_Kong',
-    day_mode: 'day_of_month' as const,
-    day_of_month: 24,
   }
   return {
     id: 'sub_1',

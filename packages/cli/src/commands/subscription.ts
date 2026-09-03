@@ -33,32 +33,19 @@ function buildSchedule(argv: Record<string, unknown>, frequencyOption = "frequen
     }
     return { ...base, frequency: "weekly", weekday };
   }
-  const dayMode = requiredDate(argv.dayMode, "day-mode");
-  if (dayMode !== "day_of_month" && dayMode !== "end_of_month") {
-    throw new Error("--day-mode must be day_of_month or end_of_month.");
-  }
-  const dayRule = dayMode === "end_of_month"
-    ? { day_mode: "end_of_month" as const, day_of_month: undefined }
-    : {
-        day_mode: "day_of_month" as const,
-        day_of_month: Number(argv.dayOfMonth)
-      };
-  if (dayMode === "day_of_month" && (!Number.isInteger(dayRule.day_of_month) || Number(dayRule.day_of_month) < 1 || Number(dayRule.day_of_month) > 31)) {
-    throw new Error("--day-of-month must be an integer from 1 to 31.");
-  }
-  if (frequency === "monthly") return { ...base, frequency: "monthly", ...dayRule };
+  if (frequency === "monthly") return { ...base, frequency: "monthly" };
   if (frequency === "quarterly") {
     const quarterPhaseMonth = Number(argv.quarterPhaseMonth);
     if (!Number.isInteger(quarterPhaseMonth) || quarterPhaseMonth < 1 || quarterPhaseMonth > 3) {
       throw new Error("--quarter-phase-month must be an integer from 1 to 3.");
     }
-    return { ...base, frequency: "quarterly", quarter_phase_month: quarterPhaseMonth, ...dayRule };
+    return { ...base, frequency: "quarterly", quarter_phase_month: quarterPhaseMonth };
   }
   const monthOfYear = Number(argv.monthOfYear);
   if (!Number.isInteger(monthOfYear) || monthOfYear < 1 || monthOfYear > 12) {
     throw new Error("--month-of-year must be an integer from 1 to 12.");
   }
-  return { ...base, frequency: "yearly", month_of_year: monthOfYear, ...dayRule };
+  return { ...base, frequency: "yearly", month_of_year: monthOfYear };
 }
 
 function scheduleOptions(cmd: Argv): Argv {
@@ -68,8 +55,6 @@ function scheduleOptions(cmd: Argv): Argv {
     .option("effective-from", { type: "string", describe: "YYYY-MM-DD" })
     .option("timezone", { type: "string", describe: "IANA timezone" })
     .option("weekday", { type: "number" })
-    .option("day-mode", { choices: ["day_of_month", "end_of_month"] as const })
-    .option("day-of-month", { type: "number" })
     .option("month-of-year", { type: "number" })
     .option("quarter-phase-month", { type: "number" });
 }

@@ -41,11 +41,9 @@ const subscriptionUpdateItem = (): ProposalItemView => ({
         schedule: {
           revision_id: 'revision_1',
           frequency: 'monthly',
-          effective_from: '2026-04-01',
+          effective_from: '2026-04-15',
           effective_until: null,
           timezone: 'Asia/Hong_Kong',
-          day_mode: 'day_of_month',
-          day_of_month: 15,
         },
         next_due_date: '2026-05-15',
       },

@@ -961,11 +961,9 @@ describe('AttributedAnswerRenderer', () => {
       schedule: {
         revision_id: 'revision-1',
         frequency: 'monthly',
-        effective_from: '2026-08-02',
+        effective_from: '2026-08-10',
         effective_until: null,
         timezone: 'Asia/Hong_Kong',
-        day_mode: 'day_of_month',
-        day_of_month: 10,
       },
       category_id: 'category-private-id',
       category: 'App subscriptions / Media',

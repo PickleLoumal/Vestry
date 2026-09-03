@@ -29,8 +29,6 @@ def schedule_revision_from_model(
         rule=SubscriptionScheduleRule(
             frequency=row.frequency,  # type: ignore[arg-type]
             weekday=row.weekday,
-            day_mode=row.day_mode,  # type: ignore[arg-type]
-            day_of_month=row.day_of_month,
             month_of_year=row.month_of_year,
             quarter_phase_month=row.quarter_phase_month,
         ),

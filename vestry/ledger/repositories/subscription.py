@@ -585,9 +585,11 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                 subscription_id = self._uuid_str(row.id) or ""
                 try:
                     normalize_subscription_money(row.amount, row.currency)
-                    revisions, bindings, pauses = (
-                        await load_subscription_schedule_state(session, row.id)
-                    )
+                    (
+                        revisions,
+                        bindings,
+                        pauses,
+                    ) = await load_subscription_schedule_state(session, row.id)
                     posted_keys = {binding.occurrence_key for binding in bindings}
                     projection = project_schedule(
                         subscription_id=subscription_id,
@@ -675,13 +677,7 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
                             occurrence_key=occurrence.occurrence_key,
                             error=str(exc),
                         )
-        status = (
-            "available"
-            if not failures
-            else "partial"
-            if posted
-            else "unavailable"
-        )
+        status = "available" if not failures else "partial" if posted else "unavailable"
         return {
             "as_of": run_date.isoformat(),
             "status": status,
@@ -1134,8 +1130,6 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             subscription_id=subscription_id,
             frequency=rule.frequency,
             weekday=rule.weekday,
-            day_mode=rule.day_mode,
-            day_of_month=rule.day_of_month,
             month_of_year=rule.month_of_year,
             quarter_phase_month=rule.quarter_phase_month,
             effective_from=effective_from,

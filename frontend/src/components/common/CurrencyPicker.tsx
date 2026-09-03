@@ -35,6 +35,7 @@ export interface CurrencyPickerProps {
   userCurrencyCodes?: string[]
   disabled?: boolean
   readOnly?: boolean
+  ariaInvalid?: boolean
   variant?: 'standalone' | 'embedded' | 'settings' | 'pill'
   /** Dashed outline for the pill variant (unconfirmed / prefill contexts). */
   dashed?: boolean
@@ -104,6 +105,7 @@ export function CurrencyPicker({
   userCurrencyCodes = [],
   disabled = false,
   readOnly = false,
+  ariaInvalid = false,
   variant = 'standalone',
   dashed = false,
   ariaLabel,
@@ -198,6 +200,7 @@ export function CurrencyPicker({
             variant="ghost"
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
+            aria-invalid={ariaInvalid || undefined}
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
@@ -221,6 +224,7 @@ export function CurrencyPicker({
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
             aria-label={ariaLabel ?? 'Currency'}
+            aria-invalid={ariaInvalid || undefined}
             aria-expanded={open}
             aria-readonly={readOnly || undefined}
             disabled={disabled || readOnly}
@@ -248,6 +252,7 @@ export function CurrencyPicker({
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
             aria-label={ariaLabel ?? 'Currency'}
+            aria-invalid={ariaInvalid || undefined}
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
@@ -290,6 +295,7 @@ export function CurrencyPicker({
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
             aria-label={ariaLabel ?? 'Reporting currency'}
+            aria-invalid={ariaInvalid || undefined}
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
