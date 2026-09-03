@@ -126,7 +126,6 @@ export function ChatModelEffortPicker({
                     label={provider.label}
                     selected={currentProvider.key === provider.key}
                     disabled={!hasKey}
-                    value={hasKey ? undefined : 'No API key'}
                     className={hasKey ? undefined : 'pointer-events-none text-zinc-400'}
                     onSelect={() => {
                       const nextEffort = coerceEffortForProvider(provider, effort)
