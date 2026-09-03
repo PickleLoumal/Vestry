@@ -286,10 +286,10 @@ function AutomationExpertCover({ backgroundIndex }: { backgroundIndex: number })
     EXPERT_TEAM_BACKGROUNDS[backgroundIndex % EXPERT_TEAM_BACKGROUNDS.length] ??
     expertBackgroundSage
   return (
-    <div className="relative h-40 w-full shrink-0 overflow-hidden bg-zinc-100" aria-hidden>
+    <div className="w-full shrink-0 p-3 pb-0" aria-hidden>
       <div
-        className="absolute inset-0 scale-[1.05] bg-cover bg-center bg-no-repeat"
-        style={{ backgroundImage: `url("${background}")` }}
+        className="h-36 rounded-[18px] bg-zinc-100 bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,0.18)]"
+        style={{ backgroundImage: `url("${background}")`, backgroundSize: '110%' }}
       />
     </div>
   )
@@ -587,7 +587,9 @@ function ExpertAutomationCard({
           OVERVIEW_OUTER_CARD_SHADOW_CLASS
         )}
       >
-        <Skeleton className="h-40 w-full rounded-none" />
+        <div className="w-full p-3 pb-0">
+          <Skeleton className="h-36 w-full rounded-[18px]" />
+        </div>
         <div className="flex min-h-48 flex-col p-4">
           <div className="space-y-2">
             <Skeleton className="h-5 w-full" />

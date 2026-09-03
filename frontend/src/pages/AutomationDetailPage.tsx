@@ -50,6 +50,7 @@ import {
   PauseIcon,
   PlayIcon,
   RefreshIcon,
+  WorkHistoryIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -622,7 +623,36 @@ export function AutomationDetailPage() {
                     )
                   })
                 ) : (
-                  <p className="px-2 py-4 text-[12px] text-zinc-400">No runs yet.</p>
+                  <output className="flex min-h-40 flex-col items-center justify-center gap-4 px-4 text-center">
+                    <HugeiconsIcon
+                      icon={WorkHistoryIcon}
+                      size={20}
+                      strokeWidth={1.6}
+                      className="text-zinc-500"
+                      aria-hidden
+                    />
+                    <div className="flex max-w-sm flex-col gap-1.5">
+                      <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No runs yet</p>
+                      <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                        Run this automation to start building its history.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void performStatusAction('run')}
+                      disabled={runNow.isPending}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <HugeiconsIcon
+                        icon={PlayIcon}
+                        size={14}
+                        strokeWidth={1.8}
+                        className="shrink-0 text-zinc-500"
+                        aria-hidden
+                      />
+                      Run now
+                    </button>
+                  </output>
                 )}
               </div>
             </section>
