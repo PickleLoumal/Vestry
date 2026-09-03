@@ -25,6 +25,9 @@ from vestry.attribution.tool_evidence import (
 )
 from vestry.automation.publication import AutomationFinalizationDraft
 from vestry.logging import get_logger
+from vestry.orchestrator.mission_tool_outcomes import (
+    financial_mission_conflict_outcome,
+)
 from vestry.orchestrator.tool_contract import (
     ToolDef,
     ToolHandler,
@@ -366,6 +369,13 @@ def _tool_failure_outcome(
         error_type=type(exc).__name__,
         error_message=str(exc)[:500],
     )
+    mission_conflict = financial_mission_conflict_outcome(
+        tool_name=tool_name,
+        exc=exc,
+        arguments=arguments,
+    )
+    if mission_conflict is not None:
+        return mission_conflict
     if isinstance(exc, ValueError):
         return ToolOutcome.handler_failed(
             tool_name=tool_name,

@@ -71,6 +71,7 @@ async def _create_ready_mission(
     now: datetime,
     node_count: int,
     origin_session_id: str = "chat-session",
+    active_ledger_revision: int = 0,
 ) -> UUID:
     mission_id = uuid4()
     command = CreateFinancialMission(
@@ -79,7 +80,7 @@ async def _create_ready_mission(
         ledger_id=uuid4(),
         origin_session_id=origin_session_id,
         objective="Compare the current financial choices.",
-        active_ledger_revision=0,
+        active_ledger_revision=active_ledger_revision,
     )
     graph = ReplaceFinancialMissionGraph(
         nodes=tuple(
@@ -108,6 +109,57 @@ async def _create_ready_mission(
         now=now,
     )
     return mission_id
+
+
+@pytest.mark.asyncio
+async def test_redundant_ledger_invalidation_does_not_advance_mission_version(
+    mission_store,
+) -> None:
+    _memory, store, user_id = mission_store
+    now = datetime(2026, 8, 28, 0, 0, tzinfo=UTC)
+    event_id = uuid4()
+    with ledger_owner_scope(user_id):
+        mission_id = await _create_ready_mission(
+            store,
+            user_id=user_id,
+            now=now,
+            node_count=1,
+            active_ledger_revision=5,
+        )
+        initial = await store.get_mission(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+        assert initial is not None
+        command_payload = {
+            "operation": "ledger_invalidation",
+            "event_id": str(event_id),
+            "ledger_id": str(initial.mission.ledger_id),
+        }
+
+        commits = await store.invalidate_missions_for_ledger(
+            user_id=user_id,
+            ledger_id=initial.mission.ledger_id,
+            event_id=event_id,
+            frontier_revision=4,
+            event_command_hash=canonical_payload_sha256(command_payload),
+            ledger_revision=5,
+            now=now,
+        )
+        current = await store.get_mission(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+        events = await store.read_events(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+
+    assert commits == ()
+    assert current is not None
+    assert current.mission.version == initial.mission.version
+    assert current.mission.updated_at == initial.mission.updated_at
+    assert [event.event_type for event in events] == ["mission_created"]
 
 
 @pytest.mark.asyncio
