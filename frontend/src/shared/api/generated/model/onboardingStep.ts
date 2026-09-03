@@ -6,15 +6,19 @@
  * OpenAPI spec version: 0.2.0
  */
 
+/**
+ * Recoverable screens in the production onboarding flow.
+ */
 export type OnboardingStep = (typeof OnboardingStep)[keyof typeof OnboardingStep]
 
 // eslint-disable-next-line @typescript-eslint/no-redeclare
 export const OnboardingStep = {
-  baseline: 'baseline',
-  profile: 'profile',
-  profile_goals: 'profile_goals',
+  'profile-setup': 'profile-setup',
+  source: 'source',
+  upload: 'upload',
   accounts: 'accounts',
+  'manual-account': 'manual-account',
   categories: 'categories',
-  budget: 'budget',
+  'financial-picture': 'financial-picture',
   review: 'review',
 } as const

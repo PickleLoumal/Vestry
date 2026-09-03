@@ -6,4 +6,8 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type OnboardingReviewProjectionResponseHealthPreview = { [key: string]: unknown }
+export type CsvImportCashFlowSummaryResponseIncomeStability =
+  | 'stable'
+  | 'somewhat_variable'
+  | 'highly_variable'
+  | null

@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type OnboardingFormProgressResponseCurrentStepIndex = number | null
+export type CsvImportCashFlowSummaryResponseCoefficientOfVariation = string | null

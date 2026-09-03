@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type MonthlyScheduleInputDayOfMonth = number | null
+export type CsvImportCashFlowSummaryResponseAverageMonthlySpending = string | null

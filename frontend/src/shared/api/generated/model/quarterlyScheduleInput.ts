@@ -5,8 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { QuarterlyScheduleInputDayMode } from './quarterlyScheduleInputDayMode'
-import type { QuarterlyScheduleInputDayOfMonth } from './quarterlyScheduleInputDayOfMonth'
 
 export interface QuarterlyScheduleInput {
   effective_from: string
@@ -15,8 +13,6 @@ export interface QuarterlyScheduleInput {
    * @maxLength 64
    */
   timezone: string
-  day_mode: QuarterlyScheduleInputDayMode
-  day_of_month?: QuarterlyScheduleInputDayOfMonth
   frequency: 'quarterly'
   /**
    * @minimum 1

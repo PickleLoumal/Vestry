@@ -8,6 +8,7 @@
 import type { CsvImportSessionResponseStatus } from './csvImportSessionResponseStatus'
 import type { CsvImportSessionResponseRowCount } from './csvImportSessionResponseRowCount'
 import type { CsvImportSessionResponseDateRange } from './csvImportSessionResponseDateRange'
+import type { CsvImportSessionResponseCashFlowSummary } from './csvImportSessionResponseCashFlowSummary'
 import type { CsvImportCountsResponse } from './csvImportCountsResponse'
 import type { CsvImportProgressResponse } from './csvImportProgressResponse'
 import type { CsvImportSessionResponseMapping } from './csvImportSessionResponseMapping'
@@ -37,6 +38,7 @@ export interface CsvImportSessionResponse {
   row_count: CsvImportSessionResponseRowCount
   date_range?: CsvImportSessionResponseDateRange
   currencies: string[]
+  cash_flow_summary?: CsvImportSessionResponseCashFlowSummary
   counts: CsvImportCountsResponse
   progress: CsvImportProgressResponse
   mapping: CsvImportSessionResponseMapping

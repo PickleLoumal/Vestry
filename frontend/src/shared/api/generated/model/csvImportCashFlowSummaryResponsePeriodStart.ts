@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type OnboardingReviewProjectionResponseStageVersions = { [key: string]: number }
+export type CsvImportCashFlowSummaryResponsePeriodStart = string | null

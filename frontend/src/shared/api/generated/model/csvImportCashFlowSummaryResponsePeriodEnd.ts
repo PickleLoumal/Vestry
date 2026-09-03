@@ -6,7 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface OnboardingConfirmRequest {
-  /** @minimum 0 */
-  expected_version: number
-}
+export type CsvImportCashFlowSummaryResponsePeriodEnd = string | null
