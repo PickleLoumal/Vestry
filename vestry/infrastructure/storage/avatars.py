@@ -4,19 +4,28 @@ from __future__ import annotations
 
 import os
 import tempfile
-import time
+from collections.abc import Callable
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from vestry.application.services.avatar_storage import AvatarStorageService
 from vestry.config import settings
 from vestry.infrastructure.storage.supabase import SupabaseStorageService
 
 
+def _new_cache_token() -> str:
+    return uuid4().hex
+
+
 class LocalAvatarStorage:
-    def __init__(self, *, upload_root: str, clock=time.time) -> None:
+    def __init__(
+        self,
+        *,
+        upload_root: str,
+        cache_token_factory: Callable[[], str] = _new_cache_token,
+    ) -> None:
         self._upload_root = upload_root
-        self._clock = clock
+        self._cache_token_factory = cache_token_factory
 
     async def store_avatar(
         self,
@@ -54,7 +63,7 @@ class LocalAvatarStorage:
         # extension here would make that still-current URL return 404 if the
         # profile write subsequently fails. AvatarStorageService admits only
         # jpg/png/webp, so this retains at most three files per user.
-        return f"/uploads/avatars/{filename}?v={int(self._clock())}"
+        return f"/uploads/avatars/{filename}?v={self._cache_token_factory()}"
 
 
 class SupabaseAvatarStorage:

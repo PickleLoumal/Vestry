@@ -250,6 +250,35 @@ async def test_local_avatar_replacement_keeps_current_file_when_replace_fails(
 
 
 @pytest.mark.asyncio
+async def test_local_avatar_repeated_uploads_get_distinct_cache_keys(
+    tmp_path: Path,
+) -> None:
+    uid = uuid4()
+    tokens = iter(("first", "second"))
+    storage = avatar_storage.LocalAvatarStorage(
+        upload_root=str(tmp_path),
+        cache_token_factory=lambda: next(tokens),
+    )
+
+    first_url = await storage.store_avatar(
+        user_id=uid,
+        raw=b"first-avatar",
+        extension="png",
+        content_type="image/png",
+    )
+    second_url = await storage.store_avatar(
+        user_id=uid,
+        raw=b"second-avatar",
+        extension="png",
+        content_type="image/png",
+    )
+
+    assert first_url == f"/uploads/avatars/{uid}.png?v=first"
+    assert second_url == f"/uploads/avatars/{uid}.png?v=second"
+    assert first_url != second_url
+
+
+@pytest.mark.asyncio
 async def test_local_avatar_profile_failure_preserves_previous_profile_url(
     tmp_path: Path,
 ) -> None:
@@ -275,7 +304,7 @@ async def test_local_avatar_profile_failure_preserves_previous_profile_url(
         avatar_storage=product_auth.AvatarStorageService(
             avatar_storage.LocalAvatarStorage(
                 upload_root=str(tmp_path),
-                clock=lambda: 173,
+                cache_token_factory=lambda: "173",
             )
         ),
         supabase_product_auth_enabled=True,
