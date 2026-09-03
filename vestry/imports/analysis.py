@@ -16,6 +16,7 @@ from uuid import UUID
 
 from vestry.config import settings
 from vestry.imports.ai_mapping import CSV_MAPPING_PRIVACY_NOTICE, CsvMappingResult
+from vestry.imports.cash_flow_summary import summarize_csv_cash_flow
 from vestry.imports.contracts import CsvImportRow, CsvImportSession, CsvImportStatus
 from vestry.imports.fx_preflight import (
     HistoricalFxRateProvider,
@@ -944,6 +945,8 @@ class CsvImportAnalysisService:
             for field in missing
         ] + list(mapping.get("questions", []))
         context = await self._context_provider(owner_user_id, session.ledger_id)
+        if not is_supported_currency(str(mapping.get("default_currency") or "")):
+            mapping["default_currency"] = context.default_currency.upper()
         _detect_structured_external_id_mapping(profile=profile, mapping=mapping)
         if mapping.get("default_account_id") and not any(
             account.account_id == str(mapping["default_account_id"])
@@ -1122,6 +1125,15 @@ class CsvImportAnalysisService:
                 if currency
             }
         )
+        mapping["cash_flow_summary"] = (
+            await summarize_csv_cash_flow(
+                staged_rows,
+                owner_user_id=owner_user_id,
+                ledger_id=session.ledger_id,
+                reporting_currency=str(mapping["default_currency"]),
+                rate_provider=self._historical_fx_rate_provider,
+            )
+        ).to_mapping()
         if count_rows_to_review(staged_rows, account_matches=account_matches) > 0:
             mapping["questions"].append(
                 {

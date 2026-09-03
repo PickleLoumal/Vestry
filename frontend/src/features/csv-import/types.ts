@@ -1,6 +1,7 @@
 import type {
   AccountReference,
   CategoryReference,
+  CsvImportCashFlowSummaryResponse,
   CsvImportRecurringCandidateResponse,
   CsvImportRowDuplicateMatchResponse,
   CsvImportRowIssueResponse,
@@ -126,6 +127,8 @@ export interface CsvImportDateRange {
   end: string
 }
 
+export type CsvImportCashFlowSummary = CsvImportCashFlowSummaryResponse
+
 export interface CsvImportQuestion {
   id: string
   prompt: string
@@ -176,6 +179,7 @@ export interface CsvImportSession {
   row_count?: number | null
   date_range?: CsvImportDateRange | null
   currencies?: string[]
+  cash_flow_summary?: CsvImportCashFlowSummary | null
   counts: CsvImportCounts
   progress?: CsvImportProgress | null
   mapping?: CsvImportMapping | null

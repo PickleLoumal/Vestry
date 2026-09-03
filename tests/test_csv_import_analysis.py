@@ -36,6 +36,7 @@ from vestry.imports.semantic_analysis import (
 )
 from vestry.imports.store import InMemoryCsvImportStore
 from vestry.ledger.currencies import supported_currency_codes
+from vestry.presentation.schemas.csv_imports import CsvImportSessionResponse
 
 
 async def _seed_import(
@@ -177,6 +178,36 @@ async def test_analysis_normalizes_rows_and_resolves_ledger_entities() -> None:
     assert rows.items[0].normalized_data["amount"] == 42.5
     assert rows.items[0].normalized_data["account"]["id"].endswith("333")
     assert rows.items[0].decision == "include"
+
+
+async def test_analysis_uses_ledger_reporting_currency_for_cash_flow_summary() -> None:
+    store, session = await _seed_import(
+        b"Date,Description,Amount,Currency\n"
+        b"2026-01-01,Salary,12000,HKD\n"
+        b"2026-01-02,Rent,-6000,HKD\n"
+        b"2026-02-01,Salary,12000,HKD\n"
+        b"2026-02-28,Rent,-6000,HKD\n"
+    )
+
+    analyzed = await CsvImportAnalysisService(
+        store=store,
+        context_provider=_context_provider_for(default_currency="HKD"),
+    ).analyze_import(
+        session_id=session.id,
+        owner_user_id=session.owner_user_id,
+        version=session.version,
+    )
+
+    summary = analyzed.mapping["cash_flow_summary"]
+    assert analyzed.mapping["default_currency"] == "HKD"
+    assert summary["reporting_currency"] == "HKD"
+    assert summary["complete_months"] == ["2026-01", "2026-02"]
+    assert summary["average_monthly_income"] == "12000.00"
+    assert summary["average_monthly_spending"] == "6000.00"
+    assert summary["income_stability"] == "stable"
+    public = CsvImportSessionResponse.from_domain(analyzed)
+    assert public.cash_flow_summary is not None
+    assert public.cash_flow_summary.average_monthly_income == "12000.00"
 
 
 async def test_analysis_blocks_foreign_purchase_when_historical_fx_is_missing() -> None:
@@ -926,9 +957,9 @@ async def test_cookie_export_maps_schema_without_ai_and_keeps_parent_category() 
     ]
     assert rows.items[0].normalized_data["description"] == "咖啡"
     assert rows.items[2].normalized_data["category"]["path"] == ["App 订阅", "影音娱乐"]
-    assert {
-        str(issue.get("code") or "") for issue in rows.items[3].issues
-    }.isdisjoint({"source_parent_category_requires_leaf"})
+    assert {str(issue.get("code") or "") for issue in rows.items[3].issues}.isdisjoint(
+        {"source_parent_category_requires_leaf"}
+    )
 
 
 def test_direction_alias_inference_supports_english_and_chinese_transfer() -> None:
@@ -982,9 +1013,7 @@ async def test_transaction_currency_mix_uses_most_frequent_native_currency() -> 
 
     assert rows is not None
     assert analyzed.status is CsvImportStatus.NEEDS_INPUT
-    assert [question["field"] for question in analyzed.mapping["questions"]] == [
-        "rows"
-    ]
+    assert [question["field"] for question in analyzed.mapping["questions"]] == ["rows"]
     assert [
         (match["source_value"], match["currency"]) for match in analyzed.account_matches
     ] == [("Wallet", "HKD")]
@@ -1155,9 +1184,7 @@ async def test_single_currency_source_uses_that_currency_as_native() -> None:
     )
 
     assert analyzed.status is CsvImportStatus.NEEDS_INPUT
-    assert [question["field"] for question in analyzed.mapping["questions"]] == [
-        "rows"
-    ]
+    assert [question["field"] for question in analyzed.mapping["questions"]] == ["rows"]
     assert [
         (match["source_value"], match["currency"]) for match in analyzed.account_matches
     ] == [("Travel card", "USD")]
@@ -1167,8 +1194,7 @@ async def test_single_currency_source_uses_that_currency_as_native() -> None:
     )
 
 
-async def test_account_confirmation_replaces_fallback_but_preserves_csv_amount_currency(
-) -> None:
+async def test_account_confirmation_preserves_csv_amount_currency() -> None:
     store, session = await _seed_import(
         (
             "交易时间,商品,收/支,金额,币种,支付方式\n"
