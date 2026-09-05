@@ -701,7 +701,7 @@ describe('Goals library', () => {
             movement_kind: 'contribution',
             date: '2026-08-14',
             source_account_name: 'Primary checking',
-            settled_amount: '500.00',
+            settled_amount: '500.0000',
             settled_currency: 'HKD',
           },
           {
@@ -785,20 +785,18 @@ describe('Goals library', () => {
     expect(
       within(fundingAccountMenu).getByRole('button', { name: 'Include account balance' })
     ).toBeVisible()
-    expect(within(fundingAccountMenu).getByRole('button', { name: 'Change binding' })).toBeVisible()
-    expect(within(fundingAccountMenu).getByRole('button', { name: 'Remove binding' })).toBeVisible()
-    expect(within(fundingAccountMenu).getByRole('button', { name: 'Archive' })).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Change account' })).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Unlink account' })).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Archive goal' })).toBeVisible()
     fireEvent.click(fundingAccountMenuTrigger)
     expect(fundingAccountPill?.querySelector('svg, img')).toBeInTheDocument()
     expect(screen.queryByText('open ended')).not.toBeInTheDocument()
     expect(screen.queryByText('Existing account · HKD')).not.toBeInTheDocument()
     expect(screen.queryByText('Current funding')).not.toBeInTheDocument()
-    expect(screen.getByText('26.02%')).toHaveClass(
-      'vestry-type-money',
-      '[--vestry-type-money-weight:400]'
-    )
-    expect(screen.queryByText('Target')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('28,627.00 HKD')).toBeInTheDocument()
+    expect(screen.getByText('26.02%')).toHaveClass('tabular-nums')
+    expect(screen.getByText('26.02%')).not.toHaveClass('vestry-type-money')
+    expect(screen.getByText('Target')).toBeInTheDocument()
+    expect(screen.getByLabelText('28,627.00 HKD')).toHaveClass('vestry-type-money')
     expect(screen.getByLabelText('110,000.00 HKD')).toBeInTheDocument()
     expect(
       screen.getByRole('progressbar', { name: 'Funding progress for 汇丰One(3197)' })
@@ -812,6 +810,8 @@ describe('Goals library', () => {
     ).not.toBeInTheDocument()
     expect(screen.getByText('Deposit history')).toBeInTheDocument()
     expect(screen.getByText('Primary checking')).toBeInTheDocument()
+    expect(screen.getByLabelText('500.00 HKD')).toBeInTheDocument()
+    expect(screen.queryByLabelText('500.0000 HKD')).not.toBeInTheDocument()
     expect(screen.queryByText('Goal account')).not.toBeInTheDocument()
   })
 

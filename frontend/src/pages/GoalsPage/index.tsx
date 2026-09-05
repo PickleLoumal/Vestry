@@ -1525,7 +1525,7 @@ function GoalFundingAccountControl({
       accountName={funding.funding_account.name}
       className="max-w-full rounded-none border-0 bg-transparent"
       style={{ paddingBlock: 0, paddingInlineStart: 0, paddingInlineEnd: 0 }}
-      textClassName="max-w-none"
+      textClassName="min-w-0 truncate"
     />
   )
 
@@ -1581,47 +1581,54 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
           Funding
         </h2>
       </header>
-      <div className={`${GROUPED_FORM_SURFACE_CLASS} px-4 py-4`}>
-        {funding ? (
-          <GoalFundingAccountControl
-            goal={goal}
-            funding={funding}
-            virtualFundsNeedRelease={virtualFundsNeedRelease}
-            onBindingAction={setBindingAction}
-          />
-        ) : null}
-        <div
-          className={`${funding ? 'mt-4 ' : ''}flex flex-wrap items-baseline justify-between gap-3`}
-        >
-          <span className="vestry-type-money block text-zinc-900 [--vestry-type-money-weight:400]">
-            {fundingPercentage}
-          </span>
-          {plan.target_amount ? (
-            <p className="flex items-baseline gap-1 text-xs text-zinc-500">
-              <GoalMetricValue value={funding?.current_amount ?? null} unit={plan.currency} />
-              <span aria-hidden="true">/</span>
-              <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
-            </p>
-          ) : null}
-        </div>
-        {fundingProgress !== null ? (
-          <BudgetPaceTickStrip
-            ratio={fundingProgress / 100}
-            progressbarLabel={`Funding progress for ${fundingAccountName}`}
-            className="mt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-          />
-        ) : null}
-
-        {goal.lifecycle_state !== 'archived' ? (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <GoalFundingControls
+      <div className={`${GROUPED_FORM_SURFACE_CLASS} p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          {funding ? (
+            <GoalFundingAccountControl
               goal={goal}
               funding={funding}
               virtualFundsNeedRelease={virtualFundsNeedRelease}
               onBindingAction={setBindingAction}
             />
+          ) : null}
+          {goal.lifecycle_state !== 'archived' ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <GoalFundingControls
+                goal={goal}
+                funding={funding}
+                virtualFundsNeedRelease={virtualFundsNeedRelease}
+                onBindingAction={setBindingAction}
+              />
+            </div>
+          ) : null}
+        </div>
+        <div className="mt-5 space-y-1.5">
+          <GoalMetricValue
+            value={funding?.current_amount ?? null}
+            unit={plan.currency}
+            className="vestry-type-money block py-3 text-center text-zinc-950"
+          />
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
+            {plan.target_amount ? (
+              <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-zinc-500">
+                <span>Target</span>
+                <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
+              </p>
+            ) : null}
+            <p className="flex items-baseline gap-1.5 text-xs text-zinc-500">
+              <span className="tabular-nums text-zinc-900">{fundingPercentage}</span>
+              <span>funded</span>
+            </p>
           </div>
+        </div>
+        {fundingProgress !== null ? (
+          <BudgetPaceTickStrip
+            ratio={fundingProgress / 100}
+            progressbarLabel={`Funding progress for ${fundingAccountName}`}
+            className="mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+          />
         ) : null}
+
         {funding ? <GoalFundingLedger goal={goal} /> : null}
       </div>
       {bindingAction ? (

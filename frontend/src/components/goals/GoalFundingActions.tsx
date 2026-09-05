@@ -1,3 +1,4 @@
+import { ArrowDown02Icon, ArrowUp02Icon } from '@/components/common/sharpArrowIcons'
 import { GoalFundingArchiveDialog } from '@/components/goals/GoalFundingArchiveDialog'
 import {
   type Goal,
@@ -22,7 +23,13 @@ import {
   VestrySelectionMenuOption,
   VestrySelectionMenuSeparator,
 } from '@/components/ui/vestry-selection-menu'
-import { ArrowDown02Icon, ArrowUp02Icon, MoreHorizontalIcon } from '@hugeicons/core-free-icons'
+import {
+  Archive02Icon,
+  Link02Icon,
+  MoreHorizontalIcon,
+  Unlink02Icon,
+  Wallet01Icon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { type ReactElement, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
@@ -31,9 +38,6 @@ type FundedGoalForActions = Pick<Goal, 'id' | 'lifecycle_state'> & {
   definition: Pick<Goal['definition'], 'id' | 'title'>
   funding: GoalFunding
 }
-
-const FUNDING_ACTION_BUTTON_CLASS =
-  'h-8 gap-1.5 rounded-full border-zinc-200 bg-white pr-[12.5px] pl-[11px] text-[13px] font-normal text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-950'
 
 function goalFundingAccountOption(funding: GoalFunding): AccountOption {
   return {
@@ -85,25 +89,27 @@ export function GoalFundingManagementMenu({
         <VestrySelectionMenuContent
           align="start"
           sideOffset={6}
-          className="w-48 pt-1 pb-1"
+          className="w-64 max-w-[calc(100vw-2rem)] py-1.5"
           aria-label="Funding account actions"
         >
           {goal.funding.funding_mode === 'existing' ? (
             <>
               <VestrySelectionMenuOption
                 label="Include account balance"
+                icon={<HugeiconsIcon icon={Wallet01Icon} size={16} strokeWidth={1.7} aria-hidden />}
                 selected={goal.funding.include_account_balance}
                 disabled={balanceInclusion.isPending}
                 onSelect={toggleBalanceInclusion}
               />
-              <VestrySelectionMenuSeparator className="my-1.5" />
+              <VestrySelectionMenuSeparator className="my-1" />
             </>
           ) : null}
           {onChangeBinding || onRemoveBinding ? (
             <>
               {onChangeBinding ? (
                 <VestrySelectionMenuOption
-                  label="Change binding"
+                  label="Change account"
+                  icon={<HugeiconsIcon icon={Link02Icon} size={16} strokeWidth={1.7} aria-hidden />}
                   selected={false}
                   showCheck={false}
                   onSelect={() => runSecondaryAction(onChangeBinding)}
@@ -111,17 +117,21 @@ export function GoalFundingManagementMenu({
               ) : null}
               {onRemoveBinding ? (
                 <VestrySelectionMenuOption
-                  label="Remove binding"
+                  label="Unlink account"
+                  icon={
+                    <HugeiconsIcon icon={Unlink02Icon} size={16} strokeWidth={1.7} aria-hidden />
+                  }
                   selected={false}
                   showCheck={false}
                   onSelect={() => runSecondaryAction(onRemoveBinding)}
                 />
               ) : null}
-              <VestrySelectionMenuSeparator className="my-1.5" />
+              <VestrySelectionMenuSeparator className="my-1" />
             </>
           ) : null}
           <VestrySelectionMenuOption
-            label="Archive"
+            label="Archive goal"
+            icon={<HugeiconsIcon icon={Archive02Icon} size={16} strokeWidth={1.7} aria-hidden />}
             selected={false}
             showCheck={false}
             className="text-red-600 hover:bg-red-50 hover:text-red-700"
@@ -192,12 +202,12 @@ export function GoalFundingActions({
   }
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-1">
         <Button
           type="button"
           size="sm"
-          variant="outline"
-          className={FUNDING_ACTION_BUTTON_CLASS}
+          variant="default"
+          className="rounded-full"
           onClick={() => openTransfer('contribution')}
         >
           <HugeiconsIcon
@@ -212,8 +222,8 @@ export function GoalFundingActions({
         <Button
           type="button"
           size="sm"
-          variant="outline"
-          className={FUNDING_ACTION_BUTTON_CLASS}
+          variant="ghost"
+          className="rounded-full"
           onClick={() => openTransfer('release')}
         >
           <HugeiconsIcon
@@ -231,13 +241,7 @@ export function GoalFundingActions({
             onChangeBinding={onChangeBinding}
             onRemoveBinding={onRemoveBinding}
             trigger={
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className={FUNDING_ACTION_BUTTON_CLASS}
-                aria-label="More funding actions"
-              >
+              <Button type="button" size="sm" variant="ghost" aria-label="More funding actions">
                 <HugeiconsIcon
                   icon={MoreHorizontalIcon}
                   size={16}
