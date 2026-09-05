@@ -213,6 +213,7 @@ async def finalize_financial_mission_turn(
     *,
     owner_user_id: str,
     mission_id: UUID,
+    expected_version: int,
     origin_session_id: str,
     chat_run_id: str,
     status: FinancialMissionChatTerminalStatus,
@@ -249,6 +250,13 @@ async def finalize_financial_mission_turn(
         if projection.mission.origin_session_id != origin_session_id:
             raise FinancialMissionConflictError(
                 "accepted Mission does not belong to the current Chat session"
+            )
+        if projection.mission.version != expected_version:
+            raise FinancialMissionConflictError(
+                f"Mission version is {projection.mission.version}, "
+                f"expected {expected_version}",
+                current_version=projection.mission.version,
+                expected_version=expected_version,
             )
 
         running_node = next(
@@ -320,6 +328,7 @@ async def finalize_financial_mission_turn(
         commit = await service.archive_chat_terminal(
             user_id=owner_user_id,
             mission_id=mission_id,
+            expected_version=expected_version,
             command=command,
             connection=connection,
         )
@@ -361,6 +370,7 @@ def build_financial_mission_terminal_participant(
                 service,
                 owner_user_id=user_id,
                 mission_id=accepted.mission.id,
+                expected_version=accepted.mission.version,
                 origin_session_id=thread_id,
                 chat_run_id=turn_id,
                 status=FinancialMissionChatTerminalStatus.COMPLETED,
@@ -372,6 +382,7 @@ def build_financial_mission_terminal_participant(
                 service,
                 owner_user_id=user_id,
                 mission_id=accepted.mission.id,
+                expected_version=accepted.mission.version,
                 origin_session_id=thread_id,
                 chat_run_id=turn_id,
                 status=FinancialMissionChatTerminalStatus.FAILED,
@@ -386,6 +397,7 @@ def build_financial_mission_terminal_participant(
                 service,
                 owner_user_id=user_id,
                 mission_id=accepted.mission.id,
+                expected_version=accepted.mission.version,
                 origin_session_id=thread_id,
                 chat_run_id=turn_id,
                 status=FinancialMissionChatTerminalStatus.CANCELLED,

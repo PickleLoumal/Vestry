@@ -1105,6 +1105,7 @@ class PostgresFinancialMissionStore:
         *,
         user_id: str,
         mission_id: UUID,
+        expected_version: int,
         command_id: str,
         command_hash: str,
         origin_session_id: str,
@@ -1147,6 +1148,7 @@ class PostgresFinancialMissionStore:
             )
             if replay is not None:
                 return replay
+            self._require_expected_version(mission, expected_version)
             if mission.origin_session_id != origin_session_id:
                 raise FinancialMissionConflictError(
                     "Chat terminal does not belong to the Mission origin session"
