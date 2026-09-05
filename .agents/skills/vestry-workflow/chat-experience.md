@@ -228,6 +228,9 @@ event lifecycle
   not the flyout component.
 - A crop does not identify the owning node. Read the component tree and inspect
   the actual diff before changing padding.
+- A collapsed user-message fade terminates in the user-message bubble's own
+  background variable. Do not hard-code a separate neutral color that drifts
+  when the bubble tone changes.
 
 ## Validation Checklist
 

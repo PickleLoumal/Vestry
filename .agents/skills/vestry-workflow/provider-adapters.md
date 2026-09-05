@@ -596,8 +596,8 @@ protocol seams, not every helper branch:
   background model resolution;
 - model-picker and credential-setting integration.
 
-Then run one authorized live probe through direct response, streaming tool
-selection, and tool-result continuation. A DeepSeek probe additionally verifies
+For a provider protocol change, run one authorized live probe through the
+affected direct/streaming/tool-continuation paths. A DeepSeek probe additionally verifies
 usage plus Credit finalization under the real actor. Do not run a full
 repository suite or build by habit. Follow the main skill's
 no-autonomous-build rule and report unrelated existing failures separately.

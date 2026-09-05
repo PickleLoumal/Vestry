@@ -1,7 +1,8 @@
 # Vestry Git, Linear, And PR Handoff
 
-Use this companion only after the user authorizes the corresponding Git,
-Linear, PR, merge, or release-attribution action. Read the main
+Read the relevant section when preparing or executing Git, Linear, PR, merge,
+or release-attribution work. Preparation is read-only; mutation needs the
+corresponding session authorization. Read the main
 `vestry-workflow` skill first. Desktop packaging, signing, notarization,
 publication, rollout, and recovery additionally require
 `../vestry-desktop-release/SKILL.md`.
@@ -37,11 +38,11 @@ publication, rollout, and recovery additionally require
 - Inspect branch, HEAD, status, and the complete relevant diff before mutation.
 - Reuse an existing branch, PR, or issue when it already represents the exact
   work. Do not create duplicates.
-- Before exporting detailed internal implementation, product-contract, local
-  financial, or other sensitive context to Linear, GitHub, or another external
-  service, obtain explicit user confirmation for that payload. Authorization to
-  create an issue or PR does not automatically authorize unnecessary sensitive
-  detail.
+- Include the implementation and validation detail necessary for an authorized
+  issue/PR to be reviewable. Omit secrets and unrelated private financial data.
+  If necessary sensitive content is outside the authorized payload, prepare
+  the concrete text and ask about that content only; do not re-confirm an
+  already authorized ordinary issue/PR description.
 - After every external write, read the canonical issue, comment, status update,
   PR, or release object back before claiming success. If a call was interrupted
   or its outcome is uncertain, inspect the existing remote state before retrying
@@ -61,15 +62,17 @@ Before staging release-tracked work:
 3. Search Linear for one active exact issue per slice.
 4. Use a completed issue only as context unless the user explicitly says the
    new work continues it.
-5. Create or update issues before committing when no exact active issue exists.
+5. Create or update a missing issue when issue mutation is authorized. Otherwise
+   prepare the mapping and report the gap without inventing an external write.
 6. Prefer one commit per issue. A combined commit is allowed only after every
    represented slice has its own issue and every key appears in the commit.
 7. When marking a round `Ready to deploy`, update every issue represented by
    the committed diff.
 
-Never create one umbrella issue merely because the user says to commit all
-changes. Keep generated API changes separate unless the user requests one
-combined commit.
+Do not combine unrelated journeys under an umbrella issue merely because the
+user says to commit all changes. Keep generated API changes with their owning
+contract when that makes the slice easier to review; separate them when useful
+or explicitly requested.
 
 A cohesive user journey may remain one slice even when it includes its focused
 regression test or a policy-ordering fix required to make that journey safe.
@@ -157,20 +160,9 @@ fix(subscriptions): derive calendar status from ledger history (VES-149)
   authorized. Do not change its workflow state unless the user also requested
   that transition.
 
-If the local agent pipeline injects an author trailer into porcelain commits,
-write the already-staged tree directly:
-
-```bash
-TREE=$(git write-tree)
-PARENT=$(git rev-parse HEAD)
-NEW=$(git commit-tree "$TREE" -p "$PARENT" -F /tmp/commit_msg.txt)
-git update-ref HEAD "$NEW"
-git reset -q
-```
-
-For a later commit, use the prior `NEW` as parent. To rewrite only the current
-commit while preserving its tree, use `HEAD^{tree}` and `HEAD~1`. Always verify
-that `git log -1 --format='%B' | grep -i co-authored` prints nothing.
+Use the normal repository commit path and its hooks. If tooling changes the
+prepared message, inspect that configuration and correct it within authorization;
+do not bypass hooks with commit-tree/update-ref or reset unrelated staged work.
 
 ## Release Attribution
 
@@ -359,6 +351,7 @@ shipment; desktop closeout remains owned by `vestry-desktop-release`.
 - [ ] Local and remote branch state was verified after merge.
 - [ ] Desktop release work loaded and followed the desktop release skill.
 - [ ] Unrelated dirty files remain untouched and are reported.
-- [ ] Sensitive external payload detail had explicit user confirmation.
+- [ ] External payload stayed within authorization and omitted secrets and
+      unrelated private financial detail.
 - [ ] Every external mutation was read back; uncertain writes were inspected
       before retry so no duplicate object or comment was created.
