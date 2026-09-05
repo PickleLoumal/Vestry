@@ -4,6 +4,7 @@ export { InstallmentBrandMark } from './InstallmentBrandMark'
 export { InstallmentStatRail } from './InstallmentStatRail'
 export { InstallmentCards } from './InstallmentCards'
 export { InstallmentEditDialog } from './InstallmentEditDialog'
+export { InstallmentDetailDialog } from './InstallmentDetailDialog'
 export {
   installmentKeys,
   type InstallmentPreviewData,

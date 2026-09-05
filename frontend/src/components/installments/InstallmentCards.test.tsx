@@ -2,6 +2,7 @@ import type { InstallmentResponse } from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { InstallmentCards } from './InstallmentCards'
+import { InstallmentDetailDialog } from './InstallmentDetailDialog'
 
 const INSTALLMENT: InstallmentResponse = {
   id: 'installment_1',
@@ -39,7 +40,7 @@ describe('InstallmentCards', () => {
       <InstallmentCards
         installments={[INSTALLMENT]}
         accountNameById={new Map([['account_1', 'Visa Gold']])}
-        onEdit={vi.fn()}
+        onOpenDetails={vi.fn()}
       />
     )
 
@@ -51,24 +52,24 @@ describe('InstallmentCards', () => {
     expect(screen.getByLabelText('240.00 HKD')).toBeInTheDocument()
   })
 
-  it('opens editing from the card without separate edit or arrow controls', () => {
-    const onEdit = vi.fn()
+  it('opens details from the card without treating tooltip clicks as navigation', () => {
+    const onOpenDetails = vi.fn()
     render(
       <InstallmentCards
         installments={[INSTALLMENT]}
         accountNameById={new Map([['account_1', 'Visa Gold']])}
-        onEdit={onEdit}
+        onOpenDetails={onOpenDetails}
       />
     )
 
     expect(screen.queryByText('Edit')).not.toBeInTheDocument()
-    const card = screen.getByRole('button', { name: 'Edit Kyoto/2026' })
+    const card = screen.getByRole('button', { name: 'View details for Kyoto/2026' })
     fireEvent.click(card)
-    expect(onEdit).toHaveBeenCalledWith(INSTALLMENT)
+    expect(onOpenDetails).toHaveBeenCalledWith(INSTALLMENT)
 
-    onEdit.mockClear()
+    onOpenDetails.mockClear()
     fireEvent.click(screen.getByRole('button', { name: 'Show progress details' }))
-    expect(onEdit).not.toHaveBeenCalled()
+    expect(onOpenDetails).not.toHaveBeenCalled()
   })
 
   it('uses the contractual total for the final-period rounding remainder', () => {
@@ -89,7 +90,7 @@ describe('InstallmentCards', () => {
           },
         ]}
         accountNameById={new Map([['account_1', 'Visa Gold']])}
-        onEdit={vi.fn()}
+        onOpenDetails={vi.fn()}
       />
     )
 
@@ -115,11 +116,61 @@ describe('InstallmentCards', () => {
           },
         ]}
         accountNameById={new Map([['account_1', 'Card']])}
-        onEdit={vi.fn()}
+        onOpenDetails={vi.fn()}
       />
     )
 
     expect(screen.getByLabelText('0.3334 CLF')).toBeInTheDocument()
     expect(screen.getByLabelText('0.6667 CLF')).toBeInTheDocument()
+  })
+})
+
+describe('Installment details', () => {
+  it('shows the persisted amounts and metadata before explicitly entering edit', () => {
+    const onEdit = vi.fn()
+    const plan = { ...INSTALLMENT, final_payment_amount: 59.99, notes: 'Issuer reference 123' }
+    const { rerender } = render(
+      <InstallmentDetailDialog
+        installment={plan}
+        accountName="Visa Gold"
+        categoryName="Travel"
+        open
+        onOpenChange={vi.fn()}
+        onEdit={onEdit}
+      />
+    )
+    expect(screen.getByRole('dialog', { name: 'Kyoto/2026' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox')).not.toBeInTheDocument()
+    expect(Number(screen.getByRole('progressbar').getAttribute('value'))).toBeCloseTo(100 / 3)
+    expect(screen.getByLabelText('59.99 HKD')).toBeInTheDocument()
+    expect(screen.getByText('Issuer reference 123')).toBeInTheDocument()
+    expect(screen.getByText('Travel')).toBeInTheDocument()
+    expect(onEdit).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Edit installment' }))
+    expect(onEdit).toHaveBeenCalledWith(plan)
+    rerender(
+      <InstallmentDetailDialog
+        installment={{ ...plan, name: 'Updated plan', notes: 'Saved note' }}
+        open
+        onOpenChange={vi.fn()}
+        onEdit={onEdit}
+      />
+    )
+    expect(screen.getByRole('dialog', { name: 'Updated plan' })).toBeInTheDocument()
+    expect(screen.getByText('Saved note')).toBeInTheDocument()
+  })
+
+  it('does not invent missing principal or a next due date for a cancelled plan', () => {
+    render(
+      <InstallmentDetailDialog
+        installment={{ ...INSTALLMENT, status: 'cancelled', principal_total: null }}
+        open
+        onOpenChange={vi.fn()}
+        onEdit={vi.fn()}
+      />
+    )
+    expect(screen.queryByText('2026-08-01')).not.toBeInTheDocument()
+    expect(screen.getByText('Account unavailable')).toBeInTheDocument()
+    expect(screen.getByText('Principal').nextElementSibling).toHaveTextContent('–')
   })
 })
