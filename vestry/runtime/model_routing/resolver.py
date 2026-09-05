@@ -18,6 +18,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from vestry.runtime.model_routing.catalog import (
+    DEFAULT_VISION_MODE,
+    DEFAULT_VISION_MODEL,
     ModelSlot,
     ProviderId,
     defaults_from_settings,
@@ -111,6 +113,7 @@ def resolve(
     slot: ModelSlot | str,
     *,
     prefs: UserModelPreferences | None = None,
+    input_modality: Literal["text", "image"] = "text",
 ) -> ResolvedModelBinding:
     """Resolve a slot against bound prefs (or an explicit prefs argument)."""
 
@@ -133,8 +136,7 @@ def resolve(
         enabled = True
     mode = (
         definition.default_mode
-        if provider == definition.default_provider
-        and model == definition.default_model
+        if provider == definition.default_provider and model == definition.default_model
         else _default_mode_for_binding(provider, model)
     )
 
@@ -156,6 +158,15 @@ def resolve(
         mode = definition.default_mode
         if definition.has_enable_flag and override is None:
             enabled = definition.default_enabled
+
+    # The shared visual-input default applies to every consumer. A text-only
+    # slot preference must not silently select a non-visual model for an image.
+    if input_modality == "image":
+        provider = DEFAULT_VISION_MODEL.provider
+        model = DEFAULT_VISION_MODEL.model
+        mode = DEFAULT_VISION_MODE
+        source = "catalog"
+        option = DEFAULT_VISION_MODEL
 
     mode = _validated_mode(mode, provider=provider, model=model)
 

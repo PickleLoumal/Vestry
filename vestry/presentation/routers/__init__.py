@@ -37,26 +37,7 @@ Design Pattern:
     logic belongs in routers.
 """
 
-from vestry.presentation.routers import (
-    accounts,
-    admin,
-    admin_credit_billing,
-    agents,
-    attribution_evaluations,
-    automations,
-    budgets,
-    categories,
-    goals,
-    health,
-    installments,
-    landing,
-    ledgers,
-    market,
-    onboarding,
-    quant,
-    subscriptions,
-    transactions,
-)
+from importlib import import_module
 
 __all__ = [
     "accounts",
@@ -78,3 +59,12 @@ __all__ = [
     "subscriptions",
     "transactions",
 ]
+
+
+def __getattr__(name: str):
+    # Hosts load only the routers they mount; preserve package-level imports.
+    if name not in __all__:
+        raise AttributeError(name)
+    module = import_module(f"{__name__}.{name}")
+    globals()[name] = module
+    return module

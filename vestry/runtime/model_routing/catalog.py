@@ -83,6 +83,11 @@ class SlotSettingsDefault:
     source: Literal["settings", "catalog"]
 
 
+DEFAULT_VISION_MODEL = ModelOption(
+    "deepseek", _DEEPSEEK_FLASH_MODEL, "DeepSeek V4 Flash Vision"
+)
+DEFAULT_VISION_MODE = f"{_DEEPSEEK_FLASH_MODEL}-effort-low"
+
 # Curated product options. Keep this list intentional — not every upstream
 # model id belongs in the settings UI.
 MODEL_OPTIONS: tuple[ModelOption, ...] = (
@@ -94,7 +99,7 @@ MODEL_OPTIONS: tuple[ModelOption, ...] = (
     ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
-    ModelOption("deepseek", _DEEPSEEK_FLASH_MODEL, "DeepSeek V4 Flash Vision"),
+    DEFAULT_VISION_MODEL,
     ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
     ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
@@ -122,7 +127,7 @@ _SETTINGS_MODEL_KEYS = _keys_for(
     ModelOption("glm", "glm-5.1", "GLM 5.1"),
     ModelOption("glm", "glm-4.7-flash", "GLM 4.7 Flash"),
     ModelOption("glm", "glm-4.7-flashx", "GLM 4.7 FlashX"),
-    ModelOption("deepseek", _DEEPSEEK_FLASH_MODEL, "DeepSeek V4 Flash Vision"),
+    DEFAULT_VISION_MODEL,
     ModelOption("deepseek", "deepseek-v4-pro", "DeepSeek V4 Pro"),
     ModelOption("qwen", "Qwen3.6-27B", "Qwen 3.6 27B"),
 )
@@ -200,12 +205,12 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_PARSE,
             group="Transactions",
-            title="Natural-language parse",
-            description="Turns a sentence into a filled transaction draft.",
-            default_provider="qwen",
-            default_model="Qwen3.6-27B",
+            title="Transaction parse",
+            description="Turns text or screenshots into an editable transaction draft.",
+            default_provider=DEFAULT_VISION_MODEL.provider,
+            default_model=DEFAULT_VISION_MODEL.model,
             allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="qwen3.6-27b-thinking",
+            default_mode=DEFAULT_VISION_MODE,
         ),
         SlotDefinition(
             slot=ModelSlot.TRANSACTION_DEFAULTS,
@@ -318,9 +323,7 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
                 allowed_keys=definition.allowed_keys,
             )
         elif (
-            provider_explicit
-            and not model_explicit
-            and candidate_provider is not None
+            provider_explicit and not model_explicit and candidate_provider is not None
         ):
             candidate_model = _provider_default(candidate_provider)
 
@@ -399,10 +402,7 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
                 model_explicit=model_explicit,
             )
             enabled = bool(settings.attribution_evaluator_enabled)
-            if (
-                not model_explicit
-                and _is_explicit("attribution_evaluator_enabled")
-            ):
+            if not model_explicit and _is_explicit("attribution_evaluator_enabled"):
                 source = "settings"
         elif definition.slot is ModelSlot.MEMORY_EXTRACTOR:
             model_explicit = _is_explicit("extract_memories_model")
@@ -417,12 +417,9 @@ def defaults_from_settings() -> dict[ModelSlot, SlotSettingsDefault]:
                 getattr(settings, "extract_memories_enabled", False)
                 and getattr(settings, "use_curated_memory", False)
             )
-            if (
-                not model_explicit
-                and _is_explicit(
-                    "extract_memories_enabled",
-                    "use_curated_memory",
-                )
+            if not model_explicit and _is_explicit(
+                "extract_memories_enabled",
+                "use_curated_memory",
             ):
                 source = "settings"
         elif definition.slot is ModelSlot.CSV_IMPORT:

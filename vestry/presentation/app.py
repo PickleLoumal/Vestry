@@ -440,6 +440,9 @@ def create_app() -> FastAPI:
         logger.info("public_site_runtime_configured")
         return app
 
+    from vestry.presentation.routers.ai import router as ai_router
+
+    app.include_router(ai_router, prefix="/ai", tags=["AI"])
     app.include_router(auth.router)
     app.include_router(ai_usage.router)
     app.include_router(attribution_evaluations.router)

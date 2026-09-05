@@ -35,6 +35,9 @@ from vestry.presentation.dependencies import (
     get_memory_service,
 )
 from vestry.presentation.fx_errors import missing_fx_http_exception
+from vestry.presentation.routers.transaction_parse import (
+    router as transaction_parse_router,
+)
 from vestry.presentation.schemas.ledger_reads import (
     LedgerRecentSpendingReadResponse,
 )
@@ -51,8 +54,6 @@ from vestry.presentation.schemas.transactions import (
     TransactionDefaultsSuggestionResponse,
     TransactionDeleteResponse,
     TransactionListResponse,
-    TransactionParseRequest,
-    TransactionParseResponse,
     TransactionResponse,
     TransactionSummaryResponse,
     TransactionUpdateRequest,
@@ -67,6 +68,7 @@ from vestry.runtime.provider_credentials import (
 )
 
 router = APIRouter()
+router.include_router(transaction_parse_router)
 
 
 def _get_repo() -> LedgerTransactionRepository:
@@ -383,9 +385,7 @@ async def transaction_summary(
     ),
     category_id: list[str] | None = Query(
         None,
-        description=(
-            "Filter summary by category id (includes descendants by default)"
-        ),
+        description=("Filter summary by category id (includes descendants by default)"),
     ),
     tag_operator: Literal["any", "not"] = Query(
         "any", description="Include or exclude the selected tag values."
@@ -449,44 +449,6 @@ async def transaction_category_breakdown(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post("/parse")
-async def parse_transaction(
-    request: TransactionParseRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
-) -> TransactionParseResponse:
-    """
-    Parse natural language into structured transaction data.
-
-    Uses LLM to extract type, amount, description, date, category.
-    Resolves account from the canonical account list.
-    Output is ready for create_transaction when source_account_id is set.
-    """
-    from vestry.application.services.transaction_parse import TransactionParseService
-
-    prefs = await load_user_model_preferences(
-        memory_service, actor=current_user.actor
-    )
-    credentials = await load_actor_provider_credentials(current_user.actor)
-    try:
-        with preferences_scope(prefs), provider_credentials_scope(credentials):
-            service = TransactionParseService()
-            result = await service.parse(text=request.text)
-        return TransactionParseResponse(**result)
-    except RuntimeError as exc:
-        if "not configured" in str(exc).lower() or "api_key" in str(exc).lower():
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    "Transaction parse provider is not configured. "
-                    "Set the matching provider API key in AI providers."
-                ),
-            ) from exc
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
 @router.post(
     "/suggest-defaults",
     response_model=TransactionDefaultsSuggestionResponse,
@@ -497,9 +459,7 @@ async def suggest_transaction_defaults(
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> TransactionDefaultsSuggestionResponse:
     """Suggest validated defaults through the transaction_defaults model slot."""
-    prefs = await load_user_model_preferences(
-        memory_service, actor=current_user.actor
-    )
+    prefs = await load_user_model_preferences(memory_service, actor=current_user.actor)
     credentials = await load_actor_provider_credentials(current_user.actor)
     try:
         with preferences_scope(prefs), provider_credentials_scope(credentials):

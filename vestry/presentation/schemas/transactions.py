@@ -15,6 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from vestry.application.services.bookkeeping_defaults_contract import (
     BookkeepingDefaultsResult,
 )
+from vestry.application.services.transaction_parse_contract import (
+    TransactionParseRequest as TransactionParseRequest,
+)
+from vestry.application.services.transaction_parse_contract import (
+    TransactionParseResponse as TransactionParseResponse,
+)
 from vestry.ledger.currencies import normalize_currency_code
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 
@@ -136,14 +142,6 @@ class TransactionCreateRequest(BaseModel):
         return normalize_currency_code(value)
 
 
-class TransactionParseRequest(BaseModel):
-    """Request for AI-powered transaction parsing from natural language."""
-
-    model_config = ConfigDict(strict=True)
-
-    text: Annotated[str, Field(min_length=1, max_length=200)]
-
-
 class TransactionDefaultsSuggestionRequest(BaseModel):
     """Sensitive manual-entry text sent to the bookkeeping suggestion service."""
 
@@ -152,24 +150,6 @@ class TransactionDefaultsSuggestionRequest(BaseModel):
     query: Annotated[str, Field(min_length=1, max_length=500)]
     amount: Decimal | None = Field(default=None, gt=0)
     transaction_type: Literal["expense", "income", "transfer"]
-
-
-class TransactionParseResponse(BaseModel):
-    """Parsed transaction, ready for the create API."""
-
-    model_config = ConfigDict(strict=True)
-
-    type: Literal["expense", "income", "transfer"]
-    amount: float
-    description: str
-    date: str  # YYYY-MM-DD
-    source_account_id: str | None = None  # null if cannot resolve
-    # Receiving account for transfer; else null
-    destination_account_id: str | None = None
-    category_id: str | None = None
-    category_name: str | None = None
-    category_path: str | None = None
-    confidence: float = Field(default=1.0, ge=0, le=1)
 
 
 class TransactionDefaultsSuggestionResponse(BookkeepingDefaultsResult):

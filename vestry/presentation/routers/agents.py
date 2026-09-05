@@ -13,8 +13,6 @@ Chat runtime:
 from __future__ import annotations
 
 import asyncio
-import base64
-import binascii
 import json
 import time
 import uuid
@@ -748,15 +746,8 @@ class _WsRequestError(Exception):
 
 
 _MAX_USER_INPUT_TEXT_CHARS = 1 << 20
-_MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024
 _MAX_CHAT_IMAGES = 4
 _DEEPSEEK_VISION_MODEL = "deepseek-v4-flash-vision-exp"
-_IMAGE_DATA_URL_PREFIXES = {
-    "image/png": b"\x89PNG\r\n\x1a\n",
-    "image/jpeg": b"\xff\xd8\xff",
-    "image/gif": b"GIF8",
-    "image/webp": b"RIFF",
-}
 
 
 def _validate_codex_user_input_limit(items: list[Any]) -> None:
@@ -782,45 +773,12 @@ def _validate_codex_user_input_limit(items: list[Any]) -> None:
 
 
 def _canonical_image_data_url(value: str) -> str:
-    header, separator, payload = value.partition(",")
-    if (
-        not separator
-        or not header.startswith("data:")
-        or not header.endswith(";base64")
-    ):
-        raise _WsRequestError(
-            code=-32602,
-            message="image input must be a base64 data URL",
-        )
-    mime = header.removeprefix("data:").removesuffix(";base64").lower()
-    signature = _IMAGE_DATA_URL_PREFIXES.get(mime)
-    if signature is None:
-        raise _WsRequestError(
-            code=-32602,
-            message="image input must be PNG, JPEG, GIF, or WebP",
-        )
+    from vestry.runtime.image_input import canonical_image_data_url
+
     try:
-        decoded = base64.b64decode(payload, validate=True)
-    except (binascii.Error, ValueError) as exc:
-        raise _WsRequestError(
-            code=-32602,
-            message="image input contains invalid base64 data",
-        ) from exc
-    if not decoded or len(decoded) > _MAX_CHAT_IMAGE_BYTES:
-        raise _WsRequestError(
-            code=-32602,
-            message=f"image input must be between 1 and {_MAX_CHAT_IMAGE_BYTES} bytes",
-        )
-    if mime == "image/webp":
-        valid_signature = decoded.startswith(signature) and decoded[8:12] == b"WEBP"
-    else:
-        valid_signature = decoded.startswith(signature)
-    if not valid_signature:
-        raise _WsRequestError(
-            code=-32602,
-            message="image input bytes do not match the declared media type",
-        )
-    return f"data:{mime};base64,{base64.b64encode(decoded).decode('ascii')}"
+        return canonical_image_data_url(value)
+    except ValueError as exc:
+        raise _WsRequestError(code=-32602, message=str(exc)) from exc
 
 
 async def _resolve_chat_mentions(
