@@ -1,0 +1,273 @@
+@font-face {
+  font-family: "Wealthsimple Sans";
+  src: url("./payment-assets/wealthsimple-sans-display-regular.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Wealthsimple Sans";
+  src: url("./payment-assets/wealthsimple-sans-display-medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Wealthsimple Sans";
+  src: url("./payment-assets/wealthsimple-sans-display-bold.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+/* Completion motion retained from the recovered Credit card payment source. */
+
+.ccp-check-scale {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.46);
+  perspective: 800px;
+}
+.ccp-check-wrap {
+  width: 120px;
+  height: 120px;
+  position: relative;
+  transform-style: preserve-3d;
+}
+.ccp-main-svg {
+  width: 120px;
+  height: 120px;
+  transform: rotate(-90deg);
+  display: block;
+}
+.ccp-track {
+  fill: none;
+  stroke: rgba(0, 0, 0, 0.06);
+  stroke-width: 3.5;
+}
+.ccp-spinner {
+  fill: none;
+  stroke: #409652;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 240;
+  stroke-dashoffset: 180;
+  transform-origin: center;
+  animation: ccpSpin 0.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  opacity: 1;
+  transition: opacity 0.25s ease;
+}
+.ccp-complete {
+  fill: none;
+  stroke: #409652;
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  stroke-dasharray: 301.6;
+  stroke-dashoffset: 301.6;
+  opacity: 0;
+}
+.ccp-fill {
+  fill: #409652;
+  opacity: 0;
+  transform-origin: center;
+  transform: scale(0);
+}
+.ccp-checkmark {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(0.5);
+  width: 50px;
+  height: 50px;
+  opacity: 0;
+}
+.ccp-check-path {
+  fill: none;
+  stroke: #409652;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+}
+.ccp-glow {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 70px;
+  height: 70px;
+  transform: translate(-50%, -50%) scale(0.5);
+  background: #409652;
+  border-radius: 50%;
+  filter: blur(24px);
+  opacity: 0;
+  pointer-events: none;
+}
+.ccp-ripple,
+.ccp-ripple-2 {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 96px;
+  height: 96px;
+  transform: translate(-50%, -50%) scale(1);
+  border-radius: 50%;
+  opacity: 0;
+  pointer-events: none;
+}
+.ccp-ripple {
+  border: 2px solid rgba(64, 150, 82, 0.35);
+}
+.ccp-ripple-2 {
+  border: 1.5px solid rgba(64, 150, 82, 0.2);
+}
+.ccp-done .ccp-spinner {
+  opacity: 0;
+}
+.ccp-done .ccp-check-wrap {
+  animation: ccpPop3d 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.12s both;
+}
+.ccp-done .ccp-fill {
+  animation: ccpFillIn 0.6s cubic-bezier(0.34, 1.56, 0.64, 1) 0.08s forwards;
+}
+.ccp-done .ccp-complete {
+  opacity: 1;
+  animation: ccpDrawCircle 0.45s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+.ccp-done .ccp-check-path {
+  animation: ccpDrawCheck 0.4s cubic-bezier(0.22, 1, 0.36, 1) 0.38s forwards;
+}
+.ccp-done .ccp-checkmark {
+  animation: ccpCheckPop 0.45s cubic-bezier(0.34, 1.56, 0.64, 1) 0.36s both;
+}
+.ccp-done .ccp-glow {
+  animation: ccpGlowIn 0.8s cubic-bezier(0.22, 1, 0.36, 1) 0.1s forwards;
+}
+.ccp-done .ccp-ripple {
+  animation: ccpRipple 1s cubic-bezier(0.22, 1, 0.36, 1) 0.4s forwards;
+}
+.ccp-done .ccp-ripple-2 {
+  animation: ccpRipple2 1.3s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards;
+}
+@keyframes ccpSpin {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+@keyframes ccpDrawCircle {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ccpDrawCheck {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes ccpFillIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  60% {
+    opacity: 0.1;
+    transform: scale(1.04);
+  }
+  100% {
+    opacity: 0.07;
+    transform: scale(1);
+  }
+}
+@keyframes ccpCheckPop {
+  0% {
+    transform: translate(-50%, -50%) scale(0.5);
+    opacity: 0;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 1;
+  }
+}
+@keyframes ccpPop3d {
+  0% {
+    transform: scale(1) rotateX(0deg) rotateY(0deg);
+  }
+  22% {
+    transform: scale(1.15) rotateX(-8deg) rotateY(5deg);
+  }
+  48% {
+    transform: scale(0.95) rotateX(3deg) rotateY(-2deg);
+  }
+  72% {
+    transform: scale(1.03) rotateX(-1deg) rotateY(0.5deg);
+  }
+  100% {
+    transform: scale(1) rotateX(0deg) rotateY(0deg);
+  }
+}
+@keyframes ccpGlowIn {
+  0% {
+    transform: translate(-50%, -50%) scale(0.5);
+    opacity: 0;
+  }
+  50% {
+    opacity: 0.2;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1.6);
+    opacity: 0.12;
+  }
+}
+@keyframes ccpRipple {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.5;
+    filter: blur(0px);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2);
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+@keyframes ccpRipple2 {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0.35;
+    filter: blur(0px);
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(2.4);
+    opacity: 0;
+    filter: blur(3px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vestry-credit-payment * {
+    animation: none !important;
+    transition: none !important;
+  }
+  .vestry-credit-payment .ccp-checkmark {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1);
+  }
+  .vestry-credit-payment .ccp-check-path {
+    stroke-dashoffset: 0;
+  }
+  .vestry-credit-payment .ccp-complete {
+    opacity: 1;
+    stroke-dashoffset: 0;
+  }
+}
+
+.payment-account-trigger {
+  background: transparent;
+}
+.payment-account-trigger:hover,
+.payment-account-trigger[data-state="open"] {
+  background: rgba(13, 13, 13, 0.04);
+}
