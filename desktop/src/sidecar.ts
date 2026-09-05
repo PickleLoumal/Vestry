@@ -4,6 +4,7 @@ import * as fs from 'node:fs'
 import * as net from 'node:net'
 import * as path from 'node:path'
 import * as readline from 'node:readline'
+import { StringDecoder } from 'node:string_decoder'
 import type { RuntimePaths } from './paths'
 
 /**
@@ -22,6 +23,45 @@ import type { RuntimePaths } from './paths'
 
 export const DEFAULT_API_PORT = 8642
 export const DESKTOP_SIDECAR_PROTOCOL = 3
+
+/** Observe this launch's protocol without owning the detached writer's lifetime. */
+function followSidecarLog(logFile: string, offset: number, onLine: (line: string) => void): () => void {
+  const fd = fs.openSync(logFile, 'r')
+  const buffer = Buffer.alloc(64 * 1024)
+  const decoder = new StringDecoder('utf8')
+  let pending = ''
+  let stopped = false
+
+  const drain = () => {
+    const size = fs.fstatSync(fd).size
+    while (offset < size) {
+      const count = fs.readSync(fd, buffer, 0, Math.min(buffer.length, size - offset), offset)
+      if (!count) break
+      offset += count
+      pending += decoder.write(buffer.subarray(0, count))
+      let end: number
+      while ((end = pending.indexOf('\n')) !== -1) {
+        const line = pending.slice(0, end).replace(/\r$/, '')
+        pending = pending.slice(end + 1)
+        onLine(line)
+      }
+    }
+  }
+  const timer = setInterval(drain, 100)
+  timer.unref()
+  return () => {
+    if (stopped) return
+    stopped = true
+    clearInterval(timer)
+    try {
+      drain()
+      pending += decoder.end()
+      if (pending) onLine(pending)
+    } finally {
+      fs.closeSync(fd)
+    }
+  }
+}
 
 export function desktopRuntimeEnvironment(
   dataHome: string,
@@ -296,40 +336,62 @@ export class SidecarManager {
     }
 
     fs.mkdirSync(path.dirname(this.logFile), { recursive: true })
+    fs.appendFileSync(this.logFile, `\n--- sidecar start ${new Date().toISOString()} ---\n`)
     const logStream = fs.createWriteStream(this.logFile, { flags: 'a' })
-    logStream.write(`\n--- sidecar start ${new Date().toISOString()} ---\n`)
 
     // Detach in unpackaged runs so a hard Electron kill (tsup --onSuccess)
     // does not tear down the API while Vite is still proxying to it.
     const detachChild =
       env.VESTRY_DESKTOP_DEV === '1' &&
       process.env.VESTRY_DESKTOP_DETACH_SIDECAR !== '0'
-    const child = spawn(this.paths.python, args, {
-      cwd: this.paths.backendRoot,
-      env,
-      stdio: ['ignore', 'pipe', 'pipe'],
-      detached: detachChild,
-    })
+    // A detached process must own durable output descriptors. Pipes owned by
+    // Electron break on a dev restart and Python's flushed startup prints can
+    // then kill the Uvicorn worker with BrokenPipeError.
+    const logOffset = fs.statSync(this.logFile).size
+    const outputFd = detachChild ? fs.openSync(this.logFile, 'a') : null
+    const child = (() => {
+      try {
+        return spawn(this.paths.python, args, {
+          cwd: this.paths.backendRoot,
+          env,
+          stdio: outputFd === null ? ['ignore', 'pipe', 'pipe'] : ['ignore', outputFd, outputFd],
+          detached: detachChild,
+        })
+      } finally {
+        if (outputFd !== null) fs.closeSync(outputFd)
+      }
+    })()
     this.child = child
     this.childDetached = detachChild
     this.transition({ pid: child.pid ?? null })
 
-    const stdout = readline.createInterface({ input: child.stdout! })
-    stdout.on('line', (line) => {
-      logStream.write(`${line}\n`)
+    const consumeLine = (line: string) => {
       this.events.onLog(line)
       this.handleProtocolLine(line)
-    })
-    child.stderr!.on('data', (chunk: Buffer) => {
-      logStream.write(chunk)
-    })
+    }
+    let stopFollowingLog = () => {}
+    if (detachChild) {
+      stopFollowingLog = followSidecarLog(this.logFile, logOffset, consumeLine)
+    } else {
+      const stdout = readline.createInterface({ input: child.stdout! })
+      stdout.on('line', (line) => {
+        logStream.write(`${line}\n`)
+        consumeLine(line)
+      })
+      child.stderr!.on('data', (chunk: Buffer) => {
+        logStream.write(chunk)
+      })
+    }
 
     child.on('error', (error) => {
+      stopFollowingLog()
+      logStream.end()
       this.ownsChild = false
       this.transition({ state: 'failed', lastError: error.message })
       this.flushReady()
     })
     child.on('exit', (code, signal) => {
+      stopFollowingLog()
       logStream.write(`--- sidecar exit code=${code} signal=${signal} ---\n`)
       logStream.end()
       this.child = null
