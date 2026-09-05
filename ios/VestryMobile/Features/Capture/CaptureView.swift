@@ -3,6 +3,7 @@ import SwiftUI
 import UIKit
 
 struct CaptureView: View {
+    @ObserveInjection private var inject
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncCoordinator.self) private var syncCoordinator
@@ -84,6 +85,7 @@ struct CaptureView: View {
                 Text(viewModel.errorMessage ?? "请稍后重试。")
             }
         }
+        .enableInjection()
     }
 
     private var captureHeader: some View {

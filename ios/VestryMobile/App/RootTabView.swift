@@ -14,6 +14,7 @@ struct RootTabView: View {
     @State private var selection: AppTab = .ledger
     @State private var isLocked = false
     @State private var lockMessage: String?
+    @ObserveInjection private var inject
 
     var body: some View {
         TabView(selection: $selection) {
@@ -64,6 +65,7 @@ struct RootTabView: View {
                 break
             }
         }
+        .enableInjection()
     }
 
     private func authenticate() {

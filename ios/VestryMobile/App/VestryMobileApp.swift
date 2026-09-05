@@ -1,5 +1,8 @@
 import SwiftData
 import SwiftUI
+#if DEBUG
+import Darwin
+#endif
 
 @main
 struct VestryMobileApp: App {
@@ -7,6 +10,10 @@ struct VestryMobileApp: App {
     @State private var syncCoordinator = SyncCoordinator()
 
     init() {
+        #if DEBUG
+        setenv("INJECTION_DIRECTORIES", VestryInjection.sourceDirectory, 1)
+        setenv("INJECTION_DERIVED_DATA", VestryInjection.derivedDataDirectory, 1)
+        #endif
 
         do {
             let schema = Schema([

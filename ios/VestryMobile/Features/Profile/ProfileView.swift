@@ -5,6 +5,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ProfileView: View {
+    @ObserveInjection private var inject
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncCoordinator.self) private var syncCoordinator
     @Query private var allTransactions: [CapturedTransaction]
@@ -41,6 +42,7 @@ struct ProfileView: View {
         .sheet(isPresented: $showingBinding) {
             AccountBindingView()
         }
+        .enableInjection()
     }
 
     private var profileHeader: some View {

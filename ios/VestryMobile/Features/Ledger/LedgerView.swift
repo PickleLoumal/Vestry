@@ -2,6 +2,7 @@ import SwiftData
 import SwiftUI
 
 struct LedgerView: View {
+    @ObserveInjection private var inject
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncCoordinator.self) private var syncCoordinator
     @Query(sort: \CapturedTransaction.transactionDate, order: .reverse) private var allTransactions: [CapturedTransaction]
@@ -40,6 +41,7 @@ struct LedgerView: View {
                     .presentationDragIndicator(.visible)
             }
         }
+        .enableInjection()
     }
 
     @ViewBuilder
@@ -231,6 +233,7 @@ private enum LedgerFilter: String, CaseIterable, Identifiable {
 }
 
 private struct TransactionLedgerRow: View {
+    @ObserveInjection private var inject
     let transaction: CapturedTransaction
 
     var body: some View {
@@ -254,6 +257,7 @@ private struct TransactionLedgerRow: View {
         }
         .frame(minHeight: 36)
         .contentShape(.rect)
+        .enableInjection()
     }
 
     private var amountSign: String {
