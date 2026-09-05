@@ -1,3 +1,4 @@
+import { AccountValueDash } from '@/components/accounts/AccountValueDash'
 import { TableSectionHeaderRow } from '@/components/accounts/TableSectionHeaderRow'
 import { ArrowLeft01Icon, ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/transactions/types'
@@ -94,7 +95,7 @@ function AccountingAmount({
         {currencySymbol(currency)}
       </span>
       <span className={cn('min-w-0 text-right', amount ? amountClassName : 'text-zinc-300')}>
-        {amount || '—'}
+        {amount || <AccountValueDash />}
       </span>
     </span>
   )
@@ -695,7 +696,7 @@ function SummaryComputedRow({
               <span className="min-w-0 text-right">{c.text}</span>
             </span>
           ) : (
-            c.text
+            c.text === '—' ? <AccountValueDash /> : c.text
           )}
         </td>
       ))}

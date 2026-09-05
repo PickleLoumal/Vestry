@@ -104,6 +104,7 @@ const DefaultCategoryTrigger = forwardRef<
       open
         ? 'min-w-max max-w-none shrink-0 bg-zinc-50/80 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_2px_5px_rgba(0,0,0,0.05)]'
         : 'min-w-0 max-w-[min(10.5rem,100%)]',
+      'aria-invalid:outline aria-invalid:outline-1 aria-invalid:outline-red-500/40 aria-invalid:outline-offset-2',
       disabled && 'cursor-not-allowed opacity-50',
       className
     )}
@@ -246,6 +247,7 @@ export function CategoryPicker({
   onValueChange,
   onValuesChange,
   disabled,
+  invalid = false,
   trigger,
   allowClear = true,
   hierarchy = 'group',
@@ -258,6 +260,7 @@ export function CategoryPicker({
   /** Providing this callback enables category multi-selection without closing the menu. */
   onValuesChange?: (values: string[]) => void
   disabled?: boolean
+  invalid?: boolean
   /** Custom trigger (PopoverTrigger asChild). Defaults to the add-transaction category chip. */
   trigger?: ReactElement
   /** Show the "No category" clear row. Defaults to true (add-transaction behavior). */
@@ -451,6 +454,7 @@ export function CategoryPicker({
         label="Category"
         value={selectedLabel}
         open={open}
+        aria-invalid={invalid}
         disabled={disabled}
       />
     )

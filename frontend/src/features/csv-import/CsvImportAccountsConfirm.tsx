@@ -1,5 +1,4 @@
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
-import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
@@ -450,13 +449,6 @@ function AccountTypeSelect({
   )
 }
 
-function networkLogoClassName(network: CsvImportCardNetwork): string {
-  // Amex/JCB wordmarks sit small in their viewBox — give them more height than Visa/MC.
-  if (network === 'visa') return 'h-3'
-  if (network === 'amex' || network === 'jcb') return 'h-5'
-  return 'h-4'
-}
-
 /** Card network: pill + Vestry selection menu (same language as account type / CSV row type). */
 function CardNetworkControl({
   id,
@@ -503,11 +495,7 @@ function CardNetworkControl({
           )}
         >
           {hasLogo ? (
-            <CardNetworkLogo
-              network={value}
-              tone="brand"
-              className={cn('shrink-0 object-contain', networkLogoClassName(value))}
-            />
+            <AccountNetworkMark account={{ card_network: value }} iconSize={16} />
           ) : (
             <span className="whitespace-nowrap">{unset ? 'Network' : displayLabel}</span>
           )}
@@ -535,9 +523,6 @@ function CardNetworkControl({
                 account={{ name: option.label, card_network: option.value }}
                 muted
                 iconSize={15}
-                className={
-                  option.value === 'generic' ? undefined : networkLogoClassName(option.value)
-                }
               />
             }
             label={option.label}

@@ -1,3 +1,5 @@
+import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
+import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
@@ -71,7 +73,6 @@ const CARD_NETWORK_OPTIONS = [
   { value: 'jcb', label: 'JCB' },
 ] as const
 
-const CARD_BRAND_MARK_PAINTED_HEIGHT = 8
 
 const AUTOPAY_MODE_OPTIONS = [
   { value: 'off', label: 'Off' },
@@ -596,7 +597,6 @@ export function CreateAccountMorphingFormSurface({
             <AccountNetworkMark
               account={{ card_network: cardNetwork }}
               iconSize={14}
-              paintedHeight={CARD_BRAND_MARK_PAINTED_HEIGHT}
             />
             <span className="min-w-0 flex-1 truncate text-left">
               {selectedBrand.label}
@@ -623,7 +623,6 @@ export function CreateAccountMorphingFormSurface({
                   account={{ card_network: option.value }}
                   muted
                   iconSize={14}
-                  paintedHeight={CARD_BRAND_MARK_PAINTED_HEIGHT}
                 />
               }
               label={option.label}
@@ -1093,12 +1092,7 @@ export function CreateAccountMorphingFormSurface({
                     className="flex h-6 w-12 items-center justify-end"
                     title={selectedBrand.label}
                   >
-                    <AccountNetworkMark
-                      account={{ card_network: cardNetwork }}
-                      iconSize={20}
-                      paintedHeight={cardNetwork === 'visa' ? 13 : 18}
-                      className="max-w-12"
-                    />
+                    <CardNetworkLogo network={resolveCardNetwork(cardNetwork, '')} className="h-5 max-w-12" />
                   </span>
                 </div>
                 <div className="flex gap-[0.75ch] text-[1.0625rem] tracking-[0.06em] tabular-nums">

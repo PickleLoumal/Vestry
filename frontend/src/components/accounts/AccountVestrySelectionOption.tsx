@@ -33,7 +33,17 @@ export function AccountVestrySelectionOption({
     <VestrySelectionMenuOption
       icon={<AccountNetworkMark account={account} muted />}
       label={account.name}
-      value={maskedLast4 || undefined}
+      value={maskedLast4 ? (
+        <span className="inline-flex items-center gap-1 align-middle leading-none">
+          <span className="sr-only">•••• </span>
+          <span data-slot="account-mask-dots" className="inline-flex items-center gap-[0.22em]" aria-hidden>
+            {[0, 1, 2, 3].map((dot) => (
+              <span key={dot} className="size-[0.18em] shrink-0 rounded-full bg-current" />
+            ))}
+          </span>
+          <span>{maskedLast4.slice(5)}</span>
+        </span>
+      ) : undefined}
       onSelect={onSelect}
       {...optionProps}
     />

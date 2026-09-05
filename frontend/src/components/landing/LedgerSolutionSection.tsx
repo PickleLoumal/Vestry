@@ -112,7 +112,6 @@ function MatchVignette() {
                   network="mastercard"
                   size="sm"
                   className="gap-1 px-1.5 py-px text-[11px]"
-                  logoClassName="h-3"
                 />
               ) : (
                 <span className="block truncate">{field.value}</span>
@@ -158,7 +157,6 @@ function MatchEvidenceVignette() {
               network="mastercard"
               size="xs"
               className="border-0 bg-zinc-50 text-zinc-500"
-              logoClassName="h-2"
             />
             <span className="shrink-0 text-[11px] tabular-nums tracking-tight text-zinc-400">
               {row.amount}

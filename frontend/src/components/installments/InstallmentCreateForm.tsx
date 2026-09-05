@@ -1,4 +1,5 @@
 import { AccountIdentityPicker } from '@/components/accounts/AccountIdentityPicker'
+import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import type { AccountOption } from '@/components/transactions/types'
@@ -388,6 +389,29 @@ export function InstallmentCreateForm({
       dismissDisabled={isPreviewPending}
       footer={
         <>
+          <CurrencyPicker
+            id="installment-currency"
+            value={form.currency}
+            currencyCodes={CURRENCIES}
+            userCurrencyCodes={CURRENCIES}
+            variant="pill"
+            disabled={isPreviewPending}
+            triggerClassName="mr-auto"
+            onValueChange={(value) => {
+              const selectedAccount = postingAccounts.find(
+                (account) => account.id === form.accountId
+              )
+              const nextAccount =
+                selectedAccount?.currency_code === value
+                  ? selectedAccount
+                  : postingAccounts.find((account) => account.currency_code === value)
+              setForm((current) => ({
+                ...current,
+                currency: value,
+                accountId: nextAccount?.id ?? '',
+              }))
+            }}
+          />
           <Button
             type="button"
             variant="outline"
@@ -435,30 +459,12 @@ export function InstallmentCreateForm({
             <CurrencyAmountInput
               id="installment-contract-amount"
               currency={form.currency}
-              currencyOptions={CURRENCIES}
-              userCurrencyCodes={CURRENCIES}
               amount={form.amount}
               amountAriaLabel="Amount"
               amountInputStep={currencyInputStep(form.currency)}
-              amountInputClassName="min-w-[3ch] max-w-full flex-none text-[22px] font-light tracking-[-0.02em] [field-sizing:content] [font-family:var(--font-family-sans)] sm:text-[24px]"
-              currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
-              onCurrencyChange={(value) => {
-                const selectedAccount = postingAccounts.find(
-                  (account) => account.id === form.accountId
-                )
-                const nextAccount =
-                  selectedAccount?.currency_code === value
-                    ? selectedAccount
-                    : postingAccounts.find((account) => account.currency_code === value)
-                setForm((current) => ({
-                  ...current,
-                  currency: value,
-                  accountId: nextAccount?.id ?? '',
-                }))
-              }}
               onAmountChange={(value) => update('amount', value.replace(/[^0-9.]/g, ''))}
               required
-              className="h-14 shrink-0 rounded-full border-zinc-100 py-0 pr-4 pl-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]"
+              className="shrink-0"
             />
           </Field>
           <Field>

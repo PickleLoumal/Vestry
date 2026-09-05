@@ -327,7 +327,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(parseTransactionDateInput('07-06-26')).toBeUndefined()
   })
 
-  it('creates an expense with the local date, account currency, category ID, and no implicit tag', async () => {
+  it('creates an expense with an explicitly chosen required ledger tag', async () => {
     const user = userEvent.setup()
     const { onCreated } = renderForm({
       initialCategoryId: 'cat-coffee',
@@ -348,14 +348,18 @@ describe('AccountTransactionCreateForm', () => {
     const typePill = screen.getByRole('button', { name: 'Type: Expense' })
     expect(typePill).toHaveClass('h-[26px]', 'border-0')
     expect(typePill.querySelectorAll('svg')).toHaveLength(1)
-    expect(screen.getByText('Transactions').closest('span')).toHaveClass('h-[26px]', 'border-0')
-    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveClass('h-10')
+    expect(transactionForm.querySelector('header')).toContainElement(typePill)
+    expect(screen.getByLabelText('Transaction details')).not.toContainElement(typePill)
+    expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveClass('h-[26px]')
+    expect(screen.getByLabelText('Transaction details')).toContainElement(
+      screen.getByRole('combobox', { name: 'Currency' })
+    )
     const detailsRow = screen.getByLabelText('Transaction details')
     const submitButton = screen.getByRole('button', { name: 'Add transaction' })
     expect(detailsRow).toContainElement(submitButton)
     expect(detailsRow).toHaveClass('flex-nowrap')
     expect(submitButton).toHaveClass('h-7', 'rounded-full')
-    expect(submitButton.parentElement).toHaveClass('ml-auto')
+    expect(submitButton.parentElement?.parentElement).toHaveClass('ml-auto')
     expect(typePill).toHaveClass('max-w-[min(10.5rem,100%)]')
     await user.click(typePill)
     expect(typePill).toHaveClass('max-w-none', 'min-w-max')
@@ -389,6 +393,7 @@ describe('AccountTransactionCreateForm', () => {
 
     expect(document.querySelector('[data-card-network="visa"]')).not.toBeNull()
     expect(screen.getByText('•••• 3197')).toBeInTheDocument()
+    await choosePickerOption(/^Ledger tag:/, 'Daily')
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
 
     await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
@@ -401,7 +406,7 @@ describe('AccountTransactionCreateForm', () => {
       date: getLocalDateKey(),
       source_account_id: 'acc-hkd',
       category_id: 'cat-coffee',
-      tags: [],
+      tags: ['Daily Expenses'],
     })
     expect(payload).not.toHaveProperty('category_name')
     expect(onCreated).toHaveBeenCalledTimes(1)
@@ -712,21 +717,21 @@ describe('AccountTransactionCreateForm', () => {
     const genericRow = screen.getByRole('button', { name: /US Wallet/ })
 
     expect(visaRow.querySelector('[data-card-network="visa"]')).toHaveClass(
-      'size-4',
+      'rounded-full',
       'object-contain'
     )
     expect(mastercardRow.querySelector('[data-card-network="mastercard"]')).toHaveClass(
-      'size-4',
+      'rounded-full',
       'object-contain'
     )
     expect(unionpayRow.querySelector('[data-card-network="unionpay"]')).toHaveClass(
-      'size-4',
+      'rounded-full',
       'object-contain'
     )
     expect(genericRow.querySelector('svg')).toBeTruthy()
-    expect(within(visaRow).getByText('•••• 3197')).toBeInTheDocument()
-    expect(within(mastercardRow).getByText('•••• 4444')).toBeInTheDocument()
-    expect(within(unionpayRow).getByText('•••• 1785')).toBeInTheDocument()
+    expect(visaRow).toHaveTextContent('•••• 3197')
+    expect(mastercardRow).toHaveTextContent('•••• 4444')
+    expect(unionpayRow).toHaveTextContent('•••• 1785')
   })
 
   it('keeps wheel and touch scrolling inside a long account picker', async () => {
@@ -766,7 +771,7 @@ describe('AccountTransactionCreateForm', () => {
 
   it('preserves an explicitly selected currency when an account is chosen later', async () => {
     const user = userEvent.setup()
-    renderForm()
+    renderForm({ initialCategoryId: 'cat-coffee', initialTag: 'Daily Expenses' })
 
     await user.click(screen.getByRole('combobox', { name: 'Currency' }))
     await user.click(await screen.findByRole('button', { name: 'USD' }))
@@ -1052,6 +1057,40 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Lunch')
   })
 
+  it.each(['expense', 'income'] as const)('requires account, category and ledger tag together for %s', async (type) => {
+    const user = userEvent.setup()
+    renderForm({ initialType: type })
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '25')
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Required fields')
+    const submit = screen.getByRole('button', { name: 'Add transaction' })
+    await user.click(submit)
+    for (const name of [/^Account:/, /^Category:/, /^Ledger tag:/]) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-invalid', 'true')
+    }
+    expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
+    await choosePickerOption(/^Account:/, 'HSBC Checking')
+    expect(screen.getByRole('button', { name: /^Account:/ })).toHaveAttribute('aria-invalid', 'false')
+    await user.click(submit)
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a category.')
+    await user.click(screen.getByRole('button', { name: /^Category:/ }))
+    expect(screen.queryByText('No category')).not.toBeInTheDocument()
+    await user.type(screen.getByPlaceholderText('Search categories…'), type === 'expense' ? 'Dining / Coffee' : 'Salary')
+    await user.click(screen.getByRole('button', { name: type === 'expense' ? 'Dining / Coffee' : 'Income / Salary' }))
+    expect(screen.getByRole('button', { name: /^Category:/ })).toHaveAttribute('aria-invalid', 'false')
+    await user.click(submit)
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a ledger tag.')
+    expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: /^Ledger tag:/ }))
+    expect(screen.queryByText('No tag')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Daily' }))
+    expect(screen.getByRole('button', { name: /^Ledger tag:/ })).toHaveAttribute('aria-invalid', 'false')
+    await user.click(submit)
+    await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
+    expect(transactionApiMocks.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
+      type, source_account_id: 'acc-hkd', category_id: type === 'expense' ? 'cat-coffee' : 'cat-salary', tags: ['Daily Expenses'],
+    }))
+  })
+
   it('collects the actual received amount for a cross-currency transfer', async () => {
     const user = userEvent.setup()
     const { onCreated } = renderForm({ initialTag: 'Daily Expenses' })
@@ -1069,21 +1108,15 @@ describe('AccountTransactionCreateForm', () => {
       'shrink-0',
       'min-h-24'
     )
-    expect(
-      screen.getByRole('button', { name: 'From account: Choose from account' })
-    ).toHaveTextContent('Account')
-    expect(
-      screen.getByRole('button', { name: 'From account: Choose from account' })
-    ).not.toHaveTextContent('From account')
-    expect(screen.getByRole('button', { name: 'To account: Choose to account' })).toHaveTextContent(
-      'Account'
-    )
     const transferPanel = screen.getByTestId('transfer-money-panel')
-    expect(transferPanel).toHaveClass('border', 'rounded-[18px]')
+    expect(transferPanel).not.toHaveClass('border')
     expect(transferPanel.querySelectorAll('section')).toHaveLength(2)
-    for (const section of transferPanel.querySelectorAll('section')) {
-      expect(section).not.toHaveClass('border')
-    }
+    expect(transferPanel).toContainElement(
+      screen.getByRole('button', { name: 'From account: Choose from account' })
+    )
+    expect(transferPanel).toContainElement(
+      screen.getByRole('button', { name: 'To account: Choose to account' })
+    )
     expect(screen.getByTestId('transfer-money-divider')).toBeInTheDocument()
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '780')
@@ -1095,9 +1128,7 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.queryByText(/Actual amount credited to/)).not.toBeInTheDocument()
     expect(screen.getByText('1 HKD = 0.1282 USD')).toBeInTheDocument()
     expect(
-      screen
-        .getByTestId('transfer-money-panel')
-        .querySelectorAll('[data-currency-flag-variant="small"]')
+      screen.getByTestId('transfer-money-panel').querySelectorAll('[data-currency-amount-input]')
     ).toHaveLength(2)
     const receivedAmountInput = screen.getByRole('textbox', { name: 'Received amount' })
     await waitFor(() => expect(receivedAmountInput).toHaveValue('100.00'))
@@ -1152,7 +1183,7 @@ describe('AccountTransactionCreateForm', () => {
           resolveMutation = resolve
         })
     )
-    const { onCreated } = renderForm()
+    const { onCreated } = renderForm({ initialCategoryId: 'cat-coffee', initialTag: 'Daily Expenses' })
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '25')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Taxi')

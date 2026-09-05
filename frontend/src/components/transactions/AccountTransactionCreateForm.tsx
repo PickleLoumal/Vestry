@@ -1,14 +1,12 @@
-import { AccountAssignmentPicker } from '@/components/accounts/AccountAssignmentPicker'
+import { AnimatedAmountInput } from '@/components/common/AnimatedAmountInput'
+import { AttributeChip } from '@/components/common/AttributeChip'
 import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
-import {
-  VESTRY_ACCOUNT_PILL_ICON_SIZE,
-  vestryAccountLogoPaintedHeight,
-} from '@/components/accounts/VestryAccountPill'
+import { VESTRY_ACCOUNT_PILL_ICON_SIZE } from '@/components/accounts/VestryAccountPill'
 import { Shimmer } from '@/components/ai-elements/shimmer'
+import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
-import { CurrencyFlag } from '@/components/common/CurrencyFlag'
 import {
   ArrowDownLeft01Icon,
   ArrowLeftRightIcon,
@@ -57,11 +55,16 @@ import {
   HashtagIcon,
   Layers01Icon,
   Tick02Icon,
-  TransactionIcon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion'
+import {
+  AnimatePresence,
+  LayoutGroup,
+  motion,
+  useReducedMotion,
+  useAnimationControls,
+} from 'framer-motion'
 import type {
   ButtonHTMLAttributes,
   ComponentProps,
@@ -301,51 +304,6 @@ function categoryMatchesType(category: CategoryRecord, type: TransactionType): b
   return type !== 'expense' || category.is_budgetable !== false
 }
 
-type AttributeChipProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'value'> & {
-  icon: HugeiconDefinition
-  label: string
-  value?: string | null
-  open: boolean
-}
-
-const AttributeChip = forwardRef<HTMLButtonElement, AttributeChipProps>(
-  ({ icon, label, value, open, disabled, className, children, ...buttonProps }, ref) => (
-    <button
-      ref={ref}
-      type="button"
-      aria-label={`${label}: ${value || `Choose ${label.toLowerCase()}`}`}
-      {...buttonProps}
-      disabled={disabled}
-      className={cn(
-        "relative inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 text-[12px] text-zinc-500 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)] after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-['']",
-        'transition-[color,background-color,box-shadow,transform,max-width] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] hover:bg-zinc-50/70 hover:text-zinc-900 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_rgba(0,0,0,0.04)] active:scale-[0.96] motion-reduce:transition-none',
-        'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 focus-visible:ring-offset-1',
-        // Closed: share the row (chat shuffle pill). Open/editing: expand to full label.
-        open
-          ? 'min-w-max max-w-none shrink-0 bg-zinc-50/80 text-zinc-900 shadow-[0_0_0_1px_rgba(0,0,0,0.1),0_2px_5px_rgba(0,0,0,0.05)]'
-          : 'min-w-0 max-w-[min(10.5rem,100%)]',
-        disabled && 'cursor-not-allowed opacity-50',
-        className
-      )}
-    >
-      {children ?? (
-        <>
-          <HugeiconsIcon icon={icon} size={14} strokeWidth={1.7} className="shrink-0" aria-hidden />
-          <span
-            className={cn(
-              value && 'font-medium text-zinc-800',
-              open ? 'whitespace-nowrap' : 'min-w-0 truncate'
-            )}
-          >
-            {value || label}
-          </span>
-        </>
-      )}
-    </button>
-  )
-)
-AttributeChip.displayName = 'AttributeChip'
-
 function DetailsChipSlot({
   shrink = false,
   withPresence = false,
@@ -470,6 +428,8 @@ export function TransactionActionPicker<T extends string>({
   options,
   onValueChange,
   disabled,
+  fullWidth = false,
+  tone,
 }: {
   label: string
   menuAriaLabel?: string
@@ -477,6 +437,8 @@ export function TransactionActionPicker<T extends string>({
   options: TransactionActionPickerOption<T>[]
   onValueChange: (value: T) => void
   disabled?: boolean
+  fullWidth?: boolean
+  tone?: ComponentProps<typeof Button>['tone']
 }) {
   const [open, setOpen] = useState(false)
   const selected = options.find((option) => option.value === value) ?? options[0]
@@ -486,20 +448,47 @@ export function TransactionActionPicker<T extends string>({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
-        <AttributeChip
-          icon={selected.icon}
-          label={label}
-          value={selected.label}
-          open={open}
-          disabled={disabled}
-        />
+        {tone ? (
+          <Button
+            type="button"
+            tone={tone}
+            aria-label={`${label}: ${selected.label}`}
+            disabled={disabled}
+            className={cn(
+              'h-[26px] gap-1.5 px-2.5 text-[12px] font-medium',
+              open ? 'min-w-max max-w-none' : 'min-w-0 max-w-[min(10.5rem,100%)]',
+              fullWidth && 'w-full'
+            )}
+          >
+            <HugeiconsIcon
+              icon={selected.icon}
+              size={14}
+              strokeWidth={1.7}
+              className="size-3.5"
+              aria-hidden
+            />
+            {selected.label}
+          </Button>
+        ) : (
+          <AttributeChip
+            icon={selected.icon}
+            label={label}
+            value={selected.label}
+            className={fullWidth ? 'w-full min-w-0 max-w-none' : undefined}
+            open={open}
+            disabled={disabled}
+          />
+        )}
       </PopoverTrigger>
       <VestrySelectionMenuContent
         align="start"
         side="bottom"
         sideOffset={8}
         aria-label={menuAriaLabel ?? `Choose ${label.toLowerCase()}`}
-        className="z-[60] w-[220px] overflow-hidden pt-1 pb-1"
+        className={cn(
+          'z-[60] w-[220px] overflow-hidden pt-1 pb-1',
+          fullWidth && 'w-[var(--radix-popover-trigger-width)]'
+        )}
         onWheelCapture={(event) => event.stopPropagation()}
         onTouchMoveCapture={(event) => event.stopPropagation()}
       >
@@ -546,6 +535,7 @@ function TypePicker({
     <TransactionActionPicker
       label="Type"
       menuAriaLabel="Choose transaction type"
+      tone={value === 'income' ? 'green' : value === 'expense' ? 'red' : 'dark'}
       value={value}
       options={options}
       onValueChange={onValueChange}
@@ -564,6 +554,7 @@ export function AccountPicker({
   loading,
   placeholder = label,
   readOnly = false,
+  invalid = false,
 }: {
   label: string
   value: string
@@ -574,6 +565,7 @@ export function AccountPicker({
   loading?: boolean
   placeholder?: string
   readOnly?: boolean
+  invalid?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value)
@@ -591,6 +583,7 @@ export function AccountPicker({
           label={label}
           placeholder={loading ? 'Loading accounts…' : placeholder}
           open={open}
+          aria-invalid={invalid}
           disabled={disabled || loading || readOnly}
           className={readOnly ? 'pointer-events-none cursor-default opacity-100' : undefined}
         />
@@ -611,7 +604,10 @@ export function AccountPicker({
   )
 }
 
-type AccountPickerTriggerProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children'> & {
+type AccountPickerTriggerProps = Omit<
+  ButtonHTMLAttributes<HTMLButtonElement>,
+  'children' | 'value'
+> & {
   account: AccountOption | null
   label?: string
   placeholder?: string
@@ -652,7 +648,6 @@ export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerT
             <AccountNetworkMark
               account={account}
               iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE.inline * FOOTER_ACCOUNT_MARK_SCALE}
-              paintedHeight={vestryAccountLogoPaintedHeight('inline') * FOOTER_ACCOUNT_MARK_SCALE}
             />
             <span
               className={cn(
@@ -675,121 +670,61 @@ export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerT
 )
 AccountPickerTrigger.displayName = 'AccountPickerTrigger'
 
-function TransferAccountPicker({
-  variant,
-  label,
-  value,
-  accounts,
-  onValueChange,
-  disabledAccountId,
-  disabled,
-  loading,
-  placeholder,
-  readOnly = false,
-}: {
-  variant: 'transaction' | 'assignment'
-  label: string
-  value: string
-  accounts: AccountOption[]
-  onValueChange: (value: string) => void
-  disabledAccountId?: string
-  disabled?: boolean
-  loading?: boolean
-  placeholder: string
-  readOnly?: boolean
-}) {
-  const selected = accounts.find((account) => account.id === value)
-
-  if (variant === 'assignment') {
-    return (
-      <AccountAssignmentPicker
-        label={selected?.name ?? placeholder}
-        ariaLabel={`${label}: ${selected?.name || `Choose ${label.toLowerCase()}`}`}
-        filled={Boolean(selected)}
-        account={selected ?? null}
-        accounts={loading ? null : accounts}
-        disabledAccountId={disabledAccountId}
-        disabled={disabled || loading || readOnly}
-        onSelect={(option) => onValueChange(option.id)}
-      />
-    )
-  }
-
-  return (
-    <AccountPicker
-      label={label}
-      value={value}
-      accounts={accounts}
-      onValueChange={onValueChange}
-      disabledAccountId={disabledAccountId}
-      disabled={disabled}
-      loading={loading}
-      placeholder={placeholder}
-      readOnly={readOnly}
-    />
-  )
-}
-
-export function TransferMoneyPanel({
+function TransferMoneyPanel({
   amount,
   amountInputRef,
   amountInvalid,
+  sourceInvalid,
+  destinationInvalid,
   receivedAmount,
   receivedAmountInvalid,
   sourceCurrency,
   destinationCurrency,
-  destinationAccount,
-  sourceAccounts,
-  destinationAccounts,
-  sourceAccountId,
-  destinationAccountId,
-  accountsLoading,
   disabled,
   crossCurrency,
   marketExchangeRate,
   fxRatesLoading,
   onAmountChange,
   onReceivedAmountChange,
+  sourceAccounts,
+  destinationAccounts,
+  sourceAccountId,
+  destinationAccountId,
+  accountsLoading,
+  sourceAccountLocked,
+  destinationAccountLocked,
   onSourceAccountChange,
   onDestinationAccountChange,
   onSwap,
   canSwap,
-  amountReadOnly = false,
-  receivedAmountReadOnly = false,
-  sourceAccountLocked = false,
-  destinationAccountLocked = false,
-  accountPickerVariant = 'transaction',
 }: {
   amount: string
   amountInputRef: ComponentProps<'input'>['ref']
   amountInvalid: boolean
+  sourceInvalid: boolean
+  destinationInvalid: boolean
   receivedAmount: string
   receivedAmountInvalid: boolean
   sourceCurrency: string
   destinationCurrency: string
-  destinationAccount?: AccountOption
-  sourceAccounts: AccountOption[]
-  destinationAccounts: AccountOption[]
-  sourceAccountId: string
-  destinationAccountId: string
-  accountsLoading: boolean
   disabled: boolean
   crossCurrency: boolean
   marketExchangeRate: number | null
   fxRatesLoading: boolean
   onAmountChange: (value: string) => void
   onReceivedAmountChange: (value: string) => void
+  sourceAccounts: AccountOption[]
+  destinationAccounts: AccountOption[]
+  sourceAccountId: string
+  destinationAccountId: string
+  accountsLoading: boolean
+  sourceAccountLocked: boolean
+  destinationAccountLocked: boolean
   onSourceAccountChange: (value: string) => void
   onDestinationAccountChange: (value: string) => void
   onSwap: () => void
   canSwap: boolean
-  amountReadOnly?: boolean
-  receivedAmountReadOnly?: boolean
-  sourceAccountLocked?: boolean
-  destinationAccountLocked?: boolean
-  accountPickerVariant?: 'transaction' | 'assignment'
 }) {
-  const destinationAmount = crossCurrency ? receivedAmount : amount
   const exchangeRateLabel = crossCurrency
     ? marketExchangeRate !== null
       ? `1 ${sourceCurrency} = ${new Intl.NumberFormat('en-US', {
@@ -799,55 +734,46 @@ export function TransferMoneyPanel({
         ? 'Loading rate…'
         : 'Rate unavailable'
     : null
+  const changeReceivedAmount = crossCurrency ? onReceivedAmountChange : onAmountChange
 
   return (
-    <div
-      data-testid="transfer-money-panel"
-      className="rounded-[18px] border border-zinc-200 bg-white"
-    >
-      <section className="min-h-[112px] px-4 py-3.5">
-        <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
-          <span className="shrink-0">From</span>
-          <TransferAccountPicker
-            variant={accountPickerVariant}
+    <div data-testid="transfer-money-panel" className="bg-white">
+      <section className="px-4 py-6">
+        <AnimatedAmountInput
+          field
+          align="center"
+          inputId="new-transaction-amount"
+          sign="−"
+          raw={amount}
+          currency={sourceCurrency}
+          inputRef={amountInputRef}
+          ariaLabel="Amount"
+          invalid={amountInvalid}
+          onChange={onAmountChange}
+          onClear={() => onAmountChange('')}
+          disabled={disabled}
+          required
+          className="h-14 w-full"
+        />
+      </section>
+      <div
+        data-testid="transfer-money-divider"
+        className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-4"
+      >
+        <div className="flex min-w-0 items-center justify-end gap-1.5 text-[12px] font-normal text-zinc-500">
+          <AccountPicker
+            invalid={sourceInvalid}
             label="From account"
+            placeholder="Account"
             value={sourceAccountId}
             accounts={sourceAccounts}
             onValueChange={onSourceAccountChange}
             disabledAccountId={destinationAccountId || undefined}
             loading={accountsLoading}
             disabled={disabled}
-            placeholder="Account"
             readOnly={sourceAccountLocked}
           />
         </div>
-        <div className="mt-4 flex min-w-0 items-center gap-4">
-          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <input
-              ref={amountInputRef}
-              id="new-transaction-amount"
-              type="text"
-              inputMode="decimal"
-              aria-label="Amount"
-              aria-invalid={amountInvalid}
-              value={amount}
-              onChange={(event) => onAmountChange(event.target.value)}
-              placeholder="0.00"
-              required
-              disabled={disabled}
-              readOnly={amountReadOnly}
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 [font-family:var(--font-family-sans)]"
-            />
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-normal text-zinc-400">
-              <CurrencyFlag code={sourceCurrency} variant="small" className="size-3" />
-              {sourceCurrency}
-            </span>
-          </div>
-        </div>
-      </section>
-
-      <div data-testid="transfer-money-divider" className="flex items-center gap-2 px-4">
-        <span className="h-px min-w-0 flex-1 bg-zinc-100" aria-hidden />
         <button
           type="button"
           aria-label="Swap source and destination accounts"
@@ -865,52 +791,36 @@ export function TransferMoneyPanel({
           />
           {exchangeRateLabel ? <span>{exchangeRateLabel}</span> : null}
         </button>
-        <span className="h-px min-w-0 flex-1 bg-zinc-100" aria-hidden />
-      </div>
-
-      <section className="min-h-[120px] px-4 pt-3.5 pb-8">
         <div className="flex min-w-0 items-center gap-1.5 text-[12px] font-normal text-zinc-500">
-          <span className="shrink-0">To</span>
-          <TransferAccountPicker
-            variant={accountPickerVariant}
+          <AccountPicker
+            invalid={destinationInvalid}
             label="To account"
+            placeholder="Account"
             value={destinationAccountId}
             accounts={destinationAccounts}
             onValueChange={onDestinationAccountChange}
             disabledAccountId={sourceAccountId || undefined}
             loading={accountsLoading}
             disabled={disabled || !sourceAccountId}
-            placeholder="Account"
             readOnly={destinationAccountLocked}
           />
         </div>
-        <div className="mt-4 flex min-w-0 items-center gap-4">
-          <div className="flex min-w-0 flex-1 items-baseline gap-1.5">
-            <input
-              id="new-transaction-received-amount"
-              type="text"
-              inputMode="decimal"
-              aria-label="Received amount"
-              aria-invalid={receivedAmountInvalid}
-              value={destinationAmount}
-              onChange={(event) =>
-                crossCurrency
-                  ? onReceivedAmountChange(event.target.value)
-                  : onAmountChange(event.target.value)
-              }
-              placeholder="0.00"
-              disabled={disabled || !destinationAccount}
-              readOnly={receivedAmountReadOnly}
-              className="min-w-0 flex-1 border-0 bg-transparent p-0 text-[30px] font-light leading-none tabular-nums tracking-[-0.045em] text-zinc-950 outline-none placeholder:text-zinc-300 read-only:text-zinc-400 disabled:text-zinc-400 [font-family:var(--font-family-sans)]"
-            />
-            <span className="inline-flex shrink-0 items-center gap-1.5 text-[14px] font-normal text-zinc-400">
-              {destinationCurrency ? (
-                <CurrencyFlag code={destinationCurrency} variant="small" className="size-3" />
-              ) : null}
-              {destinationCurrency || '—'}
-            </span>
-          </div>
-        </div>
+      </div>
+      <section className="px-4 py-6">
+        <AnimatedAmountInput
+          field
+          align="center"
+          inputId="new-transaction-received-amount"
+          sign="+"
+          raw={crossCurrency ? receivedAmount : amount}
+          currency={destinationCurrency || '—'}
+          ariaLabel="Received amount"
+          invalid={receivedAmountInvalid}
+          onChange={changeReceivedAmount}
+          onClear={() => changeReceivedAmount('')}
+          disabled={disabled || !destinationAccountId}
+          className="h-14 w-full"
+        />
       </section>
     </div>
   )
@@ -921,17 +831,19 @@ function TagPicker({
   options,
   onValueChange,
   disabled,
+  invalid = false,
 }: {
   value: string
   options: string[]
   onValueChange: (value: string) => void
   disabled?: boolean
+  invalid?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const [search, setSearch] = useState('')
   const displayValue = value ? shortBusinessTagLabel(value) : value
   const normalizedSearch = search.trim().toLowerCase()
-  const tagChoices = useMemo(() => ['', ...options], [options])
+  const tagChoices = options
   const filteredTags = useMemo(() => {
     if (!normalizedSearch) return tagChoices
     return tagChoices.filter((tag) => {
@@ -954,6 +866,7 @@ function TagPicker({
           label="Ledger tag"
           value={displayValue}
           open={open}
+          aria-invalid={invalid}
           disabled={disabled}
         />
       </PopoverTrigger>
@@ -1337,6 +1250,19 @@ export function AccountTransactionCreateForm({
     transaction?.settled_amount != null
   )
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const submitShake = useAnimationControls()
+  function reportSubmitError(message: string) {
+    setSubmitError(message)
+    if (!prefersReducedMotion) {
+      submitShake.stop()
+      submitShake.set({ x: 0 })
+      void submitShake.start({
+        x: [0, -5, 5, -4, 4, -2, 2, 0],
+        transition: { duration: 0.36, ease: 'easeInOut' },
+      })
+    }
+  }
+
   const [submitAttempted, setSubmitAttempted] = useState(false)
   const submittingRef = useRef(false)
   const amountRef = useRef<HTMLInputElement>(null)
@@ -1487,9 +1413,11 @@ export function AccountTransactionCreateForm({
   const amountInvalid = !isPositiveAmount(amount)
   const receivedAmountInvalid = isCrossCurrencyTransfer && !isPositiveAmount(receivedAmount)
   const descriptionInvalid = !description.trim()
-  const sourceInvalid = !sourceAccountId
+  const sourceInvalid = !selectedSourceAccount
+  const categoryInvalid = type !== 'transfer' && !categoryRows.some((category) => category.id === categoryId)
+  const tagInvalid = type !== 'transfer' && !formTag.trim()
   const destinationInvalid =
-    type === 'transfer' && (!destinationAccountId || destinationAccountId === sourceAccountId)
+    type === 'transfer' && (!selectedDestinationAccount || destinationAccountId === sourceAccountId)
   const hasNoAccounts = !accountsLoading && !accountsError && sourceAccounts.length === 0
   const formStatus = submitError
     ? {
@@ -1604,6 +1532,8 @@ export function AccountTransactionCreateForm({
     if (!date) return 'Choose a transaction date.'
     if (sourceInvalid) return 'Choose an account.'
     if (destinationInvalid) return 'Choose a different destination account.'
+    if (categoryInvalid) return 'Choose a category.'
+    if (tagInvalid) return 'Choose a ledger tag.'
     if (receivedAmountInvalid) {
       return `Enter the amount received in ${destinationCurrency}.`
     }
@@ -1618,7 +1548,7 @@ export function AccountTransactionCreateForm({
 
     const invalidMessage = validationMessage()
     if (invalidMessage) {
-      setSubmitError(invalidMessage)
+      reportSubmitError(invalidMessage)
       if (amountInvalid) amountRef.current?.focus()
       return
     }
@@ -1719,7 +1649,7 @@ export function AccountTransactionCreateForm({
           : await createTransaction.mutateAsync(request)
 
       if (!result.success) {
-        setSubmitError(
+        reportSubmitError(
           result.message ||
             (transaction
               ? 'The transaction could not be updated.'
@@ -1733,7 +1663,7 @@ export function AccountTransactionCreateForm({
       })
       onCreated()
     } catch (error) {
-      setSubmitError(
+      reportSubmitError(
         error instanceof Error
           ? error.message
           : transaction
@@ -1749,14 +1679,28 @@ export function AccountTransactionCreateForm({
   const chipRow: ReactNode = (
     <LayoutGroup id="transaction-details-chips">
       <div className="flex w-full flex-nowrap items-center gap-2" aria-label="Transaction details">
-        <DetailsChipSlot prefersReducedMotion={prefersReducedMotion}>
-          <TypePicker
-            value={type}
-            onValueChange={selectType}
-            disabled={transactionPending || lockType || subscriptionAccountingLocked}
-          />
-        </DetailsChipSlot>
         <AnimatePresence initial={false} mode="popLayout">
+          {type !== 'transfer' ? (
+            <DetailsChipSlot
+              key="currency"
+              withPresence
+              prefersReducedMotion={prefersReducedMotion}
+            >
+              <CurrencyPicker
+                id="new-transaction-currency"
+                value={currency}
+                currencyCodes={currencyOptions}
+                userCurrencyCodes={userCurrencyCodes}
+                variant="pill"
+                disabled={transactionPending || subscriptionAccountingLocked}
+                onValueChange={(value) => {
+                  setCurrency(value)
+                  setCurrencyTouched(true)
+                  setSubmitError(null)
+                }}
+              />
+            </DetailsChipSlot>
+          ) : null}
           {type !== 'transfer' ? (
             <DetailsChipSlot
               key="account"
@@ -1766,6 +1710,7 @@ export function AccountTransactionCreateForm({
             >
               <AccountPicker
                 label="Account"
+                invalid={submitAttempted && sourceInvalid}
                 value={sourceAccountId}
                 accounts={sourceAccounts}
                 onValueChange={selectSourceAccount}
@@ -1782,6 +1727,8 @@ export function AccountTransactionCreateForm({
               prefersReducedMotion={prefersReducedMotion}
             >
               <CategoryPicker
+                invalid={submitAttempted && categoryInvalid}
+                allowClear={false}
                 value={categoryId}
                 categories={categoryRows}
                 onValueChange={(value) => {
@@ -1811,11 +1758,13 @@ export function AccountTransactionCreateForm({
               prefersReducedMotion={prefersReducedMotion}
             >
               <TagPicker
+                invalid={submitAttempted && tagInvalid}
                 value={formTag}
                 options={tagOptions}
                 onValueChange={(value) => {
                   setTagTouched(true)
                   setFormTag(value)
+                  setSubmitError(null)
                 }}
                 disabled={transactionPending}
               />
@@ -1823,24 +1772,26 @@ export function AccountTransactionCreateForm({
           ) : null}
         </AnimatePresence>
         <DetailsChipSlot className="ml-auto" prefersReducedMotion={prefersReducedMotion}>
-          <Button
-            type="submit"
-            size="sm"
-            className="h-7 shrink-0 rounded-full px-3 text-[12px]"
-            disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
-            aria-busy={transactionPending}
-          >
-            {transactionPending ? (
-              <>
-                <Spinner data-icon="inline-start" />
-                {isEdit ? 'Saving…' : 'Adding…'}
-              </>
-            ) : isEdit ? (
-              'Save changes'
-            ) : (
-              'Add transaction'
-            )}
-          </Button>
+          <motion.div animate={submitShake} className="flex">
+            <Button
+              type="submit"
+              size="sm"
+              className="h-7 shrink-0 rounded-full px-3 text-[12px]"
+              disabled={transactionPending || accountsLoading || accountsError || hasNoAccounts}
+              aria-busy={transactionPending}
+            >
+              {transactionPending ? (
+                <>
+                  <Spinner data-icon="inline-start" />
+                  {isEdit ? 'Saving…' : 'Adding…'}
+                </>
+              ) : isEdit ? (
+                'Save changes'
+              ) : (
+                'Add transaction'
+              )}
+            </Button>
+          </motion.div>
         </DetailsChipSlot>
       </div>
     </LayoutGroup>
@@ -1851,10 +1802,13 @@ export function AccountTransactionCreateForm({
       role={formStatus.role}
       data-testid="transaction-form-status"
       className={cn(
-        'flex min-w-0 items-center gap-2 rounded-full bg-zinc-100/95 px-3.5 py-2.5 text-[12px] leading-snug text-zinc-600 shadow-[0_8px_24px_-18px_rgba(0,0,0,0.45)] backdrop-blur-[2px]',
+        'flex min-w-0 items-center gap-2 rounded-full px-3.5 py-2.5 text-[12px] leading-snug text-zinc-600 shadow-[0_8px_24px_-18px_rgba(0,0,0,0.45)] backdrop-blur-[2px]',
         // Dialog: absolutely positioned against DialogContent (fixed), below the card.
         // Stays inside the Radix content subtree so the modal focus trap and
         // body pointer-events lock do not swallow clicks.
+        formStatus.role === 'alert'
+          ? 'bg-gradient-to-r from-red-100/95 via-red-50/95 to-white/95'
+          : 'bg-zinc-100/95',
         isPanel ? 'mt-3 w-full' : 'absolute inset-x-0 top-full mt-3'
       )}
     >
@@ -1862,7 +1816,7 @@ export function AccountTransactionCreateForm({
         icon={Alert02Icon}
         size={14}
         strokeWidth={1.8}
-        className="shrink-0 text-zinc-500"
+        className={cn('shrink-0', formStatus.role === 'alert' ? 'text-red-500' : 'text-zinc-500')}
         aria-hidden
       />
       <span className="min-w-0 flex-1 truncate">{formStatus.message}</span>
@@ -1910,9 +1864,14 @@ export function AccountTransactionCreateForm({
           )}
         >
           <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
+            <TypePicker
+              value={type}
+              onValueChange={selectType}
+              disabled={transactionPending || lockType || subscriptionAccountingLocked}
+            />
             {isPanel ? (
               <>
-                <h2 className="truncate text-[15px] font-medium leading-none tracking-[-0.015em] text-zinc-900">
+                <h2 className="truncate text-[15px] font-medium leading-normal tracking-[-0.015em] text-zinc-900">
                   {headerTitle}
                 </h2>
                 <p className="sr-only">
@@ -1923,10 +1882,6 @@ export function AccountTransactionCreateForm({
               </>
             ) : (
               <>
-                <span className="inline-flex h-[26px] items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
-                  <HugeiconsIcon icon={TransactionIcon} size={14} strokeWidth={1.7} aria-hidden />
-                  Transactions
-                </span>
                 <HugeiconsIcon
                   icon={ArrowRight01Icon}
                   size={12}
@@ -1949,7 +1904,7 @@ export function AccountTransactionCreateForm({
                     />
                   </>
                 ) : (
-                  <DialogTitle className="truncate text-[13px] font-medium leading-none tracking-normal text-zinc-800">
+                  <DialogTitle className="truncate text-[13px] font-medium leading-normal tracking-normal text-zinc-800">
                     {headerTitle}
                   </DialogTitle>
                 )}
@@ -1978,6 +1933,19 @@ export function AccountTransactionCreateForm({
           <div className="flex min-h-0 flex-1 flex-col pt-3">
             {type === 'transfer' ? (
               <TransferMoneyPanel
+                sourceInvalid={submitAttempted && sourceInvalid}
+                destinationInvalid={submitAttempted && destinationInvalid}
+                sourceAccounts={sourceAccounts}
+                destinationAccounts={destinationAccounts}
+                sourceAccountId={sourceAccountId}
+                destinationAccountId={destinationAccountId}
+                accountsLoading={accountsLoading}
+                canSwap={canSwapTransferAccounts}
+                sourceAccountLocked={lockSourceAccount || subscriptionAccountingLocked}
+                destinationAccountLocked={lockDestinationAccount || subscriptionAccountingLocked}
+                onSourceAccountChange={selectSourceAccount}
+                onDestinationAccountChange={selectDestinationAccount}
+                onSwap={swapTransferAccounts}
                 amount={amount}
                 amountInputRef={amountRef}
                 amountInvalid={submitAttempted && amountInvalid}
@@ -1985,19 +1953,10 @@ export function AccountTransactionCreateForm({
                 receivedAmountInvalid={submitAttempted && receivedAmountInvalid}
                 sourceCurrency={sourceCurrency}
                 destinationCurrency={destinationCurrency}
-                destinationAccount={selectedDestinationAccount}
-                sourceAccounts={sourceAccounts}
-                destinationAccounts={destinationAccounts}
-                sourceAccountId={sourceAccountId}
-                destinationAccountId={destinationAccountId}
-                accountsLoading={accountsLoading}
                 disabled={transactionPending || subscriptionAccountingLocked}
                 crossCurrency={isCrossCurrencyTransfer}
                 marketExchangeRate={marketExchangeRate}
                 fxRatesLoading={fxRatesLoading}
-                canSwap={canSwapTransferAccounts}
-                sourceAccountLocked={lockSourceAccount || subscriptionAccountingLocked}
-                destinationAccountLocked={lockDestinationAccount || subscriptionAccountingLocked}
                 onAmountChange={(value) => {
                   updateDecimalInput(value, setAmount)
                   setSubmitError(null)
@@ -2007,27 +1966,15 @@ export function AccountTransactionCreateForm({
                   setReceivedAmountTouched(true)
                   setSubmitError(null)
                 }}
-                onSourceAccountChange={selectSourceAccount}
-                onDestinationAccountChange={selectDestinationAccount}
-                onSwap={swapTransferAccounts}
               />
             ) : (
               <CurrencyAmountInput
                 id="new-transaction"
+                sign={type === 'income' ? '+' : '−'}
                 currency={currency}
-                currencyOptions={currencyOptions}
-                userCurrencyCodes={userCurrencyCodes}
-                currencyPickerPosition="end"
                 amount={amount}
                 amountInputRef={amountRef}
                 amountAriaInvalid={submitAttempted && amountInvalid}
-                amountInputClassName="text-[22px] font-light tracking-[-0.02em] [font-family:var(--font-family-sans)] sm:text-[24px]"
-                currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
-                onCurrencyChange={(value) => {
-                  setCurrency(value)
-                  setCurrencyTouched(true)
-                  setSubmitError(null)
-                }}
                 onAmountChange={(value) => {
                   updateDecimalInput(value, setAmount)
                   setSubmitError(null)
@@ -2035,7 +1982,7 @@ export function AccountTransactionCreateForm({
                 disabled={transactionPending || subscriptionAccountingLocked}
                 required
                 className={cn(
-                  'h-14 shrink-0 rounded-full border-zinc-100 py-0 pl-4 pr-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]',
+                  'shrink-0',
                   submitAttempted && amountInvalid && 'border-red-300 focus-within:border-red-300'
                 )}
               />
