@@ -20,6 +20,34 @@ const CASH_MENTION = JSON.parse(`{
 }`) as ChatMention
 
 describe('AccountMentionPlugin', () => {
+  it('uses the same line-box alignment for adjacent account, goal and budget mentions', () => {
+    const editor = createEditor({
+      nodes: [AccountMentionNode],
+      onError: (error) => {
+        throw error
+      },
+    })
+    editor.update(
+      () => {
+        const mentions: ChatMention[] = [
+          CASH_MENTION,
+          { type: 'plugin', id: 'goal', label_snapshot: 'Goal' },
+          { type: 'plugin', id: 'budget', label_snapshot: 'Budget' },
+        ]
+        for (const mention of mentions) {
+          const dom = new AccountMentionNode(mention).createDOM({
+            namespace: 'MentionAlignmentTest',
+            theme: {},
+          })
+          expect(dom).toHaveClass('inline-flex', 'items-center', 'align-bottom')
+          expect(dom.style.height).toBe('1lh')
+          expect(dom.style.marginInline).toBe(mention.type === 'account' ? '0.25em' : '')
+        }
+      },
+      { discrete: true }
+    )
+  })
+
   it('inserts a selected mention at the trigger offset inside existing text', () => {
     const editor = createEditor({
       namespace: 'AccountMentionPluginTest',
@@ -50,6 +78,13 @@ describe('AccountMentionPlugin', () => {
         )
 
         serialized = serializeCurrentEditor().query
+        const mentionNode = paragraph
+          .getChildren()
+          .find((node) => node instanceof AccountMentionNode) as AccountMentionNode
+        const dom = mentionNode.createDOM({ namespace: 'AccountMentionPluginTest', theme: {} })
+        expect(dom).toHaveClass('items-center', 'align-bottom')
+        expect(dom.style.height).toBe('1lh')
+        expect(dom.style.marginInline).toBe('0.25em')
       },
       { discrete: true }
     )

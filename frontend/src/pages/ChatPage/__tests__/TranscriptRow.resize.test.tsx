@@ -52,4 +52,23 @@ describe('TranscriptRow sidebar resize measurements', () => {
       normalizeWhitespace: false,
     })
   })
+
+  it('fades collapsed user messages into the current bubble background', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        observe() {}
+        disconnect() {}
+      }
+    )
+    vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(320)
+
+    const { container } = render(
+      <TranscriptRow msg={{ id: 1, role: 'user', content: 'A long message' } as ChatMessage} />
+    )
+
+    expect(container.querySelector('.bg-gradient-to-t')).toHaveClass(
+      'from-[var(--vestry-user-message-bubble-background)]'
+    )
+  })
 })

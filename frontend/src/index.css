@@ -929,11 +929,21 @@ input[type="number"] {
    app-theme utilities rather than portable Tailwind colors, so Vestry maps
    their semantics once for both ordinary and in-turn steering messages. */
 .vestry-user-message-bubble {
-  background-color: color-mix(in oklab, var(--color-foreground) 5%, transparent);
+  --vestry-user-message-bubble-background: color-mix(
+    in srgb,
+    var(--color-foreground) 5%,
+    var(--color-background)
+  );
+  background-color: var(--vestry-user-message-bubble-background);
   color: var(--color-foreground);
   font-size: var(--vestry-type-normal-size);
   font-weight: var(--vestry-type-normal-weight);
   line-height: var(--vestry-type-normal-line-height);
+}
+
+.vestry-user-message-bubble [data-account-mention-id] {
+  position: relative;
+  top: -1px;
 }
 
 .vestry-chat-working .vestry-type-normal,
