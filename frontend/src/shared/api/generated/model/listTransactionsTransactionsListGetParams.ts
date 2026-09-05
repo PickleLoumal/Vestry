@@ -21,6 +21,10 @@ export type ListTransactionsTransactionsListGetParams = {
    */
   limit?: number
   /**
+   * Filter by source or destination account before pagination
+   */
+  account_id?: string | null
+  /**
    * Filter by start date
    */
   start_date?: string | null

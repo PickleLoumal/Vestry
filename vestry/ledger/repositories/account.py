@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import calendar
 import uuid
-from datetime import UTC, date, datetime
+from dataclasses import asdict
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -43,6 +44,7 @@ from vestry.ledger.repositories.credit_card_statement import (
     CreditCardStatementRepository,
 )
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.ledger.services.account_balance_changes import account_balance_changes
 from vestry.ledger.services.account_balance_view import (
     AccountBalanceView,
     compute_account_balance_views,
@@ -409,9 +411,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             select(CreditCardProfileModel.id).where(
                 CreditCardProfileModel.default_funding_account_id == account_id
             ),
-            select(AccountModel.id).where(
-                AccountModel.linked_account_id == account_id
-            ),
+            select(AccountModel.id).where(AccountModel.linked_account_id == account_id),
         )
 
     async def _dependency_count(
@@ -439,8 +439,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         """Prevent currency/type reinterpretation once financial facts exist."""
         if Decimal(str(account.opening_balance or 0)) != Decimal("0"):
             raise ValueError(
-                "Account currency and type cannot change after "
-                "financial history exists"
+                "Account currency and type cannot change after financial history exists"
             )
 
         if (
@@ -452,8 +451,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             > 0
         ):
             raise ValueError(
-                "Account currency and type cannot change after "
-                "financial history exists"
+                "Account currency and type cannot change after financial history exists"
             )
 
     async def _assert_account_deletion_allowed(
@@ -782,7 +780,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     or_(
                         CurrentTransactionModel.account_id == account.id,
                         CurrentTransactionModel.counter_account_id == account.id,
-                    )
+                    ),
                 )
                 .order_by(
                     CurrentTransactionModel.date.desc(),
@@ -960,22 +958,64 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         """Latest posted economic activity date per account."""
         if not account_ids:
             return {}
-        stmt = select(
-            PostingModel.account_id,
-            func.max(JournalEntryModel.occurred_at),
-        ).join(
-            JournalEntryModel,
-            (JournalEntryModel.ledger_id == PostingModel.ledger_id)
-            & (JournalEntryModel.id == PostingModel.journal_entry_id),
-        ).where(
-            PostingModel.account_id.in_(account_ids),
-            JournalEntryModel.status == "posted",
-        ).group_by(PostingModel.account_id)
+        stmt = (
+            select(
+                PostingModel.account_id,
+                func.max(JournalEntryModel.occurred_at),
+            )
+            .join(
+                JournalEntryModel,
+                (JournalEntryModel.ledger_id == PostingModel.ledger_id)
+                & (JournalEntryModel.id == PostingModel.journal_entry_id),
+            )
+            .where(
+                PostingModel.account_id.in_(account_ids),
+                JournalEntryModel.status == "posted",
+            )
+            .group_by(PostingModel.account_id)
+        )
         out: dict = {}
         for aid, max_date in (await session.execute(stmt)).all():
             if aid is not None and max_date is not None:
                 out[aid] = max_date
         return out
+
+    async def _purchase_counts_for_accounts_batch(
+        self,
+        session,
+        accounts: list[AccountModel],
+        *,
+        as_of: date,
+    ) -> dict:
+        """Count posted purchases over 90 dates, once per transaction.
+
+        The current projection excludes void/superseded journal revisions;
+        expense-only excludes transfers, repayments and income/refunds.
+        """
+        if not accounts:
+            return {}
+        stmt = (
+            select(
+                CurrentTransactionModel.account_id,
+                func.count(CurrentTransactionModel.id),
+            )
+            .where(
+                CurrentTransactionModel.ledger_id.in_(
+                    {account.ledger_id for account in accounts}
+                ),
+                CurrentTransactionModel.account_id.in_(
+                    [account.id for account in accounts]
+                ),
+                CurrentTransactionModel.type == "expense",
+                CurrentTransactionModel.date >= as_of - timedelta(days=89),
+                CurrentTransactionModel.date <= as_of,
+            )
+            .group_by(CurrentTransactionModel.account_id)
+        )
+        return {
+            account_id: int(count)
+            for account_id, count in (await session.execute(stmt)).all()
+        }
 
     async def _managed_goal_ids_by_account_ids(
         self,
@@ -1049,6 +1089,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         include_goal_virtual: bool = True,
         archived: bool = False,
         balance_as_of: date | None = None,
+        include_balance_changes: bool = False,
     ) -> list[dict[str, Any]]:
         """List accounts visible to the current ledger owner."""
         async with session_scope() as session:
@@ -1079,9 +1120,22 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             reporting_currency = await load_reporting_currency(session, ledger_id)
             fx_service = LedgerFxService(self._ledger_id)
             effective_date = balance_as_of or ledger_business_date()
+            purchase_counts = await self._purchase_counts_for_accounts_batch(
+                session, list(rows), as_of=effective_date
+            )
             rate_cache: dict[tuple[str, str], Decimal] = {}
             balance_views = await self._balance_views_for_accounts_batch(
-                session, list(rows), as_of=balance_as_of
+                session,
+                list(rows),
+                as_of=effective_date if include_balance_changes else balance_as_of,
+            )
+            previous_date = effective_date - timedelta(days=1)
+            previous_views = (
+                await self._balance_views_for_accounts_batch(
+                    session, list(rows), as_of=previous_date
+                )
+                if include_balance_changes
+                else {}
             )
             statement_summaries = await self._statement_summary_for_accounts_batch(
                 session, list(rows)
@@ -1116,10 +1170,28 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                         )
                         rate_cache[cache_key] = rate
                     reporting_balance *= rate
-                account_payload["current_balance_reporting"] = (
-                    quantize_currency_amount(reporting_balance, reporting_currency)
+                account_payload["current_balance_reporting"] = quantize_currency_amount(
+                    reporting_balance, reporting_currency
                 )
                 account_payload["reporting_currency"] = reporting_currency
+                account_payload["purchase_count_90d"] = purchase_counts.get(
+                    account.id, 0
+                )
+                if include_balance_changes:
+                    opening_date = account.opening_balance_as_of
+                    previous = previous_views[account.id].current_balance
+                    if opening_date is not None and opening_date > previous_date:
+                        previous = None
+                    account_payload["balance_changes"] = asdict(
+                        account_balance_changes(
+                            current=balance_views[account.id].current_balance,
+                            previous=previous,
+                            opening=Decimal(str(account.opening_balance)),
+                            currency=account_currency,
+                            as_of=effective_date,
+                            since=opening_date,
+                        )
+                    )
                 out.append(account_payload)
             return out
 
@@ -1419,9 +1491,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "source_account_id": self._uuid_str(tx.account_id),
             "source_account": source_account_name,
             "destination_account_id": self._uuid_str(tx.counter_account_id),
-            "destination_account": (
-                destination_account_name or ""
-            ),
+            "destination_account": (destination_account_name or ""),
         }
 
     def _serialize_credit_card_profile(

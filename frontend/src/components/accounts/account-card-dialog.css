@@ -1,0 +1,164 @@
+/* Reference AccountDrawer geometry; existing Vestry slate artwork, no shadows. */
+.account-card-dialog {
+  width: min(421px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  border: 1px solid rgb(255 255 255 / 70%);
+  background: #f2f2f2;
+  padding: 0;
+  box-shadow: none;
+  color: #0d0d0d;
+}
+
+.account-card-drawer {
+  padding: 24px;
+  container-type: inline-size;
+}
+
+/* The real button owns the small swatch and a 32px hit target, without a tile. */
+.account-card-color-choice {
+  border: 8px solid transparent;
+  background-clip: padding-box;
+  cursor: pointer;
+}
+
+.account-card-color-choice[aria-pressed="true"],
+.account-card-color-choice:focus-visible {
+  outline: 1px solid rgb(13 13 13 / 50%);
+  outline-offset: -5px;
+}
+
+.account-card-drawer-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 36px;
+}
+
+.account-card-drawer-flip {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1.586;
+  min-height: 220px;
+  perspective: 1200px;
+}
+
+.account-card-drawer-3d {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+}
+
+.account-card-drawer-side {
+  position: absolute;
+  inset: 0;
+  /* The shared face owns rounded clipping; don't raster-clip the same edge twice. */
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.account-card-drawer-back {
+  transform: rotateY(180deg);
+}
+
+.account-card-drawer-reflection {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.account-card-drawer-panel,
+.account-card-drawer-controls {
+  border-radius: 20px;
+  padding: 4px 24px;
+  background: white;
+  box-shadow: none;
+}
+
+.account-card-drawer-controls {
+  background: rgb(0 0 0 / 3%);
+  border: 1px solid rgb(0 0 0 / 8%);
+}
+
+.account-card-drawer-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 0;
+}
+
+.account-card-drawer-row + .account-card-drawer-row {
+  border-top: 1px solid rgb(0 0 0 / 7%);
+}
+.account-card-drawer-panel .account-card-drawer-row > span:first-child {
+  color: rgb(13 13 13 / 50%);
+}
+
+.account-card-drawer-heading {
+  margin: 0 24px 12px;
+  color: rgb(13 13 13 / 50%);
+  font-weight: var(--font-weight-medium);
+}
+
+/* Override both inherited numeric systems: body enables OpenType tnum as well
+   as font-variant-numeric. This exception belongs only to the details panel. */
+.account-card-information {
+  font-variant-numeric: lining-nums proportional-nums;
+  font-feature-settings: "lnum" 1, "tnum" 0, "pnum" 1;
+}
+
+.account-card-drawer-archive {
+  display: flex;
+  align-items: center;
+  border: none;
+  width: 40px;
+  height: 22px;
+  padding: 2px;
+  border-radius: 11px;
+  background: rgb(0 0 0 / 12%);
+  outline: 1px solid #a8a8a8;
+  outline-offset: -0.5px;
+  cursor: pointer;
+  transition: background 0.3s, outline-color 0.3s;
+}
+
+.account-card-drawer-archive[aria-checked="true"] {
+  background: #409652;
+  outline-color: #409652;
+}
+
+.account-card-drawer-archive[aria-checked="false"]:hover:not(:disabled) {
+  background: rgb(0 0 0 / 16%);
+  outline-color: #8f8f8f;
+}
+
+.account-card-drawer-archive:disabled {
+  cursor: wait;
+}
+
+.account-card-drawer-archive:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 3px;
+}
+
+.account-card-drawer-archive span {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #f6f6f6;
+}
+
+@container (max-width: 330px) {
+  .account-card-drawer-header {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .account-card-drawer-panel,
+  .account-card-drawer-controls {
+    padding-inline: 16px;
+  }
+}

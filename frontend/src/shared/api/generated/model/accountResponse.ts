@@ -17,6 +17,8 @@ import type { AccountResponseCardNetwork } from './accountResponseCardNetwork'
 import type { AccountResponseCardLast4 } from './accountResponseCardLast4'
 import type { AccountResponseCreditCard } from './accountResponseCreditCard'
 import type { AccountResponseLastActivityDate } from './accountResponseLastActivityDate'
+import type { AccountResponseBalanceChanges } from './accountResponseBalanceChanges'
+import type { AccountResponsePurchaseCount90d } from './accountResponsePurchaseCount90d'
 
 /**
  * Response schema for account data.
@@ -59,4 +61,8 @@ export interface AccountResponse {
   credit_card?: AccountResponseCreditCard
   /** Most recent ledger transaction date where this account is the primary or counterparty account. */
   last_activity_date?: AccountResponseLastActivityDate
+  /** Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline. */
+  balance_changes?: AccountResponseBalanceChanges
+  /** Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage. */
+  purchase_count_90d?: AccountResponsePurchaseCount90d
 }

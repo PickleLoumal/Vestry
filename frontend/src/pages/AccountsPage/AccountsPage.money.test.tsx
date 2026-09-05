@@ -113,7 +113,7 @@ describe('AccountForm currency precision', () => {
 })
 
 describe('AccountsPage currency display', () => {
-  it('renders the account roster as a grouped, full-column table', async () => {
+  it('renders real accounts in the source holdings surface without legacy group bars', () => {
     const lastActivityAt = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString()
     const account = {
       id: 'cash-1',
@@ -137,51 +137,60 @@ describe('AccountsPage currency display', () => {
     )
 
     const table = screen.getByRole('table', { name: 'Accounts table' })
-    expect(table.querySelector('thead')).toHaveClass('[&_tr]:border-b-0')
+    expect(table).toHaveClass('vestry-holdings-table')
+    expect(table.parentElement).toHaveClass('vestry-holdings-scroll', 'scrollbar-hide')
+    expect(table.querySelectorAll('col')).toHaveLength(8)
     expect(within(table).getByRole('columnheader', { name: 'Account' })).toHaveAttribute(
       'aria-sort',
-      'ascending'
+      'none'
     )
-    expect(within(table).getByRole('columnheader', { name: 'Last activity' })).not.toHaveAttribute(
-      'aria-sort'
+    expect(within(table).getByRole('columnheader', { name: 'Last activity' })).toHaveAttribute(
+      'aria-sort',
+      'none'
     )
     expect(within(table).getByRole('button', { name: 'Sort by Account' })).toBeInTheDocument()
     expect(within(table).getByRole('button', { name: 'Sort by Last activity' })).toBeInTheDocument()
     expect(within(table).getByRole('button', { name: 'Sort by Currency' })).toBeInTheDocument()
     expect(within(table).getByRole('button', { name: 'Sort by Balance' })).toBeInTheDocument()
-    expect(within(table).getByRole('button', { name: 'Sort by Limit' })).toBeInTheDocument()
+    expect(within(table).getByRole('button', { name: 'Sort by Utilization' })).toBeInTheDocument()
+    expect(
+      within(table)
+        .getAllByRole('columnheader')
+        .map((cell) => cell.textContent)
+    ).toEqual([
+      'Account name',
+      'Account',
+      'Currency',
+      'Utilization',
+      'Last activity',
+      "Today's change",
+      'Balance',
+      'All-time change',
+    ])
     expect(within(table).getByText('Assets')).toBeInTheDocument()
     expect(within(table).queryByRole('columnheader', { name: 'Net worth' })).not.toBeInTheDocument()
-    const lastActivity = within(table).getByText('1 month ago')
+    const lastActivity = within(table).getByText(lastActivityAt.slice(0, 10))
     expect(lastActivity).toBeInTheDocument()
-    expect(lastActivity.closest('td')).toHaveClass('text-sm')
+    expect(lastActivity.closest('td')).toHaveClass('vestry-holdings-muted')
     expect(lastActivity.closest('td')).not.toHaveClass('text-[12px]')
     expect(within(table).queryByText('Checking')).not.toBeInTheDocument()
-    expect(table.querySelector('[data-currency-flag]')).toHaveAttribute(
-      'data-currency-flag-variant',
-      'small'
-    )
+    expect(table.querySelector('[data-currency-flag]')).toBeNull()
     const accountLink = within(table).getByRole('link', { name: 'Open Operating account' })
     expect(accountLink).toHaveAttribute('href', '/accounts/cash-1')
     const accountRow = accountLink.closest('tr')
     expect(accountRow).not.toBeNull()
-    expect(accountRow).toHaveClass('border-0')
+    expect(accountRow).toHaveClass('vestry-holdings-row')
     expect(accountRow).not.toHaveClass('border-zinc-100')
-    expect(accountRow?.querySelectorAll('td')).toHaveLength(5)
+    expect(accountRow?.querySelectorAll('td')).toHaveLength(8)
     for (const cell of accountRow?.querySelectorAll('td') ?? []) {
-      expect(cell).toHaveClass('py-2')
+      expect(cell).not.toHaveClass('py-2')
       expect(cell).not.toHaveClass('py-3.5')
     }
-    const assetsToggle = within(table).getByRole('button', { name: 'Assets accounts' })
-    expect(assetsToggle).toHaveAttribute('aria-expanded', 'true')
-    await userEvent.click(assetsToggle)
-    expect(
-      within(table).queryByRole('link', { name: 'Open Operating account' })
-    ).not.toBeInTheDocument()
-    expect(assetsToggle).toHaveAttribute('aria-expanded', 'false')
+    expect(within(table).getByText('Assets')).toHaveClass('vestry-holdings-account')
+    expect(within(table).queryByRole('button', { name: 'Assets accounts' })).toBeNull()
   })
 
-  it('shows credit-card exposure and limit with source-currency MoneyParts', () => {
+  it('shows canonical utilization and source-currency balance without the old limit column', () => {
     const account = {
       id: 'card-1',
       name: 'Kuwait card',
@@ -196,6 +205,7 @@ describe('AccountsPage currency display', () => {
       credit_card: {
         credit_limit: 1000.123,
         total_exposure_amount: 250.125,
+        utilization_pct: 25.01,
       },
       last_activity_date: null,
     } as AccountResponse
@@ -208,9 +218,9 @@ describe('AccountsPage currency display', () => {
 
     const row = screen.getByRole('link', { name: 'Open Kuwait card' }).closest('tr')
     expect(row).not.toBeNull()
-    expect(within(row as HTMLTableRowElement).getByLabelText('250.125 KWD')).toBeInTheDocument()
-    expect(within(row as HTMLTableRowElement).getByLabelText('1,000.123 KWD')).toBeInTheDocument()
-    expect(within(row as HTMLTableRowElement).getByText('/')).toBeInTheDocument()
+    expect(within(row as HTMLTableRowElement).getByLabelText('-250.125 KWD')).toBeInTheDocument()
+    expect(within(row as HTMLTableRowElement).getByText('25.01%')).toBeInTheDocument()
+    expect(screen.queryByRole('columnheader', { name: 'Limit' })).toBeNull()
   })
 
   it('shows account balances with the source and reporting currencies minor units', () => {
@@ -234,11 +244,11 @@ describe('AccountsPage currency display', () => {
       </MemoryRouter>
     )
 
-    expect(screen.getAllByLabelText('10.123 KWD').length).toBeGreaterThan(0)
+    expect(screen.getByTitle('10.123 KWD')).toBeInTheDocument()
     expect(screen.getByLabelText('1.2345 CLF')).toBeInTheDocument()
   })
 
-  it('sums multiple account balances numerically in the group subtotal', () => {
+  it('keeps individual balances without the superseded group subtotal row', () => {
     const accounts = [
       {
         id: 'cash-1',
@@ -268,14 +278,12 @@ describe('AccountsPage currency display', () => {
       </MemoryRouter>
     )
 
-    const assetsHeader = screen.getByRole('button', { name: 'Assets accounts' }).closest('tr')
-    expect(assetsHeader).not.toBeNull()
-    expect(
-      within(assetsHeader as HTMLTableRowElement).getByLabelText('300.25 HKD')
-    ).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Assets accounts' })).toBeNull()
+    expect(screen.getByLabelText('80.00 HKD')).toBeInTheDocument()
+    expect(screen.getByLabelText('220.25 HKD')).toBeInTheDocument()
   })
 
-  it('sorts every account column within its account-type group', async () => {
+  it('sorts account fields and cycles back to the original input order', async () => {
     const now = Date.now()
     const accounts = [
       {
@@ -288,7 +296,7 @@ describe('AccountsPage currency display', () => {
         include_net_worth: true,
         card_network: 'generic',
         last_activity_date: new Date(now - 24 * 60 * 60 * 1000).toISOString(),
-        credit_card: { credit_limit: 900 },
+        credit_card: { credit_limit: 900, utilization_pct: 90 },
       },
       {
         id: 'card-b',
@@ -300,7 +308,7 @@ describe('AccountsPage currency display', () => {
         include_net_worth: true,
         card_network: 'generic',
         last_activity_date: new Date(now - 3 * 24 * 60 * 60 * 1000).toISOString(),
-        credit_card: { credit_limit: 500 },
+        credit_card: { credit_limit: 500, utilization_pct: 50 },
       },
       {
         id: 'card-c',
@@ -312,7 +320,7 @@ describe('AccountsPage currency display', () => {
         include_net_worth: true,
         card_network: 'generic',
         last_activity_date: null,
-        credit_card: { credit_limit: 700 },
+        credit_card: { credit_limit: 700, utilization_pct: 70 },
       },
     ] as AccountResponse[]
 
@@ -329,7 +337,9 @@ describe('AccountsPage currency display', () => {
 
     expect(accountOrder()).toEqual(['Alpha card', 'Bravo card', 'Charlie card'])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Sort by Account' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Account name' }))
+    expect(accountOrder()).toEqual(['Alpha card', 'Bravo card', 'Charlie card'])
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Account name' }))
     expect(accountOrder()).toEqual(['Charlie card', 'Bravo card', 'Alpha card'])
 
     await userEvent.click(screen.getByRole('button', { name: 'Sort by Last activity' }))
@@ -339,20 +349,26 @@ describe('AccountsPage currency display', () => {
     expect(accountOrder()).toEqual(['Alpha card', 'Bravo card', 'Charlie card'])
 
     await userEvent.click(screen.getByRole('button', { name: 'Sort by Balance' }))
-    expect(accountOrder()).toEqual(['Bravo card', 'Charlie card', 'Alpha card'])
+    expect(accountOrder()).toEqual(['Alpha card', 'Charlie card', 'Bravo card'])
 
-    await userEvent.click(screen.getByRole('button', { name: 'Sort by Limit' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Utilization' }))
     expect(accountOrder()).toEqual(['Bravo card', 'Charlie card', 'Alpha card'])
-    expect(screen.getByRole('columnheader', { name: 'Limit' })).toHaveAttribute(
+    expect(screen.getByRole('columnheader', { name: 'Utilization' })).toHaveAttribute(
       'aria-sort',
       'ascending'
     )
 
-    await userEvent.click(screen.getByRole('button', { name: 'Sort by Limit' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Utilization' }))
     expect(accountOrder()).toEqual(['Alpha card', 'Charlie card', 'Bravo card'])
-    expect(screen.getByRole('columnheader', { name: 'Limit' })).toHaveAttribute(
+    expect(screen.getByRole('columnheader', { name: 'Utilization' })).toHaveAttribute(
       'aria-sort',
       'descending'
+    )
+    await userEvent.click(screen.getByRole('button', { name: 'Sort by Utilization' }))
+    expect(accountOrder()).toEqual(['Alpha card', 'Bravo card', 'Charlie card'])
+    expect(screen.getByRole('columnheader', { name: 'Utilization' })).toHaveAttribute(
+      'aria-sort',
+      'none'
     )
   })
 

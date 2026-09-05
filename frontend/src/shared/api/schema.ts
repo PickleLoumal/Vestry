@@ -3956,6 +3956,17 @@ export interface components {
              * @description Most recent ledger transaction date where this account is the primary or counterparty account.
              */
             last_activity_date?: string | null;
+            /**
+             * @description Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.
+             * @default null
+             */
+            balance_changes: components["schemas"]["AccountBalanceChangesResponse"] | null;
+            /**
+             * Purchase Count 90D
+             * @description Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.
+             * @default null
+             */
+            purchase_count_90d: number | null;
         };
         /**
          * AccountUpdateRequest
@@ -14582,6 +14593,43 @@ export interface components {
             /** Month Of Year */
             month_of_year: number;
         };
+        /**
+         * AccountBalanceChangesResponse
+         * @description Account-currency balance deltas, including installment exposure.
+         *
+         *     These changes are not investment returns.
+         */
+        AccountBalanceChangesResponse: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Currency */
+            currency: string;
+            /**
+             * Since
+             * @default null
+             */
+            since: string | null;
+            /**
+             * Today Amount
+             * @default null
+             */
+            today_amount: number | null;
+            /**
+             * Today Percent
+             * @default null
+             */
+            today_percent: number | null;
+            /** All Time Amount */
+            all_time_amount: number;
+            /**
+             * All Time Percent
+             * @default null
+             */
+            all_time_percent: number | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -15933,6 +15981,8 @@ export interface operations {
                 page?: number;
                 /** @description Records per page */
                 limit?: number;
+                /** @description Filter by source or destination account before pagination */
+                account_id?: string | null;
                 /** @description Filter by start date */
                 start_date?: string | null;
                 /** @description Filter by end date */

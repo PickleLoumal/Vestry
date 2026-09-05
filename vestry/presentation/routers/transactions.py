@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
@@ -277,6 +278,9 @@ async def recent_spending_read(
 async def list_transactions(
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
+    account_id: UUID | None = Query(
+        None, description="Filter by source or destination account before pagination"
+    ),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
     tag: list[str] | None = Query(
@@ -319,11 +323,13 @@ async def list_transactions(
         repo = _get_repo()
         normalized_tags = _normalize_filter_values(tag)
         normalized_category_ids = _normalize_filter_values(category_id)
+        account_filter = {"account_id": str(account_id)} if account_id else {}
 
         if start_date and end_date:
             transactions = await repo.get_by_date_range(
                 start_date,
                 end_date,
+                **account_filter,
                 tag=normalized_tags,
                 category_id=normalized_category_ids,
                 include_descendants=include_descendants,
@@ -339,6 +345,7 @@ async def list_transactions(
             transactions, total = await repo.get_page(
                 page=page,
                 limit=limit,
+                **account_filter,
                 tag=normalized_tags,
                 category_id=normalized_category_ids,
                 include_descendants=include_descendants,

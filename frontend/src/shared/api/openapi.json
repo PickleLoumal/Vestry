@@ -3300,6 +3300,25 @@
             "description": "Records per page"
           },
           {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter by source or destination account before pagination",
+              "title": "Account Id"
+            },
+            "description": "Filter by source or destination account before pagination"
+          },
+          {
             "name": "start_date",
             "in": "query",
             "required": false,
@@ -19215,6 +19234,32 @@
             ],
             "title": "Last Activity Date",
             "description": "Most recent ledger transaction date where this account is the primary or counterparty account."
+          },
+          "balance_changes": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountBalanceChangesResponse"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline."
+          },
+          "purchase_count_90d": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.",
+            "title": "Purchase Count 90D"
           }
         },
         "type": "object",
@@ -48710,6 +48755,80 @@
           "month_of_year"
         ],
         "title": "YearlyScheduleInput"
+      },
+      "AccountBalanceChangesResponse": {
+        "description": "Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.",
+        "properties": {
+          "as_of": {
+            "format": "date",
+            "title": "As Of",
+            "type": "string"
+          },
+          "currency": {
+            "title": "Currency",
+            "type": "string"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Since"
+          },
+          "today_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Today Amount"
+          },
+          "today_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Today Percent"
+          },
+          "all_time_amount": {
+            "title": "All Time Amount",
+            "type": "number"
+          },
+          "all_time_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "All Time Percent"
+          }
+        },
+        "required": [
+          "as_of",
+          "currency",
+          "all_time_amount"
+        ],
+        "title": "AccountBalanceChangesResponse",
+        "type": "object"
       }
     }
   }

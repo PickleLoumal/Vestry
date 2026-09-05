@@ -14,6 +14,7 @@ import {
 } from '@hugeicons/core-free-icons'
 import type { IconSvgElement } from '@hugeicons/react'
 import type { ReactNode } from 'react'
+import { AccountValueDash } from './AccountValueDash'
 
 function KpiCard({
   label,
@@ -140,9 +141,10 @@ export function AccountsSummaryKpiRow({
     />
   )
 
-  const netValue = netWorth == null ? '—' : moneyValue(netWorth)
-  const cashValue = liquidAssets == null ? '—' : moneyValue(liquidAssets)
-  const liabilitiesValue = totalLiabilities == null ? '—' : moneyValue(Math.abs(totalLiabilities))
+  const netValue = netWorth == null ? <AccountValueDash /> : moneyValue(netWorth)
+  const cashValue = liquidAssets == null ? <AccountValueDash /> : moneyValue(liquidAssets)
+  const liabilitiesValue =
+    totalLiabilities == null ? <AccountValueDash /> : moneyValue(Math.abs(totalLiabilities))
 
   return (
     <section aria-label="Accounts summary" className={OVERVIEW_KPI_GRID_CLASS_NAME}>

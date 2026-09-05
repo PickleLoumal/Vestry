@@ -1,21 +1,15 @@
-import { TableSectionHeaderRow } from '@/components/accounts/TableSectionHeaderRow'
-import { CurrencyFlag } from '@/components/common/CurrencyFlag'
-import { MoneyParts } from '@/components/common/MoneyParts'
-import { ArrowDown02Icon, ArrowUp02Icon } from '@/components/common/sharpArrowIcons'
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table'
+import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
+import { AccountValueDash } from '@/components/accounts/AccountValueDash'
+import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
+import { ArrowUp02Icon } from '@/components/common/sharpArrowIcons'
+import { HoldingsPieIcon } from '@/components/ui/HoldingsPieIcon'
+import { HoldingsTable } from '@/components/ui/holdings-table'
 import type { AccountResponse } from '@/shared/api'
 import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { formatDistanceToNowStrict, parseISO } from 'date-fns'
+import { parseISO } from 'date-fns'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 const ACCOUNT_TYPE_CONFIG = [
   { value: 'asset', label: 'Assets' },
@@ -25,13 +19,48 @@ const ACCOUNT_TYPE_CONFIG = [
   { value: 'expense', label: 'Expenses' },
 ] as const
 
-type AccountTypeKey = (typeof ACCOUNT_TYPE_CONFIG)[number]['value']
-type AccountSortColumn = 'account' | 'lastActivity' | 'currency' | 'balance' | 'limit'
+type AccountSortColumn =
+  | 'account'
+  | 'type'
+  | 'lastActivity'
+  | 'currency'
+  | 'balance'
+  | 'utilization'
+  | 'todayChange'
+  | 'allTimeChange'
 type SortDirection = 'asc' | 'desc'
 
 interface AccountSort {
   column: AccountSortColumn
   direction: SortDirection
+}
+
+// Original nine-column grid with Quantity removed; keep the other source widths.
+const ACCOUNT_COLUMNS = [
+  { key: 'account', label: 'Account name', width: 256, align: 'left' },
+  { key: 'type', label: 'Account', width: 136, align: 'left' },
+  { key: 'currency', label: 'Currency', width: 111, align: 'right' },
+  { key: 'utilization', label: 'Utilization', width: 147, align: 'right' },
+  { key: 'lastActivity', label: 'Last activity', width: 115, align: 'right' },
+  { key: 'todayChange', label: "Today's change", width: 141, align: 'right' },
+  { key: 'balance', label: 'Balance', width: 124, align: 'right' },
+  { key: 'allTimeChange', label: 'All-time change', width: 164, align: 'right' },
+] as const
+const ACCOUNT_TABLE_WIDTH = ACCOUNT_COLUMNS.reduce((total, column) => total + column.width, 0)
+
+function AccountAmount({
+  amount,
+  currency,
+  signed = false,
+}: { amount: number; currency: string; signed?: boolean }) {
+  return (
+    <MoneyParts
+      amount={amount}
+      currency={currency}
+      options={currencyMoneyOptions(currency)}
+      sign={signed && amount > 0 ? '+' : ''}
+    />
+  )
 }
 
 function accountReportingBalance(account: AccountResponse): number {
@@ -47,9 +76,8 @@ function lastActivityTimestamp(account: AccountResponse): number | null {
   return Number.isFinite(timestamp) ? timestamp : null
 }
 
-function creditLimit(account: AccountResponse): number | null {
-  const value = account.type === 'credit_card' ? account.credit_card?.credit_limit : null
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
+function utilization(account: AccountResponse): number | null {
+  return account.type === 'credit_card' ? (account.credit_card?.utilization_pct ?? null) : null
 }
 
 function compareNullableNumbers(
@@ -68,6 +96,9 @@ function compareAccounts(a: AccountResponse, b: AccountResponse, sort: AccountSo
     case 'account':
       comparison = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' })
       break
+    case 'type':
+      comparison = a.type.localeCompare(b.type)
+      break
     case 'lastActivity':
       comparison = compareNullableNumbers(
         lastActivityTimestamp(a),
@@ -79,11 +110,22 @@ function compareAccounts(a: AccountResponse, b: AccountResponse, sort: AccountSo
       comparison = a.currency_code.localeCompare(b.currency_code)
       break
     case 'balance':
-      comparison = accountReportingBalance(a) - accountReportingBalance(b)
+      comparison = a.current_balance - b.current_balance
       break
-    case 'limit':
-      comparison = compareNullableNumbers(creditLimit(a), creditLimit(b), sort.direction)
-      return comparison || a.name.localeCompare(b.name)
+    case 'utilization':
+      return compareNullableNumbers(utilization(a), utilization(b), sort.direction)
+    case 'todayChange':
+      return compareNullableNumbers(
+        a.balance_changes?.today_amount ?? null,
+        b.balance_changes?.today_amount ?? null,
+        sort.direction
+      )
+    case 'allTimeChange':
+      return compareNullableNumbers(
+        a.balance_changes?.all_time_amount ?? null,
+        b.balance_changes?.all_time_amount ?? null,
+        sort.direction
+      )
   }
 
   if (comparison !== 0) return sort.direction === 'asc' ? comparison : -comparison
@@ -96,80 +138,82 @@ function SortableAccountHead({
   sort,
   onSort,
   align = 'left',
-  className,
 }: {
   column: AccountSortColumn
   label: string
-  sort: AccountSort
+  sort: AccountSort | null
   onSort: (column: AccountSortColumn) => void
   align?: 'left' | 'right'
-  className: string
 }) {
-  const active = sort.column === column
-  const ariaSort = active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : undefined
+  const active = sort?.column === column
+  const ariaSort = active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'
 
   return (
-    <TableHead aria-sort={ariaSort} className={className}>
+    <th scope="col" aria-sort={ariaSort} data-align={align}>
       <button
         type="button"
         aria-label={`Sort by ${label}`}
         onClick={() => onSort(column)}
-        className={`flex h-full w-full items-center gap-1 rounded-sm transition-colors hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400 ${
-          align === 'right' ? 'justify-end text-right' : 'justify-start text-left'
-        }`}
+        className="vestry-holdings-sort"
       >
         <span>{label}</span>
-        {active ? (
+        {active || (!sort && column === 'account') ? (
           <HugeiconsIcon
-            icon={sort.direction === 'asc' ? ArrowUp02Icon : ArrowDown02Icon}
-            size={11}
-            strokeWidth={1.8}
+            icon={ArrowUp02Icon}
+            className={active && sort.direction === 'desc' ? 'is-descending' : undefined}
+            size={14}
+            strokeWidth={2}
             aria-hidden
           />
         ) : null}
       </button>
-    </TableHead>
+    </th>
   )
 }
 
-function formatLastActivity(value: AccountResponse['last_activity_date']): string {
-  if (!value) return 'No activity'
+function formatLastActivity(value: AccountResponse['last_activity_date']): string | null {
+  if (!value) return null
   const date = parseISO(value)
-  if (Number.isNaN(date.getTime())) return 'No activity'
-  return formatDistanceToNowStrict(date, { addSuffix: true })
+  if (Number.isNaN(date.getTime())) return null
+  return value.slice(0, 10)
 }
 
-function CreditLimitDisplay({ account }: { account: AccountResponse }) {
-  if (account.type !== 'credit_card') {
-    return <span className="text-[12px] text-zinc-300">—</span>
-  }
-
-  const creditLimit = account.credit_card?.credit_limit
-  if (typeof creditLimit !== 'number' || !Number.isFinite(creditLimit)) {
-    return <span className="text-[12px] text-zinc-400">No limit</span>
-  }
-
-  const reportedExposure = account.credit_card?.total_exposure_amount
-  const exposure =
-    typeof reportedExposure === 'number' && Number.isFinite(reportedExposure)
-      ? Math.max(reportedExposure, 0)
-      : Math.max(-account.current_balance, 0)
-
+function UtilizationDisplay({ account }: { account: AccountResponse }) {
+  const percent = utilization(account)
+  if (percent == null) return <AccountValueDash />
   return (
-    <span className="inline-flex items-baseline justify-end gap-1 whitespace-nowrap text-[12px] tabular-nums text-zinc-900">
-      <MoneyParts
-        amount={exposure}
-        currency={account.currency_code}
-        options={currencyMoneyOptions(account.currency_code)}
-        currencyClassName="text-zinc-400"
-      />
-      <span className="text-zinc-300">/</span>
-      <MoneyParts
-        amount={creditLimit}
-        currency={account.currency_code}
-        options={currencyMoneyOptions(account.currency_code)}
-        currencyClassName="text-zinc-400"
-      />
+    <span className="vestry-holdings-allocation">
+      {percent.toFixed(2)}%
+      <HoldingsPieIcon percent={percent} className="vestry-holdings-allocation-icon" />
+    </span>
+  )
+}
+
+function BalanceChange({
+  account,
+  period,
+}: { account: AccountResponse; period: 'today' | 'all_time' }) {
+  const changes = account.balance_changes
+  const amount = changes?.[`${period}_amount`]
+  const percent = changes?.[`${period}_percent`]
+  if (amount == null || !changes) return <AccountValueDash title="Balance change unavailable" />
+  const tone = amount < 0 ? 'negative' : amount > 0 ? 'positive' : 'neutral'
+  return (
+    <span
+      className="vestry-holdings-return"
+      data-tone={tone}
+      title={
+        period === 'today'
+          ? `Balance change on ${changes.as_of}`
+          : `Balance change since ${changes.since ?? 'the recorded opening balance'}`
+      }
+    >
+      <AccountAmount amount={amount} currency={changes.currency} signed />
+      {percent != null ? (
+        <span className="vestry-holdings-return-tag" aria-label={`${percent.toFixed(2)}%`}>
+          {Math.abs(percent).toFixed(2)}%
+        </span>
+      ) : null}
     </span>
   )
 }
@@ -181,124 +225,67 @@ function AccountRosterTableRow({
   account: AccountResponse
   reportingCurrency: string
 }) {
+  const navigate = useNavigate()
   const reportingBalance = accountReportingBalance(account)
   const originalCurrency = account.currency_code
-  const showOriginalBalance = originalCurrency.toUpperCase() !== reportingCurrency.toUpperCase()
 
   return (
-    <TableRow className="relative border-0 hover:bg-zinc-50/70">
-      <TableCell className="w-[32%] min-w-0 py-2 pl-4 pr-3 align-middle">
+    // biome-ignore lint/a11y/useKeyWithClickEvents: The native account Link owns keyboard activation; this only extends its mouse hit area to the row.
+    <tr
+      className="vestry-holdings-row cursor-pointer"
+      onClick={(event) => {
+        if (!(event.target as Element).closest('a')) navigate(`/accounts/${account.id}`)
+      }}
+    >
+      <td data-align="left">
         <Link
           to={`/accounts/${account.id}`}
-          className="block min-w-0 focus-visible:outline-none after:absolute after:inset-0 after:z-10 after:rounded-sm focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-zinc-400"
+          className="vestry-holdings-security"
           aria-label={`Open ${account.name}`}
         >
-          <span className="block truncate text-[13px] font-normal tracking-tight text-zinc-900">
+          <AccountNetworkMark account={account} iconSize="calc(var(--holdings-unit) * 18)" />
+          <span className="vestry-holdings-security-name" title={account.name}>
             {account.name}
           </span>
         </Link>
-      </TableCell>
+      </td>
 
-      <TableCell className="w-[20%] whitespace-nowrap py-2 pl-3 pr-3 align-middle text-sm tabular-nums text-zinc-500">
-        {formatLastActivity(account.last_activity_date)}
-      </TableCell>
+      <td className="vestry-holdings-account-cell">
+        <code className="vestry-holdings-account">
+          {ACCOUNT_TYPE_CONFIG.find(({ value }) => value === account.type)?.label ?? account.type}
+        </code>
+      </td>
 
-      <TableCell className="w-[12%] py-2 pl-3 pr-3 align-middle">
-        <span className="inline-flex items-center gap-1.5">
-          <CurrencyFlag code={originalCurrency} variant="small" />
-          <span className="text-[11px] text-zinc-500">{originalCurrency}</span>
-        </span>
-      </TableCell>
+      <td>{originalCurrency}</td>
 
-      <TableCell className="w-[18%] py-2 pl-3 pr-3 text-right align-middle">
-        <div className="whitespace-nowrap text-[13px] font-medium tracking-tight text-zinc-900 tabular-nums">
-          <MoneyParts
-            amount={reportingBalance}
-            currency={reportingCurrency}
-            options={currencyMoneyOptions(reportingCurrency)}
-            currencyClassName="text-zinc-400"
-          />
+      <td>
+        <UtilizationDisplay account={account} />
+      </td>
+
+      <td className="vestry-holdings-muted">
+        {formatLastActivity(account.last_activity_date) ?? <AccountValueDash />}
+      </td>
+
+      <td>
+        <BalanceChange account={account} period="today" />
+      </td>
+
+      <td
+        title={moneyDisplayString(
+          reportingBalance,
+          reportingCurrency,
+          currencyMoneyOptions(reportingCurrency)
+        )}
+      >
+        <div className="vestry-holdings-total">
+          <AccountAmount amount={account.current_balance} currency={originalCurrency} />
         </div>
-        {showOriginalBalance ? (
-          <div className="mt-0.5 whitespace-nowrap text-[10px] text-zinc-400 tabular-nums">
-            <MoneyParts
-              amount={account.current_balance}
-              currency={originalCurrency}
-              options={currencyMoneyOptions(originalCurrency)}
-            />
-          </div>
-        ) : null}
-      </TableCell>
+      </td>
 
-      <TableCell className="w-[18%] py-2 pl-3 pr-4 text-right align-middle">
-        <CreditLimitDisplay account={account} />
-      </TableCell>
-    </TableRow>
-  )
-}
-
-function AccountGroupRows({
-  label,
-  group,
-  reportingCurrency,
-  showSpacer,
-}: {
-  label: string
-  group: AccountResponse[]
-  reportingCurrency: string
-  showSpacer: boolean
-}) {
-  const [expanded, setExpanded] = useState(true)
-  const subtotal = useMemo(
-    () => group.reduce((sum, account) => sum + accountReportingBalance(account), 0),
-    [group]
-  )
-
-  return (
-    <>
-      {showSpacer ? (
-        <TableRow aria-hidden className="border-0 hover:bg-transparent">
-          <TableCell colSpan={5} className="h-3 p-0" />
-        </TableRow>
-      ) : null}
-      <TableSectionHeaderRow
-        label={
-          <span className="inline-flex items-baseline gap-1.5">
-            <span>{label}</span>
-            <span className="text-[11px] tabular-nums text-zinc-400">{group.length}</span>
-          </span>
-        }
-        ariaLabel={`${label} accounts`}
-        expanded={expanded}
-        hasChildren={group.length > 0}
-        onToggle={() => setExpanded((value) => !value)}
-        trailingCells={[
-          { key: 'last-activity' },
-          { key: 'currency' },
-          {
-            key: 'balance',
-            content: (
-              <MoneyParts
-                amount={subtotal}
-                currency={reportingCurrency}
-                options={currencyMoneyOptions(reportingCurrency)}
-              />
-            ),
-            className: 'text-[11px] text-zinc-500',
-          },
-          { key: 'limit', className: 'pr-4' },
-        ]}
-      />
-      {expanded
-        ? group.map((account) => (
-            <AccountRosterTableRow
-              key={account.id}
-              account={account}
-              reportingCurrency={reportingCurrency}
-            />
-          ))
-        : null}
-    </>
+      <td>
+        <BalanceChange account={account} period="all_time" />
+      </td>
+    </tr>
   )
 }
 
@@ -308,92 +295,65 @@ export interface AccountsRosterProps {
 }
 
 export function AccountsRoster({ accounts, reportingCurrency }: AccountsRosterProps) {
-  const [sort, setSort] = useState<AccountSort>({ column: 'account', direction: 'asc' })
-  const groups = useMemo(() => {
-    const grouped: Record<AccountTypeKey, AccountResponse[]> = {
-      asset: [],
-      liability: [],
-      credit_card: [],
-      income: [],
-      expense: [],
-    }
-    for (const account of accounts) {
-      const key = account.type as AccountTypeKey
-      if (grouped[key]) grouped[key].push(account)
-    }
-    for (const key of Object.keys(grouped) as AccountTypeKey[]) {
-      grouped[key].sort((a, b) => compareAccounts(a, b, sort))
-    }
-    return grouped
+  const [sort, setSort] = useState<AccountSort | null>(null)
+  const ordered = useMemo(() => {
+    return sort ? [...accounts].sort((a, b) => compareAccounts(a, b, sort)) : accounts
   }, [accounts, sort])
 
   const handleSort = (column: AccountSortColumn) => {
     setSort((current) =>
-      current.column === column
-        ? { column, direction: current.direction === 'asc' ? 'desc' : 'asc' }
+      current?.column === column
+        ? current.direction === 'asc'
+          ? { column, direction: 'desc' }
+          : null
         : { column, direction: 'asc' }
     )
   }
 
-  const visibleGroups = ACCOUNT_TYPE_CONFIG.filter(({ value }) => groups[value].length > 0)
-  if (visibleGroups.length === 0) return null
-
   return (
     <section aria-label="Accounts roster" className="w-full min-w-0">
-      <Table aria-label="Accounts table" className="min-w-[920px] table-fixed">
-        <TableHeader className="[&_tr]:border-b-0">
-          <TableRow className="border-zinc-100 hover:bg-transparent">
-            <SortableAccountHead
-              column="account"
-              label="Account"
-              sort={sort}
-              onSort={handleSort}
-              className="h-10 w-[32%] pl-4 text-[11px] font-normal text-zinc-400"
-            />
-            <SortableAccountHead
-              column="lastActivity"
-              label="Last activity"
-              sort={sort}
-              onSort={handleSort}
-              className="h-10 w-[20%] text-[11px] font-normal text-zinc-400"
-            />
-            <SortableAccountHead
-              column="currency"
-              label="Currency"
-              sort={sort}
-              onSort={handleSort}
-              className="h-10 w-[12%] text-[11px] font-normal text-zinc-400"
-            />
-            <SortableAccountHead
-              column="balance"
-              label="Balance"
-              sort={sort}
-              onSort={handleSort}
-              align="right"
-              className="h-10 w-[18%] text-right text-[11px] font-normal text-zinc-400"
-            />
-            <SortableAccountHead
-              column="limit"
-              label="Limit"
-              sort={sort}
-              onSort={handleSort}
-              align="right"
-              className="h-10 w-[18%] pr-4 text-right text-[11px] font-normal text-zinc-400"
-            />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {visibleGroups.map(({ value, label }, index) => (
-            <AccountGroupRows
-              key={value}
-              label={label}
-              group={groups[value]}
+      <HoldingsTable label="Accounts table">
+        <colgroup>
+          {ACCOUNT_COLUMNS.map(({ key, width }) => (
+            <col key={key} style={{ width: `${(width / ACCOUNT_TABLE_WIDTH) * 100}%` }} />
+          ))}
+        </colgroup>
+        <thead>
+          <tr>
+            {ACCOUNT_COLUMNS.map(({ key, label, align }) => (
+              <SortableAccountHead
+                key={key}
+                column={key}
+                label={label}
+                sort={sort}
+                onSort={handleSort}
+                align={align}
+              />
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {ordered.map((account) => (
+            <AccountRosterTableRow
+              key={account.id}
+              account={account}
               reportingCurrency={reportingCurrency}
-              showSpacer={index > 0}
             />
           ))}
-        </TableBody>
-      </Table>
+          {ordered.length === 0 ? (
+            <tr>
+              <td colSpan={ACCOUNT_COLUMNS.length} className="vestry-holdings-empty">
+                No accounts to display.
+              </td>
+            </tr>
+          ) : null}
+        </tbody>
+      </HoldingsTable>
+      <output className="sr-only" aria-live="polite">
+        {sort
+          ? `Sorted by ${ACCOUNT_COLUMNS.find(({ key }) => key === sort.column)?.label}, ${sort.direction === 'asc' ? 'ascending' : 'descending'}.`
+          : 'Original account order.'}
+      </output>
     </section>
   )
 }

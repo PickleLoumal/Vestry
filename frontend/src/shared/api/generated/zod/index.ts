@@ -2493,6 +2493,10 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
     .max(listTransactionsTransactionsListGetQueryLimitMax)
     .default(listTransactionsTransactionsListGetQueryLimitDefault)
     .describe('Records per page'),
+  account_id: zod
+    .union([zod.string().uuid(), zod.null()])
+    .optional()
+    .describe('Filter by source or destination account before pagination'),
   start_date: zod
     .union([zod.string().date(), zod.null()])
     .optional()
@@ -3866,6 +3870,19 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCa
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMinOne = 0
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMaxOne = 100
 
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesSinceDefault =
+  null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesTodayAmountDefault =
+  null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesTodayPercentDefault =
+  null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesAllTimePercentDefault =
+  null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesDefault = null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountPurchaseCount90dMinOne = 0
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountPurchaseCount90dDefault =
+  null
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemSourceAccountDefault =
   ''
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemDestinationAccountDefault =
@@ -4049,6 +4066,40 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .optional()
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
+          ),
+        balance_changes: zod
+          .union([
+            zod
+              .object({
+                as_of: zod.string().date(),
+                currency: zod.string(),
+                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                all_time_amount: zod.number(),
+                all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+              })
+              .describe(
+                'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+          ),
+        purchase_count_90d: zod
+          .union([
+            zod
+              .number()
+              .min(
+                getAccountPreviewAccountsAccountIdPreviewGetResponseAccountPurchaseCount90dMinOne
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
           ),
       })
       .describe('Response schema for account data.'),
@@ -4863,6 +4914,15 @@ export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixed
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMinOne = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMaxOne = 100
 
+export const getAccountAccountsAccountIdGetResponseBalanceChangesSinceDefault = null
+export const getAccountAccountsAccountIdGetResponseBalanceChangesTodayAmountDefault = null
+export const getAccountAccountsAccountIdGetResponseBalanceChangesTodayPercentDefault = null
+export const getAccountAccountsAccountIdGetResponseBalanceChangesAllTimePercentDefault = null
+export const getAccountAccountsAccountIdGetResponseBalanceChangesDefault = null
+export const getAccountAccountsAccountIdGetResponsePurchaseCount90dMinOne = 0
+
+export const getAccountAccountsAccountIdGetResponsePurchaseCount90dDefault = null
+
 export const getAccountAccountsAccountIdGetResponse = zod
   .object({
     id: zod.string().describe('Ledger account ID'),
@@ -5019,6 +5079,36 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .optional()
       .describe(
         'Most recent ledger transaction date where this account is the primary or counterparty account.'
+      ),
+    balance_changes: zod
+      .union([
+        zod
+          .object({
+            as_of: zod.string().date(),
+            currency: zod.string(),
+            since: zod.union([zod.string().date(), zod.null()]).optional(),
+            today_amount: zod.union([zod.number(), zod.null()]).optional(),
+            today_percent: zod.union([zod.number(), zod.null()]).optional(),
+            all_time_amount: zod.number(),
+            all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+          })
+          .describe(
+            'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+      ),
+    purchase_count_90d: zod
+      .union([
+        zod.number().min(getAccountAccountsAccountIdGetResponsePurchaseCount90dMinOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
       ),
   })
   .describe('Response schema for account data.')
@@ -5204,6 +5294,17 @@ export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPa
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMinOne = 0
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMaxOne = 100
 
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesSinceDefault = null
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesTodayAmountDefault = null
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesTodayPercentDefault =
+  null
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesAllTimePercentDefault =
+  null
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesDefault = null
+export const updateAccountAccountsAccountIdPutResponseAccountPurchaseCount90dMinOne = 0
+
+export const updateAccountAccountsAccountIdPutResponseAccountPurchaseCount90dDefault = null
+
 export const updateAccountAccountsAccountIdPutResponse = zod
   .object({
     success: zod.boolean().describe('Whether the update was successful'),
@@ -5384,6 +5485,38 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .describe(
                 'Most recent ledger transaction date where this account is the primary or counterparty account.'
               ),
+            balance_changes: zod
+              .union([
+                zod
+                  .object({
+                    as_of: zod.string().date(),
+                    currency: zod.string(),
+                    since: zod.union([zod.string().date(), zod.null()]).optional(),
+                    today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                    today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                    all_time_amount: zod.number(),
+                    all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+                  })
+                  .describe(
+                    'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+              ),
+            purchase_count_90d: zod
+              .union([
+                zod
+                  .number()
+                  .min(updateAccountAccountsAccountIdPutResponseAccountPurchaseCount90dMinOne),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
+              ),
           })
           .describe('Response schema for account data.'),
         zod.null(),
@@ -5448,6 +5581,14 @@ export const listAccountsAccountsGetResponseDataItemCreditCardMinimumPaymentFixe
 export const listAccountsAccountsGetResponseDataItemCreditCardAprMinOne = 0
 export const listAccountsAccountsGetResponseDataItemCreditCardAprMaxOne = 100
 
+export const listAccountsAccountsGetResponseDataItemBalanceChangesSinceDefault = null
+export const listAccountsAccountsGetResponseDataItemBalanceChangesTodayAmountDefault = null
+export const listAccountsAccountsGetResponseDataItemBalanceChangesTodayPercentDefault = null
+export const listAccountsAccountsGetResponseDataItemBalanceChangesAllTimePercentDefault = null
+export const listAccountsAccountsGetResponseDataItemBalanceChangesDefault = null
+export const listAccountsAccountsGetResponseDataItemPurchaseCount90dMinOne = 0
+
+export const listAccountsAccountsGetResponseDataItemPurchaseCount90dDefault = null
 export const listAccountsAccountsGetResponseCountMin = 0
 
 export const listAccountsAccountsGetResponse = zod
@@ -5615,6 +5756,36 @@ export const listAccountsAccountsGetResponse = zod
             .optional()
             .describe(
               'Most recent ledger transaction date where this account is the primary or counterparty account.'
+            ),
+          balance_changes: zod
+            .union([
+              zod
+                .object({
+                  as_of: zod.string().date(),
+                  currency: zod.string(),
+                  since: zod.union([zod.string().date(), zod.null()]).optional(),
+                  today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                  today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                  all_time_amount: zod.number(),
+                  all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+                })
+                .describe(
+                  'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+            ),
+          purchase_count_90d: zod
+            .union([
+              zod.number().min(listAccountsAccountsGetResponseDataItemPurchaseCount90dMinOne),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
             ),
         })
         .describe('Response schema for account data.')
@@ -5818,6 +5989,15 @@ export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFix
 export const createAccountAccountsPostResponseAccountCreditCardAprMinOne = 0
 export const createAccountAccountsPostResponseAccountCreditCardAprMaxOne = 100
 
+export const createAccountAccountsPostResponseAccountBalanceChangesSinceDefault = null
+export const createAccountAccountsPostResponseAccountBalanceChangesTodayAmountDefault = null
+export const createAccountAccountsPostResponseAccountBalanceChangesTodayPercentDefault = null
+export const createAccountAccountsPostResponseAccountBalanceChangesAllTimePercentDefault = null
+export const createAccountAccountsPostResponseAccountBalanceChangesDefault = null
+export const createAccountAccountsPostResponseAccountPurchaseCount90dMinOne = 0
+
+export const createAccountAccountsPostResponseAccountPurchaseCount90dDefault = null
+
 export const createAccountAccountsPostResponse = zod
   .object({
     success: zod.boolean().describe('Whether the create was successful'),
@@ -5990,6 +6170,36 @@ export const createAccountAccountsPostResponse = zod
               .describe(
                 'Most recent ledger transaction date where this account is the primary or counterparty account.'
               ),
+            balance_changes: zod
+              .union([
+                zod
+                  .object({
+                    as_of: zod.string().date(),
+                    currency: zod.string(),
+                    since: zod.union([zod.string().date(), zod.null()]).optional(),
+                    today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                    today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                    all_time_amount: zod.number(),
+                    all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+                  })
+                  .describe(
+                    'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+              ),
+            purchase_count_90d: zod
+              .union([
+                zod.number().min(createAccountAccountsPostResponseAccountPurchaseCount90dMinOne),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
+              ),
           })
           .describe('Response schema for account data.'),
         zod.null(),
@@ -6025,6 +6235,19 @@ export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCard
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne = 0
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne = 100
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesSinceDefault =
+  null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesTodayAmountDefault =
+  null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesTodayPercentDefault =
+  null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesAllTimePercentDefault =
+  null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesDefault = null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountPurchaseCount90dMinOne = 0
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountPurchaseCount90dDefault = null
 
 export const archiveAccountAccountsAccountIdArchivePostResponse = zod
   .object({
@@ -6206,6 +6429,38 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
           ),
+        balance_changes: zod
+          .union([
+            zod
+              .object({
+                as_of: zod.string().date(),
+                currency: zod.string(),
+                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                all_time_amount: zod.number(),
+                all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+              })
+              .describe(
+                'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+          ),
+        purchase_count_90d: zod
+          .union([
+            zod
+              .number()
+              .min(archiveAccountAccountsAccountIdArchivePostResponseAccountPurchaseCount90dMinOne),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
+          ),
       })
       .describe('Response schema for account data.'),
     message: zod.string().describe('Status message'),
@@ -6237,6 +6492,19 @@ export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCard
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne = 0
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne = 100
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesSinceDefault =
+  null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesTodayAmountDefault =
+  null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesTodayPercentDefault =
+  null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesAllTimePercentDefault =
+  null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesDefault = null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountPurchaseCount90dMinOne = 0
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountPurchaseCount90dDefault = null
 
 export const restoreAccountAccountsAccountIdRestorePostResponse = zod
   .object({
@@ -6417,6 +6685,38 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
           .optional()
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
+          ),
+        balance_changes: zod
+          .union([
+            zod
+              .object({
+                as_of: zod.string().date(),
+                currency: zod.string(),
+                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                all_time_amount: zod.number(),
+                all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+              })
+              .describe(
+                'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+          ),
+        purchase_count_90d: zod
+          .union([
+            zod
+              .number()
+              .min(restoreAccountAccountsAccountIdRestorePostResponseAccountPurchaseCount90dMinOne),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
           ),
       })
       .describe('Response schema for account data.'),
