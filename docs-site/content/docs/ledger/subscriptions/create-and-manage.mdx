@@ -23,7 +23,7 @@ Enter:
 
 The amount is the expected periodic charge, not a monthly equivalent. A yearly subscription should store the yearly charge and use yearly frequency.
 
-## Set the billing anchor
+## Set the effective date and cadence
 
 The billing anchor establishes the phase of the recurring schedule.
 
@@ -44,11 +44,13 @@ Do not move the anchor merely to hide an overdue occurrence. First determine whe
 The saved schedule is typed rather than reduced to one generic anchor:
 
 - **Weekly** keeps the selected weekday;
-- **Monthly** keeps a chosen day of month or an explicit end-of-month rule;
-- **Quarterly** keeps the selected month within the quarter and its day rule;
-- **Yearly** keeps the selected month of year and its day rule.
+- **Monthly** derives its day from the effective date;
+- **Quarterly** combines the selected month within the quarter with the effective-date day;
+- **Yearly** combines the selected month of year with the effective-date day.
 
-Each rule has an effective date and uses the profile timezone. A day-31 rule uses the last valid day in a shorter month without permanently changing its intent. An explicit end-of-month rule remains end-of-month. A February 29 yearly rule remains yearly across non-leap years rather than drifting to a different permanent anniversary.
+The current form uses **Effective from** to establish the day anchor instead of a separate day-of-month picker. Check the projected occurrence dates when editing an older subscription; the current input contract no longer has separate day-of-month or end-of-month fields.
+
+Each rule has an effective date and uses the profile timezone. A day-31 rule uses the last valid day in a shorter month without permanently changing its intent. A February 29 yearly rule remains yearly across non-leap years rather than drifting to a different permanent anniversary.
 
 Vestry materializes dated occurrences from the applicable schedule revision. Each occurrence retains the subscription, revision, due date, amount, currency, and a **Posted**, **Overdue**, **Due**, or **Upcoming** state. The calendar, selected-day detail, subscription card, Overview obligations, global search, payment planning, ledger reads, proposals, and auto-post use these canonical occurrence identities instead of calculating separate timelines.
 
@@ -82,7 +84,7 @@ After saving, confirm:
 
 - service identity;
 - periodic amount and billing currency;
-- frequency and anchor;
+- frequency, effective date, and projected occurrence dates;
 - next charge;
 - charged account;
 - category and tags;

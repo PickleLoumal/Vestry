@@ -163,9 +163,9 @@ Guardian does not infer provenance because two numbers happen to look alike, and
 
 An answer that uses explicit value bindings stays on that identity path. Vestry does not replace a bound quantity with a nearby textual number, and one explicit binding renders one value marker rather than duplicate chips beside the same claim. An unbound number remains visible with a local unsupported or unverifiable state; numerical similarity is not enough to attach it to another account, period, currency, or source.
 
-Local authoring defects lower the affected claim's confidence and produce explicit verification flags without discarding unrelated valid sections. A compiler or verifier outage uses the same typed answer adapter with an unverified fallback, so a non-blank draft still reaches one canonical completed answer instead of disappearing behind a verification failure.
+Local authoring defects can produce explicit verification flags on the affected claim without discarding unrelated valid sections. Structural integrity failures are different: if the canonical answer or attribution graph cannot satisfy its publication contract, the turn can fail instead of publishing that result as a completed answer. Inspect the terminal error before relying on a streaming preview.
 
-Verification therefore annotates the answer; it does not suppress it. Vestry still fails the affected evidence relationship closed: it will not present an unresolved alias, invented source, incompatible formula, or hallucinated proposal anchor as verified support.
+Verification annotates claim-local uncertainty while enforcing the integrity required for final publication. Vestry still fails the affected evidence relationship closed: it will not present an unresolved alias, invented source, incompatible formula, or hallucinated proposal anchor as verified support.
 
 Verification does not invent a missing source, turn an unsupported number into a cited one, or make a weak source authoritative.
 
@@ -268,3 +268,11 @@ Evidence verification and proposal approval are separate controls.
 Evidence answers: “What supports this statement or value?” Proposal approval answers: “Should this financial change be applied?” A verified explanation does not approve a transaction, budget, goal, subscription, installment, or other ledger mutation.
 
 Continue to review and approve financial changes from their proposal controls. Use Evidence to understand the facts and calculations behind the recommendation before making that decision.
+
+## Evidence while work is running
+
+The Working timeline can show evidence activity before the final answer is ready. Source capture, proof persistence, and final attribution are separate stages: an early evidence item is not a promise that every later claim has already passed verification.
+
+The live publication path performs deterministic checks. Asynchronous semantic evaluation is a separate background measurement; it does not rewrite the completed answer or keep the user waiting for a second semantic pass.
+
+For financial comparisons, check every side's period, currency, and account scope. Calendar-month spending comparisons use separate month totals. Ledger totals use their reporting scope; a formula involving user-supplied amounts must preserve those inputs' currencies rather than silently adopting the ledger currency.

@@ -63,7 +63,7 @@ Web search adds current external information when the capability is available an
 
 The dedicated chat is the main place to work with Vestry Intelligence.
 
-Select **New** in the sidebar to start a conversation. Write the request in the composer, mention a specific account when identity matters, attach a CSV when the task is an import, and select the model and reasoning effort appropriate for the job.
+Select **New** in the sidebar to start a conversation. Write the request in the composer, mention a specific account when identity matters, attach an image when the task needs visual context, use CSV imports for transaction files, and select the model and reasoning effort appropriate for the job.
 
 ### Choose a model and reasoning effort
 
@@ -71,7 +71,7 @@ The model and effort picker in the composer applies to the next Chat turn. It do
 
 Use:
 
-- **Off** for direct retrieval, categorization, and short explanations;
+- **Off** or **Low**, when supported, for direct retrieval, categorization, and short explanations;
 - **High** for comparisons, planning, and most multi-step financial analysis;
 - **Max** for difficult work that must reconcile ambiguity, several sources, or a long chain of dependent reasoning.
 
@@ -133,7 +133,7 @@ Supported financial changes use a different control:
 - use **Approve all** only after reviewing every item in a small, coherent group;
 - reject the proposal when the change should not be applied.
 
-Proposal tools do not add a separate permission card before preparing the proposal. Typing “yes,” “approve,” or “go ahead” in chat also does not apply it. Use the explicit proposal action so Vestry can record the exact version and items you accepted.
+If a tool-permission card appears before a proposal, it authorizes that tool invocation only; it does not approve the financial change. Typing “yes,” “approve,” or “go ahead” in chat also does not apply it. Use the explicit proposal action so Vestry can record the exact version and items you accepted.
 
 After approval, confirm the result on the owning product page. If a proposal reports a conflict or is no longer actionable, review the latest state before trying again. See [Troubleshooting](/docs/reference/troubleshooting#a-proposal-will-not-approve) for recovery steps.
 
@@ -241,7 +241,7 @@ Chat is convenient, but dedicated screens remain the clearest place to inspect s
 | Verify an account balance | Account details |
 | Review a proposal prepared by Vestry | The originating chat |
 | Inspect all subscription schedules | Subscriptions |
-| Compare budget allocations | Settings → Budgeting |
+| Compare budget allocations | Budgeting |
 | Review recurring run history | Automation detail |
 | Diagnose AI cost or token use | Settings → AI usage |
 
@@ -254,3 +254,7 @@ Your ledger is the source of record. A conversational answer can summarize or pr
 - [Maintain Dream](/docs/vestry-intelligence/dream)
 - [Manage skills](/docs/vestry-intelligence/skills)
 - [Manage memory](/docs/vestry-intelligence/memory)
+
+## Images, Missions, and Plugins
+
+Use [images](/docs/vestry-intelligence/images) for receipts and screenshots, [Financial Missions](/docs/vestry-intelligence/financial-missions) for a multi-step objective, and [Plugins](/docs/vestry-intelligence/plugins) to begin focused Goal or Budget work. Each remains part of the same Chat, Evidence, and proposal workflow.

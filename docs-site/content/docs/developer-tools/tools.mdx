@@ -1,93 +1,24 @@
 ---
-title: Tool playground
-description: Inspect Vestry's registered tool contracts and execute available tools in a developer-oriented workspace.
+title: Tools and execution contracts
+description: Understand how Vestry executes tools and where to inspect their user-facing results.
 ---
 
-Open **Settings → Tools** when the developer surface is enabled. This page is intended for contract inspection and controlled debugging, not ordinary financial entry.
+The current app redirects `/settings/tools` to **Settings → Skills**. A standalone Tool Playground is not exposed by the current route tree. Older instructions to open argument forms or select **Run** there no longer describe the app.
 
-## Filter the catalog
+## Inspect product work
 
-Search by tool name or user-facing name. Combine catalog filters such as:
+Use **Working** in Chat to inspect tool activity and its result state. Use [Evidence](/docs/vestry-intelligence/evidence) to inspect the supporting records and calculations in the answer. Use [Skills](/docs/vestry-intelligence/skills) to read the methods available to the runtime.
 
-- all tools;
-- read-only;
-- native;
-- searchable;
-- proposal-capable;
-- group;
-- executable only.
+For financial changes, inspect the proposal and then the owning ledger page after approval. A successful tool invocation does not replace the separate financial approval or establish that the entire task completed.
 
-Select reset to clear the active filters.
+## Understand the contract
 
-## Read a tool contract
+Tools execute against a resolved run configuration and validate their structured results. Complete source snapshots can be retained even when the model receives a smaller projection of the result. Private model aliases are not user-facing source identifiers.
 
-Select a tool. The detail pane shows:
+A domain rejection, unavailable capability, or malformed result should produce an explicit failure state. Valid sibling evidence can remain usable, but the failed result must not be presented as successful work. Structural final-answer integrity errors can prevent publication; see [verification before publication](/docs/vestry-intelligence/evidence#verification-before-publication).
 
-- registered name and user-facing name;
-- description;
-- executable or docs-only state;
-- native and exposure badges;
-- readiness;
-- group;
-- collapse kind;
-- result kind;
-- reference kind;
-- input parameters and required fields.
+## Developer reference
 
-If a tool is not executable, read its disabled reason instead of attempting to bypass the control.
+For repository-level contract inspection, start with `vestry/orchestrator/tools/registry.py`, the owning tool declaration and handler, and its typed result contract. Compare those with the product route and runtime actually in use before relying on an older debugging surface.
 
-## Enter arguments
-
-Use either:
-
-- generated argument fields; or
-- **Arguments JSON** in the contract inspector.
-
-The inspector tabs show **Payload**, **Schema**, and **Result** contract information.
-
-Fix invalid JSON and complete required fields before running.
-
-## Execute a tool
-
-### Confirm the tool and exposure
-
-Verify whether it is read-only or capable of preparing a change.
-
-### Enter the smallest valid payload
-
-Use test-safe identifiers and a bounded query.
-
-### Select Run
-
-The run action is disabled when the contract is unavailable, JSON is invalid, or required fields are missing.
-
-### Inspect the result
-
-Review status, summary, run ID, call ID, duration, output, evidence, and display contract.
-
-### Verify side effects
-
-For any proposal-capable or mutating workflow, inspect the owning product page and proposal state.
-
-## Understand result panes
-
-- **Output** is the structured tool result.
-- **Evidence** contains supporting records or references when available.
-- **Display contract** describes how a result may be presented.
-- **Result** in the inspector describes the registered result contract, not necessarily the latest data alone.
-
-The registered result is validated as a typed contract. Tools can retain a complete structured output and its supporting Evidence rather than cutting it at a fixed character count. A large result can still be projected into a smaller model-facing view for the current task, so a concise Chat answer does not prove that the saved tool snapshot was incomplete.
-
-Internal model references are not part of the public contract. Run-local aliases, private tool plumbing, and call identifiers can appear in developer diagnostics but are stripped from ordinary answer prose and user-facing Evidence. Use the saved run ID, call ID, payload, availability state, and typed validation issues when diagnosing a tool; do not copy private references into a user instruction.
-
-A failed tool closes with an explicit result state. Valid Evidence returned by sibling tools remains available to the answer, while malformed output, an unknown capability, or an invalid Evidence contract fails locally instead of leaving the complete Chat run permanently active.
-
-## Safety guidance
-
-- Prefer read-only tools for diagnosis.
-- Do not test mutation tools against valuable records without understanding the contract.
-- Do not place provider keys or secrets in arguments.
-- Keep run and call IDs when reporting a failure.
-- Use the proposal approval workflow for controlled financial changes.
-
-Developer surface. The tool playground exposes low-level contracts. Everyday users should use Vestry Intelligence or the dedicated ledger pages, where validation and review are presented in financial context.
+Report the affected Chat or Automation, the displayed error, and the operation that failed. Keep provider credentials out of reports and prompts.

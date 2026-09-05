@@ -164,3 +164,17 @@ When reporting a problem, include:
 - whether refresh changes the state.
 
 Do not include provider keys, backup passphrases, or sensitive full financial exports.
+
+## Newer workflow recovery
+
+| Symptom | Owning workflow and next step |
+| --- | --- |
+| Setup returns after a refresh | Resume the saved [setup](/docs/getting-started/setup) checkpoint; inspect completion before repeating account creation |
+| An image will not send | Check format, size, attachment count, and vision credentials in [Images in Chat](/docs/vestry-intelligence/images) |
+| A model cannot be selected | Configure the provider key, then reopen the picker |
+| Mission steps ran but the objective is incomplete | Inspect the original Chat's pending work, terminal error, and current evidence; the plan chip is execution progress |
+| Goal exists but funding is missing | Use Retry funding or finish binding on the created Goal |
+| Open-cycle payment proposal became stale | Reread payment options; new card activity can change the live forecast |
+| Tools opens Skills | This is the current route behavior; inspect results through Chat and Evidence |
+| Automation Regenerate opens another run | This is an Automation rerun, separate from ordinary Chat branching |
+| Phone record is missing on desktop | Inspect the prototype's sync state and connection; local save alone is not remote posting |

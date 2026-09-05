@@ -177,3 +177,9 @@ Review the first few triggered runs as well. If the Automation repeatedly needs 
 Edits apply to future runs. A Run already in progress continues with the frozen instructions, model configuration, capabilities, and grants it received when it was created.
 
 Learn how the trigger behaves in [Triggers and schedules](/docs/automations/triggers-and-schedules), then use [Runs and memory](/docs/automations/runs-and-memory) to review the result.
+
+## Dedicated setup pages
+
+Manual creation opens `/automations/new`; editing opens `/automations/:id/edit`. These pages keep the complete definition in one flow. Review access after changing capabilities and inspect the saved detail page after submission.
+
+If another window changes the definition while you are editing it, refresh the saved definition before trying again. A stale form must not silently replace newer instructions or grants.
