@@ -1,6 +1,8 @@
 import LocalAuthentication
+import PhotosUI
 import SwiftData
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct ProfileView: View {
     @Environment(\.modelContext) private var modelContext
@@ -83,7 +85,7 @@ struct ProfileView: View {
                         .frame(width: 38, height: 38)
                         .glassEffect(.regular.tint(syncCoordinator.isBound ? VestryDesign.success.opacity(0.12) : nil), in: .circle)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(syncCoordinator.isBound ? "同账户 Vestry · 已绑定" : "尚未绑定 Vestry")
+                        Text(syncCoordinator.isBound ? "电脑 · 已绑定" : "尚未绑定电脑")
                             .font(.subheadline.weight(.semibold))
                         Text(lastSyncText)
                             .font(.caption2)
@@ -113,11 +115,11 @@ struct ProfileView: View {
             }
             .background(.background.opacity(0.76), in: .rect(cornerRadius: 24))
 
-            if !syncCoordinator.isBound {
+            Group {
                 Button {
                     showingBinding = true
                 } label: {
-                    Label("绑定 Vestry 账户", systemImage: "person.badge.key.fill")
+                    Label(syncCoordinator.isBound ? "更新电脑绑定" : "绑定电脑", systemImage: "person.badge.key.fill")
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 52)
                 }
@@ -152,6 +154,7 @@ struct ProfileView: View {
     }
 
     private var lastSyncText: String {
+        if case let .failed(message) = syncCoordinator.activity { return message }
         if let date = syncCoordinator.lastSuccessfulSync {
             return "上次同步 \(date.formatted(.relative(presentation: .named)))"
         }
@@ -180,28 +183,47 @@ private struct AccountBindingView: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncCoordinator.self) private var syncCoordinator
 
-    @State private var email = ""
-    @State private var serverURL = ""
-    @State private var accessToken = ""
+    @State private var pairingText = ""
+    @State private var importingPairing = false
     @State private var errorMessage: String?
     @State private var isBinding = false
+    @State private var showingScanner = false
+    @State private var selectedQRImage: PhotosPickerItem?
+    @State private var isReadingImage = false
+
+    private var scannedComputer: ComputerPairing? { try? ComputerPairing.decode(pairingText) }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Vestry 账户邮箱", text: $email)
-                        .keyboardType(.emailAddress)
-                        .textInputAutocapitalization(.never)
-                    TextField("Vestry 服务地址", text: $serverURL)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                    SecureField("账户访问令牌", text: $accessToken)
+                    Button { showingScanner = true } label: {
+                        Label("扫码绑定电脑", systemImage: "qrcode.viewfinder")
+                    }
+                    PhotosPicker(selection: $selectedQRImage, matching: .images) {
+                        Label("从二维码图片识别", systemImage: "photo")
+                    }
+                    if isReadingImage { ProgressView("正在识别…") }
+                    if let computer = scannedComputer {
+                        LabeledContent("电脑", value: computer.computerName)
+                        LabeledContent("地址", value: computer.baseURL.host ?? "")
+                    }
                 } header: {
                     Text("首次绑定")
                 } footer: {
-                    Text("绑定信息会写入此 iPhone 的 Keychain。以后无需扫码或逐笔批准。")
+                    Text("扫描电脑生成的 Vestry 绑定二维码，确认电脑后点「绑定」。手机与电脑在同一网络且电脑在线时自动同步。")
                 }
+                .disabled(isBinding || isReadingImage)
+
+                Section {
+                    DisclosureGroup("其他连接方式") {
+                        Button("从电脑连接文件导入") { importingPairing = true }
+                        SecureField("粘贴电脑生成的连接信息", text: $pairingText)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                    }
+                }
+                .disabled(isBinding || isReadingImage)
 
                 if let errorMessage {
                     Section { Text(errorMessage).foregroundStyle(.red) }
@@ -211,29 +233,68 @@ private struct AccountBindingView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button("取消") { dismiss() }.disabled(isBinding)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(isBinding ? "验证中…" : "绑定") {
                         Task { await bind() }
                     }
-                    .disabled(email.isEmpty || serverURL.isEmpty || accessToken.isEmpty || isBinding)
+                    .disabled(scannedComputer == nil || isBinding || isReadingImage)
                 }
             }
         }
+        .fileImporter(isPresented: $importingPairing, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get()
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                acceptPairing(try String(contentsOf: url, encoding: .utf8))
+            } catch { errorMessage = error.localizedDescription }
+        }
+        .sheet(isPresented: $showingScanner) {
+            PairingQRScanner(onScan: acceptPairing)
+        }
+        .task(id: selectedQRImage) {
+            guard let selectedQRImage else { return }
+            isReadingImage = true
+            defer { isReadingImage = false }
+            do {
+                guard let data = try await selectedQRImage.loadTransferable(type: Data.self) else {
+                    throw PairingQRImage.ImageError.noUniquePairing
+                }
+                let text = try await Task.detached(priority: .userInitiated) {
+                    try PairingQRImage.decode(data)
+                }.value
+                guard !Task.isCancelled else { return }
+                acceptPairing(text)
+            } catch {
+                guard !Task.isCancelled else { return }
+                errorMessage = error.localizedDescription
+            }
+        }
+        .interactiveDismissDisabled(isBinding)
         .presentationDetents([.medium, .large])
+    }
+
+    private func acceptPairing(_ text: String) {
+        do {
+            _ = try ComputerPairing.decode(text)
+            pairingText = text
+            errorMessage = nil
+        } catch {
+            pairingText = ""
+            errorMessage = error.localizedDescription
+        }
     }
 
     @MainActor
     private func bind() async {
-        guard let url = URL(string: serverURL), url.scheme == "https" || url.host == "localhost" else {
-            errorMessage = "请输入 HTTPS Vestry 服务地址。"
-            return
-        }
+        guard !isBinding else { return }
+        errorMessage = nil
         isBinding = true
         defer { isBinding = false }
         do {
-            try await syncCoordinator.bind(baseURL: url, accessToken: accessToken, email: email)
+            try await syncCoordinator.bind(pairingText: pairingText, context: modelContext)
             await syncCoordinator.synchronize(context: modelContext)
             dismiss()
         } catch {

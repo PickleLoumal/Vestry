@@ -7,11 +7,14 @@ struct VestryMobileApp: App {
     @State private var syncCoordinator = SyncCoordinator()
 
     init() {
+
         do {
             let schema = Schema([
                 CapturedTransaction.self,
                 AccountSnapshot.self,
                 CategorySnapshot.self,
+                TagSnapshot.self,
+                LedgerSnapshot.self,
             ])
             modelContainer = try ModelContainer(for: schema)
             try AppBootstrap.seedReferenceDataIfNeeded(context: modelContainer.mainContext)

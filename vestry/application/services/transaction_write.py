@@ -316,8 +316,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 TransactionSourceIdentityModel.provider == identity["provider"],
                 TransactionSourceIdentityModel.source_account_id
                 == identity["source_account_id"],
-                TransactionSourceIdentityModel.external_id
-                == identity["external_id"],
+                TransactionSourceIdentityModel.external_id == identity["external_id"],
             )
         )
 
@@ -360,6 +359,10 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             with_for_update=True,
         )
         if aggregate is None or aggregate.ledger_id != ledger_id:
+            if payload.get("expected_journal_entry_id") is not None:
+                raise ValueError(
+                    "Transaction revision conflict; transaction is unavailable"
+                )
             return {
                 "success": False,
                 "transaction": None,
@@ -367,11 +370,23 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             }
         current = await self._load_current_transaction(session, aggregate.id)
         if current is None:
+            if payload.get("expected_journal_entry_id") is not None:
+                raise ValueError(
+                    "Transaction revision conflict; transaction was deleted"
+                )
             return {
                 "success": False,
                 "transaction": None,
                 "message": "Failed to update transaction",
             }
+        expected_revision = payload.get("expected_journal_entry_id")
+        if expected_revision is not None and str(current.journal_entry_id) != str(
+            expected_revision
+        ):
+            raise ValueError(
+                "Transaction revision conflict; "
+                "review the computer version before overwriting"
+            )
         await self._assert_not_installment_contract_source(
             session=session,
             ledger_id=ledger_id,
@@ -451,6 +466,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         *,
         session=None,
         ledger_id=None,
+        expected_journal_entry_id: str | None = None,
     ) -> bool:
         if session is not None:
             resolved = ledger_id or await self._resolve_ledger_id(session)
@@ -458,6 +474,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 session=session,
                 ledger_id=resolved,
                 transaction_id=transaction_id,
+                expected_journal_entry_id=expected_journal_entry_id,
             )
         async with session_scope() as owned_session:
             resolved = ledger_id or await self._resolve_ledger_id(owned_session)
@@ -465,6 +482,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 session=owned_session,
                 ledger_id=resolved,
                 transaction_id=transaction_id,
+                expected_journal_entry_id=expected_journal_entry_id,
             )
 
     async def _void_in_session(
@@ -473,6 +491,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         session,
         ledger_id,
         transaction_id: str,
+        expected_journal_entry_id: str | None = None,
     ) -> bool:
         aggregate = await session.get(
             TransactionAggregateModel,
@@ -484,6 +503,14 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         current = await self._load_current_transaction(session, aggregate.id)
         if current is None:
             return False
+        if (
+            expected_journal_entry_id is not None
+            and str(current.journal_entry_id) != expected_journal_entry_id
+        ):
+            raise ValueError(
+                "Transaction revision conflict; "
+                "review the computer version before deleting"
+            )
         await lock_ledger_accounts_for_write(
             session,
             ledger_id=ledger_id,
@@ -1139,9 +1166,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             fx_fee_category_id=fx_fee_category_id,
             external_ref=payload.get("external_ref"),
             tags=tuple(
-                normalize_transaction_tags_for_write(
-                    list(payload.get("tags") or [])
-                )
+                normalize_transaction_tags_for_write(list(payload.get("tags") or []))
             ),
             exclude_from_budget=bool(payload.get("exclude_from_budget", False)),
             exclude_from_ei=bool(payload.get("exclude_from_ei", False)),
@@ -1224,9 +1249,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
     def _normalize_transaction_type(self, transaction_type: str | None) -> str:
         normalized = str(transaction_type or "").strip().lower()
         if normalized not in ENTRY_KINDS_BY_TRANSACTION_TYPE:
-            raise ValueError(
-                "transaction type must be expense, income, or transfer"
-            )
+            raise ValueError("transaction type must be expense, income, or transfer")
         return normalized
 
     def _default_entry_kind(self, transaction_type: str) -> str:

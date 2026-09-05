@@ -6,8 +6,11 @@ struct CaptureView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncCoordinator.self) private var syncCoordinator
-    @Query(sort: \AccountSnapshot.sortOrder) private var accounts: [AccountSnapshot]
-    @Query(sort: \CategorySnapshot.sortOrder) private var categories: [CategorySnapshot]
+    @Query(filter: #Predicate<AccountSnapshot> { !$0.isArchived }, sort: \AccountSnapshot.sortOrder) private var accounts: [AccountSnapshot]
+    @Query(filter: #Predicate<CategorySnapshot> { !$0.isArchived }, sort: \CategorySnapshot.sortOrder) private var categories: [CategorySnapshot]
+
+    @Query(filter: #Predicate<TagSnapshot> { !$0.isArchived }, sort: \TagSnapshot.name) private var syncedTags: [TagSnapshot]
+    @Query private var ledgers: [LedgerSnapshot]
 
     @State private var viewModel: CaptureViewModel
     @StateObject private var pickerPresenter = IndependentPagePresenter()
@@ -46,6 +49,13 @@ struct CaptureView: View {
                 VestryCanvas()
                 VStack(spacing: 0) {
                     captureHeader
+
+                    if let message = transaction?.lastSyncError {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 20)
+                    }
 
                     captureBody
                 }
@@ -266,8 +276,7 @@ struct CaptureView: View {
                         Button {
                             present(.businessTag)
                         } label: {
-                            let tag = viewModel.draft.businessTag.flatMap(BusinessTag.init(rawValue:))
-                            Label(tag?.title ?? "支出标签", systemImage: "number")
+                            Label(selectedTagTitle, systemImage: "number")
                                 .font(.footnote.weight(.medium))
                                 .imageScale(.medium)
                                 .padding(.horizontal, 10)
@@ -470,7 +479,7 @@ struct CaptureView: View {
                 )
             }
         case .currency:
-            ["HKD", "USD", "EUR", "GBP", "JPY", "CNY", "SGD", "AUD"].map { code in
+            availableCurrencyCodes.map { code in
                 CapturePickerOption(
                     id: code,
                     title: code,
@@ -499,13 +508,13 @@ struct CaptureView: View {
                 id: CapturePickerOption.noneID,
                 title: "无标签",
                 systemImage: "circle.slash",
-                isSelected: viewModel.draft.businessTag == nil
-            )] + BusinessTag.allCases.map { tag in
+                isSelected: viewModel.draft.businessTag == nil && viewModel.draft.additionalTags.isEmpty
+            )] + tagOptions.map { tag in
                 CapturePickerOption(
-                    id: tag.rawValue,
-                    title: tag.title,
-                    systemImage: tag.symbol,
-                    isSelected: viewModel.draft.businessTag == tag.rawValue
+                    id: tag.id,
+                    title: BusinessTag(rawValue: tag.name)?.title ?? tag.name,
+                    systemImage: BusinessTag(rawValue: tag.name)?.symbol ?? "tag",
+                    isSelected: viewModel.draft.businessTag == tag.id || viewModel.draft.additionalTags.contains(tag.id)
                 )
             }
         case .date:
@@ -513,6 +522,25 @@ struct CaptureView: View {
         case .customDate:
             []
         }
+    }
+
+    private var selectedTagTitle: String {
+        let business = viewModel.draft.businessTag.map { BusinessTag(rawValue: $0)?.title ?? $0 }
+        let names = [business].compactMap { $0 } + viewModel.draft.additionalTags
+        return names.isEmpty ? "标签" : names.joined(separator: " · ")
+    }
+
+    private var availableCurrencyCodes: [String] {
+        if let data = ledgers.first?.currenciesJSON,
+           let currencies = try? JSONDecoder().decode([ReferenceSnapshot.Currency].self, from: data) {
+            return currencies.map(\.code)
+        }
+        return ["HKD", "USD", "EUR", "GBP", "JPY", "CNY", "SGD", "AUD"]
+    }
+
+    private var tagOptions: [(id: String, name: String, isBusiness: Bool)] {
+        if !ledgers.isEmpty { return syncedTags.map { ($0.id, $0.name, $0.isBusiness) } }
+        return BusinessTag.allCases.map { ($0.rawValue, $0.rawValue, true) }
     }
 
     private var dateOptions: [CapturePickerOption] {
@@ -569,7 +597,16 @@ struct CaptureView: View {
         case .category:
             viewModel.draft.categoryID = option.id == CapturePickerOption.noneID ? nil : option.id
         case .businessTag:
-            viewModel.draft.businessTag = option.id == CapturePickerOption.noneID ? nil : option.id
+            if option.id == CapturePickerOption.noneID {
+                viewModel.draft.businessTag = nil
+                viewModel.draft.additionalTags = []
+            } else if tagOptions.first(where: { $0.id == option.id })?.isBusiness == true {
+                viewModel.draft.businessTag = viewModel.draft.businessTag == option.id ? nil : option.id
+            } else if viewModel.draft.additionalTags.contains(option.id) {
+                viewModel.draft.additionalTags.removeAll { $0 == option.id }
+            } else {
+                viewModel.draft.additionalTags.append(option.id)
+            }
         case .date:
             let calendar = Calendar.current
             switch option.id {

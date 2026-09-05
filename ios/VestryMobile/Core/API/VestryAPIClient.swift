@@ -1,9 +1,12 @@
 import Foundation
+import CryptoKit
+import Security
 
 actor VestryAPIClient {
     static let shared = VestryAPIClient()
 
     private let session: URLSession
+    private var pairedSessions: [String: URLSession] = [:]
 
     init(session: URLSession = .shared) {
         self.session = session
@@ -19,7 +22,7 @@ actor VestryAPIClient {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         request.httpBody = try encoder.encode(body)
-        return try await perform(request)
+        return try await perform(request, credentials: credentials)
     }
 
     func send<Response: Decodable & Sendable>(
@@ -27,7 +30,15 @@ actor VestryAPIClient {
         method: String,
         credentials: VestryCredentials
     ) async throws -> Response {
-        try await perform(request(path, method: method, credentials: credentials))
+        try await perform(request(path, method: method, credentials: credentials), credentials: credentials)
+    }
+
+    func send<Response: Decodable & Sendable>(
+        _ path: String, method: String, encodedBody: Data?, credentials: VestryCredentials
+    ) async throws -> Response {
+        var request = try request(path, method: method, credentials: credentials)
+        request.httpBody = encodedBody
+        return try await perform(request, credentials: credentials)
     }
 
     private func request(
@@ -36,11 +47,13 @@ actor VestryAPIClient {
         credentials: VestryCredentials
     ) throws -> URLRequest {
         let normalizedPath = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        let url = credentials.baseURL.appending(path: normalizedPath)
-        guard url.scheme != nil else { throw APIError.invalidURL }
+        guard let url = URL(string: normalizedPath, relativeTo: credentials.baseURL.appending(path: "/"))?.absoluteURL,
+              url.host == credentials.baseURL.host, url.port == credentials.baseURL.port,
+              url.scheme == credentials.baseURL.scheme else { throw APIError.invalidURL }
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 30
+        request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(credentials.accessToken)", forHTTPHeaderField: "Authorization")
@@ -48,8 +61,25 @@ actor VestryAPIClient {
         return request
     }
 
-    private func perform<Response: Decodable>(_ request: URLRequest) async throws -> Response {
-        let (data, response) = try await session.data(for: request)
+    private func perform<Response: Decodable>(_ request: URLRequest, credentials: VestryCredentials) async throws -> Response {
+        let transport: URLSession
+        if let pin = credentials.certificateSHA256 {
+            // TLS challenges are connection-scoped, not request-scoped. A new
+            // pairing/pin must never reuse a previously trusted connection.
+            let identity = credentials.baseURL.absoluteString + "#" + pin
+            if let existing = pairedSessions[identity] {
+                transport = existing
+            } else {
+                if pairedSessions.count >= 4, let oldest = pairedSessions.keys.sorted().first {
+                    pairedSessions.removeValue(forKey: oldest)?.finishTasksAndInvalidate()
+                }
+                transport = URLSession(configuration: .ephemeral)
+                pairedSessions[identity] = transport
+            }
+        } else {
+            transport = session
+        }
+        let (data, response) = try await transport.data(for: request, delegate: DeviceTrustDelegate(credentials: credentials))
         guard let http = response as? HTTPURLResponse else {
             throw APIError.invalidResponse
         }
@@ -82,5 +112,49 @@ actor VestryAPIClient {
 
     private struct ErrorEnvelope: Decodable {
         let detail: String?
+    }
+}
+
+private final class DeviceTrustDelegate: NSObject, URLSessionTaskDelegate {
+    let credentials: VestryCredentials
+    init(credentials: VestryCredentials) { self.credentials = credentials }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) {
+        // A paired credential is never forwarded to a redirect target.
+        completionHandler(nil)
+    }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask,
+                    didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        guard let pin = credentials.certificateSHA256 else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        guard challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+              challenge.protectionSpace.host.lowercased() == credentials.baseURL.host?.lowercased(),
+              challenge.protectionSpace.port == (credentials.baseURL.port ?? 443),
+              let trust = challenge.protectionSpace.serverTrust,
+              let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
+              let certificate = chain.first else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        let digest = SHA256.hash(data: SecCertificateCopyData(certificate) as Data)
+            .map { String(format: "%02x", $0) }.joined()
+        guard digest == pin else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        SecTrustSetPolicies(trust, SecPolicyCreateBasicX509())
+        SecTrustSetAnchorCertificates(trust, [certificate] as CFArray)
+        SecTrustSetAnchorCertificatesOnly(trust, true)
+        guard SecTrustEvaluateWithError(trust, nil) else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
     }
 }

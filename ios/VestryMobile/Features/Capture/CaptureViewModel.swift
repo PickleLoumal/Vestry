@@ -19,7 +19,8 @@ final class CaptureViewModel {
             sourceAccountID: transaction.sourceAccountID,
             destinationAccountID: transaction.destinationAccountID,
             categoryID: transaction.categoryID,
-            businessTag: transaction.businessTag
+            businessTag: transaction.businessTag,
+            additionalTags: transaction.additionalTags
         )
     }
 
@@ -33,6 +34,7 @@ final class CaptureViewModel {
         draft.categoryID = nil
         draft.destinationAccountID = nil
         draft.businessTag = nil
+        draft.additionalTags = []
         if draft.sourceAccountID == nil { prepare(accounts: accounts) }
     }
 
@@ -49,7 +51,7 @@ final class CaptureViewModel {
     ) throws -> CapturedTransaction {
         guard let amount = draft.amountMinorUnits,
               let sourceAccountID = draft.sourceAccountID,
-              let account = accounts.first(where: { $0.id == sourceAccountID })
+              let account = accounts.first(where: { $0.id == sourceAccountID && !$0.isArchived })
         else { throw ValidationFailure.missingRequiredFields }
         if draft.kind == .transfer {
             guard draft.destinationAccountID != nil else {
@@ -98,6 +100,8 @@ final class CaptureViewModel {
             )
             context.insert(transaction)
         }
+
+        transaction.additionalTags = draft.kind == .transfer ? [] : draft.additionalTags
 
         do {
             try context.save()

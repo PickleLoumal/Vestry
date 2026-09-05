@@ -10,6 +10,7 @@ struct TransactionDraft {
     var destinationAccountID: String?
     var categoryID: String?
     var businessTag: String?
+    var additionalTags: [String] = []
 
     var amountMinorUnits: Int64? {
         MoneyInput.minorUnits(from: amountText)

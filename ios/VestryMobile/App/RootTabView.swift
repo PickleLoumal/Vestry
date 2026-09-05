@@ -35,6 +35,11 @@ struct RootTabView: View {
             AppLockView(message: lockMessage, unlock: authenticate)
                 .interactiveDismissDisabled()
         }
+        .task(id: scenePhase) {
+            if scenePhase == .active {
+                await syncCoordinator.runForegroundSync(context: modelContext)
+            }
+        }
         .onAppear {
             if faceIDEnabled {
                 isLocked = true

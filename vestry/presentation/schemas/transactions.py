@@ -162,6 +162,10 @@ class TransactionUpdateRequest(BaseModel):
     # Note: strict=False for request schemas to allow JSON type coercion
     model_config = ConfigDict(strict=False, populate_by_name=True, extra="forbid")
 
+    expected_journal_entry_id: str | None = Field(
+        default=None, min_length=36, max_length=36
+    )
+
     transaction_type: Annotated[
         Literal["expense", "income", "transfer"] | None,
         Field(alias="type", default=None),

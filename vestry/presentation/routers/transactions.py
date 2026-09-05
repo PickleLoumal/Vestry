@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from vestry.application.services.ledger_reads import LedgerReadService
@@ -111,6 +111,7 @@ def _normalize_tag(tag: str | None) -> str | None:
 
 
 _TRANSACTION_MUTATION_CONFLICT_MARKERS = (
+    "transaction revision conflict",
     "immutable source evidence for an installment contract",
     "managed by a domain workflow",
 )
@@ -121,8 +122,7 @@ def _transaction_mutation_http_exception(exc: ValueError) -> HTTPException:
     detail = str(exc)
     normalized_detail = detail.casefold()
     is_conflict = any(
-        marker in normalized_detail
-        for marker in _TRANSACTION_MUTATION_CONFLICT_MARKERS
+        marker in normalized_detail for marker in _TRANSACTION_MUTATION_CONFLICT_MARKERS
     )
     return HTTPException(status_code=409 if is_conflict else 400, detail=detail)
 
@@ -545,6 +545,7 @@ async def create_transaction(
 async def update_transaction(
     transaction_id: str,
     request: TransactionUpdateRequest,
+    http_request: Request = None,
 ) -> TransactionCreateResponse:
     """
     Update an existing transaction.
@@ -556,6 +557,17 @@ async def update_transaction(
     Returns:
         Updated transaction with success status.
     """
+    if (
+        http_request is not None
+        and http_request.headers.get("authorization", "").startswith(
+            "Bearer vestry-device."
+        )
+        and request.expected_journal_entry_id is None
+    ):
+        raise HTTPException(
+            status_code=428,
+            detail="Device updates require the last read journal revision",
+        )
     try:
         service = _get_transaction_module()
         payload = request.model_dump(by_alias=True, exclude_unset=True)
@@ -572,6 +584,8 @@ async def update_transaction(
 @router.delete("/{transaction_id}", dependencies=[Depends(get_current_user)])
 async def delete_transaction(
     transaction_id: str,
+    expected_journal_entry_id: str | None = Query(None, min_length=36, max_length=36),
+    http_request: Request = None,
 ) -> TransactionDeleteResponse:
     """
     Delete a transaction.
@@ -582,9 +596,25 @@ async def delete_transaction(
     Returns:
         Deletion status.
     """
+    if (
+        http_request is not None
+        and http_request.headers.get("authorization", "").startswith(
+            "Bearer vestry-device."
+        )
+        and expected_journal_entry_id is None
+    ):
+        raise HTTPException(
+            status_code=428,
+            detail="Device deletes require the last read journal revision",
+        )
     try:
         service = _get_transaction_module()
-        success = await service.void(transaction_id)
+        if expected_journal_entry_id is None:
+            success = await service.void(transaction_id)
+        else:
+            success = await service.void(
+                transaction_id, expected_journal_entry_id=expected_journal_entry_id
+            )
 
         return TransactionDeleteResponse(
             success=success,
