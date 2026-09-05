@@ -288,8 +288,8 @@ function AutomationExpertCover({ backgroundIndex }: { backgroundIndex: number })
   return (
     <div className="w-full shrink-0 p-3 pb-0" aria-hidden>
       <div
-        className="h-36 rounded-[18px] bg-zinc-100 bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,0.18)]"
-        style={{ backgroundImage: `url("${background}")`, backgroundSize: '110%' }}
+        className="h-36 rounded-[18px] bg-zinc-100 bg-cover bg-center bg-no-repeat shadow-[0_4px_12px_-8px_rgba(0,0,0,0.18)]"
+        style={{ backgroundImage: `url("${background}")` }}
       />
     </div>
   )
