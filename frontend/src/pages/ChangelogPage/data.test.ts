@@ -161,11 +161,11 @@ const MINIMUM_ITEMS_BY_RELEASE: Record<string, number> = {
   '0.2.1': 36,
   '0.2.2': 43,
   '0.2.3': 44,
-  '0.2.4': 19,
-  '0.2.5': 36,
+  '0.2.4': 26,
+  '0.2.5': 53,
   '0.2.6': 4,
-  '0.2.7': 17,
-  '0.2.8': 23,
+  '0.2.7': 27,
+  '0.2.8': 46,
 }
 
 describe('product changelog data', () => {
@@ -220,7 +220,7 @@ describe('product changelog data', () => {
       0
     )
 
-    expect(itemCount).toBeGreaterThanOrEqual(918)
+    expect(itemCount).toBeGreaterThanOrEqual(970)
 
     for (const version of NARRATIVE_RELEASES) {
       const entry = CHANGELOG_DATA.find((candidate) => candidate.version === version)

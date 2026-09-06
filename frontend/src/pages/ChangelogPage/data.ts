@@ -4358,6 +4358,10 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Changed', [
         item(
+          'Goal approvals use the active lifecycle vocabulary',
+          'Permission summaries show the same five-level priority and active Goal state as the Goal workspace. Creating a Goal, approving its proposal, and opening its funding actions no longer describe different lifecycle stages.'
+        ),
+        item(
           'New Goals are active immediately',
           'Creating a Goal now produces one active, revisioned record. Manual creation, onboarding, and Chat reuse the same exactly-once command instead of persisting an intermediate draft and issuing a second activation.'
         ),
@@ -4380,6 +4384,10 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Fixed', [
         item(
+          'Upgrade backups remain available through startup recovery',
+          'Desktop preserves recoverable database backups across sidecar restarts and schema upgrades. Readiness waits for required migrations, and backup planning resolves the actual migration heads before attempting the upgrade.'
+        ),
+        item(
           'Terminal Chat turns cannot be revived by replay',
           'A versioned migration repairs terminal and sidecar record order while preserving per-user read cursors. Live and replay folds now distinguish the historical tip from the server-owned active turn.'
         ),
@@ -4396,8 +4404,8 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
           'If one optional context source times out, successful memory, knowledge, or prior-case results can still supply the request instead of failing the complete retrieval fan-out.'
         ),
         item(
-          'DeepSeek follows the native Responses lifecycle',
-          'Structured function and web-search items stay on the shared tool path, while a tool-enabled response with zero calls can complete as a normal answer. The adapter no longer parses tool-shaped prose, mutates message phase, buffers the whole response, or adds a provider-specific closeout retry.'
+          'DeepSeek control syntax never becomes answer prose',
+          'Malformed, incomplete, undeclared, or tool-free DSML blocks fail as provider protocol errors after usage is accounted for. They are not downgraded into visible final text.'
         ),
         item(
           'Recurring tags use one business vocabulary',
@@ -4455,6 +4463,14 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Added', [
         item(
+          'Skills load supporting guidance on demand',
+          'A skill can list and read companion Markdown resources when the task needs them. Reads are restricted to validated relative resources in that skill, keeping detailed Goal-building guidance available without inserting every companion into each conversation.'
+        ),
+        item(
+          'Four focused Getting Started actions',
+          'The setup card groups onboarding into four compact actions with progress feedback, reversible checkmarks, dismissal, and reduced-motion behavior. Completing the flow clears its visible state; cross-session persistence arrives in 0.2.8.'
+        ),
+        item(
           'Persistent workspace tabs',
           'Routes and Chat sessions can remain open as closeable desktop tabs. Sidebar collapse, hover peek, resizing, titlebar geometry, and session previews share one workspace model instead of resetting the active context during navigation.'
         ),
@@ -4489,6 +4505,46 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Changed', [
         item(
+          'Bookkeeping defaults come from ranked workspace candidates',
+          'Account, category, and match suggestions share one strict server-owned response. Model enrichment can choose only among those candidates, fallback evidence remains available, and a failed suggestion leaves the transaction form usable with an explicit retry.'
+        ),
+        item(
+          'Goal proposals expose the funding decision before approval',
+          'Goal and account-reconciliation proposals reuse the shared Chat decision bar. Factor health, fixed two-decimal values, and the different funding-account choices appear in the proposal card before the user accepts a change.'
+        ),
+        item(
+          'Automation model settings survive the provider upgrade',
+          'Provider, model, mode, and reasoning effort are normalized both when saving an Automation and when dispatching its run. Existing definitions migrate to the same supported settings, and unsupported DeepSeek reasoning-off requests use the provider minimum.'
+        ),
+        item(
+          'Chat answers preserve the user voice',
+          'Answer guidance keeps the requested factual coverage and voice while reducing template phrases. Comparable records use valid Markdown tables, and financial tool and evidence requirements continue to govern the content.'
+        ),
+        item(
+          'Account menus make ownership easier to distinguish',
+          'Floating command and account menus share selected-row styling while showing the account name, last four digits, balance, and Goal ownership. Keyboard navigation and pointer selection retain composer focus.'
+        ),
+        item(
+          'Account activity keeps selection and amount semantics',
+          'Recent activity uses the shared table density while preserving row activation, adjacent selection, reconciliation, and signed amounts. Account detail remains responsive, and Goal-managed account restrictions still apply.'
+        ),
+        item(
+          'Budget pace retains its financial scope',
+          'Monthly pace and budget scope rows share the finance workspace hierarchy, responsive tables, and semantic pace indicators. Overview removes its redundant quick-actions surface without introducing a second financial calculation path.'
+        ),
+        item(
+          'Recent AI requests use the shared result table',
+          'The recent-request list uses the same table shell as user-facing tool results, alongside backend-calculated adjacent-period comparisons for requests, tokens, credits, and cost.'
+        ),
+        item(
+          'Quant carries historical scope and installment commitments',
+          'The consolidated cash-flow, liquidity, risk, valuation, and market engines retain installment exposure and historical read boundaries. Current-date macro observations do not imply unavailable historical provider coverage, and missing values remain explicitly unavailable.'
+        ),
+        item(
+          'Goal documentation follows the complete user journey',
+          'The guides cover factors, funding, lifecycle, health, and workspaces, including virtual accounts, funding provenance, archiving, foreign exchange, and Quant evaluation. Chat history, navigation, and troubleshooting follow the same behavior.'
+        ),
+        item(
           'Tool execution uses an immutable run snapshot',
           'Declarations, handlers, capabilities, display metadata, and evidence rules are compiled once and carried through model loops, permissions, resumes, persistence, and audit. Provider schemas and runtime execution can no longer drift within one run.'
         ),
@@ -4522,6 +4578,26 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
       ]),
       group('Fixed', [
+        item(
+          'Managed Goal decisions stay bound to durable evidence',
+          'Goal management reuses the evidence and ledger revision behind the decision instead of treating a fresh display or repeated read as independent proof. Funding previews and later writes retain the same ownership boundary.'
+        ),
+        item(
+          'Transaction freshness follows the journal revision',
+          'Transaction read frontiers use the canonical Journal revision, so downstream Goal and financial checks detect committed ledger changes rather than relying on a separate transaction counter.'
+        ),
+        item(
+          'Payment retries preserve attribution and reconciliation',
+          'A durable payment-action identity prevents duplicate payment writes, while FIFO statement attribution and account corrections use the same locked balance view. Conflicting payments or reconciliation requests fail before a partial journal change.'
+        ),
+        item(
+          'Financial-profile setup includes its background artwork',
+          'The teal artwork referenced by the CSV financial-profile flow now ships with the interface, preventing a missing asset during guided setup.'
+        ),
+        item(
+          'Recovered releases leave draft state correctly',
+          'Resuming an accepted notarization submission explicitly publishes an existing draft release and verifies the final tag and assets. Release-note rendering reads static changelog data without frontend dependencies and rejects executable expressions.'
+        ),
         item(
           'Read cursors wait for server acknowledgement',
           'Chat retains a pending cursor until the server acknowledges the same or a later durable position, preventing optimistic local state from losing unread synchronization during reconnects.'
@@ -4661,6 +4737,26 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Changed', [
         item(
+          'Overview shows ten recent transactions',
+          'Recent activity expands to ten rows. Period presets prefetch one at a time during idle work, and KPI trajectories reveal alongside richer spending-pace details.'
+        ),
+        item(
+          'Budget details stay open across the hover gap',
+          'The Monthly budget trigger and card share hover intent, allowing the pointer to cross the gap without prematurely closing the disclosure. Utilization and current-month savings rate retain the compact dual-metric hierarchy.'
+        ),
+        item(
+          'Subscription previews explain recurring counts and posting',
+          'Previews combine KPI-style amounts, recurring counts, compact billing rows, and concise Auto-post status. Native artwork, including Spotify, has an explicit presentation mode rather than being guessed from the SVG contents.'
+        ),
+        item(
+          'Transaction marks cover more than categories',
+          'Category, transfer, reconciliation, and installment marks share consistent geometry and restrained semantic colors across transaction and subscription surfaces. Brand logos remain contained while native app artwork fills its tile.'
+        ),
+        item(
+          'Search retires the parallel legacy providers',
+          'General web research uses structured DeepSeek results through the shared permission, prompt, runtime, and Automation contracts. Legacy X Search and the separate Scout general-search implementations are removed; Scout keeps its market and macro role.'
+        ),
+        item(
           'Working activity uses one disclosure model',
           'Permissions, tool outcomes, result tables, streaming Thinking, and completed tool groups share one structured activity system. Placeholder narration is removed while useful outcome data remains available on demand.'
         ),
@@ -4679,6 +4775,22 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Fixed', [
         item(
+          'Regenerated conversation lists show the latest branch leaf',
+          'Editing an earlier prompt forks from its original turn and preserves lineage. The session list displays the latest leaf of each regenerate branch, avoiding a collection of superseded sibling entries.'
+        ),
+        item(
+          'Thinking expansion survives activity updates',
+          'Streaming activity changes preserve the expanded Thinking disclosure. Completed tool groups collapse consistently, and permissions and result tables retain their structured outcome instead of placeholder sentences.'
+        ),
+        item(
+          'Documentation contents update after direct navigation',
+          'The shared table of contents observes streamed heading changes and refreshes after route content commits. Directly opening a documentation page no longer leaves the heading list stale.'
+        ),
+        item(
+          'Startup recovery avoids an Automation backlog burst',
+          'Desktop dispatches pending Automation recovery at a bounded pace after readiness and cancels recovery when shutting down. New PostgreSQL snapshots avoid double compression while older backups remain restorable.'
+        ),
+        item(
           'Dream completion reflects the durable profile result',
           'Profile update and no-change commits are terminal typed outcomes rather than triggers for a second finalizer. Blocked recovery, issued evidence, and replay idempotency remain intact.'
         ),
@@ -4692,6 +4804,10 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
       ]),
       group('Security', [
+        item(
+          'Release signing cleans up its isolated keychain',
+          'Certificate-import and keychain passwords stay on separate command boundaries. Signing uses the prepared keychain, restores the runner search list, and removes signing material on success or failure. Packaged-runtime checks also stop importing the retired Scout memory implementation while retaining Quant, currency, database, and migration checks.'
+        ),
         item(
           'Retired Goal automation contracts are removed',
           'Persisted definitions and pending snapshots migrate to the supported Goal portfolio capability during bootstrap and upgrade. Removed aliases stay unavailable instead of silently resolving to legacy behavior.'
@@ -4734,6 +4850,22 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Added', [
         item(
+          'Context compression has its own Working row',
+          'Automatic and manual context compression appear as a stable activity that updates in place during live use and replay. A completed or failed compression cannot move back to a running state, and older stored activity remains readable.'
+        ),
+        item(
+          'Mid-turn steering stays inside the active work',
+          'Messages that steer an ongoing answer appear within its Working timeline instead of being duplicated as separate top-level conversation bubbles. Live evidence updates use the same evidence identity after reconnecting.'
+        ),
+        item(
+          'Statement payments confirm the recorded amount',
+          'After a statement payment posts successfully, a confirmation toast names the account and the amount paid. The confirmation follows the completed payment write.'
+        ),
+        item(
+          'Local provider credentials become available to the workspace',
+          'Missing stored provider keys can be seeded from the local app environment during startup or owner claim. Existing stored credentials remain authoritative; models without a stored key are disabled and lead to Settings. A seeding failure does not block local startup or profile creation.'
+        ),
+        item(
           'Mission acceptance graphs',
           'Each Mission can describe the metrics, scenarios, evidence, and deliverables required for completion. Every acceptance item is linked to a declared output, preventing a plan from completing before its promised result exists.'
         ),
@@ -4755,6 +4887,26 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
       ]),
       group('Changed', [
+        item(
+          'Mission state completes with its owning Chat turn',
+          'Missions are stored for their owner, admitted through the Mission planning controls, and projected from the active run. The final Mission state is attached atomically to the first terminal Chat commit, while ledger mutations enqueue durable refresh notifications without copying transaction rows into the Mission.'
+        ),
+        item(
+          'Mission graph replacements preserve runtime state',
+          'Definitions and replacement plans update atomically. Each acceptance clause resolves to exactly one declared output, a node cannot succeed before its required result exists, and terminal nodes with incomplete verified resources fail instead of silently satisfying the plan.'
+        ),
+        item(
+          'Images survive compression and continuation',
+          'Image input is validated and canonicalized before a vision turn starts. Structured image content remains attached through admission, execution, context compression, transcript persistence, and resume, and the Desktop picker supplies the native multimodal payload.'
+        ),
+        item(
+          'Queued messages share the composer surface',
+          'The message queue uses updated queue glyphs, a drag handle revealed on hover, and the same composer surface as the active message input.'
+        ),
+        item(
+          'Subscription artwork keeps explicit brand identity',
+          'Curated native icons fill the tile and external logos retain padding. Apple Music and Uber identities are updated consistently across subscription surfaces.'
+        ),
         item(
           'Parent categories work end to end',
           'Transactions, proposals, recurring charges, CSV review, filters, and automation forms can use a parent category directly. Vestry still rejects missing, cross-ledger, or financially incompatible categories.'
@@ -4778,6 +4930,50 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
       group('Fixed', [
         item(
+          'Mixed-currency formulas keep the ledger reporting currency',
+          'A formula result retains its own currency while the batch reporting currency continues to come from the ledger. Reordering mixed-currency inputs cannot change the reporting currency, and incompatible quantities or source scopes fail without publishing evidence.'
+        ),
+        item(
+          'FX and multiplied quantities verify with their real units',
+          'Formula attribution cancels foreign-exchange conversion factors and reduces multiplicative unit chains, including month-to-quarter provenance. Valid conversions remain traceable rather than being rejected because their intermediate units differ.'
+        ),
+        item(
+          'Mentioning a tool cannot remove other permitted tools',
+          'Writing a canonical tool name in Chat no longer narrows the admitted capability set. The typed request and its explicit route constraints determine available tools consistently across execution, checkpoints, and resume.'
+        ),
+        item(
+          'Compression discards stale discovery grants safely',
+          'Saved tool-discovery grants are checked against the current catalog and schema revisions. Stale grants are removed, valid tools remain available, and an empty reconciled discovery section is omitted instead of aborting context compression.'
+        ),
+        item(
+          'Non-retryable failures do not execute repeatedly',
+          'A tool that reports a non-retryable failure is blocked from duplicate execution for the rest of that durable turn, including after resume. Alternative recovery tools remain available, and a later independent turn is not quarantined.'
+        ),
+        item(
+          'Domain rejections remain actionable for Chat',
+          'Typed tool failures preserve bounded domain-validation details so the model can correct an invalid transaction or other request. Error envelopes are not passed through the success-result projector or reduced to an unhelpful generic outcome.'
+        ),
+        item(
+          'Automation recovery creates a fresh valid attempt',
+          'A corrupted checkpoint can be marked retryable so the scheduler admits a new attempt. Attempt identifiers and recovery classification share one owner, and required nullable continuation fields survive storage, hashing, admission, and restart.'
+        ),
+        item(
+          'The first answer text is persisted immediately',
+          'The initial assistant delta no longer waits for the normal 20-millisecond batching window. A turn must name a provider and model explicitly rather than silently falling back to an unrelated default.'
+        ),
+        item(
+          'Global dialogs remain above the sidebar peek',
+          'Opening an account menu, global search, or transaction overlay lowers the collapsed-sidebar peek beneath the portal. Closing the overlay restores its normal hover layer.'
+        ),
+        item(
+          'Welcome-state writes preserve concurrent onboarding changes',
+          'Replacing welcome-stage data locks the owning onboarding row before the write, preventing competing updates from overwriting state that changed between reading and saving.'
+        ),
+        item(
+          'Desktop development sessions keep separate runtime state',
+          'Concurrent development sessions cannot share the same checkout runtime, and Electron renderer builds use a separate Vite cache namespace. Runtime locks are cleaned up through the matching lifecycle.'
+        ),
+        item(
           'Working disclosure no longer jumps during streaming',
           'Opening or closing activity, shrinking transient content, dragging the scrollbar, and receiving new tokens all use the same viewport ownership rules. Manual reading position is preserved until the user returns to follow mode.'
         ),
@@ -4799,6 +4995,18 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
         ),
       ]),
       group('Security', [
+        item(
+          'Import errors redact internal ledger details',
+          'CSV import maps ledger rejection classes to stable, actionable messages. Raw database exceptions, service diagnostics, and secret-bearing internal failure text stay out of the import response.'
+        ),
+        item(
+          'Attribution contract failures stop answer publication',
+          'Compilation and deterministic verification remain on the live final-answer path. A contract violation cannot be downgraded into visible unverified answer text.'
+        ),
+        item(
+          'Scout bounds ticker requests before execution',
+          'Ticker lists enforce both a maximum count and a maximum ticker length at the tool schema boundary, rejecting oversized requests before market work begins.'
+        ),
         item(
           'WebSocket identity follows the explicit token',
           'When a connection supplies an access token, that identity takes precedence over an ambient browser session cookie, preventing the connection from inheriting the wrong signed-in context.'
