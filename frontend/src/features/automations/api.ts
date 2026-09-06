@@ -378,6 +378,23 @@ export async function markAutomationRunReviewed(runId: string): Promise<Automati
   )
 }
 
+export async function markAllAutomationRunsReviewed(automationId: string): Promise<void> {
+  // The canonical list endpoint returns the entire history, without pagination.
+  const unread = (await listAutomationRuns(automationId)).filter((run) => !run.reviewed_at)
+  let failed = 0
+  for (let offset = 0; offset < unread.length; offset += 4) {
+    const results = await Promise.allSettled(
+      unread.slice(offset, offset + 4).map((run) => markAutomationRunReviewed(run.id))
+    )
+    failed += results.filter(
+      (result) => result.status === 'rejected' || !result.value.reviewed_at
+    ).length
+  }
+  if (failed) {
+    throw new Error(`${failed} run(s) could not be marked as read. Please try again.`)
+  }
+}
+
 export async function listAutomationSkills(): Promise<AutomationSkill[]> {
   const raw = await customFetch<unknown>('/agents/skills/catalog', { method: 'GET' })
   const response = getSkillsCatalogAgentsSkillsCatalogGetResponse.parse(raw)

@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { getUnreadAutomationRunCount, listAutomationRuns } from './api'
+import {
+  getUnreadAutomationRunCount,
+  listAutomationRuns,
+  markAllAutomationRunsReviewed,
+} from './api'
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
 
@@ -37,6 +41,59 @@ const runResponse = (evidence: unknown) => ({
 const runListResponse = (run: ReturnType<typeof runResponse>) => ({
   runs: [run],
   total: 1,
+})
+
+describe('mark all automation runs read', () => {
+  beforeEach(() => {
+    apiMocks.customFetch.mockReset()
+  })
+
+  const runs = Array.from({ length: 6 }, (_, index) => ({
+    ...runResponse(null),
+    id: `00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`,
+    trigger_evidence_snapshot: [],
+    reviewed_at: index === 0 ? '2026-07-20T02:00:00Z' : null,
+  }))
+
+  it('reads the full scoped history and skips already read runs across batches', async () => {
+    apiMocks.customFetch.mockImplementation(async (url: string, init: { method: string }) => {
+      if (init.method === 'GET') return { runs, total: runs.length }
+      const run = runs.find((item) => url.includes(item.id))
+      return { ...run, reviewed_at: '2026-07-20T03:00:00Z' }
+    })
+
+    await markAllAutomationRunsReviewed('automation-1')
+
+    expect(apiMocks.customFetch).toHaveBeenNthCalledWith(1, '/automations/automation-1/runs', {
+      method: 'GET',
+    })
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(6)
+    for (const run of runs.slice(1)) {
+      expect(apiMocks.customFetch).toHaveBeenCalledWith(
+        `/automation-runs/${run.id}/mark-reviewed`,
+        {
+          method: 'POST',
+        }
+      )
+    }
+  })
+
+  it('finishes remaining batches and reports failures instead of claiming all are read', async () => {
+    apiMocks.customFetch.mockImplementation(async (url: string, init: { method: string }) => {
+      if (init.method === 'GET') return { runs, total: runs.length }
+      if (url.includes(runs[1].id)) throw new Error('Network error')
+      const run = runs.find((item) => url.includes(item.id))
+      return { ...run, reviewed_at: '2026-07-20T03:00:00Z' }
+    })
+
+    await expect(markAllAutomationRunsReviewed('automation-1')).rejects.toThrow('1 run(s)')
+    expect(apiMocks.customFetch).toHaveBeenCalledWith(
+      `/automation-runs/${runs[5].id}/mark-reviewed`,
+      {
+        method: 'POST',
+      }
+    )
+  })
 })
 
 describe('automation run evidence normalization', () => {

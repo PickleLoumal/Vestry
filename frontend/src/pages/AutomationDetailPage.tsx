@@ -28,6 +28,7 @@ import {
   useAutomationMemory,
   useAutomationRuns,
   useAutomations,
+  useMarkAllAutomationRunsReviewed,
   useMarkAutomationRunReviewed,
   usePauseAutomation,
   useResetAutomationMemory,
@@ -46,6 +47,7 @@ import {
 } from '@/pages/ChatPage/chatModelSelection'
 import {
   Cancel01Icon,
+  CheckmarkCircle04Icon,
   InformationCircleIcon,
   MoreHorizontalIcon,
   PauseIcon,
@@ -115,6 +117,7 @@ export function AutomationDetailPage() {
   const pause = usePauseAutomation()
   const resume = useResumeAutomation()
   const markReviewed = useMarkAutomationRunReviewed()
+  const markAllReviewed = useMarkAllAutomationRunsReviewed()
   const [resetOpen, setResetOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [instructionDraft, setInstructionDraft] = useState('')
@@ -595,12 +598,33 @@ export function AutomationDetailPage() {
                 <h2 id="runs-heading" className="text-[13px] font-normal text-zinc-400">
                   Previous runs
                 </h2>
-                <HugeiconsIcon
-                  icon={MoreHorizontalIcon}
-                  size={15}
-                  strokeWidth={1.7}
-                  className="text-zinc-500"
-                />
+                <button
+                  type="button"
+                  aria-label="Mark all runs as read"
+                  title="Read all"
+                  aria-busy={markAllReviewed.isPending}
+                  disabled={
+                    markAllReviewed.isPending || !runs.data?.some((run) => !run.reviewed_at)
+                  }
+                  onClick={async () => {
+                    try {
+                      await markAllReviewed.mutateAsync(item.id)
+                    } catch (error) {
+                      toast.error('Could not mark all runs as read', {
+                        description: error instanceof Error ? error.message : 'Try again.',
+                      })
+                    }
+                  }}
+                  className="-my-1.5 inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-1.5 text-[12px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-40"
+                >
+                  <HugeiconsIcon
+                    icon={CheckmarkCircle04Icon}
+                    size={15}
+                    strokeWidth={1.7}
+                    aria-hidden
+                  />
+                  <span>Read all</span>
+                </button>
               </div>
               <div className="mt-3">
                 {runs.isLoading ? (

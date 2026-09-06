@@ -16,6 +16,7 @@ import {
   listAutomationSkills,
   listAutomationToolCapabilities,
   listAutomations,
+  markAllAutomationRunsReviewed,
   markAutomationRunReviewed,
   pauseAutomation,
   resetAutomationMemory,
@@ -198,6 +199,18 @@ export function useMarkAutomationRunReviewed() {
     onSuccess: (run) => {
       invalidateChatSessionList()
       return invalidateAutomationProjection(queryClient, run.automation_id)
+    },
+  })
+}
+
+export function useMarkAllAutomationRunsReviewed() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: markAllAutomationRunsReviewed,
+    // Refresh partial successes as well, without hiding runs that failed to update.
+    onSettled: (_result, _error, automationId) => {
+      invalidateChatSessionList()
+      return invalidateAutomationProjection(queryClient, automationId)
     },
   })
 }
