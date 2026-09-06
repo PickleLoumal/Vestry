@@ -5022,4 +5022,129 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.9',
+    'Sep 6, 2026',
+    ['Onboarding', 'Accounts', 'Goals', 'Chat', 'Desktop'],
+    'A clearer path from setup to everyday money decisions',
+    'Vestry 0.2.9 brings recoverable setup forms, account and card insights, reviewed statement payments, and a dedicated Goal creation journey into the same workspace. Chat gains direct image drops and a reusable attachment menu, Automation history gains bulk read controls, and subscriptions follow one effective-date schedule. Mobile capture and pairing remain an engineering preview alongside this macOS beta.',
+    [
+      group('Highlights', [
+        item(
+          'Set up a ledger through recoverable forms',
+          'Choose CSV import or manual setup, review the account and category information, and continue from the saved draft. Completing setup enters the workspace through a welcome flow whose progress belongs to the signed-in user.'
+        ),
+        item(
+          'Review account balances and card payments in one journey',
+          'Accounts show balance changes and frequently used cards. Statement repayment moves through account selection, amount entry, review and confirmation, including the actual funding amount when currencies differ.'
+        ),
+        item(
+          'Create and fund Goals without losing progress',
+          'Goal creation has its own page. If funding needs another attempt, the created Goal remains available; the funding panel separates deposits, withdrawals, account management and deposit history.'
+        ),
+        item(
+          'Attach images directly to Chat',
+          'Drop supported images anywhere on the composer or use the attachment menu, preview the accepted files, and send them through the existing image-aware conversation flow. The plus button can open and close the same menu.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Cash-flow guidance from imported history',
+          'CSV setup summarizes complete calendar months, converts amounts using transaction-date exchange rates, and reports average income and spending alongside period, stability and availability. Missing conversion data stays visible rather than becoming invented income.'
+        ),
+        item(
+          'Account balance changes and recent activity',
+          'Account rows can sort by balance changes derived from account snapshots. Frequently used cards follow recorded purchases, and card details filter recent transactions to the selected account before pagination.'
+        ),
+        item(
+          'Read all previous Automation runs',
+          'Mark the complete history of one Automation as read. Already-read runs are skipped, successful updates remain visible when another request fails, and Chat unread indicators refresh from the resulting state.'
+        ),
+        item(
+          'Inspect installment plans before editing',
+          'Open a saved installment plan to review its contract, fees, final payment and billing progress. Editing is explicit, and a successful save refreshes the details with the server response.'
+        ),
+        item(
+          'Mobile pairing and capture engineering preview',
+          'The source includes an iPhone Ledger workspace, independent capture, QR pairing to a running Desktop, pinned TLS and revision-aware synchronization. It also includes a separate AI HTTP service for text and screenshot drafts. This macOS release does not distribute an iOS app or deploy that AI service.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Subscription dates follow the effective date',
+          'Monthly, quarterly and yearly schedules use their effective date as the shared anchor. Editing, CSV import and command-line contracts follow that rule, with month-end clamping retained.'
+        ),
+        item(
+          'Amounts retain precision across entry styles',
+          'Large payment forms share animated amount entry and currency attributes; compact settings fields retain native text entry. Raw decimal precision, focus, blur, required fields and invalid states remain available to the owning form.'
+        ),
+        item(
+          'Account identity is consistent across forms',
+          'Account selectors, transaction forms, CSV review and demonstrations share network marks and card endings. Missing accounts, categories or tags remain explicit field errors.'
+        ),
+        item(
+          'Card details keep management and privacy together',
+          'Card details support balance privacy, front and back presentation, color choices, archive and restore, and recent activity. Loading and failure states stay associated with the selected account.'
+        ),
+        item(
+          'Goal funding actions have clearer priorities',
+          'The current funding amount leads the panel, with target and completion alongside it. Deposit and Withdraw remain direct actions, while changing or unlinking an account and archiving stay in management controls.'
+        ),
+        item(
+          'Budget pace shows reserve and deficit',
+          'The monthly budget disclosure compares actual, expected and projected spending using the budget pace result. Reserve and deficit replace the unrelated savings-rate display.'
+        ),
+        item(
+          'Shared form and action feedback',
+          'Settings, imports, budgeting and Automation use shared grouped forms. Primary actions share pointer, keyboard, disabled and reduced-motion behavior, and money privacy transitions use the same presentation primitives.'
+        ),
+        item(
+          'Guides follow the current setup and ledger workflows',
+          'Public guides now cover form setup, images, Missions, plugins, funding, subscription dates and mobile previews. Historical product notes from 0.2.4 through 0.2.8 also receive missing explanations.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Mission conflicts preserve accepted state',
+          'Version conflicts produce recoverable outcomes, terminal archival requires the accepted version, and repeated ledger invalidations do not advance an unchanged Mission.'
+        ),
+        item(
+          'Incompatible interrupted conversations retire cleanly',
+          'Startup and migration retire old conversation checkpoints that cannot continue with the current runtime. Pending permissions and active projections reach a terminal state, while supported admission checkpoints remain restartable.'
+        ),
+        item(
+          'Mention deletion respects the caret boundary',
+          'Backspace and Delete act only on the adjacent mention, preserving surrounding whitespace and selection behavior. Account and plugin mentions align with the text, and collapsed message fades match their actual background.'
+        ),
+        item(
+          'Attachment failures do not discard readable images',
+          'File selection and dropping retain successfully read images when another file fails. Text drags are ignored, folders are rejected, and the drop hint clears when the drag leaves or ends.'
+        ),
+        item(
+          'Public proposal demos work before sign-in',
+          'Transaction, installment, subscription, Goal and budget demonstrations carry their own offline data and timezone. They render without fetching a signed-in profile; live proposal cards still require the user context.'
+        ),
+        item(
+          'Unchanged statements keep their timestamps',
+          'Rebuilding a credit-card statement projection with identical values no longer advances its modification time.'
+        ),
+        item(
+          'Password checks keep the service responsive',
+          'Account creation and authentication run password work outside the main event loop. Creation finishes hashing before taking a database connection, while unavailable users retain the existing verification behavior.'
+        ),
+        item(
+          'Avatar replacements receive unique cache versions',
+          'Each successful local avatar replacement gets a distinct cache key, including repeated uploads.'
+        ),
+        item(
+          'Desktop logs survive a detached development session',
+          'A detached backend owns its log file and can continue writing after Electron exits. Readiness follows the current start rather than replaying an old log line.'
+        ),
+        item(
+          'Empty and compact views stay useful',
+          'An Automation with no history offers a run action, Overview expert covers fill responsive cards, and the payment calendar separates weekday headings from dates.'
+        ),
+      ]),
+    ]
+  ),
 ]
