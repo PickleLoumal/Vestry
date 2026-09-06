@@ -197,6 +197,7 @@ export function ChatComposer({
   canSend,
   focusKey = 0,
   mentionMenuOpenKey = 0,
+  onMentionMenuOpenChange,
   compact = false,
   onPayloadChange,
   onAddFiles,
@@ -212,6 +213,7 @@ export function ChatComposer({
   canSend: boolean
   focusKey?: number
   mentionMenuOpenKey?: number
+  onMentionMenuOpenChange?: (open: boolean) => void
   compact?: boolean
   onPayloadChange: (payload: { query: string; mentions: ChatMention[] }) => void
   onAddFiles?: () => void
@@ -261,6 +263,7 @@ export function ChatComposer({
           disabled={disabled}
           dropUp={dropUp}
           openRequestKey={mentionMenuOpenKey}
+          onOpenChange={onMentionMenuOpenChange}
           onAddFiles={onAddFiles}
           onEnableMission={onEnableMission}
         />

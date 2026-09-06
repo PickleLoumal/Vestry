@@ -24,7 +24,7 @@ import {
   KEY_DOWN_COMMAND,
   type NodeKey,
 } from 'lexical'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { $createAccountMentionNode } from './AccountMentionNode'
 import { type ChatMention, mentionFromAccount, mentionFromPlugin } from './types'
 
@@ -178,12 +178,14 @@ export function ChatMentionPlugin({
   disabled,
   dropUp = false,
   openRequestKey = 0,
+  onOpenChange,
   onAddFiles,
   onEnableMission,
 }: {
   disabled: boolean
   dropUp?: boolean
   openRequestKey?: number
+  onOpenChange?: (open: boolean) => void
   onAddFiles?: () => void
   onEnableMission?: () => void
 }) {
@@ -192,17 +194,29 @@ export function ChatMentionPlugin({
   const { data: accountsRes } = useListAccountsAccountsGet()
   const accounts = accountsRes?.data ?? []
   const [trigger, setTrigger] = useState<TriggerState | null>(null)
+  const triggerRef = useRef(trigger)
+  triggerRef.current = trigger
+  const handledRequest = useRef(0)
   const [activeIndex, setActiveIndex] = useState(-1)
   /** Menu bounds relative to the Lexical composer's `relative` wrapper. */
   const [menuPosition, setMenuPosition] = useState({ left: 0, top: 0, width: 0 })
 
   useEffect(() => {
-    if (disabled || openRequestKey <= 0) return
+    if (disabled || openRequestKey <= 0 || handledRequest.current === openRequestKey) return
+    handledRequest.current = openRequestKey
+    if (triggerRef.current) {
+      setTrigger(null)
+      return
+    }
     editor.focus(() => {
       setTrigger({ kind: 'manual', query: '' })
       setActiveIndex(0)
     })
   }, [disabled, editor, openRequestKey])
+
+  useEffect(() => {
+    onOpenChange?.(Boolean(trigger))
+  }, [onOpenChange, trigger])
 
   const accountCandidates = useMemo(() => {
     const needle = trigger?.query.trim().toLowerCase() ?? ''

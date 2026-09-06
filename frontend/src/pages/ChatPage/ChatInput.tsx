@@ -6,7 +6,7 @@ import {
   SchoolTieIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { type DragEvent, memo, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import type {
@@ -254,6 +254,8 @@ export const ChatInput = memo(function ChatInput({
   const [mentions, setComposerMentions] = useState(externalMentions)
   const [images, setImages] = useState<ChatImageAttachment[]>([])
   const [mentionMenuOpenKey, setMentionMenuOpenKey] = useState(0)
+  const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
+  const [isDragActive, setIsDragActive] = useState(false)
   const payloadRef = useRef<ChatTurnSendPayload>({
     query: externalInput,
     mentions: externalMentions,
@@ -309,6 +311,7 @@ export const ChatInput = memo(function ChatInput({
 
   const addImages = useCallback(
     (next: ChatImageAttachment[]) => {
+      if (next.length === 0) return
       setImages((current) => {
         const available = Math.max(0, MAX_CHAT_IMAGES - current.length)
         const accepted = next.slice(0, available)
@@ -326,6 +329,66 @@ export const ChatInput = memo(function ChatInput({
     },
     [model, onModelChange]
   )
+
+  const addFiles = useCallback(
+    async (files: File[]) => {
+      const results = await Promise.allSettled(files.map(readImageFile))
+      addImages(results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])))
+      const errors = results.flatMap((result) =>
+        result.status === 'rejected'
+          ? [result.reason instanceof Error ? result.reason.message : 'Could not read file']
+          : []
+      )
+      if (errors.length)
+        toast.error('Some files could not be added', { description: errors.join('\n') })
+    },
+    [addImages]
+  )
+
+  const isFileDrag = (event: DragEvent) =>
+    Array.from(event.dataTransfer.types ?? []).includes('Files') ||
+    Array.from(event.dataTransfer.items ?? []).some((item) => item.kind === 'file')
+
+  const handleDragOver = (event: DragEvent) => {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    event.dataTransfer.dropEffect = 'copy'
+    setIsDragActive(true)
+  }
+
+  const handleDrop = (event: DragEvent) => {
+    if (!isFileDrag(event)) return
+    event.preventDefault()
+    event.stopPropagation()
+    setIsDragActive(false)
+    const items = Array.from(event.dataTransfer.items ?? []).filter((item) => item.kind === 'file')
+    const files = Array.from(event.dataTransfer.files ?? [])
+    const dropped = files.length
+      ? files
+      : items.flatMap((item) => {
+          const file = item.getAsFile()
+          return file ? [file] : []
+        })
+    const accepted = dropped.filter(
+      (_file, index) => !items[index]?.webkitGetAsEntry?.()?.isDirectory
+    )
+    if (accepted.length !== dropped.length)
+      toast.error('Folders cannot be attached. Choose image files instead.')
+    void addFiles(accepted)
+  }
+
+  useEffect(() => {
+    const reset = () => setIsDragActive(false)
+    window.addEventListener('dragend', reset)
+    window.addEventListener('drop', reset)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('dragend', reset)
+      window.removeEventListener('drop', reset)
+      window.removeEventListener('blur', reset)
+    }
+  }, [])
 
   const handleAddFiles = useCallback(() => {
     const pickDesktopImages = window.vestryDesktop?.pickChatImages
@@ -345,16 +408,10 @@ export const ChatInput = memo(function ChatInput({
     picker.multiple = true
     picker.onchange = () => {
       const files = Array.from(picker.files ?? [])
-      void Promise.all(files.map(readImageFile))
-        .then(addImages)
-        .catch((error: unknown) =>
-          toast.error('Could not add files', {
-            description: error instanceof Error ? error.message : undefined,
-          })
-        )
+      void addFiles(files)
     }
     picker.click()
-  }, [addImages])
+  }, [addFiles, addImages])
 
   const removeImage = useCallback((id: string) => {
     setImages((current) => {
@@ -401,8 +458,29 @@ export const ChatInput = memo(function ChatInput({
         ) : null}
         <div
           data-chat-input-mode="default"
+          onDragEnterCapture={handleDragOver}
+          onDragOverCapture={handleDragOver}
+          onDragLeaveCapture={(event) => {
+            if (
+              event.relatedTarget instanceof Node &&
+              event.currentTarget.contains(event.relatedTarget)
+            )
+              return
+            setIsDragActive(false)
+          }}
+          onDropCapture={handleDrop}
           className="vestry-chat-composer-surface relative flex flex-col rounded-[20px] border transition-[border-color,box-shadow] duration-200 ease-out"
         >
+          {isDragActive ? (
+            <output
+              className="pointer-events-none absolute inset-0 z-40 flex items-center justify-center rounded-[inherit] bg-zinc-200/60"
+              data-composer-file-drop-overlay
+            >
+              <span className="inline-flex items-center gap-1 rounded-md border border-zinc-200/50 bg-white px-3 py-1 text-sm text-zinc-900 shadow">
+                Drop to attach
+              </span>
+            </output>
+          ) : null}
           <div>
             {images.length > 0 ? (
               <div className="p-2 pb-1.5" data-composer-attachments data-visible-attachments>
@@ -475,6 +553,7 @@ export const ChatInput = memo(function ChatInput({
                 canSend={input.trim().length > 0 || images.length > 0}
                 focusKey={focusKey}
                 mentionMenuOpenKey={mentionMenuOpenKey}
+                onMentionMenuOpenChange={setMentionMenuOpen}
                 compact={false}
                 onPayloadChange={handlePayloadChange}
                 onAddFiles={handleAddFiles}
@@ -491,6 +570,8 @@ export const ChatInput = memo(function ChatInput({
                 type="button"
                 className="group flex items-center justify-center size-8 rounded-full text-zinc-400 hover:text-zinc-600 hover:bg-zinc-100 transition-colors"
                 aria-label="Add files or mentions"
+                aria-expanded={mentionMenuOpen}
+                aria-haspopup="listbox"
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => setMentionMenuOpenKey((current) => current + 1)}
               >
