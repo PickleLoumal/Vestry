@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { formatCurrencyAmountForWire } from '@/shared/currencyMoney'
 import { AnimatedAmountInput } from './AnimatedAmountInput'
 import type { Ref } from 'react'
 
@@ -40,12 +41,61 @@ export function CurrencyAmountInput({
   size = 'default',
   amountReadOnly = false,
   disabled = false,
-  amountAlign = 'center',
+  amountAlign,
   required = false,
   sign,
   className,
 }: CurrencyAmountInputProps) {
   const normalizedCurrency = currency.trim().toUpperCase()
+
+  // Compact settings rows use native text entry, not the large payment-entry animation.
+  if (size === 'sm') {
+    return (
+      <div
+        data-currency-amount-input
+        className={cn(
+          'flex h-8 min-w-0 items-center gap-1 rounded-[9px] border border-zinc-200 bg-white px-3.5 transition-colors focus-within:ring-2 focus-within:ring-zinc-300',
+          disabled && 'opacity-50',
+          className
+        )}
+      >
+        {sign ? <span data-amount-sign>{sign}</span> : null}
+        <input
+          ref={amountInputRef}
+          id={`${id}-amount`}
+          type="text"
+          inputMode="decimal"
+          aria-label={amountAriaLabel}
+          aria-invalid={amountAriaInvalid}
+          value={amount}
+          onChange={(event) => onAmountChange(event.target.value)}
+          onBlur={onAmountBlur}
+          placeholder={amountPlaceholder ?? formatCurrencyAmountForWire(0, normalizedCurrency)}
+          step={amountInputStep}
+          required={required}
+          readOnly={amountReadOnly}
+          disabled={disabled}
+          className={cn(
+            'min-w-0 flex-1 border-0 bg-transparent p-0 text-[13px] font-normal tracking-normal text-zinc-950 outline-none placeholder:text-zinc-300',
+            amountAlign === 'end'
+              ? 'text-right'
+              : amountAlign === 'center'
+                ? 'text-center'
+                : 'text-left'
+          )}
+        />
+        <span
+          aria-hidden="true"
+          className={cn(
+            'shrink-0 text-[13px] font-normal tracking-normal',
+            amount ? 'text-zinc-500' : 'text-zinc-300'
+          )}
+        >
+          {normalizedCurrency}
+        </span>
+      </div>
+    )
+  }
 
   return (
     <AnimatedAmountInput
@@ -64,18 +114,13 @@ export function CurrencyAmountInput({
       onChange={onAmountChange}
       onClear={() => onAmountChange('')}
       onBlur={onAmountBlur}
-      align={amountAlign}
+      align={amountAlign ?? 'center'}
       sign={sign}
-      className={cn(
-        'w-full min-w-0',
-        disabled && 'opacity-50',
-        size === 'sm' && '[--amount-font-size:13px] [--amount-currency-size:13px]',
-        className
-      )}
+      className={cn('w-full min-w-0', disabled && 'opacity-50', className)}
       style={{
-        marginTop: size === 'sm' ? 0 : 16,
-        marginBottom: size === 'sm' ? 0 : 16,
-        height: size === 'sm' ? 32 : 56,
+        marginTop: 16,
+        marginBottom: 16,
+        height: 56,
       }}
     />
   )

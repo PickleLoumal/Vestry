@@ -5,6 +5,37 @@ import { describe, expect, it, vi } from 'vitest'
 import { CurrencyAmountInput } from './CurrencyAmountInput'
 
 describe('CurrencyAmountInput', () => {
+  it('keeps compact amount entry precise and forwards focus, blur, and validity state', () => {
+    const ref = createRef<HTMLInputElement>()
+    const change = vi.fn()
+    const blur = vi.fn()
+    render(
+      <CurrencyAmountInput
+        id="compact-balance"
+        size="sm"
+        amount="-120.005"
+        currency="hkd"
+        amountInputRef={ref}
+        amountAriaInvalid
+        required
+        onAmountChange={change}
+        onAmountBlur={blur}
+      />
+    )
+    const input = screen.getByRole('textbox', { name: 'Amount' })
+    expect(ref.current).toBe(input)
+    expect(input).toHaveValue('-120.005')
+    expect(input).toBeRequired()
+    expect(input).toHaveAttribute('aria-invalid', 'true')
+    ref.current?.focus()
+    expect(input).toHaveFocus()
+    fireEvent.change(input, { target: { value: '-0.010' } })
+    expect(change).toHaveBeenLastCalledWith('-0.010')
+    fireEvent.blur(input)
+    expect(blur).toHaveBeenCalledOnce()
+    expect(screen.getByText('HKD')).toBeInTheDocument()
+  })
+
   it('shows the currency suffix without an embedded currency picker', () => {
     render(
       <CurrencyAmountInput
