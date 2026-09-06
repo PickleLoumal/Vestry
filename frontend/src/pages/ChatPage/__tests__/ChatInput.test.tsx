@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { COMMAND_PRIORITY_CRITICAL } from 'lexical'
 import { MemoryRouter } from 'react-router'
@@ -57,6 +57,63 @@ function renderChatInput(overrides: Partial<React.ComponentProps<typeof ChatInpu
 }
 
 describe('ChatInput', () => {
+  it('toggles the mention menu closed and open again with the same plus button', async () => {
+    renderChatInput({ input: '' })
+    const user = userEvent.setup()
+    const button = screen.getByRole('button', { name: 'Add files or mentions' })
+    await user.click(button)
+    expect(await screen.findByRole('listbox', { name: 'Mention' })).toBeInTheDocument()
+    expect(button).toHaveAttribute('aria-expanded', 'true')
+    await user.click(button)
+    await waitFor(() =>
+      expect(screen.queryByRole('listbox', { name: 'Mention' })).not.toBeInTheDocument()
+    )
+    expect(button).toHaveAttribute('aria-expanded', 'false')
+    await user.click(button)
+    expect(await screen.findByRole('listbox', { name: 'Mention' })).toBeInTheDocument()
+  })
+
+  it('shows a drop target across child boundaries and sends the dropped image', async () => {
+    const props = renderChatInput({ input: '' })
+    const button = screen.getByRole('button', { name: 'Add files or mentions' })
+    const shell = button.closest('[data-chat-input-mode]') as HTMLElement
+    const file = new File(['image'], 'receipt.png', { type: 'image/png' })
+    const dataTransfer = { types: ['Files'], files: [file], items: [], dropEffect: 'none' }
+    fireEvent.dragEnter(shell, { dataTransfer })
+    expect(screen.getByRole('status')).toHaveTextContent('Drop to attach')
+    const leave = createEvent.dragLeave(shell, { dataTransfer })
+    Object.defineProperty(leave, 'relatedTarget', { value: button })
+    fireEvent(shell, leave)
+    expect(screen.getByRole('status')).toBeInTheDocument()
+    fireEvent.drop(button, { dataTransfer })
+    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+    expect(await screen.findByRole('img', { name: 'receipt.png' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    expect(props.handleSend).toHaveBeenCalledWith(
+      expect.objectContaining({
+        images: [
+          expect.objectContaining({
+            name: 'receipt.png',
+            url: expect.stringContaining('data:image/png;base64,'),
+          }),
+        ],
+      })
+    )
+  })
+
+  it('ignores text drags and clears the drop overlay when leaving the composer', () => {
+    renderChatInput()
+    const shell = screen
+      .getByRole('button', { name: 'Add files or mentions' })
+      .closest('[data-chat-input-mode]') as HTMLElement
+    fireEvent.dragEnter(shell, { dataTransfer: { types: ['text/plain'], items: [] } })
+    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+    fireEvent.dragEnter(shell, { dataTransfer: { types: ['Files'], items: [] } })
+    expect(screen.getByText('Drop to attach')).toBeInTheDocument()
+    fireEvent.dragLeave(shell, { relatedTarget: document.body })
+    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+  })
+
   it('places the caret at the end when external text is applied', async () => {
     const queryClient = new QueryClient()
     const baseProps: React.ComponentProps<typeof ChatInput> = {

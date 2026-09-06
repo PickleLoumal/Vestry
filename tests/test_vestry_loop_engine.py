@@ -187,7 +187,7 @@ async def test_agentic_route_honors_external_sequence_owner() -> None:
         query="Review my budget",
         provider=ProviderName.GLM,
         session_id="session-1",
-        metadata={"onboarding_active": True},
+        metadata={},
     )
     emitter = RunEventEmitter(run_id=request.run_id, start_sequence=9)
     emitter.emit(

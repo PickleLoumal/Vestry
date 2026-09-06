@@ -34,6 +34,7 @@ export function VestryMultiSelection({
   onRetry,
   triggerClassName,
   triggerVariant = 'summary',
+  disabled = false,
 }: {
   selectedValues: string[]
   options: VestryMultiSelectionOption[]
@@ -49,6 +50,7 @@ export function VestryMultiSelection({
   onRetry?: () => void
   triggerClassName?: string
   triggerVariant?: 'summary' | 'add'
+  disabled?: boolean
 }) {
   const [open, setOpen] = useState(false)
   const contentId = `${ariaLabel.toLowerCase().replaceAll(' ', '-')}-menu`
@@ -64,8 +66,9 @@ export function VestryMultiSelection({
 
   return (
     <Popover
-      open={open}
+      open={disabled ? false : open}
       onOpenChange={(nextOpen) => {
+        if (disabled) return
         setOpen(nextOpen)
         if (!nextOpen) onSearchChange('')
       }}
@@ -78,11 +81,13 @@ export function VestryMultiSelection({
           aria-expanded={open}
           aria-controls={contentId}
           aria-label={ariaLabel}
+          disabled={disabled}
           className={cn(
             workspaceAccountFormSelectTriggerClassName,
             'flex h-11 w-full items-center justify-between gap-3 rounded-[14px] border-zinc-200 bg-white px-4 text-left text-[13px] shadow-[0_1px_2px_rgba(0,0,0,0.025)] transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300/60',
             triggerVariant === 'add' &&
               'size-7 justify-center rounded-[8px] border-0 bg-transparent p-0 shadow-none hover:bg-zinc-100 hover:text-zinc-900',
+            disabled && 'cursor-not-allowed opacity-50',
             triggerClassName
           )}
         >

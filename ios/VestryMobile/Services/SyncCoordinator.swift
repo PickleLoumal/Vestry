@@ -14,141 +14,215 @@ final class SyncCoordinator {
 
     var activity: Activity = .idle
     var lastSuccessfulSync: Date?
+    private(set) var credentials: VestryCredentials?
+    @ObservationIgnored private let persistCredentials: (VestryCredentials) throws -> Void
+    var isBound: Bool { credentials != nil }
+    var accountEmail: String { credentials?.accountEmail ?? "尚未绑定电脑" }
 
-    var isBound: Bool { VestryCredentials.current != nil }
-    var accountEmail: String { VestryCredentials.current?.accountEmail ?? "尚未绑定 Vestry 账户" }
+    init(credentials: VestryCredentials? = .current,
+         persistCredentials: @escaping (VestryCredentials) throws -> Void = { try $0.persist() }) {
+        self.credentials = credentials
+        self.persistCredentials = persistCredentials
+    }
 
-    func bind(baseURL: URL, accessToken: String, email: String) async throws {
-        let candidate = VestryCredentials(
-            baseURL: baseURL,
-            accessToken: accessToken,
-            accountEmail: email
-        )
-        let _: BindingProbe = try await VestryAPIClient.shared.send(
-            "/transactions/accounts/all",
-            method: "GET",
-            credentials: candidate
-        )
-        try VestryCredentials.save(baseURL: baseURL, accessToken: accessToken, accountEmail: email)
+    func bind(pairingText: String, context: ModelContext) async throws {
+        guard activity != .syncing else { throw SyncFailure.rejected("请等待当前同步完成") }
+        let pairing = try ComputerPairing.decode(pairingText)
+        var candidate = try pairing.credentials()
+        let snapshot = try await ReferenceDataService.fetch(credentials: candidate)
+        candidate.ledgerID = snapshot.ledgerID
+        try ReferenceDataService.apply(snapshot, context: context)
+        try persistCredentials(candidate)
+        credentials = candidate
         activity = .idle
     }
 
     func unbind() throws {
+        guard activity != .syncing else { throw SyncFailure.rejected("请等待当前同步完成") }
         try VestryCredentials.clear()
+        credentials = nil
         activity = .blocked
         lastSuccessfulSync = nil
     }
 
+    func runForegroundSync(context: ModelContext) async {
+        var delay = 3
+        while !Task.isCancelled {
+            await synchronize(context: context)
+            if case .failed = activity { delay = min(delay * 2, 60) } else { delay = 3 }
+            do { try await Task.sleep(for: .seconds(delay)) } catch { return }
+        }
+    }
+
     func synchronize(context: ModelContext) async {
         guard activity != .syncing else { return }
-        guard let credentials = VestryCredentials.current else {
-            activity = .blocked
-            return
-        }
+        guard let credentials else { activity = .blocked; return }
         activity = .syncing
-
-        try? await ReferenceDataService.refresh(context: context, credentials: credentials)
-
-        let descriptor = FetchDescriptor<CapturedTransaction>(
-            predicate: #Predicate {
-                $0.syncStateRaw == "queued" || $0.syncStateRaw == "local" || $0.syncStateRaw == "needsReview"
-            },
-            sortBy: [SortDescriptor(\.createdAt)]
-        )
-        guard let pending = try? context.fetch(descriptor), !pending.isEmpty else {
+        do {
+            try await ReferenceDataService.refresh(context: context, credentials: credentials)
+            guard let ledger = try context.fetch(FetchDescriptor<LedgerSnapshot>()).first else {
+                throw SyncFailure.rejected("尚未取得电脑账本信息")
+            }
+            let accounts = try context.fetch(FetchDescriptor<AccountSnapshot>())
+            let categories = try context.fetch(FetchDescriptor<CategorySnapshot>())
+            let descriptor = FetchDescriptor<CapturedTransaction>(
+                predicate: #Predicate {
+                    $0.syncStateRaw == "queued" || $0.syncStateRaw == "local" ||
+                    $0.syncStateRaw == "syncing"
+                }, sortBy: [SortDescriptor(\.createdAt)]
+            )
+            let pending = try context.fetch(descriptor)
+            for transaction in pending {
+                try Task.checkCancellation()
+                if let remoteLedgerID = transaction.remoteLedgerID, remoteLedgerID != ledger.id {
+                    transaction.syncState = .conflict
+                    transaction.lastSyncError = "此流水属于其他电脑账本，未自动迁移"
+                    try context.save()
+                    continue
+                }
+                // A local deletion never needs an account or a network write.
+                if transaction.isTombstoned && transaction.remoteTransactionID == nil && transaction.pendingOperationData == nil {
+                    context.delete(transaction)
+                    try context.save()
+                    continue
+                }
+                // Retry exactly what was durably queued, even if the user edited
+                // the row while a previous request's response was lost.
+                if transaction.pendingOperationMethod == nil {
+                    if let message = validationError(transaction, accounts: accounts, categories: categories) {
+                        transaction.syncState = .needsReview
+                        transaction.lastSyncError = message
+                        try context.save()
+                        continue
+                    }
+                    if transaction.remoteTransactionID != nil && transaction.remoteJournalEntryID == nil {
+                        transaction.syncState = .conflict
+                        transaction.lastSyncError = "旧流水缺少电脑版本，需核对后再修改；未覆盖电脑数据"
+                        try context.save()
+                        continue
+                    }
+                    try enqueue(transaction, ledger: ledger)
+                }
+                transaction.syncState = .syncing
+                try context.save()
+                do {
+                    let method = transaction.pendingOperationMethod!
+                    let path = transaction.pendingOperationPath!
+                    let sentRevision = transaction.pendingOperationRevision!
+                    if method == "DELETE" {
+                        let response: DeleteResponse = try await VestryAPIClient.shared.send(path, method: method,
+                            encodedBody: nil, credentials: credentials)
+                        if !response.success {
+                            // DELETE can commit before the connection disappears.
+                            // Missing afterward means the deletion already completed.
+                            do {
+                                let _: RemoteTransaction = try await VestryAPIClient.shared.send(
+                                    "/transactions/\(transaction.remoteTransactionID!)", method: "GET", credentials: credentials)
+                                throw SyncFailure.rejected(response.message)
+                            } catch VestryAPIClient.APIError.server(status: 404, detail: _) { }
+                        }
+                        context.delete(transaction)
+                    } else {
+                        let response: TransactionWriteResponse = try await VestryAPIClient.shared.send(path, method: method,
+                            encodedBody: transaction.pendingOperationData, credentials: credentials)
+                        guard response.success, let remote = response.transaction,
+                              UUID(uuidString: remote.id) != nil, UUID(uuidString: remote.journalEntryID) != nil else {
+                            throw SyncFailure.rejected("电脑未返回有效入账凭证；保留原请求等待重试")
+                        }
+                        transaction.remoteTransactionID = remote.id
+                        transaction.remoteJournalEntryID = remote.journalEntryID
+                        transaction.remoteLedgerID = ledger.id
+                        transaction.pendingOperationData = nil
+                        transaction.pendingOperationMethod = nil
+                        transaction.pendingOperationPath = nil
+                        transaction.pendingOperationRevision = nil
+                        transaction.syncState = transaction.revision == sentRevision && !transaction.isTombstoned ? .posted : .queued
+                        transaction.lastSyncError = nil
+                    }
+                    try context.save()
+                } catch VestryAPIClient.APIError.server(status: 409, detail: let detail) {
+                    transaction.syncState = .conflict
+                    transaction.lastSyncError = detail ?? "电脑流水已变化，请核对后再同步"
+                    try context.save()
+                } catch VestryAPIClient.APIError.server(status: let status, detail: let detail) where status == 400 || status == 422 {
+                    transaction.syncState = .needsReview
+                    transaction.lastSyncError = detail ?? "流水内容需要处理"
+                    transaction.pendingOperationData = nil
+                    transaction.pendingOperationMethod = nil
+                    transaction.pendingOperationPath = nil
+                    transaction.pendingOperationRevision = nil
+                    try context.save()
+                } catch {
+                    transaction.syncState = .queued
+                    transaction.lastSyncError = error.localizedDescription
+                    try context.save()
+                    throw error
+                }
+            }
             lastSuccessfulSync = .now
             activity = .idle
-            return
+        } catch {
+            activity = .failed(error.localizedDescription)
         }
-
-        for transaction in pending {
-            guard transaction.sourceAccountID != nil else {
-                transaction.syncState = .needsReview
-                transaction.lastSyncError = "请选择有效账户后再同步"
-                continue
-            }
-            transaction.syncState = .syncing
-            do {
-                if transaction.isTombstoned {
-                    try await delete(transaction, credentials: credentials)
-                    context.delete(transaction)
-                } else {
-                    let remoteID = try await write(transaction, credentials: credentials)
-                    transaction.remoteTransactionID = remoteID ?? transaction.remoteTransactionID
-                    transaction.syncState = .posted
-                    transaction.lastSyncError = nil
-                }
-                try context.save()
-            } catch {
-                transaction.syncState = .queued
-                transaction.lastSyncError = error.localizedDescription
-                try? context.save()
-                activity = .failed(error.localizedDescription)
-                return
-            }
-        }
-
-        lastSuccessfulSync = .now
-        activity = .idle
     }
 
-    private func write(
-        _ transaction: CapturedTransaction,
-        credentials: VestryCredentials
-    ) async throws -> String? {
-        let request = TransactionWriteRequest(transaction)
-        let path: String
+    private func validationError(_ transaction: CapturedTransaction, accounts: [AccountSnapshot], categories: [CategorySnapshot]) -> String? {
+        if transaction.isTombstoned { return nil }
+        guard let account = accounts.first(where: { $0.id == transaction.sourceAccountID && !$0.isArchived }),
+              !account.id.hasPrefix("preview-") else { return "请选择电脑上的有效账户后再同步" }
+        guard account.currencyCode == transaction.currencyCode else { return "流水币种与账户不同，请先核对结算金额" }
+        if transaction.kind == .transfer {
+            guard let destination = accounts.first(where: { $0.id == transaction.destinationAccountID && !$0.isArchived }),
+                  destination.id != account.id, destination.currencyCode == account.currencyCode else {
+                return "请选择有效的同币种转入账户"
+            }
+        } else if let categoryID = transaction.categoryID {
+            guard categories.contains(where: { $0.id == categoryID && !$0.isArchived && $0.isLeaf && $0.kind == transaction.kind }) else {
+                return "分类已删除或改变，请重新选择分类"
+            }
+        }
+        return nil
+    }
+
+    private func enqueue(_ transaction: CapturedTransaction, ledger: LedgerSnapshot) throws {
+        let encoder = JSONEncoder()
         let method: String
+        let path: String
+        let body: Data?
         if let remoteID = transaction.remoteTransactionID {
-            path = "/transactions/\(remoteID)"
-            method = "PUT"
-            let response: TransactionWriteResponse = try await VestryAPIClient.shared.send(
-                path,
-                method: method,
-                body: TransactionUpdateRequest(transaction),
-                credentials: credentials
-            )
-            guard response.success else {
-                throw SyncFailure.rejected(response.message)
+            if transaction.isTombstoned {
+                method = "DELETE"
+                path = "/transactions/\(remoteID)?expected_journal_entry_id=\(transaction.remoteJournalEntryID!)"
+                body = nil
+            } else {
+                method = "PUT"
+                path = "/transactions/\(remoteID)"
+                body = try encoder.encode(TransactionUpdateRequest(transaction, timezone: ledger.timezone))
             }
-            return response.transaction?.id
         } else {
-            path = "/transactions"
             method = "POST"
+            path = "/transactions"
+            body = try encoder.encode(TransactionWriteRequest(transaction, timezone: ledger.timezone))
         }
-        let response: TransactionWriteResponse = try await VestryAPIClient.shared.send(
-            path,
-            method: method,
-            body: request,
-            credentials: credentials
-        )
-        guard response.success else {
-            throw SyncFailure.rejected(response.message)
-        }
-        return response.transaction?.id
+        transaction.pendingOperationRevision = transaction.revision
+        transaction.remoteLedgerID = ledger.id
+        transaction.pendingOperationData = body
+        transaction.pendingOperationMethod = method
+        transaction.pendingOperationPath = path
     }
 
-    private func delete(
-        _ transaction: CapturedTransaction,
-        credentials: VestryCredentials
-    ) async throws {
-        guard let remoteID = transaction.remoteTransactionID else { return }
-        let response: DeleteResponse = try await VestryAPIClient.shared.send(
-            "/transactions/\(remoteID)",
-            method: "DELETE",
-            credentials: credentials
-        )
-        guard response.success else { throw SyncFailure.rejected(response.message) }
+    nonisolated private static func businessDate(_ date: Date, timezone: String) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.calendar = Calendar(identifier: .gregorian)
+        formatter.timeZone = TimeZone(identifier: timezone)
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.string(from: date)
     }
 
     enum SyncFailure: LocalizedError {
         case rejected(String)
-
-        var errorDescription: String? {
-            switch self {
-            case let .rejected(message): message
-            }
-        }
+        var errorDescription: String? { if case let .rejected(message) = self { message } else { nil } }
     }
 
     private struct TransactionWriteRequest: Encodable, Sendable {
@@ -164,16 +238,16 @@ final class SyncCoordinator {
         let notes: String?
         let idempotencyKey: String?
 
-        init(_ transaction: CapturedTransaction) {
+        init(_ transaction: CapturedTransaction, timezone: String) {
             type = transaction.kindRaw
             amount = MoneyInput.text(from: transaction.amountMinorUnits)
             currency = transaction.currencyCode
             description = transaction.descriptionText
-            date = transaction.transactionDate.formatted(.iso8601.year().month().day())
+            date = SyncCoordinator.businessDate(transaction.transactionDate, timezone: timezone)
             sourceAccountID = transaction.sourceAccountID ?? ""
             destinationAccountID = transaction.destinationAccountID
             categoryID = transaction.categoryID
-            tags = transaction.businessTag.map { [$0] } ?? []
+            tags = (transaction.businessTag.map { [$0] } ?? []) + transaction.additionalTags
             notes = transaction.note.isEmpty ? nil : transaction.note
             idempotencyKey = transaction.remoteTransactionID == nil ? transaction.idempotencyKey : nil
         }
@@ -197,21 +271,24 @@ final class SyncCoordinator {
         let destinationAccountID: String?
         let categoryID: String?
         let tags: [String]
+        let expectedJournalEntryID: String?
 
-        init(_ transaction: CapturedTransaction) {
+        init(_ transaction: CapturedTransaction, timezone: String) {
+            expectedJournalEntryID = transaction.remoteJournalEntryID
             type = transaction.kindRaw
             amount = MoneyInput.text(from: transaction.amountMinorUnits)
             currency = transaction.currencyCode
             description = transaction.descriptionText
-            date = transaction.transactionDate.formatted(.iso8601.year().month().day())
+            date = SyncCoordinator.businessDate(transaction.transactionDate, timezone: timezone)
             sourceAccountID = transaction.sourceAccountID ?? ""
             destinationAccountID = transaction.destinationAccountID
             categoryID = transaction.categoryID
-            tags = transaction.businessTag.map { [$0] } ?? []
+            tags = (transaction.businessTag.map { [$0] } ?? []) + transaction.additionalTags
         }
 
         enum CodingKeys: String, CodingKey {
             case type, amount, currency, description, date, tags
+            case expectedJournalEntryID = "expected_journal_entry_id"
             case sourceAccountID = "source_account_id"
             case destinationAccountID = "destination_account_id"
             case categoryID = "category_id"
@@ -219,6 +296,7 @@ final class SyncCoordinator {
 
         func encode(to encoder: Encoder) throws {
             var container = encoder.container(keyedBy: CodingKeys.self)
+            try container.encode(expectedJournalEntryID, forKey: .expectedJournalEntryID)
             try container.encode(type, forKey: .type)
             try container.encode(amount, forKey: .amount)
             try container.encode(currency, forKey: .currency)
@@ -245,10 +323,10 @@ final class SyncCoordinator {
         let message: String
     }
 
-    private struct RemoteTransaction: Decodable, Sendable { let id: String }
-    private struct DeleteResponse: Decodable, Sendable { let success: Bool; let message: String }
-    private struct BindingProbe: Decodable, Sendable {
-        let accounts: [BindingAccount]
+    private struct RemoteTransaction: Decodable, Sendable {
+        let id: String
+        let journalEntryID: String
+        enum CodingKeys: String, CodingKey { case id; case journalEntryID = "journal_entry_id" }
     }
-    private struct BindingAccount: Decodable, Sendable { let id: String }
+    private struct DeleteResponse: Decodable, Sendable { let success: Bool; let message: String }
 }

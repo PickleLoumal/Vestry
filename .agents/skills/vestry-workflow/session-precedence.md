@@ -3,8 +3,9 @@
 This is a compact provenance ledger for reusable decisions consolidated from
 the restored July 21-25 and August 13-14, 2026 Vestry sessions. It is not a task
 transcript.
-When two rules conflict, the later decision below is authoritative unless the
-current user says otherwise.
+Historical evidence only. Current session instructions and named CONTEXT.md
+contracts take precedence over these dated summaries. Use the relevant domain
+module for current behavior; do not replay this ledger as an instruction stack.
 
 ## Contents
 
@@ -151,8 +152,8 @@ current user says otherwise.
 ### 01:39 — Computer-use boundary
 
 - Computer Use was technically verified, but technical availability does not
-  grant permission. The current-turn explicit-authorization rule in
-  `SKILL.md` remains authoritative.
+  grant permission. Follow SKILL.md for scoped authorization, including
+  authorization already granted earlier in the active session.
 
 ## July 25, 2026
 
@@ -175,8 +176,8 @@ current user says otherwise.
   completeness.
 - Reuse the existing claim assessment and confidence publication standard:
   ambiguous authoring remains visible with lower confidence and reason codes.
-  Whole-answer blocking is reserved for genuine evidence/source/graph
-  integrity corruption.
+  Publication on integrity failure follows the current named attribution
+  contract, not this historical summary.
 - Treat correctness, professional answer quality, and user experience as one
   contract. Do not replace useful financial values with ellipses merely because
   a provider omitted or malformed a marker when deterministic local repair is
@@ -260,8 +261,7 @@ current user says otherwise.
   quantity binding -> superseded by deterministic repair at the existing
   compiler seam when canonical identity is unique.
 - Systemic missing-marker coverage should block the whole answer -> superseded
-  by the existing claim-local confidence publication contract unless canonical
-  evidence integrity itself is corrupted.
+  by the current named attribution and publication contract.
 - A duplicated bounded alias/value closure is needed to make Qwen cite numbers
   reliably -> superseded by the single canonical snapshot/compiler path.
 - “First version” permits an incomplete journey inside the selected scope ->

@@ -11,7 +11,7 @@ This page does not set one global Chat model. Select the model and reasoning eff
 
 The page groups settings by the product work they support, including:
 
-- skill matching, session titles, Memory extraction, and onboarding;
+- skill matching, session titles, and Memory extraction;
 - natural-language transaction parsing and quick suggestions;
 - optional CSV import analysis;
 - market research used by Scout.
@@ -48,3 +48,9 @@ Check:
 5. a new request appears under [AI usage](/docs/models-and-usage/ai-usage).
 
 See [API keys](/docs/models-and-usage/provider-keys) for provider responsibility during the beta.
+
+## Model availability and images
+
+The Chat picker checks whether the selected provider has a configured credential. An unavailable provider option is disabled; use the API-key settings link to configure it, then reopen the picker. Being listed in the catalog does not by itself make a provider usable.
+
+Image attachment selects the supported vision profile. Supporting-feature model settings do not override that Chat requirement. See [Images in Chat](/docs/vestry-intelligence/images).

@@ -11,13 +11,13 @@ def test_subscription_cli_create_update_use_versioned_schedule_options() -> None
     update_parameters = inspect.signature(subscriptions.update_subscription).parameters
 
     assert "--effective-from" in source
-    assert "--day-of-month" in source
+    assert "--day-of-month" not in source
     assert "--expected-version" in source
     assert "--as-of" in source
     assert "--billing-anchor-date" not in source
     assert "--next-billing-date" not in source
     assert "effective_from" in create_parameters
-    assert "day_of_month" in create_parameters
+    assert "day_of_month" not in create_parameters
     assert "next_billing_date" not in create_parameters
     assert "effective_from" in update_parameters
     assert "expected_version" in update_parameters

@@ -299,10 +299,13 @@ class MemoryService:
                 logger.info("deepseek_flash_vision_hardcut_completed")
             from vestry.infrastructure.rag.responses_loop_state_migration import (
                 migrate_responses_loop_state_v10,
+                migrate_responses_loop_state_v11,
             )
 
             if await migrate_responses_loop_state_v10(self):
                 logger.info("responses_loop_state_v10_hardcut_completed")
+            if await migrate_responses_loop_state_v11(self):
+                logger.info("responses_loop_state_v11_hardcut_completed")
             from vestry.infrastructure.rag.goal_automation_capability_migration import (
                 migrate_goal_automation_capabilities,
             )
@@ -677,16 +680,20 @@ class MemoryService:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, call_id),
-                CONSTRAINT rag_tool_continuations_loop_state_v10_live CHECK (
+                CONSTRAINT rag_tool_continuations_loop_state_v11_live CHECK (
                     status NOT IN ('pending', 'resolved', 'claimed')
                     OR (
                         jsonb_typeof(snapshot->'loop_state') = 'object'
-                        AND snapshot #> '{loop_state,schema_version}' = '10'::jsonb
+                        AND snapshot #> '{loop_state,schema_version}' = '11'::jsonb
                         AND jsonb_typeof(
                             snapshot #> '{loop_state,force_final_synthesis}'
                         ) = 'boolean'
                         AND NOT (
                             snapshot->'loop_state' ? 'emitted_source_urls'
+                        )
+                        AND NOT (
+                            snapshot->'loop_state'
+                            ? 'onboarding_text_only_closeout'
                         )
                     ) IS TRUE
                 )
@@ -729,7 +736,7 @@ class MemoryService:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, run_id),
-                CONSTRAINT rag_intent_checkpoints_loop_state_v10_live CHECK (
+                CONSTRAINT rag_intent_checkpoints_loop_state_v11_live CHECK (
                     status NOT IN ('active', 'claimed')
                     OR (
                         (
@@ -748,13 +755,17 @@ class MemoryService:
                                 checkpoint->'loop_state'
                             ) = 'object'
                             AND checkpoint #> '{loop_state,schema_version}'
-                                = '10'::jsonb
+                                = '11'::jsonb
                             AND jsonb_typeof(
                                 checkpoint #> '{loop_state,force_final_synthesis}'
                             ) = 'boolean'
                             AND NOT (
                                 checkpoint->'loop_state'
                                 ? 'emitted_source_urls'
+                            )
+                            AND NOT (
+                                checkpoint->'loop_state'
+                                ? 'onboarding_text_only_closeout'
                             )
                         ) IS TRUE
                     )

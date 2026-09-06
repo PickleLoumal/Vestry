@@ -10,10 +10,18 @@ import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuCascade,
   VestrySelectionMenuContent,
+  VestrySelectionMenuSearchInput,
 } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type MouseEvent, useCallback, useEffect, useRef, useState } from 'react'
+import {
+  type ComponentProps,
+  type MouseEvent,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react'
 
 type PreviewTarget = {
   account: AccountOption
@@ -41,6 +49,8 @@ export function AccountIdentityMenuContent({
   emptyMessage = 'No accounts found.',
   className,
   listTestId,
+  searchable = false,
+  onCloseAutoFocus,
 }: {
   open: boolean
   value: string
@@ -50,7 +60,21 @@ export function AccountIdentityMenuContent({
   emptyMessage?: string
   className?: string
   listTestId?: string
+  searchable?: boolean
+  onCloseAutoFocus?: ComponentProps<typeof VestrySelectionMenuContent>['onCloseAutoFocus']
 }) {
+  const [search, setSearch] = useState('')
+  const normalizedSearch = search.trim().toLocaleLowerCase()
+  const filteredAccounts =
+    searchable && normalizedSearch
+      ? accounts.filter((account) =>
+          [account.name, account.currency_code, account.card_last4, account.card_network]
+            .filter(Boolean)
+            .join(' ')
+            .toLocaleLowerCase()
+            .includes(normalizedSearch)
+        )
+      : accounts
   const [previewTarget, setPreviewTarget] = useState<PreviewTarget | null>(null)
   const menuBodyRef = useRef<HTMLDivElement | null>(null)
   const previewCloseTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -98,6 +122,11 @@ export function AccountIdentityMenuContent({
       align="start"
       side="bottom"
       sideOffset={8}
+      onCloseAutoFocus={(event) => {
+        // Keep the filtered list stable throughout the menu's exit animation.
+        setSearch('')
+        onCloseAutoFocus?.(event)
+      }}
       onWheelCapture={(event) => event.stopPropagation()}
       onTouchMoveCapture={(event) => event.stopPropagation()}
       onMouseEnter={cancelPreviewClose}
@@ -105,15 +134,27 @@ export function AccountIdentityMenuContent({
       className={cn('w-[210px] overflow-visible pt-1 pb-1', className)}
     >
       <div ref={menuBodyRef} className="relative flex max-h-72 flex-col">
+        {searchable && (
+          <VestrySelectionMenuSearchInput
+            value={search}
+            placeholder="Search accounts…"
+            aria-label="Search accounts"
+            onChange={(event) => {
+              setSearch(event.target.value)
+              cancelPreviewClose()
+              setPreviewTarget(null)
+            }}
+          />
+        )}
         <div
           data-testid={listTestId}
           className="-mx-3 min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain px-1 scrollbar-hide"
           onScroll={() => setPreviewTarget(null)}
         >
-          {accounts.length === 0 ? (
+          {filteredAccounts.length === 0 ? (
             <p className="px-0.5 py-1.5 text-center text-[12px] text-zinc-400">{emptyMessage}</p>
           ) : (
-            accounts.map((account) => {
+            filteredAccounts.map((account) => {
               const accountDisabled = account.id === disabledAccountId
               return (
                 <AccountVestrySelectionOption
@@ -166,7 +207,9 @@ export function AccountIdentityPicker({
   emptyMessage = 'No real asset accounts found.',
   disabled = false,
   loading = false,
+  ariaInvalid = false,
   className,
+  contentClassName,
 }: {
   id: string
   label: string
@@ -177,7 +220,9 @@ export function AccountIdentityPicker({
   emptyMessage?: string
   disabled?: boolean
   loading?: boolean
+  ariaInvalid?: boolean
   className?: string
+  contentClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const selected = accounts.find((account) => account.id === value) ?? null
@@ -198,6 +243,7 @@ export function AccountIdentityPicker({
           // biome-ignore lint/a11y/useSemanticElements: Vestry account selection follows the ARIA combobox-button pattern.
           role="combobox"
           aria-label={label}
+          aria-invalid={ariaInvalid || undefined}
           aria-expanded={open}
           disabled={disabled || loading}
           className={cn(
@@ -234,6 +280,7 @@ export function AccountIdentityPicker({
         value={value}
         accounts={accounts}
         emptyMessage={emptyMessage}
+        className={contentClassName}
         onSelect={(account) => {
           onValueChange(account.id)
           setOpen(false)

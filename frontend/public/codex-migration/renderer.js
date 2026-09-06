@@ -11,15 +11,13 @@ const vestryBenefits = [
     sourceTitle: 'Keep coding with Codex',
     title: 'All your finances in one place',
     detail:
-      'Bring your accounts, transactions, recurring payments, goals, and budgeting into one controlled financial workspace.',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 7.5h17v11h-17z"/><path d="M6 7.5V5.8c0-.7.6-1.3 1.3-1.3h9.4c.7 0 1.3.6 1.3 1.3v1.7"/><path d="M15.5 12.2h5"/><circle cx="16.7" cy="12.2" r=".6" fill="currentColor" stroke="none"/></svg>',
+      'Bring every part of your financial life together, from everyday money management to long-term planning, in one clear and connected workspace.',
   },
   {
     sourceTitle: 'Work beyond code',
-    title: 'Academic-grade foundations',
+    title: 'Institutional wealth expertise',
     detail:
-      'Advanced financial economics and decision science bring professional-grade rigor to every plan.',
-    icon: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.2c2.8-.7 5.4-.2 8 1.5v12c-2.6-1.7-5.2-2.2-8-1.5z"/><path d="M20 5.2c-2.8-.7-5.4-.2-8 1.5v12c2.6-1.7 5.2-2.2 8-1.5z"/></svg>',
+      'Proven financial frameworks bring institutional discipline to everyday wealth decisions.',
   },
 ]
 
@@ -37,7 +35,8 @@ function replaceText(root, from, to) {
 }
 
 function applyVestryCopy() {
-  replaceText(preview, 'Codex is now the ChatGPT app', 'Welcome to Vestry')
+  const title = replaceText(preview, 'Codex is now the ChatGPT app', 'Welcome to Vestry')
+  title?.classList.add('vestry-welcome-title')
 
   const list = [...preview.querySelectorAll('ul')].find((candidate) =>
     candidate.textContent?.includes('Keep coding with Codex')
@@ -45,20 +44,33 @@ function applyVestryCopy() {
   if (!list || list.dataset.vestryCopyApplied === 'true') return false
 
   const sourceItems = [...list.querySelectorAll(':scope > li')]
+  const separator = list.previousElementSibling
+  separator?.classList.add('vestry-welcome-separator')
+  separator?.parentElement?.classList.add('vestry-welcome-separator-region')
   for (const [index, benefit] of vestryBenefits.entries()) {
     const item = sourceItems[index]
     if (!item) continue
-    replaceText(item, benefit.sourceTitle, benefit.title)
+    const benefitTitle = replaceText(item, benefit.sourceTitle, benefit.title)
+    benefitTitle?.classList.add('vestry-welcome-benefit-title')
     const paragraphs = item.querySelectorAll('p')
-    if (paragraphs[0]) paragraphs[0].textContent = benefit.detail
+    if (paragraphs[0]) {
+      paragraphs[0].textContent = benefit.detail
+      paragraphs[0].classList.add('vestry-welcome-benefit-detail')
+    }
     const icon = item.firstElementChild
-    if (icon) icon.outerHTML = benefit.icon
+    if (icon) {
+      const iconSlot = document.createElement('span')
+      iconSlot.classList.add('vestry-welcome-benefit-icon-slot', 'text-token-foreground')
+      iconSlot.dataset.vestryBenefitIconIndex = String(index)
+      icon.replaceWith(iconSlot)
+    }
   }
-
-  for (const icon of list.querySelectorAll(':scope > li > svg')) {
-    icon.classList.add('icon-sm', 'mt-px', 'text-token-foreground')
-  }
+  const primaryAction = [...preview.querySelectorAll('button')].find(
+    (button) => button.textContent?.trim() === 'Get started'
+  )
+  primaryAction?.classList.add('vestry-welcome-action')
   list.dataset.vestryCopyApplied = 'true'
+  window.parent.postMessage({ source: MESSAGE_SOURCE, type: 'ready' }, window.origin)
   return true
 }
 

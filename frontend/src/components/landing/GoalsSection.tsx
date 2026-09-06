@@ -1,4 +1,4 @@
-import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
+import { DemoProposalCard } from '@/components/landing/DemoProposalCard'
 import { DEMO_GOAL_CREATE_GROUP } from './mockData'
 import { ScrollReveal } from './motion'
 import { FeatureBlock, SectionTitle } from './primitives'
@@ -36,7 +36,7 @@ export function GoalsSection() {
             title="One Goal, one clear definition."
             body="This Goal combines an enabled liquidity factor, its measurement window and boundaries, with an optional funding plan—each sourced from the ledger."
           >
-            <ToolPermissionCard
+            <DemoProposalCard
               proposalGroup={DEMO_GOAL_CREATE_GROUP}
               messageId={5}
               canAct

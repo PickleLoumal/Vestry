@@ -12,7 +12,7 @@ from pydantic import Field, field_validator
 
 from vestry.runtime.contracts import RuntimeModel
 
-LOOP_STATE_SCHEMA_VERSION = 10
+LOOP_STATE_SCHEMA_VERSION = 11
 LOOP_USAGE_KEYS = (
     "input_tokens",
     "cached_input_tokens",
@@ -31,11 +31,10 @@ class CompactionPrefill(RuntimeModel):
 class ResponsesLoopState(RuntimeModel):
     """The only accepted persisted provider-loop state schema."""
 
-    schema_version: Literal[10]
+    schema_version: Literal[11]
     accumulated_usage: dict[str, int]
     executed_tool_call_count: int = Field(ge=0)
     turn_index: int = Field(ge=0)
-    onboarding_text_only_closeout: bool
     proposal_text_only_closeout: bool
     force_final_synthesis: bool
     compaction_count: int = Field(ge=0)
@@ -79,7 +78,6 @@ class ResponsesLoopState(RuntimeModel):
             "accumulated_usage": dict.fromkeys(LOOP_USAGE_KEYS, 0),
             "executed_tool_call_count": 0,
             "turn_index": 0,
-            "onboarding_text_only_closeout": False,
             "proposal_text_only_closeout": False,
             "force_final_synthesis": False,
             "compaction_count": 0,

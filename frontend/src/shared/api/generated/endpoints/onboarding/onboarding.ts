@@ -25,14 +25,8 @@ import type {
   HTTPValidationError,
   OnboardingCompleteRequest,
   OnboardingCompleteResponse,
-  OnboardingConfirmRequest,
-  OnboardingConfirmResponse,
   OnboardingDraftReplaceRequest,
-  OnboardingReviewProjectionResponse,
-  OnboardingStageReviewResponse,
   OnboardingStateResponse,
-  OnboardingStep,
-  OnboardingWelcomeRequest,
 } from '../../model'
 
 import { customFetch } from '../../../fetcher'
@@ -258,133 +252,41 @@ export const useStartOnboardingOnboardingStartPost = <
   return useMutation(mutationOptions, queryClient)
 }
 /**
- * @summary Save Onboarding Welcome
+ * @summary Replace Onboarding Draft
  */
-export const getSaveOnboardingWelcomeOnboardingWelcomePutUrl = () => {
-  return `/onboarding/welcome`
+export const getReplaceOnboardingDraftOnboardingDraftPutUrl = () => {
+  return `/onboarding/draft`
 }
 
-export const saveOnboardingWelcomeOnboardingWelcomePut = async (
-  onboardingWelcomeRequest: OnboardingWelcomeRequest,
-  options?: RequestInit
-): Promise<OnboardingStateResponse> => {
-  return customFetch<OnboardingStateResponse>(getSaveOnboardingWelcomeOnboardingWelcomePutUrl(), {
-    ...options,
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(onboardingWelcomeRequest),
-  })
-}
-
-export const getSaveOnboardingWelcomeOnboardingWelcomePutMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof saveOnboardingWelcomeOnboardingWelcomePut>>,
-    TError,
-    { data: OnboardingWelcomeRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof saveOnboardingWelcomeOnboardingWelcomePut>>,
-  TError,
-  { data: OnboardingWelcomeRequest },
-  TContext
-> => {
-  const mutationKey = ['saveOnboardingWelcomeOnboardingWelcomePut']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof saveOnboardingWelcomeOnboardingWelcomePut>>,
-    { data: OnboardingWelcomeRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return saveOnboardingWelcomeOnboardingWelcomePut(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type SaveOnboardingWelcomeOnboardingWelcomePutMutationResult = NonNullable<
-  Awaited<ReturnType<typeof saveOnboardingWelcomeOnboardingWelcomePut>>
->
-export type SaveOnboardingWelcomeOnboardingWelcomePutMutationBody = OnboardingWelcomeRequest
-export type SaveOnboardingWelcomeOnboardingWelcomePutMutationError = HTTPValidationError
-
-/**
- * @summary Save Onboarding Welcome
- */
-export const useSaveOnboardingWelcomeOnboardingWelcomePut = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof saveOnboardingWelcomeOnboardingWelcomePut>>,
-      TError,
-      { data: OnboardingWelcomeRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof saveOnboardingWelcomeOnboardingWelcomePut>>,
-  TError,
-  { data: OnboardingWelcomeRequest },
-  TContext
-> => {
-  const mutationOptions = getSaveOnboardingWelcomeOnboardingWelcomePutMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary Replace Onboarding Stage Draft
- */
-export const getReplaceOnboardingStageDraftOnboardingStagesStepDraftPutUrl = (
-  step: OnboardingStep
-) => {
-  return `/onboarding/stages/${step}/draft`
-}
-
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPut = async (
-  step: OnboardingStep,
+export const replaceOnboardingDraftOnboardingDraftPut = async (
   onboardingDraftReplaceRequest: OnboardingDraftReplaceRequest,
   options?: RequestInit
 ): Promise<OnboardingStateResponse> => {
-  return customFetch<OnboardingStateResponse>(
-    getReplaceOnboardingStageDraftOnboardingStagesStepDraftPutUrl(step),
-    {
-      ...options,
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(onboardingDraftReplaceRequest),
-    }
-  )
+  return customFetch<OnboardingStateResponse>(getReplaceOnboardingDraftOnboardingDraftPutUrl(), {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(onboardingDraftReplaceRequest),
+  })
 }
 
-export const getReplaceOnboardingStageDraftOnboardingStagesStepDraftPutMutationOptions = <
+export const getReplaceOnboardingDraftOnboardingDraftPutMutationOptions = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(options?: {
   mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof replaceOnboardingStageDraftOnboardingStagesStepDraftPut>>,
+    Awaited<ReturnType<typeof replaceOnboardingDraftOnboardingDraftPut>>,
     TError,
-    { step: OnboardingStep; data: OnboardingDraftReplaceRequest },
+    { data: OnboardingDraftReplaceRequest },
     TContext
   >
 }): UseMutationOptions<
-  Awaited<ReturnType<typeof replaceOnboardingStageDraftOnboardingStagesStepDraftPut>>,
+  Awaited<ReturnType<typeof replaceOnboardingDraftOnboardingDraftPut>>,
   TError,
-  { step: OnboardingStep; data: OnboardingDraftReplaceRequest },
+  { data: OnboardingDraftReplaceRequest },
   TContext
 > => {
-  const mutationKey = ['replaceOnboardingStageDraftOnboardingStagesStepDraftPut']
+  const mutationKey = ['replaceOnboardingDraftOnboardingDraftPut']
   const { mutation: mutationOptions } = options
     ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
       ? options
@@ -392,291 +294,49 @@ export const getReplaceOnboardingStageDraftOnboardingStagesStepDraftPutMutationO
     : { mutation: { mutationKey } }
 
   const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof replaceOnboardingStageDraftOnboardingStagesStepDraftPut>>,
-    { step: OnboardingStep; data: OnboardingDraftReplaceRequest }
+    Awaited<ReturnType<typeof replaceOnboardingDraftOnboardingDraftPut>>,
+    { data: OnboardingDraftReplaceRequest }
   > = (props) => {
-    const { step, data } = props ?? {}
+    const { data } = props ?? {}
 
-    return replaceOnboardingStageDraftOnboardingStagesStepDraftPut(step, data)
+    return replaceOnboardingDraftOnboardingDraftPut(data)
   }
 
   return { mutationFn, ...mutationOptions }
 }
 
-export type ReplaceOnboardingStageDraftOnboardingStagesStepDraftPutMutationResult = NonNullable<
-  Awaited<ReturnType<typeof replaceOnboardingStageDraftOnboardingStagesStepDraftPut>>
+export type ReplaceOnboardingDraftOnboardingDraftPutMutationResult = NonNullable<
+  Awaited<ReturnType<typeof replaceOnboardingDraftOnboardingDraftPut>>
 >
-export type ReplaceOnboardingStageDraftOnboardingStagesStepDraftPutMutationBody =
-  OnboardingDraftReplaceRequest
-export type ReplaceOnboardingStageDraftOnboardingStagesStepDraftPutMutationError =
-  HTTPValidationError
+export type ReplaceOnboardingDraftOnboardingDraftPutMutationBody = OnboardingDraftReplaceRequest
+export type ReplaceOnboardingDraftOnboardingDraftPutMutationError = HTTPValidationError
 
 /**
- * @summary Replace Onboarding Stage Draft
+ * @summary Replace Onboarding Draft
  */
-export const useReplaceOnboardingStageDraftOnboardingStagesStepDraftPut = <
+export const useReplaceOnboardingDraftOnboardingDraftPut = <
   TError = HTTPValidationError,
   TContext = unknown,
 >(
   options?: {
     mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof replaceOnboardingStageDraftOnboardingStagesStepDraftPut>>,
+      Awaited<ReturnType<typeof replaceOnboardingDraftOnboardingDraftPut>>,
       TError,
-      { step: OnboardingStep; data: OnboardingDraftReplaceRequest },
+      { data: OnboardingDraftReplaceRequest },
       TContext
     >
   },
   queryClient?: QueryClient
 ): UseMutationResult<
-  Awaited<ReturnType<typeof replaceOnboardingStageDraftOnboardingStagesStepDraftPut>>,
+  Awaited<ReturnType<typeof replaceOnboardingDraftOnboardingDraftPut>>,
   TError,
-  { step: OnboardingStep; data: OnboardingDraftReplaceRequest },
+  { data: OnboardingDraftReplaceRequest },
   TContext
 > => {
-  const mutationOptions =
-    getReplaceOnboardingStageDraftOnboardingStagesStepDraftPutMutationOptions(options)
+  const mutationOptions = getReplaceOnboardingDraftOnboardingDraftPutMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }
-/**
- * @summary Review Onboarding Stage
- */
-export const getReviewOnboardingStageOnboardingStagesStepReviewPostUrl = (step: OnboardingStep) => {
-  return `/onboarding/stages/${step}/review`
-}
-
-export const reviewOnboardingStageOnboardingStagesStepReviewPost = async (
-  step: OnboardingStep,
-  onboardingConfirmRequest: OnboardingConfirmRequest,
-  options?: RequestInit
-): Promise<OnboardingStageReviewResponse> => {
-  return customFetch<OnboardingStageReviewResponse>(
-    getReviewOnboardingStageOnboardingStagesStepReviewPostUrl(step),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(onboardingConfirmRequest),
-    }
-  )
-}
-
-export const getReviewOnboardingStageOnboardingStagesStepReviewPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof reviewOnboardingStageOnboardingStagesStepReviewPost>>,
-    TError,
-    { step: OnboardingStep; data: OnboardingConfirmRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof reviewOnboardingStageOnboardingStagesStepReviewPost>>,
-  TError,
-  { step: OnboardingStep; data: OnboardingConfirmRequest },
-  TContext
-> => {
-  const mutationKey = ['reviewOnboardingStageOnboardingStagesStepReviewPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof reviewOnboardingStageOnboardingStagesStepReviewPost>>,
-    { step: OnboardingStep; data: OnboardingConfirmRequest }
-  > = (props) => {
-    const { step, data } = props ?? {}
-
-    return reviewOnboardingStageOnboardingStagesStepReviewPost(step, data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type ReviewOnboardingStageOnboardingStagesStepReviewPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof reviewOnboardingStageOnboardingStagesStepReviewPost>>
->
-export type ReviewOnboardingStageOnboardingStagesStepReviewPostMutationBody =
-  OnboardingConfirmRequest
-export type ReviewOnboardingStageOnboardingStagesStepReviewPostMutationError = HTTPValidationError
-
-/**
- * @summary Review Onboarding Stage
- */
-export const useReviewOnboardingStageOnboardingStagesStepReviewPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof reviewOnboardingStageOnboardingStagesStepReviewPost>>,
-      TError,
-      { step: OnboardingStep; data: OnboardingConfirmRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof reviewOnboardingStageOnboardingStagesStepReviewPost>>,
-  TError,
-  { step: OnboardingStep; data: OnboardingConfirmRequest },
-  TContext
-> => {
-  const mutationOptions =
-    getReviewOnboardingStageOnboardingStagesStepReviewPostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary Get Onboarding Review Projection
- */
-export const getGetOnboardingReviewProjectionOnboardingReviewGetUrl = () => {
-  return `/onboarding/review`
-}
-
-export const getOnboardingReviewProjectionOnboardingReviewGet = async (
-  options?: RequestInit
-): Promise<OnboardingReviewProjectionResponse> => {
-  return customFetch<OnboardingReviewProjectionResponse>(
-    getGetOnboardingReviewProjectionOnboardingReviewGetUrl(),
-    {
-      ...options,
-      method: 'GET',
-    }
-  )
-}
-
-export const getGetOnboardingReviewProjectionOnboardingReviewGetQueryKey = () => {
-  return [`/onboarding/review`] as const
-}
-
-export const getGetOnboardingReviewProjectionOnboardingReviewGetQueryOptions = <
-  TData = Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-  TError = HTTPValidationError,
->(options?: {
-  query?: Partial<
-    UseQueryOptions<
-      Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-      TError,
-      TData
-    >
-  >
-}) => {
-  const { query: queryOptions } = options ?? {}
-
-  const queryKey =
-    queryOptions?.queryKey ?? getGetOnboardingReviewProjectionOnboardingReviewGetQueryKey()
-
-  const queryFn: QueryFunction<
-    Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>
-  > = () => getOnboardingReviewProjectionOnboardingReviewGet()
-
-  return { queryKey, queryFn, ...queryOptions } as UseQueryOptions<
-    Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-    TError,
-    TData
-  > & { queryKey: DataTag<QueryKey, TData> }
-}
-
-export type GetOnboardingReviewProjectionOnboardingReviewGetQueryResult = NonNullable<
-  Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>
->
-export type GetOnboardingReviewProjectionOnboardingReviewGetQueryError = HTTPValidationError
-
-export function useGetOnboardingReviewProjectionOnboardingReviewGet<
-  TData = Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-  TError = HTTPValidationError,
->(
-  options: {
-    query: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-          TError,
-          Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useGetOnboardingReviewProjectionOnboardingReviewGet<
-  TData = Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-  TError = HTTPValidationError,
->(
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-        TError,
-        TData
-      >
-    > &
-      Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-          TError,
-          Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>
-        >,
-        'initialData'
-      >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-export function useGetOnboardingReviewProjectionOnboardingReviewGet<
-  TData = Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-  TError = HTTPValidationError,
->(
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> }
-/**
- * @summary Get Onboarding Review Projection
- */
-
-export function useGetOnboardingReviewProjectionOnboardingReviewGet<
-  TData = Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-  TError = HTTPValidationError,
->(
-  options?: {
-    query?: Partial<
-      UseQueryOptions<
-        Awaited<ReturnType<typeof getOnboardingReviewProjectionOnboardingReviewGet>>,
-        TError,
-        TData
-      >
-    >
-  },
-  queryClient?: QueryClient
-): UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData> } {
-  const queryOptions = getGetOnboardingReviewProjectionOnboardingReviewGetQueryOptions(options)
-
-  const query = useQuery(queryOptions, queryClient) as UseQueryResult<TData, TError> & {
-    queryKey: DataTag<QueryKey, TData>
-  }
-
-  query.queryKey = queryOptions.queryKey
-
-  return query
-}
-
 /**
  * @summary Complete Onboarding
  */
@@ -760,100 +420,6 @@ export const useCompleteOnboardingOnboardingCompletePost = <
   TContext
 > => {
   const mutationOptions = getCompleteOnboardingOnboardingCompletePostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-/**
- * @summary Confirm Onboarding Stage
- */
-export const getConfirmOnboardingStageOnboardingStagesStepConfirmPostUrl = (
-  step: OnboardingStep
-) => {
-  return `/onboarding/stages/${step}/confirm`
-}
-
-export const confirmOnboardingStageOnboardingStagesStepConfirmPost = async (
-  step: OnboardingStep,
-  onboardingConfirmRequest: OnboardingConfirmRequest,
-  options?: RequestInit
-): Promise<OnboardingConfirmResponse> => {
-  return customFetch<OnboardingConfirmResponse>(
-    getConfirmOnboardingStageOnboardingStagesStepConfirmPostUrl(step),
-    {
-      ...options,
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', ...options?.headers },
-      body: JSON.stringify(onboardingConfirmRequest),
-    }
-  )
-}
-
-export const getConfirmOnboardingStageOnboardingStagesStepConfirmPostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof confirmOnboardingStageOnboardingStagesStepConfirmPost>>,
-    TError,
-    { step: OnboardingStep; data: OnboardingConfirmRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof confirmOnboardingStageOnboardingStagesStepConfirmPost>>,
-  TError,
-  { step: OnboardingStep; data: OnboardingConfirmRequest },
-  TContext
-> => {
-  const mutationKey = ['confirmOnboardingStageOnboardingStagesStepConfirmPost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof confirmOnboardingStageOnboardingStagesStepConfirmPost>>,
-    { step: OnboardingStep; data: OnboardingConfirmRequest }
-  > = (props) => {
-    const { step, data } = props ?? {}
-
-    return confirmOnboardingStageOnboardingStagesStepConfirmPost(step, data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type ConfirmOnboardingStageOnboardingStagesStepConfirmPostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof confirmOnboardingStageOnboardingStagesStepConfirmPost>>
->
-export type ConfirmOnboardingStageOnboardingStagesStepConfirmPostMutationBody =
-  OnboardingConfirmRequest
-export type ConfirmOnboardingStageOnboardingStagesStepConfirmPostMutationError = HTTPValidationError
-
-/**
- * @summary Confirm Onboarding Stage
- */
-export const useConfirmOnboardingStageOnboardingStagesStepConfirmPost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof confirmOnboardingStageOnboardingStagesStepConfirmPost>>,
-      TError,
-      { step: OnboardingStep; data: OnboardingConfirmRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof confirmOnboardingStageOnboardingStagesStepConfirmPost>>,
-  TError,
-  { step: OnboardingStep; data: OnboardingConfirmRequest },
-  TContext
-> => {
-  const mutationOptions =
-    getConfirmOnboardingStageOnboardingStagesStepConfirmPostMutationOptions(options)
 
   return useMutation(mutationOptions, queryClient)
 }

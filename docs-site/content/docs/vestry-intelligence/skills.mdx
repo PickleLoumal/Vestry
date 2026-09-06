@@ -195,3 +195,9 @@ Then check:
 - the request does not ask the skill to operate beyond its documented scope.
 
 If automatic matching remains ambiguous, name the skill and state the outcome you expect. If the task still does not fit, use a more appropriate skill or continue without one.
+
+## Supporting files load on demand
+
+The main skill protocol identifies its base directory. Vestry can then read companion Markdown files when their detail is needed; it does not need to inline the whole library into every conversation. This keeps the workflow available while leaving more active context for your task.
+
+For a capability-oriented starting point, use [Plugins](/docs/vestry-intelligence/plugins). Plugin examples and skill protocols serve different purposes.

@@ -9,8 +9,9 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import ValidationError
 
 from vestry.application.services.ledger_reads import LedgerReadService
@@ -35,6 +36,9 @@ from vestry.presentation.dependencies import (
     get_memory_service,
 )
 from vestry.presentation.fx_errors import missing_fx_http_exception
+from vestry.presentation.routers.transaction_parse import (
+    router as transaction_parse_router,
+)
 from vestry.presentation.schemas.ledger_reads import (
     LedgerRecentSpendingReadResponse,
 )
@@ -51,8 +55,6 @@ from vestry.presentation.schemas.transactions import (
     TransactionDefaultsSuggestionResponse,
     TransactionDeleteResponse,
     TransactionListResponse,
-    TransactionParseRequest,
-    TransactionParseResponse,
     TransactionResponse,
     TransactionSummaryResponse,
     TransactionUpdateRequest,
@@ -67,6 +69,7 @@ from vestry.runtime.provider_credentials import (
 )
 
 router = APIRouter()
+router.include_router(transaction_parse_router)
 
 
 def _get_repo() -> LedgerTransactionRepository:
@@ -109,6 +112,7 @@ def _normalize_tag(tag: str | None) -> str | None:
 
 
 _TRANSACTION_MUTATION_CONFLICT_MARKERS = (
+    "transaction revision conflict",
     "immutable source evidence for an installment contract",
     "managed by a domain workflow",
 )
@@ -119,8 +123,7 @@ def _transaction_mutation_http_exception(exc: ValueError) -> HTTPException:
     detail = str(exc)
     normalized_detail = detail.casefold()
     is_conflict = any(
-        marker in normalized_detail
-        for marker in _TRANSACTION_MUTATION_CONFLICT_MARKERS
+        marker in normalized_detail for marker in _TRANSACTION_MUTATION_CONFLICT_MARKERS
     )
     return HTTPException(status_code=409 if is_conflict else 400, detail=detail)
 
@@ -275,6 +278,9 @@ async def recent_spending_read(
 async def list_transactions(
     page: int = Query(1, ge=1, description="Page number"),
     limit: int = Query(50, ge=1, le=500, description="Records per page"),
+    account_id: UUID | None = Query(
+        None, description="Filter by source or destination account before pagination"
+    ),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
     tag: list[str] | None = Query(
@@ -317,11 +323,13 @@ async def list_transactions(
         repo = _get_repo()
         normalized_tags = _normalize_filter_values(tag)
         normalized_category_ids = _normalize_filter_values(category_id)
+        account_filter = {"account_id": str(account_id)} if account_id else {}
 
         if start_date and end_date:
             transactions = await repo.get_by_date_range(
                 start_date,
                 end_date,
+                **account_filter,
                 tag=normalized_tags,
                 category_id=normalized_category_ids,
                 include_descendants=include_descendants,
@@ -337,6 +345,7 @@ async def list_transactions(
             transactions, total = await repo.get_page(
                 page=page,
                 limit=limit,
+                **account_filter,
                 tag=normalized_tags,
                 category_id=normalized_category_ids,
                 include_descendants=include_descendants,
@@ -383,9 +392,7 @@ async def transaction_summary(
     ),
     category_id: list[str] | None = Query(
         None,
-        description=(
-            "Filter summary by category id (includes descendants by default)"
-        ),
+        description=("Filter summary by category id (includes descendants by default)"),
     ),
     tag_operator: Literal["any", "not"] = Query(
         "any", description="Include or exclude the selected tag values."
@@ -449,44 +456,6 @@ async def transaction_category_breakdown(
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
-@router.post("/parse")
-async def parse_transaction(
-    request: TransactionParseRequest,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
-) -> TransactionParseResponse:
-    """
-    Parse natural language into structured transaction data.
-
-    Uses LLM to extract type, amount, description, date, category.
-    Resolves account from the canonical account list.
-    Output is ready for create_transaction when source_account_id is set.
-    """
-    from vestry.application.services.transaction_parse import TransactionParseService
-
-    prefs = await load_user_model_preferences(
-        memory_service, actor=current_user.actor
-    )
-    credentials = await load_actor_provider_credentials(current_user.actor)
-    try:
-        with preferences_scope(prefs), provider_credentials_scope(credentials):
-            service = TransactionParseService()
-            result = await service.parse(text=request.text)
-        return TransactionParseResponse(**result)
-    except RuntimeError as exc:
-        if "not configured" in str(exc).lower() or "api_key" in str(exc).lower():
-            raise HTTPException(
-                status_code=503,
-                detail=(
-                    "Transaction parse provider is not configured. "
-                    "Set the matching provider API key in AI providers."
-                ),
-            ) from exc
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
-
-
 @router.post(
     "/suggest-defaults",
     response_model=TransactionDefaultsSuggestionResponse,
@@ -497,9 +466,7 @@ async def suggest_transaction_defaults(
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
 ) -> TransactionDefaultsSuggestionResponse:
     """Suggest validated defaults through the transaction_defaults model slot."""
-    prefs = await load_user_model_preferences(
-        memory_service, actor=current_user.actor
-    )
+    prefs = await load_user_model_preferences(memory_service, actor=current_user.actor)
     credentials = await load_actor_provider_credentials(current_user.actor)
     try:
         with preferences_scope(prefs), provider_credentials_scope(credentials):
@@ -585,6 +552,7 @@ async def create_transaction(
 async def update_transaction(
     transaction_id: str,
     request: TransactionUpdateRequest,
+    http_request: Request = None,
 ) -> TransactionCreateResponse:
     """
     Update an existing transaction.
@@ -596,6 +564,17 @@ async def update_transaction(
     Returns:
         Updated transaction with success status.
     """
+    if (
+        http_request is not None
+        and http_request.headers.get("authorization", "").startswith(
+            "Bearer vestry-device."
+        )
+        and request.expected_journal_entry_id is None
+    ):
+        raise HTTPException(
+            status_code=428,
+            detail="Device updates require the last read journal revision",
+        )
     try:
         service = _get_transaction_module()
         payload = request.model_dump(by_alias=True, exclude_unset=True)
@@ -612,6 +591,8 @@ async def update_transaction(
 @router.delete("/{transaction_id}", dependencies=[Depends(get_current_user)])
 async def delete_transaction(
     transaction_id: str,
+    expected_journal_entry_id: str | None = Query(None, min_length=36, max_length=36),
+    http_request: Request = None,
 ) -> TransactionDeleteResponse:
     """
     Delete a transaction.
@@ -622,9 +603,25 @@ async def delete_transaction(
     Returns:
         Deletion status.
     """
+    if (
+        http_request is not None
+        and http_request.headers.get("authorization", "").startswith(
+            "Bearer vestry-device."
+        )
+        and expected_journal_entry_id is None
+    ):
+        raise HTTPException(
+            status_code=428,
+            detail="Device deletes require the last read journal revision",
+        )
     try:
         service = _get_transaction_module()
-        success = await service.void(transaction_id)
+        if expected_journal_entry_id is None:
+            success = await service.void(transaction_id)
+        else:
+            success = await service.void(
+                transaction_id, expected_journal_entry_id=expected_journal_entry_id
+            )
 
         return TransactionDeleteResponse(
             success=success,

@@ -501,8 +501,7 @@ class ConfiguredCsvResolutionRuntime:
                 max_repeated_frontiers=3,
             ),
             requires_tool_free_finalization_for_unphased_text=(
-                resolved.capabilities
-                .requires_tool_free_finalization_for_unphased_text
+                resolved.capabilities.requires_tool_free_finalization_for_unphased_text
             ),
         )
         async for event in loop.run(
@@ -710,11 +709,6 @@ def _recurring_review_schema(row_aliases: Sequence[str]) -> dict[str, Any]:
                 max_length=64,
             ),
             "weekday": {"type": "integer", "minimum": 0, "maximum": 6},
-            "day_mode": {
-                "type": "string",
-                "enum": ["day_of_month", "end_of_month"],
-            },
-            "day_of_month": {"type": "integer", "minimum": 1, "maximum": 31},
             "quarter_phase_month": {
                 "type": "integer",
                 "minimum": 1,

@@ -5,8 +5,8 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { OnboardingCompleteRequestStageVersions } from './onboardingCompleteRequestStageVersions'
 
 export interface OnboardingCompleteRequest {
-  stage_versions: OnboardingCompleteRequestStageVersions
+  /** @minimum 0 */
+  expected_version: number
 }

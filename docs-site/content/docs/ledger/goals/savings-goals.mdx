@@ -3,7 +3,7 @@ title: Funding-backed Goals
 description: Add a funding plan to a Goal, bind the right asset account, and read funding progress from the ledger.
 ---
 
-A funding-backed Goal connects an objective to real value held in an asset account. The account balance is the authoritative funded amount; Vestry does not maintain a second allocation balance beside the ledger.
+A funding-backed Goal connects an objective to real value held in an asset account. Funding progress comes from ledger-backed funding attribution or, for an existing account with **Include account balance** enabled, its full balance. These are two ways of measuring the same underlying money, not additional assets.
 
 A Goal can contain only a funding plan, or combine funding with measurable factors. Factor health and funding progress remain separate even when they appear in the same Goal workspace.
 
@@ -44,25 +44,25 @@ Choose **Existing account** when one real asset account is already dedicated to 
 The account:
 
 - keeps its existing identity and transaction history;
-- contributes its full current balance to Goal funding progress;
+- can include its full current balance or only Goal-attributed funds in funding progress;
 - must be a real asset account in the funding-plan currency;
 - cannot be bound to another active Goal at the same time.
 
-Do not bind a mixed-use account when only part of its balance belongs to the Goal. Ordinary activity in the account changes the funded amount because the entire account balance is authoritative.
+Use **Include account balance** when the entire account should count toward the objective. Turn it off to count only funds attributed through the Goal funding workflow. The switch changes progress measurement; it does not transfer or create money. Ordinary account activity affects full-balance progress, while attributed progress follows Goal contributions and releases.
 
 ## Create a Goal with funding
 
-From **Goals**, select **New goal**.
+From **Goals**, select **New goal** to open the independent creation page at `/goals/new`.
 
 1. Enter the title, optional purpose, priority, and effective date.
 2. Add factor rules if the Goal should measure financial conditions.
 3. Under **Funding plan**, select **Add funding**.
 4. Choose Virtual account or Existing account.
 5. Confirm the plan currency and optional target amount.
-6. For an existing binding, choose an eligible account in the same currency.
+6. For an existing binding, choose an eligible account in the same currency and decide whether to include its account balance.
 7. Select **Create goal**.
 
-Goal creation and funding binding are separately idempotent steps. If the Goal record is created but the binding cannot complete, the dialog offers a binding retry and the created Goal remains available.
+Goal creation and funding binding are separately idempotent steps. If the Goal record is created but the binding cannot complete, the creation page offers **Retry funding** and the created Goal remains available.
 
 New Goals are Active immediately. Creating a funding plan does not post an initial contribution; use **Add funds** after the funding account is bound.
 
@@ -73,8 +73,8 @@ The funding target is optional.
 | Funding status | Meaning |
 | --- | --- |
 | Open-ended | The plan has no target amount. Vestry shows the current funded amount without a percentage finish line. |
-| Below target | The current funding-account balance is lower than the target. |
-| Funded | The current funding-account balance has reached or exceeded the target. |
+| Below target | The current funded amount under the selected balance-inclusion setting is lower than the target. |
+| Funded | The current funded amount under the selected balance-inclusion setting has reached or exceeded the target. |
 
 Reaching the target does not pause or archive the Goal. Funding status and lifecycle are independent.
 
@@ -96,9 +96,9 @@ Use **Change binding** to replace the current funding account, or **Remove bindi
 
 Before the action is accepted, Vestry checks the current Goal definition and binding revision. The selected account must still be eligible and cannot be owned by another active Goal.
 
-A virtual funding account with a positive balance cannot be changed or removed. Release all funds first so that money and source attribution are not abandoned behind a detached binding.
+A virtual funding account must be empty before removing its binding. Changing the funding account has a separate settlement workflow for outstanding Goal funds; inspect the preview and choose how those funds should move.
 
-Changing an existing-account binding changes which account supplies funding progress. It does not transfer the old account balance into the new account.
+When changing a binding, choose **Move to new account** or **Return to sources** for existing Goal-attributed funds. Vestry settles those funds with traceable transfers. It does not move the unrelated remainder of a mixed-use account. See [funding and archive](/docs/ledger/goals/funding-and-archive#change-or-remove-the-funding-binding).
 
 ## Funding sources are provenance, not extra money
 

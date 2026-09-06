@@ -201,8 +201,6 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                             "frequency": "monthly",
                             "effective_from": "2026-07-01",
                             "timezone": "Asia/Hong_Kong",
-                            "day_mode": "day_of_month",
-                            "day_of_month": 1,
                         },
                     },
                 },
@@ -307,8 +305,6 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                             "frequency": "monthly",
                             "effective_from": "2026-07-01",
                             "timezone": "Asia/Hong_Kong",
-                            "day_mode": "day_of_month",
-                            "day_of_month": 1,
                         },
                     },
                 }
@@ -365,8 +361,6 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                             "frequency": "monthly",
                             "effective_from": "2026-07-01",
                             "timezone": "Asia/Hong_Kong",
-                            "day_mode": "day_of_month",
-                            "day_of_month": 1,
                         },
                     },
                 }

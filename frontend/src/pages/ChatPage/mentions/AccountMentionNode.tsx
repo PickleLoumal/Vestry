@@ -44,7 +44,17 @@ export class AccountMentionNode extends DecoratorNode<JSX.Element> {
 
   createDOM(_config: EditorConfig): HTMLElement {
     const span = document.createElement('span')
-    span.className = 'inline-flex align-middle'
+    const isAccount = this.__mention.type === 'account'
+    span.className = 'inline-flex items-center align-bottom'
+    // CSS middle aligns to the font's x-height, not the text line center.
+    // Give accounts and plugins the same line box so adjacent mentions
+    // share a center regardless of their different visible heights.
+    span.style.height = '1lh'
+    if (isAccount) {
+      // Keep the native caret outside the chip's border/shadow without
+      // inserting whitespace or changing the serialized mention content.
+      span.style.marginInline = '0.25em'
+    }
     // The app-level compact typography selector targets every span/button.
     // Preserve the editor's exact body font instead of letting a decorator
     // silently reset tracking, numeric features, or line metrics.

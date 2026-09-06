@@ -1,5 +1,8 @@
 import SwiftData
 import SwiftUI
+#if DEBUG
+import Darwin
+#endif
 
 @main
 struct VestryMobileApp: App {
@@ -7,11 +10,18 @@ struct VestryMobileApp: App {
     @State private var syncCoordinator = SyncCoordinator()
 
     init() {
+        #if DEBUG
+        setenv("INJECTION_DIRECTORIES", VestryInjection.sourceDirectory, 1)
+        setenv("INJECTION_DERIVED_DATA", VestryInjection.derivedDataDirectory, 1)
+        #endif
+
         do {
             let schema = Schema([
                 CapturedTransaction.self,
                 AccountSnapshot.self,
                 CategorySnapshot.self,
+                TagSnapshot.self,
+                LedgerSnapshot.self,
             ])
             modelContainer = try ModelContainer(for: schema)
             try AppBootstrap.seedReferenceDataIfNeeded(context: modelContainer.mainContext)
@@ -24,14 +34,16 @@ struct VestryMobileApp: App {
         WindowGroup {
             RootTabView()
                 .environment(syncCoordinator)
-                .tint(VestryDesign.cobalt)
+                .tint(VestryDesign.accent)
                 .task {
                     await syncCoordinator.synchronize(context: modelContainer.mainContext)
                 }
         }
         .modelContainer(modelContainer)
         .backgroundTask(.appRefresh(BackgroundSyncScheduler.identifier)) {
-            await syncCoordinator.synchronize(context: modelContainer.mainContext)
+            await Task { @MainActor in
+                await syncCoordinator.synchronize(context: modelContainer.mainContext)
+            }.value
             BackgroundSyncScheduler.schedule()
         }
     }

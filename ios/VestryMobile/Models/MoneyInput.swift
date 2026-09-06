@@ -1,6 +1,28 @@
 import Foundation
 
 struct MoneyInput: Equatable {
+    static func groupedEditingText(_ text: String) -> String {
+        let normalized = text
+            .replacingOccurrences(of: ",", with: "")
+            .replacingOccurrences(of: "，", with: "")
+            .replacingOccurrences(of: "。", with: ".")
+        guard !normalized.isEmpty else { return "" }
+
+        let parts = normalized.split(separator: ".", maxSplits: 1, omittingEmptySubsequences: false)
+        let integerDigits = parts.first.map { $0.filter(\.isNumber) } ?? ""
+        let significantDigits = integerDigits.drop(while: { $0 == "0" })
+        let integer = significantDigits.isEmpty ? "0" : String(significantDigits)
+        let groupedInteger = String(
+            integer.reversed().enumerated().flatMap { offset, character in
+                offset > 0 && offset.isMultiple(of: 3) ? [",", character] : [character]
+            }.reversed()
+        )
+
+        guard parts.count == 2 else { return groupedInteger }
+        let fraction = parts[1].filter(\.isNumber).prefix(2)
+        return "\(groupedInteger).\(fraction)"
+    }
+
     static func minorUnits(from text: String) -> Int64? {
         let normalized = text
             .replacingOccurrences(of: ",", with: "")
@@ -23,6 +45,10 @@ struct MoneyInput: Equatable {
     static func text(from minorUnits: Int64) -> String {
         let decimal = Decimal(minorUnits) / 100
         return NSDecimalNumber(decimal: decimal).stringValue
+    }
+
+    static func editingText(from minorUnits: Int64) -> String {
+        groupedEditingText(text(from: minorUnits))
     }
 
     static func formatted(minorUnits: Int64, currencyCode: String) -> String {

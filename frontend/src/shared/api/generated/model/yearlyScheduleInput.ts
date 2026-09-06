@@ -5,8 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { YearlyScheduleInputDayMode } from './yearlyScheduleInputDayMode'
-import type { YearlyScheduleInputDayOfMonth } from './yearlyScheduleInputDayOfMonth'
 
 export interface YearlyScheduleInput {
   effective_from: string
@@ -15,8 +13,6 @@ export interface YearlyScheduleInput {
    * @maxLength 64
    */
   timezone: string
-  day_mode: YearlyScheduleInputDayMode
-  day_of_month?: YearlyScheduleInputDayOfMonth
   frequency: 'yearly'
   /**
    * @minimum 1

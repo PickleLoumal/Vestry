@@ -182,6 +182,7 @@ async def test_completed_turn_is_archived_synchronously_by_run_identity() -> Non
         service,
         owner_user_id="user-1",
         mission_id=mission_id,
+        expected_version=initial.mission.version,
         origin_session_id="session-1",
         chat_run_id="run-1",
         status=FinancialMissionChatTerminalStatus.COMPLETED,
@@ -197,6 +198,7 @@ async def test_completed_turn_is_archived_synchronously_by_run_identity() -> Non
     )
     assert projection.mission.status == FinancialMissionStatus.COMPLETED
     assert archive_kwargs["connection"] is connection
+    assert archive_kwargs["expected_version"] == initial.mission.version
     assert archive_kwargs["command_id"] == financial_mission_turn_command_id("run-1")
     assert archive_kwargs["chat_run_id"] == "run-1"
     assert archive_kwargs["document_id"] == "document-1"
@@ -265,6 +267,10 @@ async def test_terminal_participant_uses_the_persisted_accepted_mission() -> Non
     )
     assert mission_store.archive_chat_terminal.await_args.kwargs["connection"] is (
         connection
+    )
+    assert (
+        mission_store.archive_chat_terminal.await_args.kwargs["expected_version"]
+        == initial.mission.version
     )
 
 
@@ -372,6 +378,7 @@ async def test_noncompleted_turn_archives_usage_and_error_without_output(
         service,  # type: ignore[arg-type]
         owner_user_id="user-1",
         mission_id=mission_id,
+        expected_version=initial.mission.version,
         origin_session_id="session-1",
         chat_run_id="run-1",
         status=terminal_status,

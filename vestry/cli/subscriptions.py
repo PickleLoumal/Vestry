@@ -36,8 +36,6 @@ def _schedule(
     effective_from: date,
     timezone: str,
     weekday: int | None,
-    day_mode: str | None,
-    day_of_month: int | None,
     month_of_year: int | None,
     quarter_phase_month: int | None,
 ) -> dict[str, Any]:
@@ -48,8 +46,6 @@ def _schedule(
             "effective_from": effective_from,
             "timezone": timezone,
             "weekday": weekday,
-            "day_mode": day_mode,
-            "day_of_month": day_of_month,
             "month_of_year": month_of_year,
             "quarter_phase_month": quarter_phase_month,
         }.items()
@@ -82,8 +78,6 @@ def create_subscription(
     effective_from: date = typer.Option(..., "--effective-from", click_type=DATE_TYPE),
     timezone: str = typer.Option(..., "--timezone"),
     weekday: int | None = typer.Option(None, "--weekday"),
-    day_mode: str | None = typer.Option(None, "--day-mode"),
-    day_of_month: int | None = typer.Option(None, "--day-of-month"),
     month_of_year: int | None = typer.Option(None, "--month-of-year"),
     quarter_phase_month: int | None = typer.Option(None, "--quarter-phase-month"),
     ledger_id: str | None = typer.Option(None, "--ledger-id"),
@@ -106,8 +100,6 @@ def create_subscription(
                         effective_from=effective_from,
                         timezone=timezone,
                         weekday=weekday,
-                        day_mode=day_mode,
-                        day_of_month=day_of_month,
                         month_of_year=month_of_year,
                         quarter_phase_month=quarter_phase_month,
                     ),
@@ -142,8 +134,6 @@ def update_subscription(
     ),
     timezone: str | None = typer.Option(None, "--timezone"),
     weekday: int | None = typer.Option(None, "--weekday"),
-    day_mode: str | None = typer.Option(None, "--day-mode"),
-    day_of_month: int | None = typer.Option(None, "--day-of-month"),
     month_of_year: int | None = typer.Option(None, "--month-of-year"),
     quarter_phase_month: int | None = typer.Option(None, "--quarter-phase-month"),
 ) -> None:
@@ -170,8 +160,6 @@ def update_subscription(
             effective_from=effective_from,
             timezone=timezone,
             weekday=weekday,
-            day_mode=day_mode,
-            day_of_month=day_of_month,
             month_of_year=month_of_year,
             quarter_phase_month=quarter_phase_month,
         )

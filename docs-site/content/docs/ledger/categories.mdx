@@ -38,7 +38,7 @@ The path matters because the same label name can exist under different groups:
 
 Vestry stores a stable category ID with each record. Renaming a category changes its displayed path but does not detach the records already assigned to it.
 
-A root category without children behaves as a selectable category. After a root contains child labels, the transaction picker uses the children and treats the root as navigation and reporting structure.
+A root category remains selectable even when it has children. Select the parent when that broader classification is intentional, or a child for greater detail. Vestry preserves the selected category ID instead of silently replacing a parent with one of its children.
 
 ## Create a group
 
@@ -88,7 +88,7 @@ The picker:
 
 Changing a transaction from Expense to Income clears an incompatible category. Transfers do not retain a category.
 
-For subscriptions and installments, select an expense leaf that describes the recurring obligation. These records require a valid expense category from the active ledger.
+For subscriptions and installments, select an expense category that describes the recurring obligation; an eligible parent category is valid too. These records require a valid expense category from the active ledger.
 
 ## Category suggestions
 
@@ -209,7 +209,7 @@ They can be referenced by:
 
 Expense categories are budgetable by default. Income categories are not used as expense budget scopes.
 
-Subscriptions and installments require an expense leaf. Budget and analytical views can use a broader category scope when a parent-level rollup is appropriate.
+Subscriptions and installments require a valid expense category, including a parent when that is the intended assignment. Budget and analytical views can use a broader category scope when a parent-level rollup is appropriate.
 
 Changing a category can therefore affect how several parts of Vestry display and group existing records, even though it does not change their amounts.
 

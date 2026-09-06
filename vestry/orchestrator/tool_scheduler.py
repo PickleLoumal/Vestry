@@ -15,6 +15,9 @@ from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
     normalize_ask_user_question_arguments,
 )
+from vestry.orchestrator.mission_tool_outcomes import (
+    financial_mission_conflict_outcome,
+)
 from vestry.orchestrator.tool_contract import ResourceClaim, ToolDef, ToolHandler
 from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_outcome import (
@@ -950,6 +953,13 @@ def _handler_failure_outcome(
         error_type=type(exc).__name__,
         error_message=str(exc)[:500],
     )
+    mission_conflict = financial_mission_conflict_outcome(
+        tool_name=call.effective_tool_name,
+        exc=exc,
+        arguments=call.arguments,
+    )
+    if mission_conflict is not None:
+        return mission_conflict
     if isinstance(exc, ValueError):
         # Domain validation authored the message; surfacing it lets the model
         # correct the request instead of dead-ending on an opaque failure.

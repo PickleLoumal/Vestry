@@ -1,0 +1,48 @@
+---
+title: Images in Chat
+description: Add receipts, screenshots, and other images to a conversation and preserve their context in follow-ups.
+---
+
+Use images when the information you want Vestry to interpret is in a receipt, screenshot, or photographed document.
+
+## Add images
+
+1. Open a Chat and select the **+** button in the composer.
+2. Choose the file action and select images.
+3. Inspect the attachment previews and remove any unintended image before sending.
+4. Describe the task, including the date, account, currency, or part of the image that matters.
+5. Check the selected model and send.
+
+The current composer accepts PNG, JPEG, GIF, and WebP, with up to four images per message and a 20 MB limit per image. It also accepts an image-only message, although a written instruction makes the intended outcome clearer.
+
+Adding an image switches the composer to the DeepSeek Flash Vision profile and carries over a supported reasoning effort. A usable provider credential is still required. If the request cannot start, check [API keys](/docs/models-and-usage/provider-keys) and the model picker.
+
+## Keep the source boundary clear
+
+For example:
+
+> Read this receipt. Identify the merchant, date, currency, total, and any ambiguous text. Prepare an expense for my HKD card only after the account and settlement amount are clear.
+
+Image interpretation supplies context; it does not automatically create ledger records or prove that a receipt has settled. Review extracted amounts and any proposal before approving a financial change.
+
+The image is part of the model request and may be processed by the selected provider. See [Privacy and backups](/docs/account-and-app/privacy-and-backups) for the broader data flow.
+
+## Follow up and reopen
+
+Sent images remain associated with their Chat turn and can be restored with the conversation. Later questions can refer to that image within the active conversation. Editing or regenerating follows the same branch rules as text turns.
+
+Images can also accompany a [Financial Mission](/docs/vestry-intelligence/financial-missions). While a turn is active, the normal Queue or Steer behavior applies to follow-ups.
+
+## Import transaction files separately
+
+The Chat image picker is not a general PDF or CSV importer. Use [CSV imports](/docs/ledger/csv-imports) for structured transaction files, mapping, account/category confirmation, and row-level recovery.
+
+## Troubleshoot
+
+| Problem | Next step |
+| --- | --- |
+| File is rejected | Check its actual image format and size; convert unsupported documents to a supported image only when visual analysis is the intended task |
+| Too many attachments | Keep at most four images in the message |
+| Vision request fails | Check the selected vision profile, provider credential, and the error in the current Chat |
+| Amount is unclear | Supply a sharper image or state the exact amount and currency explicitly |
+| Transaction is absent | Inspect the proposal status and then the owning account; image analysis alone is not posting |

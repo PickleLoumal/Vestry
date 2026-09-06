@@ -23,8 +23,6 @@ def test_subscription_create_accepts_only_typed_schedule_contract() -> None:
             "frequency": "monthly",
             "effective_from": "2026-05-03",
             "timezone": "Asia/Shanghai",
-            "day_mode": "day_of_month",
-            "day_of_month": 3,
         },
         account_id=str(uuid4()),
     )
@@ -34,8 +32,42 @@ def test_subscription_create_accepts_only_typed_schedule_contract() -> None:
     assert request.currency == "HKD"
     assert request.source_url is None
     assert str(request.schedule.effective_from) == "2026-05-03"
-    assert request.schedule.day_of_month == 3
+    assert "day_of_month" not in request.schedule.model_dump()
     assert "billing_anchor_date" not in payload
+
+
+def test_subscription_create_rejects_removed_day_mode() -> None:
+    with pytest.raises(ValidationError, match="day_mode"):
+        SubscriptionCreateRequest(
+            name="Netflix",
+            amount=18.0,
+            currency="HKD",
+            as_of="2026-08-02",
+            schedule={
+                "frequency": "monthly",
+                "effective_from": "2026-08-20",
+                "timezone": "Asia/Shanghai",
+                "day_mode": "day_of_month",
+            },
+            account_id=str(uuid4()),
+        )
+
+
+def test_subscription_create_rejects_removed_day_of_month() -> None:
+    with pytest.raises(ValidationError, match="day_of_month"):
+        SubscriptionCreateRequest(
+            name="Netflix",
+            amount=18.0,
+            currency="HKD",
+            as_of="2026-08-02",
+            schedule={
+                "frequency": "monthly",
+                "effective_from": "2026-08-20",
+                "timezone": "Asia/Shanghai",
+                "day_of_month": 20,
+            },
+            account_id=str(uuid4()),
+        )
 
 
 def test_subscription_create_normalizes_blank_source_url() -> None:
@@ -49,8 +81,6 @@ def test_subscription_create_normalizes_blank_source_url() -> None:
             "frequency": "monthly",
             "effective_from": "2026-08-20",
             "timezone": "Asia/Shanghai",
-            "day_mode": "day_of_month",
-            "day_of_month": 20,
         },
         account_id=str(uuid4()),
     )
@@ -86,21 +116,17 @@ def test_subscription_response_exposes_revision_and_occurrence_identity() -> Non
             "schedule": {
                 "revision_id": revision_id,
                 "frequency": "monthly",
-                "effective_from": "2026-08-02",
+                "effective_from": "2026-08-20",
                 "effective_until": None,
                 "timezone": "Asia/Shanghai",
-                "day_mode": "day_of_month",
-                "day_of_month": 20,
             },
             "schedule_revisions": [
                 {
                     "revision_id": revision_id,
                     "frequency": "monthly",
-                    "effective_from": "2026-08-02",
+                    "effective_from": "2026-08-20",
                     "effective_until": None,
                     "timezone": "Asia/Shanghai",
-                    "day_mode": "day_of_month",
-                    "day_of_month": 20,
                 }
             ],
             "next_due_date": "2026-08-20",
@@ -130,7 +156,7 @@ def test_subscription_response_exposes_revision_and_occurrence_identity() -> Non
         payload["icon_url"]
         == "https://is1-ssl.mzstatic.com/image/thumb/app.png/512x512bb.jpg"
     )
-    assert payload["schedule"]["day_of_month"] == 20
+    assert "day_of_month" not in payload["schedule"]
     assert payload["next_due_date"] == "2026-08-20"
     assert payload["next_due_occurrence_key"] == occurrence_key
     assert payload["created_at"] == "2026-05-01T00:00:00+00:00"

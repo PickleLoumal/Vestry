@@ -29,6 +29,17 @@ class FinancialMissionNotFoundError(FinancialMissionError, LookupError):
 class FinancialMissionConflictError(FinancialMissionError):
     """An expected version or idempotency identity conflicts."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        current_version: int | None = None,
+        expected_version: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.current_version = current_version
+        self.expected_version = expected_version
+
 
 class FinancialMissionInvariantError(FinancialMissionError, ValueError):
     """A proposed Mission mutation violates the domain graph contract."""

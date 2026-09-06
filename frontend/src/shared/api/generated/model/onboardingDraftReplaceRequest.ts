@@ -5,9 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { OnboardingStep } from './onboardingStep'
 import type { OnboardingDraftReplaceRequestDraft } from './onboardingDraftReplaceRequestDraft'
 
 export interface OnboardingDraftReplaceRequest {
+  current_step: OnboardingStep
   draft: OnboardingDraftReplaceRequestDraft
   /** @minimum 0 */
   expected_version: number

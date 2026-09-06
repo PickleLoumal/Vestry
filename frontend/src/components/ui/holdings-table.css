@@ -1,0 +1,211 @@
+/* Ported from wealthsimple-component-library/src/library/holdings-table.css.
+   Preserve the 1312px reference geometry; account-specific cells live below. */
+
+.vestry-holdings {
+  width: 100%;
+  min-width: 0;
+  container-type: inline-size;
+  font-family: var(--font-family-sans);
+  color: var(--color-foreground);
+  font-weight: var(--vestry-type-normal-weight);
+  font-variant-numeric: tabular-nums;
+  --holdings-muted: var(--color-muted-foreground);
+  --holdings-line: #00000009;
+}
+.vestry-holdings,
+.vestry-holdings * {
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+}
+.vestry-holdings-scroll {
+  /* The source demo scales inside a gallery. In a full-width workspace use
+     its intrinsic reference pixels: extra width belongs to columns, not type. */
+  --holdings-unit: 1px;
+  max-width: 100%;
+  overflow: auto;
+  border: 0;
+  background: #fff;
+}
+.vestry-holdings-scroll:focus-visible {
+  outline: 2px solid #777;
+  outline-offset: 3px;
+}
+.vestry-holdings-table {
+  width: 100%;
+  min-width: 1000px;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--vestry-type-normal-size);
+  line-height: var(--vestry-type-normal-line-height);
+}
+.vestry-holdings-table th,
+.vestry-holdings-table td {
+  height: calc(var(--holdings-unit) * 50);
+  padding: 0 calc(var(--holdings-unit) * 20);
+  text-align: right;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+.vestry-holdings-table tr > :first-child {
+  padding-left: calc(var(--holdings-unit) * 26);
+}
+.vestry-holdings-table tr > :last-child {
+  padding-right: calc(var(--holdings-unit) * 29);
+}
+.vestry-holdings-table [data-align="left"] {
+  text-align: left;
+}
+.vestry-holdings-table thead th {
+  background: #fff;
+  color: var(--holdings-muted);
+  font-weight: 400;
+  font-size: var(--vestry-type-small-size);
+  border-bottom: calc(var(--holdings-unit) * 1) solid var(--holdings-line);
+}
+.vestry-holdings-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--holdings-unit) * 6);
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-height: calc(var(--holdings-unit) * 30);
+  white-space: nowrap;
+  border-radius: calc(var(--holdings-unit) * 4);
+}
+.vestry-holdings-sort:hover {
+  color: #202123;
+}
+.vestry-holdings-sort:focus-visible,
+.vestry-holdings-security:focus-visible {
+  outline: 2px solid #636366;
+  outline-offset: 3px;
+}
+.vestry-holdings-sort svg {
+  width: calc(var(--holdings-unit) * 14);
+  height: calc(var(--holdings-unit) * 14);
+  flex: none;
+}
+.vestry-holdings-sort svg.is-descending {
+  transform: rotate(180deg);
+}
+.vestry-holdings-row {
+  position: relative;
+  transition: background-color 100ms ease;
+}
+.vestry-holdings-row:hover,
+.vestry-holdings-row:focus-within {
+  background: #00000005;
+}
+.vestry-holdings-row > * {
+  position: relative;
+}
+.vestry-holdings-row > *::after {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  border-bottom: calc(var(--holdings-unit) * 1) solid var(--holdings-line);
+  pointer-events: none;
+}
+.vestry-holdings-row > :first-child::after {
+  left: calc(var(--holdings-unit) * 26);
+}
+.vestry-holdings-row > :last-child::after {
+  right: calc(var(--holdings-unit) * 29);
+}
+.vestry-holdings-security {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--holdings-unit) * 6);
+  min-width: 0;
+  font-weight: var(--vestry-type-normal-weight);
+  color: inherit;
+  text-decoration: none;
+}
+.vestry-holdings-security-name {
+  font-weight: var(--font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.vestry-holdings-muted {
+  color: var(--holdings-muted);
+}
+.vestry-holdings-total {
+  font-weight: var(--font-weight-medium);
+}
+.vestry-holdings-table td.vestry-holdings-account-cell {
+  text-align: left;
+  padding-left: calc(var(--holdings-unit) * 12);
+}
+.vestry-holdings-table thead th:nth-child(2) {
+  padding-left: calc(var(--holdings-unit) * 16);
+}
+.vestry-holdings-account {
+  font-family: inherit;
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  padding: calc(var(--holdings-unit) * 5) calc(var(--holdings-unit) * 6);
+  font-size: .85em;
+  color: #7d7d7f;
+  background: #efefef;
+  border-radius: calc(var(--holdings-unit) * 8);
+}
+.vestry-holdings-allocation {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+.vestry-holdings-allocation-icon {
+  width: 13px;
+  height: 13px;
+  color: #a5b13f;
+  flex: none;
+}
+.vestry-holdings-return {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.vestry-holdings-return[data-tone="positive"] {
+  color: #149847;
+}
+.vestry-holdings-return[data-tone="negative"] {
+  color: #ed3327;
+}
+.vestry-holdings-return-tag {
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-size: .78em;
+  line-height: 1;
+  font-weight: 700;
+}
+.vestry-holdings-return[data-tone="positive"] .vestry-holdings-return-tag {
+  background: #e0e7df;
+}
+.vestry-holdings-return[data-tone="negative"] .vestry-holdings-return-tag {
+  background: #f8d5d0;
+}
+.vestry-holdings-return[data-tone="neutral"] .vestry-holdings-return-tag {
+  background: #eaeaea;
+}
+.vestry-holdings-table .vestry-holdings-empty {
+  text-align: center;
+  height: calc(var(--holdings-unit) * 140);
+  color: var(--holdings-muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .vestry-holdings-row {
+    transition: none;
+  }
+}

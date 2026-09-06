@@ -64,6 +64,8 @@ import {
 import type { ProposalCardProps } from './types'
 
 export type ToolPermissionCardLookupData = {
+  /** Explicit timezone for offline previews; live cards use the actor profile. */
+  timezone?: string
   accountsData?: AccountsForTypeResponse
   categories?: CategoryOption[]
   businessTagsData?: BusinessTagsPayload
@@ -102,7 +104,8 @@ export function useProposalGroupController({
   onRejectProposalGroupItem,
   onEditProposalGroupItem,
 }: ProposalCardProps) {
-  const profileTimezone = getActiveProfileTimezone()
+  const lookupData = useContext(ToolPermissionCardLookupDataContext)
+  const profileTimezone = lookupData?.timezone ?? getActiveProfileTimezone()
   const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
   const [decisionMotionIntent, setDecisionMotionIntent] = useState<'approved' | 'rejected' | null>(
     null
@@ -451,7 +454,6 @@ export function useProposalGroupController({
     subscriptionLedgerEditActive ||
     isInstallmentGroup
   const categoryLookupActive = ledgerLookupActive || isBudgetPlanGroup
-  const lookupData = useContext(ToolPermissionCardLookupDataContext)
 
   const draftTxnType = useMemo((): TransactionType => {
     if (installmentLedgerEditActive || !ledgerEditActive || !editingItem) {

@@ -202,7 +202,6 @@ def test_get_turn_coordinator_wires_loop_and_memory_services():
             tool_result_store=ANY,
             tool_registry_factory=ANY,
             memory_extractor=ANY,
-            onboarding_facade_factory=ANY,
             session_title_service=ANY,
         )
     finally:

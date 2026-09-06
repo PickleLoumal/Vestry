@@ -457,8 +457,6 @@ def test_user_can_filter_detected_recurring_rows() -> None:
             "frequency": "monthly",
             "effective_from": "2026-01-12",
             "timezone": "Asia/Hong_Kong",
-            "day_mode": "day_of_month",
-            "day_of_month": 12,
         },
     }
     assert candidate["confidence"] >= 0.9

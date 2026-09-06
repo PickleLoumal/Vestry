@@ -433,21 +433,6 @@ function clamp01(x: number): number {
   return Math.min(1, Math.max(0, x))
 }
 
-function savingsRate(
-  income: number | null | undefined,
-  expense: number | null | undefined
-): number | null {
-  if (
-    typeof income !== 'number' ||
-    !Number.isFinite(income) ||
-    typeof expense !== 'number' ||
-    !Number.isFinite(expense)
-  ) {
-    return null
-  }
-  return income > 0 ? ((income - expense) / income) * 100 : null
-}
-
 function expenseBudgetStrip(
   budgetPlan: BudgetPlanResponse | null | undefined,
   reportingCurrency: string,
@@ -499,8 +484,6 @@ export type ExpenseKpiBlock = {
   amount: number
   momExpense: MomDisplay
   tickExpense: number
-  monthlySavingsRate: number | null
-  monthlySavingsRateChange: number | null
   expenseBudgetLine:
     | {
         spent: number
@@ -530,12 +513,6 @@ export function buildExpenseKpiBlock(
     typeof curMtd === 'number' && Number.isFinite(curMtd)
       ? curMtd
       : (last?.expense ?? metrics?.avg_monthly_expense ?? 0)
-  const monthlySavingsRate = savingsRate(metrics?.income_mtd_month?.current_mtd_income, curMtd)
-  const priorMonthlySavingsRate = savingsRate(metrics?.income_mtd_month?.prior_mtd_income, priMtd)
-  const monthlySavingsRateChange =
-    monthlySavingsRate == null || priorMonthlySavingsRate == null
-      ? null
-      : monthlySavingsRate - priorMonthlySavingsRate
   const prevExpense = typeof priMtd === 'number' && Number.isFinite(priMtd) ? priMtd : prev?.expense
   /** Prefer ledger MTD vs same calendar span last month (Quant SQL). `cash_flow` pairs latest period (partial month) with prior period (often full month) — not comparable for MoM %. */
   const momExpense =
@@ -560,8 +537,6 @@ export function buildExpenseKpiBlock(
     amount: expense,
     momExpense,
     tickExpense,
-    monthlySavingsRate,
-    monthlySavingsRateChange,
     expenseBudgetLine,
   }
 }
@@ -576,39 +551,22 @@ function toolbarTodayVsDailyBudgetRatio(
   return Math.min(1, Math.max(0, todaySpent / dailyBudgetAmount))
 }
 
-function signedPercentage(value: number | null): string {
-  if (value == null || !Number.isFinite(value)) return '—'
-  return `${value > 0 ? '+' : ''}${value.toFixed(1)}%`
-}
-
 function MonthlyPaceHoverDetails({
   id,
   open,
   line,
-  monthlySavingsRate,
-  monthlySavingsRateChange,
 }: {
   id: string
   open: boolean
   line: NonNullable<ExpenseKpiBlock['expenseBudgetLine']>
-  monthlySavingsRate: number | null
-  monthlySavingsRateChange: number | null
 }) {
   const pace = line.pace
   const projectedAmount = pace.projected_month_end_amount
   const projectedPct =
     projectedAmount != null && line.budget > 0 ? (projectedAmount / line.budget) * 100 : null
   const budgetUsedLabel = `${pace.actual_pct.toFixed(1)}%`
-  const savingsRateLabel =
-    monthlySavingsRate == null || !Number.isFinite(monthlySavingsRate)
-      ? '—'
-      : `${monthlySavingsRate.toFixed(1)}%`
-  const savingsTone =
-    monthlySavingsRate != null && monthlySavingsRate < 0 ? 'text-rose-600' : 'text-emerald-600'
-  const savingsChangeTone =
-    monthlySavingsRateChange != null && monthlySavingsRateChange < 0
-      ? 'text-rose-600'
-      : 'text-emerald-600'
+  const pacePosition =
+    pace.status === 'reserve' ? 'Reserved' : pace.status === 'deficit' ? 'Deficit' : null
   const paceRows = [
     {
       label: 'Actual',
@@ -642,35 +600,29 @@ function MonthlyPaceHoverDetails({
         Monthly budget
       </p>
 
-      <div className="grid grid-cols-2 gap-5 py-3.5">
-        <div className="min-w-0">
-          <p className="text-zinc-500">Budget used</p>
-          <div className="mt-1 flex items-center gap-2">
-            <BudgetUtilizationTickRing
-              ratio={pace.actual_pct / 100}
-              paceMarkerRatio={pace.expected_pct / 100}
-              projectedMarkerRatio={
-                projectedAmount != null && line.budget > 0 ? projectedAmount / line.budget : null
-              }
-              deficitOverPace={pace.status === 'deficit'}
-            />
-            <p className="vestry-type-money text-zinc-950">{budgetUsedLabel}</p>
-          </div>
-          <p
-            className={cn(
-              'mt-1 ml-8 text-[11px] tabular-nums',
-              pace.delta_pct <= 0 ? 'text-emerald-600' : 'text-rose-600'
-            )}
-          >
-            {signedPercentage(pace.delta_pct)}
-          </p>
-        </div>
-        <div className="min-w-0 text-right">
-          <p className="text-zinc-500">Savings rate</p>
-          <p className={cn('vestry-type-money mt-1', savingsTone)}>{savingsRateLabel}</p>
-          <p className={cn('mt-1 text-[11px] tabular-nums', savingsChangeTone)}>
-            {signedPercentage(monthlySavingsRateChange)}
-          </p>
+      <div className="py-3.5">
+        <p className="text-zinc-500">Budget used</p>
+        <div className="mt-1 flex items-center gap-2">
+          <BudgetUtilizationTickRing
+            ratio={pace.actual_pct / 100}
+            paceMarkerRatio={pace.expected_pct / 100}
+            projectedMarkerRatio={
+              projectedAmount != null && line.budget > 0 ? projectedAmount / line.budget : null
+            }
+            deficitOverPace={pace.status === 'deficit'}
+          />
+          <p className="vestry-type-money text-zinc-950">{budgetUsedLabel}</p>
+          {pacePosition ? (
+            <p
+              className={cn(
+                'ml-auto flex items-baseline gap-1.5 whitespace-nowrap text-[11px] tabular-nums',
+                pace.status === 'reserve' ? 'text-emerald-600' : 'text-rose-600'
+              )}
+            >
+              <span>{Math.abs(pace.delta_pct).toFixed(1)}%</span>
+              <span>{pacePosition}</span>
+            </p>
+          ) : null}
         </div>
       </div>
 
@@ -781,13 +733,7 @@ function MonthlyPaceHoverDisclosure({ block }: { block: ExpenseKpiBlock }) {
         />
       </button>
       {block.expenseBudgetLine ? (
-        <MonthlyPaceHoverDetails
-          id={detailsId}
-          open={open}
-          line={block.expenseBudgetLine}
-          monthlySavingsRate={block.monthlySavingsRate}
-          monthlySavingsRateChange={block.monthlySavingsRateChange}
-        />
+        <MonthlyPaceHoverDetails id={detailsId} open={open} line={block.expenseBudgetLine} />
       ) : null}
     </div>
   )

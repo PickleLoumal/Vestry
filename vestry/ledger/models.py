@@ -1418,24 +1418,14 @@ class SubscriptionScheduleRevisionModel(Base):
         ),
         CheckConstraint(
             "(frequency = 'weekly' AND weekday BETWEEN 0 AND 6 "
-            "AND day_mode IS NULL AND day_of_month IS NULL "
             "AND month_of_year IS NULL AND quarter_phase_month IS NULL) OR "
             "(frequency = 'monthly' AND weekday IS NULL "
-            "AND day_mode IN ('day_of_month', 'end_of_month') "
             "AND month_of_year IS NULL AND quarter_phase_month IS NULL) OR "
             "(frequency = 'quarterly' AND weekday IS NULL "
-            "AND day_mode IN ('day_of_month', 'end_of_month') "
             "AND month_of_year IS NULL AND quarter_phase_month BETWEEN 1 AND 3) OR "
             "(frequency = 'yearly' AND weekday IS NULL "
-            "AND day_mode IN ('day_of_month', 'end_of_month') "
             "AND month_of_year BETWEEN 1 AND 12 AND quarter_phase_month IS NULL)",
             name="ck_subscription_schedule_revision_rule_shape",
-        ),
-        CheckConstraint(
-            "(day_mode = 'day_of_month' AND day_of_month BETWEEN 1 AND 31) OR "
-            "(day_mode = 'end_of_month' AND day_of_month IS NULL) OR "
-            "(frequency = 'weekly' AND day_mode IS NULL AND day_of_month IS NULL)",
-            name="ck_subscription_schedule_revision_day_shape",
         ),
     )
 
@@ -1450,8 +1440,6 @@ class SubscriptionScheduleRevisionModel(Base):
     )
     frequency: Mapped[str] = mapped_column(String(16), nullable=False)
     weekday: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    day_mode: Mapped[str | None] = mapped_column(String(16), nullable=True)
-    day_of_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
     month_of_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
     quarter_phase_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
@@ -2664,7 +2652,9 @@ class BetaFeedbackModel(Base):
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
     )
     owner_user_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    idempotency_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
     short_id: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     category: Mapped[str] = mapped_column(String(32), nullable=False)
     source: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -2706,7 +2696,9 @@ class BetaFeedbackDiagnosticsModel(Base):
 
     __tablename__ = "beta_feedback_diagnostics"
     __table_args__ = (
-        CheckConstraint("schema_version = 1", name="ck_beta_feedback_diagnostics_version"),
+        CheckConstraint(
+            "schema_version = 1", name="ck_beta_feedback_diagnostics_version"
+        ),
     )
 
     feedback_id: Mapped[uuid.UUID] = mapped_column(

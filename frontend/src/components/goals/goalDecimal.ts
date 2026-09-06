@@ -76,6 +76,16 @@ export function formatGoalDecimalExact(value: string): string | null {
   return parsed ? formatDecimalAtSourceScale(parsed) : null
 }
 
+/** Adds grouping separators while preserving an in-progress decimal edit exactly. */
+export function formatGoalDecimalInput(value: string): string {
+  const ungrouped = value.replaceAll(',', '')
+  const match = /^([+-]?)(\d*)(\.\d*)?$/.exec(ungrouped)
+  if (!match) return value
+  const [, sign, whole, fraction = ''] = match
+  const groupedWhole = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  return `${sign}${groupedWhole}${fraction}`
+}
+
 export function formatGoalDecimalValue(
   value: string | null | undefined,
   unit: string | null,

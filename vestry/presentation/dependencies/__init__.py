@@ -41,6 +41,8 @@ Design:
     singletons across requests, use `@lru_cache` on provider functions.
 """
 
+from typing import TYPE_CHECKING
+
 from vestry.presentation.dependencies.auth import (
     AdminPrincipal,
     CurrentUser,
@@ -50,32 +52,34 @@ from vestry.presentation.dependencies.auth import (
     verify_bearer_token,
     verify_strict_bearer_token,
 )
-from vestry.presentation.dependencies.providers import (
-    # Type aliases for cleaner signatures
-    GuardianAgentDep,
-    QuantAgentDep,
-    ScoutAgentDep,
-    TurnCoordinatorDep,
-    close_vestry_runtime,
-    get_analysis_service,
-    get_attribution_evaluation_store,
-    get_chat_run_event_store,
-    get_context_retrieval_service,
-    get_guardian_agent,
-    get_knowledge_store,
-    get_memory_service,
-    get_proposal_service,
-    get_provider_registry,
-    get_quant_agent,
-    get_rag_store,
-    get_scout_agent,
-    get_session_history_service,
-    get_session_manager,
-    get_session_read_state_service,
-    get_tool_definition_registry,
-    get_turn_coordinator,
-    get_vestry_loop,
-)
+
+if TYPE_CHECKING:
+    from vestry.presentation.dependencies.providers import (
+        # Type aliases for cleaner signatures
+        GuardianAgentDep,
+        QuantAgentDep,
+        ScoutAgentDep,
+        TurnCoordinatorDep,
+        close_vestry_runtime,
+        get_analysis_service,
+        get_attribution_evaluation_store,
+        get_chat_run_event_store,
+        get_context_retrieval_service,
+        get_guardian_agent,
+        get_knowledge_store,
+        get_memory_service,
+        get_proposal_service,
+        get_provider_registry,
+        get_quant_agent,
+        get_rag_store,
+        get_scout_agent,
+        get_session_history_service,
+        get_session_manager,
+        get_session_read_state_service,
+        get_tool_definition_registry,
+        get_turn_coordinator,
+        get_vestry_loop,
+    )
 
 __all__ = [
     "AdminPrincipal",
@@ -109,3 +113,14 @@ __all__ = [
     "verify_bearer_token",
     "verify_strict_bearer_token",
 ]
+
+
+def __getattr__(name: str):
+    # Authentication-only hosts must not import the Chat composition root.
+    if name not in __all__:
+        raise AttributeError(name)
+    from vestry.presentation.dependencies import providers
+
+    value = getattr(providers, name)
+    globals()[name] = value
+    return value

@@ -4,6 +4,21 @@ import { describe, expect, it } from 'vitest'
 import { CardNetworkLogo } from './CardNetworkLogo'
 
 describe('CardNetworkLogo', () => {
+  it.each(['visa', 'mastercard', 'amex', 'unionpay', 'jcb'] as const)(
+    'renders %s in mono without changing brand-mode artwork',
+    (network) => {
+      const { container, rerender } = render(
+        <CardNetworkLogo network={network} surface="dark" tone="mono" />
+      )
+      const logo = container.querySelector('img')!
+      const src = logo.getAttribute('src')
+      expect(logo).toHaveClass('grayscale')
+      expect(logo).toHaveAttribute('data-card-logo-tone', 'mono')
+      rerender(<CardNetworkLogo network={network} surface="dark" />)
+      expect(container.querySelector('img')).not.toHaveClass('grayscale')
+      expect(container.querySelector('img')).toHaveAttribute('src', src)
+    }
+  )
   it('keeps Visa blue on light surfaces', () => {
     const { container } = render(<CardNetworkLogo network="visa" surface="light" />)
 

@@ -7,9 +7,9 @@ from typing import Any
 
 from sqlalchemy import text
 
+from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import session_scope
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.ledger.business_date import ledger_business_date
 
 CANONICAL_TAGS = (
     "Fixed Expenses",

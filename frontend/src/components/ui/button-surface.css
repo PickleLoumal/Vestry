@@ -1,0 +1,119 @@
+/* Shared Review action surface. Size and typography belong to Button variants. */
+.vestry-action-button {
+  --action-fill: var(--color-primary);
+  --action-ink: var(--color-primary-foreground);
+  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.16);
+  --action-stroke: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.5) 0%,
+    rgba(255, 255, 255, 0) 25.12%,
+    rgba(255, 255, 255, 0.2) 102.08%
+  );
+  border: 0;
+  border-radius: 1000px;
+  background: var(--action-fill);
+  color: var(--action-ink);
+  box-shadow: var(--action-shadow);
+  font-family: var(--font-family-sans);
+  -webkit-tap-highlight-color: transparent;
+  transition-duration: 0.2s;
+}
+.vestry-action-button[data-action-tone="dark"] {
+  --action-fill: #0a0a0a;
+  --action-ink: #fff;
+}
+.vestry-action-button[data-action-tone="green"] {
+  --action-fill: rgba(53, 121, 65, 0.55);
+  --action-ink: #fff;
+  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.08);
+  --action-edge: linear-gradient(273.75deg, #2a6b38 3.96%, #4a9b58 34.23%, #357941 98.29%);
+  --action-stroke: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.6) 0%,
+    rgba(255, 255, 255, 0) 25.12%,
+    rgba(255, 255, 255, 0.5) 102.08%
+  );
+}
+.vestry-action-button[data-action-tone="red"] {
+  --action-fill: rgba(226, 43, 24, 0.7);
+  --action-ink: #fff;
+  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.08);
+  --action-edge: linear-gradient(273.75deg, #de3221 3.96%, #ff9d8c 34.23%, #c42828 98.29%);
+  --action-stroke: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.6) 0%,
+    rgba(255, 255, 255, 0) 25.12%,
+    rgba(255, 255, 255, 0.5) 102.08%
+  );
+}
+.vestry-action-button[data-action-tone="cream"] {
+  --action-fill: rgba(228, 222, 158, 0.5);
+  --action-ink: #8b7d4a;
+  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.06);
+  --action-edge: linear-gradient(273.75deg, #bcb676 3.96%, #eae4a4 34.23%, #bcb676 98.29%);
+  --action-stroke: linear-gradient(
+    180deg,
+    #fff 0%,
+    rgba(255, 255, 255, 0) 25.12%,
+    rgba(255, 255, 255, 0.7) 102.08%
+  );
+}
+.vestry-action-button:is(
+    [data-action-tone="green"],
+    [data-action-tone="cream"],
+    [data-action-tone="red"]
+  ) {
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.vestry-action-button::after,
+.vestry-action-button:is(
+    [data-action-tone="green"],
+    [data-action-tone="cream"],
+    [data-action-tone="red"]
+  )::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--action-stroke);
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  transition: opacity 0.2s ease;
+}
+.vestry-action-button:is(
+    [data-action-tone="green"],
+    [data-action-tone="cream"],
+    [data-action-tone="red"]
+  )::before {
+  inset: 0;
+  background: var(--action-edge);
+}
+.vestry-action-button:disabled {
+  opacity: 1;
+  background: rgba(13, 13, 13, 0.06);
+  color: rgba(13, 13, 13, 0.3);
+  box-shadow: 0px 8px 16px rgba(0, 0, 0, 0);
+}
+.vestry-action-button:disabled::before,
+.vestry-action-button:disabled::after {
+  opacity: 0;
+}
+.vestry-action-button:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vestry-action-button,
+  .vestry-action-button::before,
+  .vestry-action-button::after {
+    transition: none;
+  }
+}
+
+.vestry-action-label-size::before {
+  content: attr(data-button-label);
+}

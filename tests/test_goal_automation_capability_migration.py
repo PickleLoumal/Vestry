@@ -37,7 +37,7 @@ def test_hardcut_has_no_runtime_compatibility_surface() -> None:
     assert "goal_portfolio_read" in core
     assert "quant_get_goals" in core
     assert "migrate_goal_automation_capabilities" in memory
-    assert memory.index("migrate_responses_loop_state_v10") < memory.index(
+    assert memory.index("migrate_responses_loop_state_v11") < memory.index(
         "migrate_goal_automation_capabilities"
     )
 

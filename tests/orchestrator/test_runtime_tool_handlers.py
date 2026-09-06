@@ -169,6 +169,73 @@ async def test_runtime_tool_surfaces_domain_value_error_for_repair() -> None:
 
 
 @pytest.mark.asyncio
+async def test_runtime_tool_surfaces_financial_mission_conflict_for_refresh() -> None:
+    from vestry.attribution.run import AttributionRun
+    from vestry.mission.contracts import FinancialMissionConflictError
+    from vestry.orchestrator.tool_outcome import (
+        ToolResponseAction,
+        ToolSideEffectState,
+    )
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
+
+    mission_id = "50f17a62-6f73-5fdb-84b3-7f274cb2c3c7"
+
+    async def _conflict(_arguments: dict[str, object]) -> dict[str, object]:
+        raise FinancialMissionConflictError(
+            "Mission version is 11, expected 1",
+            current_version=11,
+            expected_version=1,
+        )
+
+    handler = build_runtime_tool_handlers(
+        custom_tool_handlers={"financial_mission_manage": _conflict},
+        tool_defs=(_runtime_def("financial_mission_manage", _conflict),),
+        attribution_run=AttributionRun.open(
+            run_id="run-mission-conflict",
+            session_id="session-mission-conflict",
+        ),
+    )["financial_mission_manage"]
+
+    outcome = await handler(
+        {
+            "action": "update_progress",
+            "mission_id": mission_id,
+            "expected_version": 1,
+        },
+        call_id="call-mission-conflict",
+    )
+    payload = _public(outcome)
+
+    assert payload["error_code"] == "financial_mission_conflict"
+    assert payload["mission_id"] == mission_id
+    assert payload["expected_version"] == 1
+    assert payload["current_version"] == 11
+    assert payload["conflict"] == {
+        "type": "financial_mission",
+        "resource_id": mission_id,
+        "expected_version": 1,
+        "current_version": 11,
+    }
+    assert payload["recovery"] == {
+        "tool_name": "financial_mission_query",
+        "action": "get",
+        "mission_id": mission_id,
+        "instruction": (
+            "Load the current Mission, rebuild the intended mutation against "
+            "the returned version, and submit it with a new command_id. Do not "
+            "reuse a command_id when any arguments change."
+        ),
+    }
+    assert outcome.side_effect_state is ToolSideEffectState.NONE
+    assert outcome.response_action is ToolResponseAction.REPAIR_CALL
+
+    model_output = project_model_output(payload, "evidence_only")
+    assert model_output["conflict"] == payload["conflict"]
+    assert model_output["recovery"] == payload["recovery"]
+
+
+@pytest.mark.asyncio
 async def test_runtime_tool_returns_safe_actionable_pydantic_validation(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -430,12 +497,12 @@ async def test_runtime_tool_error_does_not_publish_exception_detail() -> None:
         )
 
     handlers = build_runtime_tool_handlers(
-        custom_tool_handlers={"onboarding_stage_review": invalid_review},
-        tool_defs=(_runtime_def("onboarding_stage_review", invalid_review),),
+        custom_tool_handlers={"form_draft_review": invalid_review},
+        tool_defs=(_runtime_def("form_draft_review", invalid_review),),
         attribution_run=AttributionRun.open(run_id="run-1", session_id="session-1"),
     )
 
-    outcome = await handlers["onboarding_stage_review"]({}, call_id="call-1")
+    outcome = await handlers["form_draft_review"]({}, call_id="call-1")
     output = _public(outcome)
 
     assert output["error_code"] == "tool_execution_failed"
@@ -446,7 +513,7 @@ async def test_runtime_tool_error_does_not_publish_exception_detail() -> None:
         sequence=1,
         node="synthesis",
         call_id="call-1",
-        tool_name="onboarding_stage_review",
+        tool_name="form_draft_review",
         status="error",
         output=output,
         outcome=outcome.audit_record(),

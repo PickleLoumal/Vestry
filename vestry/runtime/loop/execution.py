@@ -52,10 +52,6 @@ from vestry.orchestrator.mission_tool_names import (
     FINANCIAL_MISSION_MANAGE_TOOL_NAME,
     FINANCIAL_MISSION_QUERY_TOOL_NAME,
 )
-from vestry.orchestrator.onboarding_runtime import (
-    render_onboarding_profile_preferences_prompt,
-    render_onboarding_system_prompt,
-)
 from vestry.orchestrator.prompts.fragments import (
     PermissionSummary,
     SessionEnvironment,
@@ -287,12 +283,15 @@ Automation, a background job, or a replacement answer.
    Mission adds no separate read path.
 6. The Mission Board mirrors live progress to the user, so the running node
    must always be the node you are actually working on. The moment a node's
-   work is done, your next action batch must call `financial_mission_manage`
-   with `action="update_progress"` to mark it succeeded and start the next
-   ready node — before any further analysis tools. A node bound to acceptance
-   clauses may be marked succeeded only with resources that satisfy those
-   clauses; otherwise keep it running. Never batch several completed steps
-   into one late report.
+   work is done, before any further analysis tools, call `financial_mission_query`
+   with `action="get"` for the bound Mission. Then immediately call
+   `financial_mission_manage` with `action="update_progress"`, the returned
+   version, and a new command id to mark it succeeded and start the next ready
+   node. If a `financial_mission_conflict` is returned, query again and rebuild
+   the intended mutation from the new snapshot; never reuse a command id after
+   changing any argument. A node bound to acceptance clauses may be marked
+   succeeded only with resources that satisfy those clauses; otherwise keep it
+   running. Never batch several completed steps into one late report.
 7. Produce the requested evidence-backed financial answer normally. A Mission
    creation/attachment acknowledgement is never a final answer.
 
@@ -3240,15 +3239,6 @@ class AgentTurnExecutor:
             user_instructions=user_instructions,
             active_goals=active_goals,
         )
-        onboarding_prompt = render_onboarding_system_prompt(turn_context)
-        if onboarding_prompt:
-            base_prompt += f"\n\n{onboarding_prompt}"
-        profile_preferences_prompt = render_onboarding_profile_preferences_prompt(
-            turn_context
-        )
-        if profile_preferences_prompt:
-            base_prompt += f"\n\n{profile_preferences_prompt}"
-
         if execution_snapshot.request.mode == _FINANCIAL_MISSION_PLANNING_MODE:
             base_prompt += "\n\n" + _financial_mission_prompt(turn_context)
 

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from vestry.infrastructure.clients.llm import AsyncLLMClient
 from vestry.runtime.model_routing.catalog import ModelSlot
@@ -52,8 +52,9 @@ def resolve_binding(
     slot: ModelSlot | str,
     *,
     prefs: UserModelPreferences | None = None,
+    input_modality: Literal["text", "image"] = "text",
 ) -> ResolvedModelBinding:
-    return resolve(slot, prefs=prefs)
+    return resolve(slot, prefs=prefs, input_modality=input_modality)
 
 
 def open_llm(
@@ -61,10 +62,11 @@ def open_llm(
     *,
     prefs: UserModelPreferences | None = None,
     timeout: int = 120,
+    input_modality: Literal["text", "image"] = "text",
 ) -> tuple[AsyncLLMClient, ResolvedModelBinding]:
     """Construct an ``AsyncLLMClient`` for ``slot`` using the unified resolver."""
 
-    binding = resolve(slot, prefs=prefs)
+    binding = resolve(slot, prefs=prefs, input_modality=input_modality)
     if not binding.enabled:
         raise RuntimeError(f"Model slot {binding.slot.value} is disabled")
     provider_options = provider_options_for_binding(binding)
@@ -83,12 +85,13 @@ def resolve_provider_client(
     *,
     provider_registry: Any,
     prefs: UserModelPreferences | None = None,
+    input_modality: Literal["text", "image"] = "text",
 ) -> tuple[Any, ResolvedModelBinding]:
     """Resolve a runtime provider-registry client for ``slot``."""
 
     from vestry.runtime.providers.contracts import ProviderName
 
-    binding = resolve(slot, prefs=prefs)
+    binding = resolve(slot, prefs=prefs, input_modality=input_modality)
     if not binding.enabled:
         raise RuntimeError(f"Model slot {binding.slot.value} is disabled")
     provider = ProviderName(binding.provider)

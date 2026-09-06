@@ -11,22 +11,14 @@ import {
   $createParagraphNode,
   $createTextNode,
   $getRoot,
-  $getSelection,
-  $isElementNode,
-  $isNodeSelection,
-  $isRangeSelection,
-  $isTextNode,
   COMMAND_PRIORITY_HIGH,
   type EditorState,
   KEY_DOWN_COMMAND,
 } from 'lexical'
 import { useEffect, useMemo, useRef } from 'react'
-import {
-  $createAccountMentionNode,
-  $isAccountMentionNode,
-  AccountMentionNode,
-} from './AccountMentionNode'
+import { $createAccountMentionNode, AccountMentionNode } from './AccountMentionNode'
 import { ChatMentionPlugin } from './AccountMentionPlugin'
+import { $deleteAdjacentMention } from './mentionDeletion'
 import { serializeCurrentEditor } from './serialization'
 import { type ChatMention, chatMentionsEqual } from './types'
 
@@ -113,40 +105,7 @@ function SendCommandPlugin({
           if (event.key === 'Backspace' || event.key === 'Delete') {
             let handledDelete = false
             editor.update(() => {
-              const selection = $getSelection()
-              if ($isRangeSelection(selection) && selection.isCollapsed()) {
-                const anchor = selection.anchor
-                const node = anchor.getNode()
-                let target = null
-                if ($isTextNode(node)) {
-                  const text = node.getTextContent()
-                  target =
-                    event.key === 'Backspace' && text.slice(0, anchor.offset).trim() === ''
-                      ? node.getPreviousSibling()
-                      : event.key === 'Delete' && text.slice(anchor.offset).trim() === ''
-                        ? node.getNextSibling()
-                        : null
-                } else if ($isElementNode(node)) {
-                  target =
-                    event.key === 'Backspace' && anchor.offset > 0
-                      ? node.getChildAtIndex(anchor.offset - 1)
-                      : event.key === 'Delete'
-                        ? node.getChildAtIndex(anchor.offset)
-                        : null
-                }
-                if ($isAccountMentionNode(target)) {
-                  target.remove()
-                  handledDelete = true
-                }
-              } else if ($isNodeSelection(selection)) {
-                const nodes = selection.getNodes()
-                for (const node of nodes) {
-                  if ($isAccountMentionNode(node)) {
-                    node.remove()
-                    handledDelete = true
-                  }
-                }
-              }
+              handledDelete = $deleteAdjacentMention(event.key === 'Backspace')
             })
             if (handledDelete) {
               event.preventDefault()
@@ -238,6 +197,7 @@ export function ChatComposer({
   canSend,
   focusKey = 0,
   mentionMenuOpenKey = 0,
+  onMentionMenuOpenChange,
   compact = false,
   onPayloadChange,
   onAddFiles,
@@ -253,6 +213,7 @@ export function ChatComposer({
   canSend: boolean
   focusKey?: number
   mentionMenuOpenKey?: number
+  onMentionMenuOpenChange?: (open: boolean) => void
   compact?: boolean
   onPayloadChange: (payload: { query: string; mentions: ChatMention[] }) => void
   onAddFiles?: () => void
@@ -302,6 +263,7 @@ export function ChatComposer({
           disabled={disabled}
           dropUp={dropUp}
           openRequestKey={mentionMenuOpenKey}
+          onOpenChange={onMentionMenuOpenChange}
           onAddFiles={onAddFiles}
           onEnableMission={onEnableMission}
         />

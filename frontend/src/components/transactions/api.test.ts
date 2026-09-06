@@ -77,6 +77,33 @@ describe('invalidateLedgerDerivedQueries', () => {
     }
   })
 
+  it('filters before pagination and never carries rows across account switches', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    apiMocks.customFetch.mockResolvedValueOnce({ transactions: [{ id: 'first' }], total: 1 })
+    const next = deferred<unknown>()
+    apiMocks.customFetch.mockImplementationOnce(() => next.promise)
+    const { result, rerender } = renderHook(
+      ({ accountId }) => useTransactionsList({ accountId, limit: 10, page: 1 }),
+      {
+        initialProps: { accountId: 'account-a' },
+        wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+      }
+    )
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(apiMocks.customFetch).toHaveBeenCalledWith(
+      '/transactions/list?page=1&limit=10&account_id=account-a',
+      { method: 'GET' }
+    )
+    rerender({ accountId: 'account-b' })
+    expect(result.current.data).toBeUndefined()
+    next.resolve({ transactions: [], total: 0 })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(apiMocks.customFetch).toHaveBeenLastCalledWith(
+      '/transactions/list?page=1&limit=10&account_id=account-b',
+      { method: 'GET' }
+    )
+  })
+
   it('invalidates the budget plan cache used by the app toolbar', async () => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false } },

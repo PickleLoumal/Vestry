@@ -1,7 +1,6 @@
 import { cn } from '@/lib/utils'
 import type { CSSProperties, ReactNode } from 'react'
 import { AccountNetworkMark } from './AccountNetworkMark'
-import { CardNetworkLogo } from './CardNetworkLogo'
 import { resolveCardNetwork } from './cardNetwork'
 
 export type VestryAccountPillSize = 'xs' | 'sm' | 'inline'
@@ -33,7 +32,6 @@ export const VESTRY_ACCOUNT_PILL_SM_METRICS = {
   paddingBlock: 2,
   paddingInlineStart: 7,
   paddingInlineEnd: 8,
-  logoPaintedHeight: 9.5,
 } as const
 
 export function vestryAccountPillStyle(
@@ -49,11 +47,18 @@ export function vestryAccountPillStyle(
 
   return {
     height: 'auto',
+    // Scale the complete original 27⅓px pill to a compact 24px height.
+    // Zoom participates in layout and scales artwork, border and shadow too.
+    zoom: size === 'inline' ? 24 / (16 * (13 / 12) + 8 + 2) : undefined,
     fontSize: VESTRY_ACCOUNT_PILL_SM_METRICS.fontSize * scale,
     lineHeight: `${VESTRY_ACCOUNT_PILL_SM_METRICS.lineHeight * scale}px`,
     fontWeight: VESTRY_ACCOUNT_PILL_SM_METRICS.fontWeight,
     gap: VESTRY_ACCOUNT_PILL_SM_METRICS.gap * scale,
-    paddingBlock: VESTRY_ACCOUNT_PILL_SM_METRICS.paddingBlock * scale,
+    paddingBlock: size === 'inline' ? 4 : VESTRY_ACCOUNT_PILL_SM_METRICS.paddingBlock * scale,
+    boxShadow:
+      size === 'inline'
+        ? '0 1px 2px rgba(0, 0, 0, 0.04), 0 2px 6px rgba(0, 0, 0, 0.05)'
+        : undefined,
     paddingInlineStart: VESTRY_ACCOUNT_PILL_SM_METRICS.paddingInlineStart * scale,
     paddingInlineEnd:
       (compactTrailing
@@ -64,13 +69,38 @@ export function vestryAccountPillStyle(
   }
 }
 
-export function vestryAccountLogoPaintedHeight(size: VestryAccountPillSize): number {
-  return VESTRY_ACCOUNT_PILL_SM_METRICS.logoPaintedHeight * VESTRY_ACCOUNT_PILL_SCALE_FROM_SM[size]
-}
-
 export function formatMaskedCardLast4(last4: string | null | undefined): string | null {
   const digits = last4?.replace(/\D/g, '').slice(-4) ?? ''
   return digits.length === 4 ? `•••• ${digits}` : null
+}
+
+function AccountPillValue({ value, size }: { value: string; size: VestryAccountPillSize }) {
+  if (size !== 'inline' || !value.startsWith('•••• ')) return <>{value}</>
+  return (
+    <span
+      data-slot="account-mask-value"
+      className="ms-[0.2em] inline-flex items-center gap-[0.25em] align-middle leading-none"
+    >
+      <svg
+        data-slot="account-mask-dots"
+        aria-hidden="true"
+        focusable="false"
+        viewBox="0 0 31 20"
+        preserveAspectRatio="xMidYMid meet"
+        className="block shrink-0"
+        style={{ width: '1.55em', height: '1em' }}
+        fill="currentColor"
+      >
+        {[2, 11, 20, 29].map((cx) => (
+          <circle key={cx} cx={cx} cy="10" r="2" />
+        ))}
+      </svg>
+      <span className="sr-only">{'•••• '}</span>
+      <span data-slot="account-last4" className="leading-none">
+        {value.slice(5)}
+      </span>
+    </span>
+  )
 }
 
 export function formatAccountCardPillLabel({
@@ -110,7 +140,6 @@ export function VestryAccountPill({
   className,
   style,
   logoClassName,
-  logoPaintedHeight,
   textClassName,
   last4ClassName,
   compactLast4 = false,
@@ -128,8 +157,6 @@ export function VestryAccountPill({
   className?: string
   style?: CSSProperties
   logoClassName?: string
-  /** Visible brand-artwork height; normalizes differing source SVG viewBoxes centrally. */
-  logoPaintedHeight?: number
   textClassName?: string
   last4ClassName?: string
   /** Drop the decorative mask when the pill is rendered in a constrained table cell. */
@@ -140,7 +167,6 @@ export function VestryAccountPill({
 }) {
   const accountLabel = (accountName?.trim() || value?.trim() || '').trim()
   const resolvedNetwork = resolveCardNetwork(network, accountLabel)
-  const resolvedLogoPaintedHeight = logoPaintedHeight ?? vestryAccountLogoPaintedHeight(size)
   const resolvedStyle = { ...vestryAccountPillStyle(size), ...style }
 
   if (variant === 'account') {
@@ -163,7 +189,6 @@ export function VestryAccountPill({
         <AccountNetworkMark
           account={{ name: accountLabel || null, card_network: network }}
           iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE[size]}
-          paintedHeight={resolvedLogoPaintedHeight}
           className={cn(muted && 'opacity-45 grayscale', logoClassName)}
         />
         {accountLabel ? (
@@ -178,7 +203,10 @@ export function VestryAccountPill({
               last4ClassName
             )}
           >
-            {compactLast4 ? maskedLast4.slice(-4) : maskedLast4}
+            <AccountPillValue
+              value={compactLast4 ? maskedLast4.slice(-4) : maskedLast4}
+              size={size}
+            />
           </span>
         ) : null}
         {trailing ? <span className="inline-flex shrink-0 items-center">{trailing}</span> : null}
@@ -207,14 +235,15 @@ export function VestryAccountPill({
       )}
     >
       {resolvedNetwork !== 'generic' ? (
-        <CardNetworkLogo
-          network={resolvedNetwork}
-          tone="brand"
-          paintedHeight={resolvedLogoPaintedHeight}
+        <AccountNetworkMark
+          account={{ name: accountLabel || null, card_network: resolvedNetwork }}
+          iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE[size]}
           className={cn(muted && 'opacity-45 grayscale', logoClassName)}
         />
       ) : null}
-      <span className={cn(textClassName, last4ClassName)}>{displayValue}</span>
+      <span className={cn(textClassName, last4ClassName)}>
+        <AccountPillValue value={displayValue} size={size} />
+      </span>
       {trailing ? <span className="inline-flex shrink-0 items-center">{trailing}</span> : null}
     </span>
   )

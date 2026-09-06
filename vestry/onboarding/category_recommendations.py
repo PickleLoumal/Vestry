@@ -590,9 +590,7 @@ def canonical_category_type(semantic_id: str) -> str:
     """Return the income/expense type of a canonical taxonomy node."""
 
     node = next(
-        node
-        for node in canonical_category_nodes()
-        if node.semantic_id == semantic_id
+        node for node in canonical_category_nodes() if node.semantic_id == semantic_id
     )
     return node.category_type
 
@@ -612,9 +610,7 @@ def canonical_category_paths(semantic_id: str) -> tuple[tuple[str, ...], ...]:
     for locale in _LOCALE_ORDER:
         translations = _TRANSLATIONS[locale]
         paths.append(
-            tuple(
-                translations.get(node.semantic_id, node.name) for node in chain
-            )
+            tuple(translations.get(node.semantic_id, node.name) for node in chain)
         )
     return tuple(dict.fromkeys(paths))
 

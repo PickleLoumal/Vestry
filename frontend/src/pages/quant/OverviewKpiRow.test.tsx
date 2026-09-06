@@ -127,7 +127,7 @@ describe('buildExpenseKpiBlock', () => {
     )
   })
 
-  it('shows budget utilization beside the current month savings rate in the hover card', () => {
+  it('shows budget utilization with the reserved percentage in the hover card', () => {
     const report = {
       metrics: {
         expense_mtd_month: {
@@ -144,11 +144,10 @@ describe('buildExpenseKpiBlock', () => {
 
     render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
 
-    expect(block.monthlySavingsRate).toBe(70)
-    expect(block.monthlySavingsRateChange).toBe(-2)
     expect(screen.getByText('Budget used')).toBeInTheDocument()
-    expect(screen.getByText('Savings rate')).toBeInTheDocument()
-    expect(screen.getByText('70.0%')).toHaveClass('vestry-type-money', 'text-emerald-600')
+    expect(screen.queryByText('Savings rate')).not.toBeInTheDocument()
+    expect(screen.getByText('Reserved')).toBeInTheDocument()
+    expect(screen.getByText('6.7%').parentElement).toHaveClass('text-emerald-600')
     const hoverCard = screen.getByText('Monthly budget').parentElement
     expect(hoverCard).toHaveClass(
       '[--vestry-type-money-size:20px]',
@@ -158,7 +157,6 @@ describe('buildExpenseKpiBlock', () => {
     )
     expect(hoverCard).not.toHaveClass('before:-top-3', 'before:h-3')
     expect(hoverCard?.querySelectorAll('.border-t')).toHaveLength(0)
-    expect(screen.getByText('-2.0%')).toHaveClass('text-rose-600')
     expect(screen.getByText('Actual')).toBeInTheDocument()
     expect(screen.getByText('Expected')).toBeInTheDocument()
     expect(screen.getByText('Projected')).toBeInTheDocument()
@@ -235,6 +233,8 @@ describe('buildExpenseKpiBlock', () => {
     render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
 
     const monthlyStrips = screen.getAllByRole('img', { name: /About 76 percent/ })
+    expect(screen.getByText('Deficit')).toBeInTheDocument()
+    expect(screen.getByText('5.9%').parentElement).toHaveClass('text-rose-600')
     expect(monthlyStrips).toHaveLength(1)
     for (const strip of monthlyStrips) {
       expect(strip.querySelectorAll('rect[fill="#dc2626"]').length).toBeGreaterThan(0)

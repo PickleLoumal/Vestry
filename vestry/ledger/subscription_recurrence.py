@@ -9,15 +9,12 @@ from datetime import date, timedelta
 from typing import Any, Literal
 
 ScheduleFrequency = Literal["weekly", "monthly", "quarterly", "yearly"]
-DayMode = Literal["day_of_month", "end_of_month"]
 
 
 @dataclass(frozen=True, slots=True)
 class SubscriptionScheduleRule:
     frequency: ScheduleFrequency
     weekday: int | None = None
-    day_mode: DayMode | None = None
-    day_of_month: int | None = None
     month_of_year: int | None = None
     quarter_phase_month: int | None = None
 
@@ -28,22 +25,12 @@ class SubscriptionScheduleRule:
             if any(
                 value is not None
                 for value in (
-                    self.day_mode,
-                    self.day_of_month,
                     self.month_of_year,
                     self.quarter_phase_month,
                 )
             ):
-                raise ValueError("weekly schedule cannot contain month/day fields")
+                raise ValueError("weekly schedule cannot contain calendar month fields")
             return
-
-        if self.day_mode not in {"day_of_month", "end_of_month"}:
-            raise ValueError("calendar schedule requires a day_mode")
-        if self.day_mode == "day_of_month":
-            if self.day_of_month is None or not 1 <= self.day_of_month <= 31:
-                raise ValueError("day_of_month schedule requires a day from 1 to 31")
-        elif self.day_of_month is not None:
-            raise ValueError("end_of_month schedule cannot contain day_of_month")
 
         if self.frequency == "monthly":
             if self.month_of_year is not None or self.quarter_phase_month is not None:
@@ -70,8 +57,6 @@ class SubscriptionScheduleRule:
         return cls(
             frequency=frequency,  # type: ignore[arg-type]
             weekday=_optional_int(value.get("weekday")),
-            day_mode=_optional_str(value.get("day_mode")),  # type: ignore[arg-type]
-            day_of_month=_optional_int(value.get("day_of_month")),
             month_of_year=_optional_int(value.get("month_of_year")),
             quarter_phase_month=_optional_int(value.get("quarter_phase_month")),
         )
@@ -80,10 +65,6 @@ class SubscriptionScheduleRule:
         payload: dict[str, Any] = {"frequency": self.frequency}
         if self.weekday is not None:
             payload["weekday"] = self.weekday
-        if self.day_mode is not None:
-            payload["day_mode"] = self.day_mode
-        if self.day_of_month is not None:
-            payload["day_of_month"] = self.day_of_month
         if self.month_of_year is not None:
             payload["month_of_year"] = self.month_of_year
         if self.quarter_phase_month is not None:
@@ -152,7 +133,11 @@ def project_occurrences(
         )
         if revision_end < revision_start:
             continue
-        current = next_occurrence_on_or_after(revision.rule, revision_start)
+        current = next_occurrence_on_or_after(
+            revision.rule,
+            revision_start,
+            anchor_date=revision.effective_from,
+        )
         while current <= revision_end:
             if not _is_paused(current, pauses):
                 occurrences.append(
@@ -166,7 +151,11 @@ def project_occurrences(
                         due_date=current,
                     )
                 )
-            current = advance_occurrence(revision.rule, current)
+            current = advance_occurrence(
+                revision.rule,
+                current,
+                anchor_date=revision.effective_from,
+            )
     return tuple(sorted(occurrences, key=lambda item: item.due_date))
 
 
@@ -221,6 +210,8 @@ def project_schedule(
 def next_occurrence_on_or_after(
     rule: SubscriptionScheduleRule,
     start: date,
+    *,
+    anchor_date: date,
 ) -> date:
     if rule.frequency == "weekly":
         assert rule.weekday is not None
@@ -228,11 +219,11 @@ def next_occurrence_on_or_after(
 
     if rule.frequency == "yearly":
         assert rule.month_of_year is not None
-        candidate = _calendar_date(rule, start.year, rule.month_of_year)
+        candidate = _calendar_date(anchor_date, start.year, rule.month_of_year)
         return (
             candidate
             if candidate >= start
-            else _calendar_date(rule, start.year + 1, rule.month_of_year)
+            else _calendar_date(anchor_date, start.year + 1, rule.month_of_year)
         )
 
     step = 3 if rule.frequency == "quarterly" else 1
@@ -244,7 +235,7 @@ def next_occurrence_on_or_after(
             assert rule.quarter_phase_month is not None
             if (month - rule.quarter_phase_month) % step != 0:
                 continue
-        candidate = _calendar_date(rule, year, month)
+        candidate = _calendar_date(anchor_date, year, month)
         if candidate >= start:
             return candidate
     raise RuntimeError("unable to compute subscription occurrence")
@@ -253,6 +244,8 @@ def next_occurrence_on_or_after(
 def advance_occurrence(
     rule: SubscriptionScheduleRule,
     current: date,
+    *,
+    anchor_date: date,
 ) -> date:
     if rule.frequency == "weekly":
         return current + timedelta(days=7)
@@ -261,16 +254,12 @@ def advance_occurrence(
     )
     month_index = current.year * 12 + current.month - 1 + months
     year, zero_month = divmod(month_index, 12)
-    return _calendar_date(rule, year, zero_month + 1)
+    return _calendar_date(anchor_date, year, zero_month + 1)
 
 
-def _calendar_date(rule: SubscriptionScheduleRule, year: int, month: int) -> date:
+def _calendar_date(anchor_date: date, year: int, month: int) -> date:
     last_day = calendar.monthrange(year, month)[1]
-    day = (
-        last_day
-        if rule.day_mode == "end_of_month"
-        else min(int(rule.day_of_month or 1), last_day)
-    )
+    day = min(anchor_date.day, last_day)
     return date(year, month, day)
 
 

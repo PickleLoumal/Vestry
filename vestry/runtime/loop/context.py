@@ -46,7 +46,6 @@ _PROVIDER_METADATA_KEYS = frozenset(
     }
 )
 _AUTOMATION_WEB_TOOL_NAMES = ("web_search",)
-_ONBOARDING_INACTIVE_TOOL_SENTINEL = "__onboarding_inactive__"
 TURN_RESUME_SCHEMA_VERSION = 2
 
 
@@ -394,9 +393,7 @@ class TurnContextSnapshot:
         metadata = thaw_json_object(request.metadata)
         resume_schema = metadata.get("turn_resume_schema_version")
         if resume_schema is not None and resume_schema != TURN_RESUME_SCHEMA_VERSION:
-            raise ValueError(
-                f"unsupported turn resume schema: {resume_schema!r}"
-            )
+            raise ValueError(f"unsupported turn resume schema: {resume_schema!r}")
         timezone_name = _normalize_optional_str(metadata.get("timezone")) or (
             DEFAULT_LEDGER_TIMEZONE
         )
@@ -471,9 +468,7 @@ class TurnContextSnapshot:
             mentions=sanitized_mentions,
             input_items=sanitized_input_items,
             mentioned_account_ids=mentioned_account_ids,
-            web_search_enabled=_normalize_bool(
-                metadata.get("web_search_enabled")
-            ),
+            web_search_enabled=_normalize_bool(metadata.get("web_search_enabled")),
             tool_runtime_state=_coerce_json_object(metadata.get("tool_runtime_state")),
             tool_permission_resume=_coerce_json_object(
                 metadata.get("tool_permission_resume")
@@ -594,8 +589,7 @@ class TurnContextSnapshot:
         )
         financial_mission = (
             self.extra_metadata.get("financial_mission_mode") == "required"
-            or self.extra_metadata.get("turn_execution_kind")
-            == "financial_mission"
+            or self.extra_metadata.get("turn_execution_kind") == "financial_mission"
         )
         if automation_id is not None and financial_mission:
             raise ValueError(
@@ -626,20 +620,6 @@ class TurnContextSnapshot:
             if isinstance(raw_grants, (list, tuple))
             else ()
         )
-        onboarding_active = self.extra_metadata.get("onboarding_active") is True
-        onboarding_enabled_tool_names = _coerce_string_tuple(
-            self.extra_metadata.get("onboarding_enabled_tool_names")
-        )
-        is_onboarding_route = (
-            isinstance(self.current_route, str)
-            and self.current_route.strip().rstrip("/") == "/onboarding"
-        )
-        if is_onboarding_route:
-            enabled_tool_names = (
-                onboarding_enabled_tool_names
-                if onboarding_active and onboarding_enabled_tool_names
-                else (_ONBOARDING_INACTIVE_TOOL_SENTINEL,)
-            )
         return ToolPoolRequest(
             provider=self.provider,
             model=self.provider_model,
@@ -647,11 +627,7 @@ class TurnContextSnapshot:
             mode=(
                 "automation"
                 if automation_id
-                else (
-                    "financial_mission_planning"
-                    if financial_mission
-                    else "chat"
-                )
+                else ("financial_mission_planning" if financial_mission else "chat")
             ),
             enabled_tool_names=frozenset(enabled_tool_names),
             automation_id=automation_id,

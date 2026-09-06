@@ -86,6 +86,8 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         card_last4=account_data.get("card_last4"),
         credit_card=account_data.get("credit_card"),
         last_activity_date=account_data.get("last_activity_date"),
+        balance_changes=account_data.get("balance_changes"),
+        purchase_count_90d=account_data.get("purchase_count_90d"),
     )
 
 
@@ -466,11 +468,17 @@ async def list_accounts(
     try:
         if account_type:
             normalized = "liability" if account_type == "liabilities" else account_type
-            accounts = await repo.list_accounts(normalized, archived=archived)
+            accounts = await repo.list_accounts(
+                normalized, archived=archived, include_balance_changes=True
+            )
         else:
             accounts = []
             for acct_type in ["asset", "liability"]:
-                accounts.extend(await repo.list_accounts(acct_type, archived=archived))
+                accounts.extend(
+                    await repo.list_accounts(
+                        acct_type, archived=archived, include_balance_changes=True
+                    )
+                )
 
         return AccountListResponse(
             data=[_account_response_from_dict(account) for account in accounts],

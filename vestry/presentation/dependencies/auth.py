@@ -492,7 +492,44 @@ async def get_supabase_current_user(
 async def get_current_user(
     authorization: str | None = Header(default=None),
     session_cookie: str | None = Cookie(default=None, alias=USER_SESSION_COOKIE_NAME),
+    request: Request = None,
 ) -> CurrentUser:
+    if authorization and authorization.startswith("Bearer vestry-device."):
+        from vestry.desktop.mobile_access import (
+            authenticate_device,
+            device_token_allowed,
+        )
+        from vestry.ledger.business_date import set_actor_timezone
+        from vestry.ledger.tenancy import set_ledger_owner_user_id
+
+        device = authenticate_device(authorization)
+        if device is None:
+            raise HTTPException(
+                status_code=401, detail="Device binding is invalid or revoked"
+            )
+        if request is not None and not device_token_allowed(
+            request.method, request.url.path
+        ):
+            raise HTTPException(
+                status_code=403, detail="Endpoint is outside this device authorization"
+            )
+        profile = await ProfileService().get_by_auth_user_id(UUID(device["actor"]))
+        if profile is None or not profile.is_active:
+            raise HTTPException(
+                status_code=401, detail="Paired account is no longer active"
+            )
+        set_ledger_owner_user_id(device["actor"])
+        set_actor_timezone(profile.timezone)
+        return CurrentUser(
+            id=profile.auth_user_id,
+            username=profile.username,
+            display_name=profile.display_name,
+            avatar_url=profile.avatar_url,
+            is_admin=False,
+            timezone=profile.timezone,
+            via="bearer",
+            starter_experts_initialized=profile.starter_experts_initialized,
+        )
     user_id = _verify_user_session_cookie(session_cookie)
     if user_id is not None:
         from vestry.ledger.business_date import (

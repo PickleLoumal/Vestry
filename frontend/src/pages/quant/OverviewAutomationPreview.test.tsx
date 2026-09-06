@@ -144,6 +144,22 @@ describe('sortExpertsByUpdatedAt', () => {
 })
 
 describe('OverviewExpertTeamView', () => {
+  it('covers the complete expert image frame at every card aspect ratio', () => {
+    render(
+      <MemoryRouter>
+        <OverviewExpertTeamView
+          experts={[expertFixture('a', 'Responsive expert', '2026-07-31T12:00:00Z')]}
+        />
+      </MemoryRouter>
+    )
+
+    const card = screen.getByRole('button', { name: 'Open Responsive expert' })
+    const coverImage = card.querySelector('.bg-cover')
+
+    expect(coverImage).not.toBeNull()
+    expect(coverImage).toHaveClass('h-36', 'rounded-[18px]', 'bg-cover', 'bg-center')
+  })
+
   it('renders cards newest-updated first', () => {
     render(
       <MemoryRouter>

@@ -11,13 +11,17 @@ import { bookedAmount, outstandingAmount } from './utils'
 interface InstallmentCardsProps {
   installments: InstallmentResponse[]
   accountNameById: Map<string, string>
-  onEdit: (installment: InstallmentResponse) => void
+  onOpenDetails: (installment: InstallmentResponse) => void
 }
 
 /**
  * Grid of cards displaying installments.
  */
-export function InstallmentCards({ installments, accountNameById, onEdit }: InstallmentCardsProps) {
+export function InstallmentCards({
+  installments,
+  accountNameById,
+  onOpenDetails,
+}: InstallmentCardsProps) {
   if (installments.length === 0) return null
 
   return (
@@ -44,9 +48,10 @@ export function InstallmentCards({ installments, accountNameById, onEdit }: Inst
           >
             <button
               type="button"
-              aria-label={`Edit ${plan.name}`}
+              aria-label={`View details for ${plan.name}`}
+              aria-haspopup="dialog"
               className="absolute inset-0 z-0 rounded-[18px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400 focus-visible:ring-offset-2"
-              onClick={() => onEdit(plan)}
+              onClick={() => onOpenDetails(plan)}
             />
 
             {/* Header */}

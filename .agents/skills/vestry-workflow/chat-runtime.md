@@ -325,5 +325,7 @@ For a runtime change, cover the smallest relevant set:
 - throttled timeline updates that preserve causal and terminal events;
 - terminalization on verifier/provider failure.
 
-Finish with a real or fixture-backed long analysis replay and inspect event
-counts, answer quality, evidence coverage, row lifecycle, and restored output.
+For changes to long-run orchestration, finish with a real or fixture-backed
+long analysis replay and inspect event counts, answer quality, evidence coverage,
+row lifecycle, and restored output. A narrow event change needs only its
+relevant live/replay coverage.

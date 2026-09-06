@@ -453,6 +453,17 @@ def install_desktop_startup_guard(app: Any) -> None:
             return await call_next(request)
         supplied = request.cookies.get(_DESKTOP_STARTUP_COOKIE, "")
         if not supplied or not hmac.compare_digest(supplied, expected):
+            from vestry.desktop.mobile_access import (
+                authenticate_device,
+                device_token_allowed,
+            )
+
+            if (
+                device_token_allowed(request.method, request.url.path)
+                and authenticate_device(request.headers.get("authorization"))
+                is not None
+            ):
+                return await call_next(request)
             return JSONResponse(
                 status_code=403,
                 content={"detail": "Desktop startup authorization required"},
@@ -478,6 +489,9 @@ def create_desktop_app():
     # Install this last so it remains the outer authorization boundary even
     # when SPA navigation middleware serves index.html before API routing.
     install_desktop_startup_guard(app)
+    from vestry.desktop.mobile_access import install_mobile_listener
+
+    install_mobile_listener(app)
     return app
 
 

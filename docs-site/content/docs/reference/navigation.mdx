@@ -26,8 +26,14 @@ Desktop can open directly into the authenticated product; the browser landing pa
 | Categories | `/categories` | Income and expense hierarchy, search, editing, and dependency-safe moves |
 | Budgeting | `/budgeting` | Monthly plan and allocations |
 | Goals | `/goals` | Unified factor-only, funding-only, or combined Goal library and workspaces |
+| New Goal | `/goals/new` | Independent Goal definition and funding setup |
+| Goal detail | `/goals/:goalId` | Goal health, funding, history, and lifecycle |
+| Plugins | `/plugins` | Built-in Goal and Budget capability catalog |
+| Plugin detail | `/plugins/:pluginId` | Overview and prompts that open a typed plugin mention in Chat |
 | Vestry Intelligence | `/chat` | Conversational analysis, tools, sources, and proposals |
 | Automations | `/automations` | Automation roster, suggestions, creation, and unread run results |
+| New Automation | `/automations/new` | Manual setup page |
+| Edit Automation | `/automations/:id/edit` | Edit the saved definition and access |
 | Automation detail | `/automations/:id` | Definition, trigger, run now, memory, status, and run history |
 | Subscriptions | `/subscriptions` | Recurring service charges |
 | Subscription detail | `/subscriptions/:id` | Schedule, metrics, recent transactions, and actions |
@@ -49,7 +55,7 @@ Desktop can open directly into the authenticated product; the browser landing pa
 | Skills | `/settings/skills` | Skill catalog and protocol previews |
 | Memory | `/settings/memory` | Curated memory manager |
 | Dream | `/settings/memory/dream` | DREAM long-term profile and revision comparison |
-| Tools | `/settings/tools` | Developer tool catalog and inspector |
+| Legacy Tools link | `/settings/tools` | Redirects to Skills; no standalone playground in the current route tree |
 | Archived chats | `/settings/archived-chats` | Restore or permanently delete sessions |
 
 Archived financial accounts are managed from **Accounts → Archived accounts** rather than a separate route. They remain outside active balances and account pickers until restored.
@@ -68,3 +74,11 @@ The documentation shell includes:
 - Markdown copy/view options.
 
 Use search for an action label, error phrase, status, or feature name.
+
+## Workspace tabs
+
+Workspace tabs retain routes so you can move between financial pages and Chat sessions. A Chat tab keeps its session identity; switching tabs is not a new request. Closing a tab is navigation and does not delete the underlying financial record or Chat history.
+
+Tabs and queued follow-ups have local persistence boundaries. They do not establish cross-device synchronization. Use the sidebar and the saved Chat history to reopen work.
+
+See [setup](/docs/getting-started/setup), [Plugins](/docs/vestry-intelligence/plugins), and the [mobile preview](/docs/account-and-app/mobile) for these entry points and their availability.

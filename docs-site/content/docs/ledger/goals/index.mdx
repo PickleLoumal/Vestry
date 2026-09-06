@@ -43,7 +43,7 @@ A funding plan records the Goal currency and an optional target amount. It can b
 - a real asset account already dedicated to the objective; or
 - a Vestry-managed virtual funding account.
 
-The funding account balance is real ledger value. Funding does not create a second conceptual balance outside the ledger, and moving money into or out of the Goal remains a transfer rather than income or spending.
+Funding progress uses real ledger value, with **Include account balance** deciding whether an existing account contributes its full balance or only Goal-attributed funds. Funding does not create a second conceptual balance outside the ledger, and moving money into or out of the Goal remains a transfer rather than income or spending.
 
 Read [Funding-backed Goals](/docs/ledger/goals/savings-goals) for plans, bindings, balances, and account modes.
 
@@ -56,7 +56,7 @@ The two parts answer different questions:
 | Part | Question it answers |
 | --- | --- |
 | Factors | Is the financial condition healthy, at risk, critical, or unavailable? |
-| Funding | How much real money is currently held for this Goal, and has it reached its target? |
+| Funding | How much ledger-backed money counts toward this Goal under its funding setting, and has it reached its target? |
 
 Funding status does not replace factor health, and factor health does not change the funding-account balance.
 
@@ -129,3 +129,9 @@ See [Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence) for
 - [Add, release, and return Goal funds](/docs/ledger/goals/funding-and-archive)
 - [Build Goals with Vestry Intelligence](/docs/ledger/goals/vestry-intelligence)
 - [Troubleshoot Goals](/docs/ledger/goals/troubleshooting)
+
+## Create on a dedicated page
+
+**New goal** opens `/goals/new`; a saved Goal opens `/goals/:goalId`. The form loads the factor catalog and reporting currency before those choices can be used. If reference data fails to load, use its retry control instead of submitting an incomplete definition.
+
+Creation and funding binding remain separate operations. If the Goal was created but binding fails, use **Retry funding** on the creation page or open the created Goal to finish binding. Do not create another Goal to recover the same funding step.

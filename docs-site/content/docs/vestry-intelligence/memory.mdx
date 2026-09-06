@@ -194,3 +194,9 @@ Avoid:
 > Last month I had HKD 38,421.17 left after expenses.
 
 The first is a reusable working method. The second is a temporary result that Vestry should calculate again from current data.
+
+## Financial snapshots and conflicting edits
+
+Ordinary curated-memory creation rejects temporary financial-state snapshots unless an explicit administrative override is used. Save the durable preference or threshold, then read current balances and spending from the ledger when needed.
+
+If a memory has already been replaced by a newer revision, refresh the active entry before editing it. A stale edit should not reactivate superseded context.

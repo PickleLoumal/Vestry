@@ -426,9 +426,9 @@ When the tool contract changes:
 1. update the backend typed response model;
 2. validate REST and Chat/tool outputs against it;
 3. update the evidence adapter and projection;
-4. refresh OpenAPI and generated frontend contracts;
+4. refresh OpenAPI/generated frontend contracts when their schema changes;
 5. update typed L2 consumption;
-6. add one focused contract/replay/UI regression at the owning seam.
+6. verify the affected seam with focused contract/replay/UI coverage.
 
 Structured JSON snapshots usually do not require a database migration when the
 existing persistence column stores versioned JSON and readers tolerate older
@@ -442,23 +442,11 @@ the repo venv before replaying the affected path.
 
 ## Implementation And Review Protocol
 
-Use this sequence:
-
-1. Read registry compiler/execution snapshot, producer, query coordinator,
-   handler, extractor, result snapshot runtime, verifier, persistence seam, and
-   renderer before designing the fix.
-2. State the invariant and identify the earliest divergent owner.
-3. Define or update the typed producer result and query scope.
-4. Centralize source recurrence/filter/identity primitives before adapting the
-   output.
-5. Validate the boundary and attach canonical evidence.
-6. Confirm compact model projection retains availability and aliases.
-7. Confirm L1/L2 use the generation-time snapshot.
-8. Replay post-hoc verification and deliberate identity/hash/scope mismatch
-   cases.
-9. Refresh generated contracts.
-10. Perform a separate review for layer direction, duplicate business logic,
-    false completeness, serialization drift, and live/history parity.
+Use the affected producer-to-consumer boundary to select relevant sections
+above. Identify the earliest divergent owner, preserve the typed meaning across
+projection and snapshots, and verify live/history behavior where it changes.
+Refresh generated contracts only when their schema changes; inspect generation
+commands for build steps and apply SKILL.md authority first.
 
 Use proportional tests. One realistic long-window recurrence case is better
 than many helper tests; one replay test that mutates a ledger/source binding is

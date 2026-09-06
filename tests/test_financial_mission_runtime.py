@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 from uuid import UUID, uuid4
 
 import asyncpg
@@ -13,7 +14,9 @@ from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.mission.contracts import (
     ArchiveFinancialMissionChatTerminal,
     CreateFinancialMission,
+    FinancialMission,
     FinancialMissionChatTerminalStatus,
+    FinancialMissionConflictError,
     FinancialMissionEdgeDefinition,
     FinancialMissionInvariantError,
     FinancialMissionNodeDefinition,
@@ -71,6 +74,7 @@ async def _create_ready_mission(
     now: datetime,
     node_count: int,
     origin_session_id: str = "chat-session",
+    active_ledger_revision: int = 0,
 ) -> UUID:
     mission_id = uuid4()
     command = CreateFinancialMission(
@@ -79,7 +83,7 @@ async def _create_ready_mission(
         ledger_id=uuid4(),
         origin_session_id=origin_session_id,
         objective="Compare the current financial choices.",
-        active_ledger_revision=0,
+        active_ledger_revision=active_ledger_revision,
     )
     graph = ReplaceFinancialMissionGraph(
         nodes=tuple(
@@ -108,6 +112,109 @@ async def _create_ready_mission(
         now=now,
     )
     return mission_id
+
+
+@pytest.mark.asyncio
+async def test_chat_terminal_rejects_a_stale_accepted_mission_version() -> None:
+    """A delayed Chat result must not settle a newer Mission graph."""
+
+    now = datetime(2026, 9, 5, 0, 0, tzinfo=UTC)
+    mission_id = uuid4()
+    mission = FinancialMission.model_validate(
+        {
+            "id": mission_id,
+            "user_id": "user-1",
+            "ledger_id": uuid4(),
+            "origin_session_id": "chat-session",
+            "objective": "Compare the current financial choices.",
+            "acceptance_clauses": [],
+            "outcome_evaluation_plan": {},
+            "status": "active",
+            "active_ledger_revision": 1,
+            "token_budget": None,
+            "tokens_used": 0,
+            "deadline_at": None,
+            "version": 2,
+            "completed_at": None,
+            "created_at": now,
+            "updated_at": now,
+        }
+    )
+    store = PostgresFinancialMissionStore(memory=object())  # type: ignore[arg-type]
+    store._lock_mission_on_connection = AsyncMock(return_value=mission)  # type: ignore[method-assign]
+    store._idempotent_commit_on_connection = AsyncMock(return_value=None)  # type: ignore[method-assign]
+
+    with pytest.raises(FinancialMissionConflictError, match="version is 2"):
+        await store.archive_chat_terminal(
+            user_id=mission.user_id,
+            mission_id=mission.id,
+            expected_version=1,
+            command_id="archive:stale-run",
+            command_hash=canonical_payload_sha256({"run": "stale-run"}),
+            origin_session_id="chat-session",
+            chat_run_id="stale-run",
+            status=FinancialMissionChatTerminalStatus.CANCELLED,
+            document_id=None,
+            graph_id=None,
+            artifact_ids=(),
+            usage={},
+            tokens_used=0,
+            resources=(),
+            error={"code": "RUN_INTERRUPTED"},
+            now=now,
+            connection=object(),  # type: ignore[arg-type]
+        )
+
+
+@pytest.mark.asyncio
+async def test_redundant_ledger_invalidation_does_not_advance_mission_version(
+    mission_store,
+) -> None:
+    _memory, store, user_id = mission_store
+    now = datetime(2026, 8, 28, 0, 0, tzinfo=UTC)
+    event_id = uuid4()
+    with ledger_owner_scope(user_id):
+        mission_id = await _create_ready_mission(
+            store,
+            user_id=user_id,
+            now=now,
+            node_count=1,
+            active_ledger_revision=5,
+        )
+        initial = await store.get_mission(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+        assert initial is not None
+        command_payload = {
+            "operation": "ledger_invalidation",
+            "event_id": str(event_id),
+            "ledger_id": str(initial.mission.ledger_id),
+        }
+
+        commits = await store.invalidate_missions_for_ledger(
+            user_id=user_id,
+            ledger_id=initial.mission.ledger_id,
+            event_id=event_id,
+            frontier_revision=4,
+            event_command_hash=canonical_payload_sha256(command_payload),
+            ledger_revision=5,
+            now=now,
+        )
+        current = await store.get_mission(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+        events = await store.read_events(
+            user_id=user_id,
+            mission_id=mission_id,
+        )
+
+    assert commits == ()
+    assert current is not None
+    assert current.mission.version == initial.mission.version
+    assert current.mission.updated_at == initial.mission.updated_at
+    assert [event.event_type for event in events] == ["mission_created"]
 
 
 @pytest.mark.asyncio
@@ -247,6 +354,7 @@ async def test_original_chat_terminal_archives_resources_and_replays_safely(
         commit = await store.archive_chat_terminal(
             user_id=user_id,
             mission_id=mission_id,
+            expected_version=initial.mission.version,
             command_id=command.command_id,
             command_hash=command_hash,
             origin_session_id=command.origin_session_id,
@@ -264,6 +372,7 @@ async def test_original_chat_terminal_archives_resources_and_replays_safely(
         replay = await store.archive_chat_terminal(
             user_id=user_id,
             mission_id=mission_id,
+            expected_version=initial.mission.version,
             command_id=command.command_id,
             command_hash=command_hash,
             origin_session_id=command.origin_session_id,
@@ -400,6 +509,7 @@ async def test_acceptance_bound_node_cannot_remain_succeeded_without_its_resourc
         archived = await store.archive_chat_terminal(
             user_id=user_id,
             mission_id=mission_id,
+            expected_version=after_rejected_progress.mission.version,
             command_id=terminal.command_id,
             command_hash=canonical_payload_sha256(
                 {"operation": "archive_chat_terminal", "command": terminal_payload}

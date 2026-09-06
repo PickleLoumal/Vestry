@@ -319,11 +319,10 @@ const specialistSpecimens: Specimen[] = [
       'A planning framework must preserve the timing, currency, and uncertainty of every future obligation.',
   },
   {
-    name: 'Onboarding handwritten display',
-    source: 'OnboardingWelcome',
-    className:
-      'text-[clamp(3.5rem,10vw,7.5rem)] font-normal leading-none tracking-normal text-zinc-950 [font-family:"Shantell_Sans_Variable","Bradley_Hand",cursive]',
-    sample: 'Welcome',
+    name: 'Onboarding display',
+    source: 'CsvOnboardingFlow',
+    className: 'text-2xl font-medium tracking-[-0.035em] text-zinc-950',
+    sample: 'Welcome to Vestry',
   },
   {
     name: 'Public marketing display',

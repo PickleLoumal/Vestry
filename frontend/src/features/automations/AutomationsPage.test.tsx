@@ -342,6 +342,22 @@ describe('AutomationsPage', () => {
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument()
   })
 
+  it('marks previous runs read and refreshes the session unread projection', async () => {
+    renderDetailPage()
+    await screen.findByLabelText('Unread run')
+    const sessionListInvalidated = vi.fn()
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, sessionListInvalidated, {
+      once: true,
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all runs as read' }))
+
+    await waitFor(() => expect(screen.queryByLabelText('Unread run')).not.toBeInTheDocument())
+    expect(screen.getByRole('button', { name: 'Mark all runs as read' })).toBeDisabled()
+    expect(currentRunReviewedAt).not.toBeNull()
+    expect(sessionListInvalidated).toHaveBeenCalledOnce()
+  })
+
   it('renders the automation roster without a review queue', async () => {
     renderPage()
 

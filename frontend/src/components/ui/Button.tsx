@@ -1,16 +1,19 @@
 import { Slot } from '@radix-ui/react-slot'
 import { type VariantProps, cva } from 'class-variance-authority'
 import * as React from 'react'
+import { AnimatePresence, animate, motion, useReducedMotion } from 'motion/react'
+import './button-surface.css'
 
 import { cn } from '@/lib/utils'
 
-/** Matches ui.shadcn.com `radix-nova` registry button (Tailwind utility form). */
+/** Canonical Vestry button: native/Slot semantics with the recovered action surface. */
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,opacity,transform] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 active:not-aria-[haspopup]:scale-[0.96] disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-[background-color,border-color,color,box-shadow,opacity,transform] outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: 'bg-primary text-primary-foreground [a]:hover:bg-primary/80',
+        default:
+          'vestry-action-button relative overflow-hidden bg-primary text-primary-foreground transition-[background,color,box-shadow,opacity]',
         outline:
           'border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground dark:border-input dark:bg-input/30 dark:hover:bg-input/50',
         secondary:
@@ -35,6 +38,13 @@ const buttonVariants = cva(
         'icon-lg': 'size-9',
       },
     },
+    compoundVariants: [
+      { variant: 'default', className: 'rounded-full border-0' },
+      {
+        variant: ['outline', 'secondary', 'ghost', 'destructive', 'link'],
+        className: 'active:not-aria-[haspopup]:scale-[0.96]',
+      },
+    ],
     defaultVariants: {
       variant: 'default',
       size: 'default',
@@ -46,13 +56,107 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean
+  tone?: 'primary' | 'dark' | 'green' | 'cream' | 'red'
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
-  ({ className, variant, size, asChild = false, ...props }, ref) => {
+  (
+    {
+      className,
+      variant = 'default',
+      size,
+      tone = 'primary',
+      asChild = false,
+      children,
+      onPointerEnter,
+      onPointerLeave,
+      onPointerDown,
+      onPointerUp,
+      onPointerCancel,
+      onBlur,
+      onKeyDown,
+      onKeyUp,
+      ...props
+    },
+    ref
+  ) => {
+    const reduceMotion = useReducedMotion()
+    const action = variant === 'default'
     const Comp = asChild ? Slot : 'button'
+    const label =
+      action && !asChild && (typeof children === 'string' || typeof children === 'number')
+        ? String(children)
+        : null
+    const move = (element: HTMLElement, y: number, scale = 1) => {
+      if (!action || props.disabled || reduceMotion) return
+      void animate(element, { y, scale }, { type: 'spring', stiffness: 400, damping: 30 })
+    }
     return (
-      <Comp className={cn(buttonVariants({ variant, size }), className)} ref={ref} {...props} />
+      <Comp
+        {...props}
+        className={cn(buttonVariants({ variant, size }), className)}
+        data-action-tone={action ? tone : undefined}
+        aria-label={props['aria-label'] ?? label ?? undefined}
+        ref={ref}
+        onPointerEnter={(event) => {
+          onPointerEnter?.(event)
+          if (!event.defaultPrevented && event.pointerType !== 'touch')
+            move(event.currentTarget, -1)
+        }}
+        onPointerLeave={(event) => {
+          onPointerLeave?.(event)
+          move(event.currentTarget, 0)
+        }}
+        onPointerDown={(event) => {
+          onPointerDown?.(event)
+          if (!event.defaultPrevented && event.button === 0) move(event.currentTarget, 0.5, 0.99)
+        }}
+        onPointerUp={(event) => {
+          onPointerUp?.(event)
+          move(event.currentTarget, event.pointerType === 'touch' ? 0 : -1)
+        }}
+        onPointerCancel={(event) => {
+          onPointerCancel?.(event)
+          move(event.currentTarget, 0)
+        }}
+        onKeyDown={(event) => {
+          onKeyDown?.(event)
+          if (!event.defaultPrevented && (event.key === 'Enter' || event.key === ' '))
+            move(event.currentTarget, 0.5, 0.99)
+        }}
+        onKeyUp={(event) => {
+          onKeyUp?.(event)
+          if (event.key === 'Enter' || event.key === ' ') move(event.currentTarget, 0)
+        }}
+        onBlur={(event) => {
+          onBlur?.(event)
+          move(event.currentTarget, 0)
+        }}
+      >
+        {label == null ? (
+          children
+        ) : (
+          <span aria-hidden="true" className="relative inline-flex items-center justify-center">
+            <AnimatePresence initial={false}>
+              <motion.span
+                key={label}
+                className="absolute whitespace-nowrap"
+                initial={{ opacity: 0, y: reduceMotion ? 0 : 12 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: reduceMotion ? 0 : -12 }}
+                transition={{
+                  duration: reduceMotion ? 0 : 0.14,
+                  ease: [0.4, 0, 0.2, 1],
+                  opacity: { duration: reduceMotion ? 0 : 0.08, ease: 'easeOut' },
+                }}
+              >
+                {label}
+              </motion.span>
+            </AnimatePresence>
+            <span className="vestry-action-label-size invisible" data-button-label={label} />
+          </span>
+        )}
+      </Comp>
     )
   }
 )

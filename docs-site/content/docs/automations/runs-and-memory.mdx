@@ -175,3 +175,9 @@ For important recurring work, check:
 - Is the memory update concise and safe to reuse?
 
 Review the first few Runs after creation and after every material edit.
+
+## Rerun from an Automation Chat
+
+Regenerating an Automation attempt requests a new server-owned Run and refreshes the session list. It does not fork that attempt into an ordinary Chat. The earlier attempt remains available for audit.
+
+While a run is active, its result surface can update in real time. Treat intermediate output as progress; the final published result and terminal state determine completion. A final verification failure can send an eligible run through its retry path rather than marking the preview successful.

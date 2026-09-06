@@ -1,85 +1,42 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen } from '@testing-library/react'
-import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { OnboardingGate, useOnboarding } from './OnboardingGate'
+import { render, screen, waitFor } from '@testing-library/react'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { OnboardingGate } from './OnboardingGate'
 import { onboardingApi } from './api'
-import type { OnboardingState } from './types'
 
 vi.mock('@/contexts/UserAuthContext', () => ({
-  useUserAuth: () => ({
-    status: 'authed',
-    me: { id: 'user-1', authenticated: true },
-  }),
+  useUserAuth: () => ({ me: { id: 'user-1' } }),
 }))
-
 vi.mock('./api', () => ({
-  onboardingApi: {
-    getState: vi.fn(),
-    start: vi.fn(),
-  },
+  onboardingApi: { getState: vi.fn(), start: vi.fn() },
 }))
 
-const inProgressState: OnboardingState = {
-  status: 'in_progress',
-  currentStep: 'baseline',
-  sessionId: 'onboarding-session-1',
-  locale: null,
-  welcomeCompleted: false,
-  profileFocus: 'about_me',
-  sectionCompletion: {
-    about_me: 0,
-    style: 0,
-    goals: 0,
-    accounts: 0,
-    categories: 0,
-    budget: 0,
-  },
-  steps: [
-    {
-      step: 'baseline',
-      status: 'pending',
-      draft: null,
-      version: 0,
-      confirmedEntityIds: [],
-    },
-  ],
-  createdAt: '2026-07-11T00:00:00Z',
-  updatedAt: '2026-07-11T00:00:00Z',
+const inProgressState = {
+  status: 'in_progress' as const,
+  currentStep: 'source' as const,
+  version: 1,
+  draft: {},
+  createdAt: null,
+  updatedAt: null,
   completedAt: null,
+  completionEntityIdsByType: {},
+  initialHealthSnapshot: null,
 }
 
-function LocationProbe() {
+function Location() {
   return <div data-testid="location">{useLocation().pathname}</div>
 }
 
-function PauseHarness() {
-  const { pause } = useOnboarding()
-  const navigate = useNavigate()
-  return (
-    <button
-      type="button"
-      onClick={() => {
-        pause()
-        navigate('/chat')
-      }}
-    >
-      pause setup
-    </button>
-  )
-}
-
-function renderGate(initialPath = '/chat', onboardingElement = <LocationProbe />) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  })
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <MemoryRouter initialEntries={[initialPath]}>
+function renderGate(path: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route element={<OnboardingGate />}>
-            <Route path="/chat" element={<LocationProbe />} />
-            <Route path="/onboarding" element={onboardingElement} />
+            <Route path="/chat" element={<Location />} />
+            <Route path="/onboarding" element={<Location />} />
           </Route>
         </Routes>
       </MemoryRouter>
@@ -90,73 +47,57 @@ function renderGate(initialPath = '/chat', onboardingElement = <LocationProbe />
 describe('OnboardingGate', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    window.sessionStorage.clear()
+    const values = new Map<string, string>()
+    Object.defineProperty(window, 'localStorage', {
+      configurable: true,
+      value: {
+        getItem: (key: string) => values.get(key) ?? null,
+        setItem: (key: string, value: string) => values.set(key, value),
+        removeItem: (key: string) => values.delete(key),
+      },
+    })
+  })
+
+  it('forces unfinished users into the production onboarding route', async () => {
     vi.mocked(onboardingApi.getState).mockResolvedValue(inProgressState)
-  })
-
-  afterEach(() => {
-    vi.unstubAllEnvs()
-  })
-
-  it('skips onboarding by default without loading setup state', async () => {
     renderGate('/chat')
-
-    expect(await screen.findByTestId('location')).toHaveTextContent('/chat')
-    expect(onboardingApi.getState).not.toHaveBeenCalled()
-    expect(onboardingApi.start).not.toHaveBeenCalled()
+    expect(await screen.findByTestId('location')).toHaveTextContent('/onboarding')
   })
 
-  it('redirects the disabled onboarding route back to chat', async () => {
+  it('keeps completed users out of onboarding', async () => {
+    vi.mocked(onboardingApi.getState).mockResolvedValue({
+      ...inProgressState,
+      status: 'completed',
+      currentStep: null,
+    })
     renderGate('/onboarding')
-
     expect(await screen.findByTestId('location')).toHaveTextContent('/chat')
-    expect(onboardingApi.getState).not.toHaveBeenCalled()
   })
 
-  it('sends an unfinished user to onboarding before showing the app', async () => {
-    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
-    renderGate('/chat')
+  it('keeps the completed onboarding route visible until entry is acknowledged', async () => {
+    window.localStorage.setItem('vestry_onboarding_completion_pending:user-1', '1')
+    vi.mocked(onboardingApi.getState).mockResolvedValue({
+      ...inProgressState,
+      status: 'completed',
+      currentStep: null,
+    })
+
+    renderGate('/onboarding')
 
     expect(await screen.findByTestId('location')).toHaveTextContent('/onboarding')
   })
 
-  it('shimmers the complete Vestry mark while preparing the workspace', () => {
-    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
-    vi.mocked(onboardingApi.getState).mockReturnValue(new Promise(() => {}))
-
-    renderGate('/chat')
-
-    expect(screen.getByRole('status', { name: 'Preparing your workspace' })).toBeVisible()
-    expect(screen.getByRole('img', { name: 'Vestry is preparing your workspace' })).toHaveAttribute(
-      'data-motion',
-      'logo-shimmer'
-    )
-  })
-
-  it('starts onboarding once for a user who has not begun', async () => {
-    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
+  it('creates a clean form draft for a user with no onboarding row', async () => {
     vi.mocked(onboardingApi.getState).mockResolvedValue({
       ...inProgressState,
       status: 'not_started',
-      currentStep: null,
-      sessionId: null,
+      currentStep: 'profile-setup',
+      version: 0,
     })
     vi.mocked(onboardingApi.start).mockResolvedValue(inProgressState)
-
     renderGate('/chat')
 
+    await waitFor(() => expect(onboardingApi.start).toHaveBeenCalledTimes(1))
     expect(await screen.findByTestId('location')).toHaveTextContent('/onboarding')
-    expect(onboardingApi.start).toHaveBeenCalledTimes(1)
-  })
-
-  it('lets an unfinished user pause setup for the current browser session', async () => {
-    vi.stubEnv('VITE_ONBOARDING_ENABLED', 'true')
-    renderGate('/onboarding', <PauseHarness />)
-
-    fireEvent.click(await screen.findByRole('button', { name: 'pause setup' }))
-
-    expect(await screen.findByTestId('location')).toHaveTextContent('/chat')
-    fireEvent.click(screen.getByRole('button', { name: 'continue setup' }))
-    expect(await screen.findByRole('button', { name: 'pause setup' })).toBeInTheDocument()
   })
 })

@@ -11,7 +11,7 @@ def test_package_cli_subscription_command_uses_versioned_schedule_contract() -> 
     source = CLI_SUBSCRIPTION_COMMAND.read_text()
 
     assert '"effective-from"' in source
-    assert '"day-of-month"' in source
+    assert '"day-of-month"' not in source
     assert '"expected-version"' in source
     assert '"as-of"' in source
     assert "schedule_change" in source
@@ -28,5 +28,7 @@ def test_package_cli_static_schema_uses_schedule_and_occurrence_fields() -> None
     assert 'components["schemas"]["MonthlyScheduleInput"]' in schema
     assert "schedule_change?:" in schema
     assert "next_due_occurrence_key" in schema
+    assert "day_of_month" not in schema
+    assert "day_mode" not in schema
     assert "billing_anchor_date" not in schema
     assert "next_billing_date" not in schema

@@ -72,7 +72,17 @@ export function useUpdateInstallment() {
         method: 'PATCH',
         body: data,
       }),
-    onSuccess: () => {
+    onSuccess: (updated) => {
+      queryClient.setQueriesData<InstallmentListResponse>(
+        { queryKey: [...installmentKeys.all, 'list'] },
+        (current) =>
+          current
+            ? {
+                ...current,
+                items: current.items.map((plan) => (plan.id === updated.id ? updated : plan)),
+              }
+            : current
+      )
       queryClient.invalidateQueries({ queryKey: installmentKeys.all })
       void invalidateLedgerDerivedQueries(queryClient)
     },

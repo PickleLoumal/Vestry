@@ -217,11 +217,15 @@ def suggested_recurring_review(
         _RECURRING_CLASSIFICATIONS
     ):
         raise ValueError("Unsupported recurring classification")
-    normalized_classification = requested_classification or (
-        str(previous_review.get("classification") or "").strip().casefold()
-        if isinstance(previous_review, Mapping)
-        else ""
-    ) or detected_kind
+    normalized_classification = (
+        requested_classification
+        or (
+            str(previous_review.get("classification") or "").strip().casefold()
+            if isinstance(previous_review, Mapping)
+            else ""
+        )
+        or detected_kind
+    )
     previous_classification = (
         str(previous_review.get("classification") or "").strip().casefold()
         if isinstance(previous_review, Mapping)
@@ -239,9 +243,7 @@ def suggested_recurring_review(
         classification=normalized_classification,
         details=previous_details if isinstance(previous_details, Mapping) else {},
         confirmed_fields=(
-            recurring_review_confirmed_fields(previous_review)
-            if reuse_previous
-            else ()
+            recurring_review_confirmed_fields(previous_review) if reuse_previous else ()
         ),
     )
     confirmed = set(recurring_review_confirmed_fields(draft))
@@ -260,12 +262,15 @@ def suggested_recurring_review(
     elif normalized_classification == "installment":
         if candidate.get("frequency") or candidate.get("cadence"):
             confirmed.add("frequency")
-        if candidate.get("payment_amount") not in (
-            None,
-            "",
-        ) or candidate.get("amount") not in (None, "") or candidate.get(
-            "total_amount"
-        ) not in (None, ""):
+        if (
+            candidate.get("payment_amount")
+            not in (
+                None,
+                "",
+            )
+            or candidate.get("amount") not in (None, "")
+            or candidate.get("total_amount") not in (None, "")
+        ):
             confirmed.update({"amount_basis", "amount"})
         if candidate.get("fee_basis") in {"none", "total", "per_period"}:
             confirmed.add("fee_basis")
@@ -322,9 +327,7 @@ def recurring_candidate_review_defaults(
     raw_total = candidate.get("installment_count")
     if raw_total not in (None, ""):
         with suppress(TypeError, ValueError):
-            defaults["installments_total"] = validate_installment_tenor(
-                int(raw_total)
-            )
+            defaults["installments_total"] = validate_installment_tenor(int(raw_total))
     raw_paid = candidate.get("installments_paid")
     if raw_paid not in (None, ""):
         with suppress(TypeError, ValueError):
@@ -433,17 +436,14 @@ def normalize_recurring_review(
         if isinstance(previous_review, Mapping)
         else ""
     )
-    if (
-        previous_classification == normalized_classification
-        and isinstance(previous_details, Mapping)
+    if previous_classification == normalized_classification and isinstance(
+        previous_details, Mapping
     ):
         parsed_previous = parse_recurring_review_details(
             normalized_classification,  # type: ignore[arg-type]
             dict(previous_details),
         )
-        normalized.update(
-            parsed_previous.model_dump(mode="json", exclude_none=True)
-        )
+        normalized.update(parsed_previous.model_dump(mode="json", exclude_none=True))
     normalized.update(parsed_details.model_dump(mode="json", exclude_none=True))
 
     name = str(normalized.get("name") or candidate.get("merchant") or "").strip()
@@ -1022,13 +1022,17 @@ def _candidate_occurrence_bindings(
     if not imported:
         return []
 
-    due_date = next_occurrence_on_or_after(rule, effective_from)
+    due_date = next_occurrence_on_or_after(
+        rule,
+        effective_from,
+        anchor_date=effective_from,
+    )
     bindings: list[dict[str, str]] = []
     for _booked_on, transaction_id in imported:
         bindings.append(
             {"due_date": due_date.isoformat(), "transaction_id": transaction_id}
         )
-        due_date = advance_occurrence(rule, due_date)
+        due_date = advance_occurrence(rule, due_date, anchor_date=effective_from)
     return bindings
 
 

@@ -74,9 +74,14 @@ The outstanding-source total must reconcile with the virtual account balance bef
 
 Use **Change binding** or **Remove binding** from the funding panel when the Goal should keep its definition but use a different account—or temporarily have no bound account.
 
-An existing-account binding can be changed or removed after Vestry validates the current revision and replacement eligibility. Changing the binding does not move money between the old and new accounts.
+When changing an account, inspect **Existing Goal funds** and choose:
 
-A virtual account with a positive balance cannot be changed or removed. Release all funds first.
+- **Move to new account** to transfer the outstanding Goal-attributed funds into the replacement account;
+- **Return to sources** to return those funds to their recorded source accounts.
+
+Vestry checks the current revision, replacement eligibility, available balance, and source identities. If an account holds less than the attributed funds, resolve that discrepancy before changing the binding. Unrelated money in an existing account is not swept into the transfer.
+
+Binding changes retain ownership history and the transfers used for settlement. A replaced virtual account is archived after the change. Removing a virtual binding still requires releasing its funds first.
 
 ## Archive an existing-account Goal
 

@@ -1105,6 +1105,7 @@ class PostgresFinancialMissionStore:
         *,
         user_id: str,
         mission_id: UUID,
+        expected_version: int,
         command_id: str,
         command_hash: str,
         origin_session_id: str,
@@ -1147,6 +1148,7 @@ class PostgresFinancialMissionStore:
             )
             if replay is not None:
                 return replay
+            self._require_expected_version(mission, expected_version)
             if mission.origin_session_id != origin_session_id:
                 raise FinancialMissionConflictError(
                     "Chat terminal does not belong to the Mission origin session"
@@ -1810,57 +1812,17 @@ class PostgresFinancialMissionStore:
                 if replay is not None:
                     commits.append(replay)
                     continue
-                new_version = mission.version + 1
                 next_revision = _forward_ledger_revision(
                     current=mission.active_ledger_revision,
                     proposed=ledger_revision,
                 )
                 if next_revision == mission.active_ledger_revision:
-                    row = await conn.fetchrow(
-                        """
-                        UPDATE memory.financial_missions
-                        SET version = $3, updated_at = $4
-                        WHERE user_id = $1 AND id = $2 AND version = $5
-                        RETURNING *
-                        """,
-                        user_id,
-                        mission.id,
-                        new_version,
-                        now,
-                        mission.version,
-                    )
-                    if row is None:
-                        raise FinancialMissionConflictError("Mission version changed")
-                    current = _mission_from_row(row)
-                    event = await self._append_event_on_connection(
-                        conn,
-                        mission=current,
-                        event_type=FinancialMissionEventType.INVALIDATED,
-                        command_id=command_id,
-                        command_hash=command_hash,
-                        payload={
-                            "changes": [
-                                {
-                                    "kind": "ledger_invalidation_ignored",
-                                    "event_id": str(event_id),
-                                    "frontier_revision": frontier_revision,
-                                    "ledger_revision": ledger_revision,
-                                    "current_ledger_revision": (
-                                        mission.active_ledger_revision
-                                    ),
-                                }
-                            ]
-                        },
-                    )
-                    snapshot = await self._required_snapshot_on_connection(
-                        conn,
-                        user_id=user_id,
-                        mission_id=mission.id,
-                    )
-                    commits.append(
-                        FinancialMissionCommit(snapshot=snapshot, event=event)
-                    )
+                    # Delivery acknowledgement belongs to the Ledger outbox.
+                    # A redundant frontier carries no Mission state change, so
+                    # it must not manufacture a Mission event or consume an
+                    # optimistic-concurrency version.
                     continue
+                new_version = mission.version + 1
                 # Node staleness is derived from the Mission's pinned revision,
                 # so advancing it is enough; the recorded execution facts stay
                 # intact. Only published evidence needs an explicit stamp,
@@ -2345,7 +2307,9 @@ class PostgresFinancialMissionStore:
     ) -> None:
         if mission.version != expected_version:
             raise FinancialMissionConflictError(
-                f"Mission version is {mission.version}, expected {expected_version}"
+                f"Mission version is {mission.version}, expected {expected_version}",
+                current_version=mission.version,
+                expected_version=expected_version,
             )
 
     async def _event_by_command_on_connection(

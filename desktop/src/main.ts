@@ -453,9 +453,14 @@ function getAppUrl(apiPort: number | null, navigationPath = '/quant'): string | 
 
 function installCsp(): void {
   const localConnectOrigins = [...trustedRendererOrigins()]
-  const csp = buildDesktopCsp(appConfig, {
+  const cspOptions = {
     allowViteDev: getDevRendererUrl() !== null,
     localConnectOrigins,
+  }
+  const mainFrameCsp = buildDesktopCsp(appConfig, cspOptions)
+  const subFrameCsp = buildDesktopCsp(appConfig, {
+    ...cspOptions,
+    documentType: 'same-origin-frame',
   })
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
@@ -469,7 +474,9 @@ function installCsp(): void {
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [csp],
+        'Content-Security-Policy': [
+          details.resourceType === 'subFrame' ? subFrameCsp : mainFrameCsp,
+        ],
       },
     })
   })

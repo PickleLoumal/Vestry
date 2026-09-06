@@ -26,6 +26,10 @@ vi.mock('@/features/automations/hooks', () => ({
   useUnreadAutomationRunCount: () => ({ data: 0, dataUpdatedAt: 0 }),
 }))
 
+vi.mock('@/features/categories/hooks', () => ({
+  useCategories: () => ({ data: { items: [] } }),
+}))
+
 vi.mock('@/hooks/useLocalDateKey', () => ({
   useLocalDateKey: () => '2026-07-12',
   formatLongLocalDateKey: () => 'July 12, 2026',
@@ -125,7 +129,7 @@ describe('AppLayout chat session navigation', () => {
     expect(newChat).toHaveClass('opacity-0', 'group-hover/chat-list:opacity-100')
     fireEvent.click(newChat)
 
-    expect(screen.getByTestId('route')).toHaveTextContent('/chat?new=1')
+    expect(screen.getByTestId('route').textContent).toMatch(/^\/chat\?session=[^&]+&fresh=1$/)
   })
 
   it('keeps chat controls in the Chats header and collapses the chat list', () => {
@@ -205,5 +209,46 @@ describe('AppLayout chat session navigation', () => {
 
     expect(screen.getByRole('link', { name: 'Budgeting' })).toHaveAttribute('href', '/budgeting')
     expect(screen.getByRole('link', { name: 'Categories' })).toHaveAttribute('href', '/categories')
+  })
+
+  it('shows the Storybook welcome on first entry and remembers its dismissal', () => {
+    const firstRender = render(
+      <MemoryRouter initialEntries={['/subscriptions']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/subscriptions" element={<div>Subscriptions</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    const welcome = screen.getByTitle('Welcome to Vestry') as HTMLIFrameElement
+    expect(welcome.parentElement).toHaveClass('bg-black/20', 'backdrop-blur-[6px]')
+    fireEvent(
+      window,
+      new MessageEvent('message', {
+        source: welcome.contentWindow,
+        data: {
+          source: 'vestry-codex-migration-announcement',
+          type: 'dismissed',
+        },
+      })
+    )
+
+    expect(screen.queryByTitle('Welcome to Vestry')).not.toBeInTheDocument()
+    expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBe('1')
+
+    firstRender.unmount()
+    render(
+      <MemoryRouter initialEntries={['/subscriptions']}>
+        <Routes>
+          <Route element={<AppLayout />}>
+            <Route path="/subscriptions" element={<div>Subscriptions</div>} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    )
+
+    expect(screen.queryByTitle('Welcome to Vestry')).not.toBeInTheDocument()
   })
 })

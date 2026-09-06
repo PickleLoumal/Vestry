@@ -1,3 +1,4 @@
+import { InstallmentTimeline } from '@/components/installments/InstallmentTimeline'
 import { Pencil } from 'lucide-react'
 
 import { AccountCardPill } from '@/components/accounts/AccountCardPill'
@@ -340,120 +341,81 @@ export const renderInstallmentCard = (
 
       {/* Lifecycle Visualization (Read Mode) */}
       {!isEditing && (
-        <div className="flex flex-col py-4">
-          <h4 className="text-[13px] font-medium text-zinc-900">Installment schedule</h4>
-
-          {promotedAccountCard ? <div className="mt-3">{promotedAccountCard}</div> : null}
-
-          <div className="relative mt-8 flex flex-col gap-8">
-            {/* Period #1 */}
-            <div className="relative z-10 flex items-stretch gap-4">
-              <div className="relative flex w-5 shrink-0 flex-col items-center">
-                <div className="h-[6px] shrink-0" />
-                <div className="relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full bg-background ring-4 ring-white border border-zinc-900" />
-                {installmentsTotal && installmentsTotal >= 2 ? (
-                  <div className="absolute top-[16px] -bottom-[38px] flex w-px flex-col">
-                    <div className="min-h-0 flex-[4] bg-zinc-900" />
-                    <div className="min-h-0 flex-[1] border-l border-dashed border-zinc-300" />
-                  </div>
-                ) : null}
-              </div>
-              <div className="min-w-0 flex-1 flex flex-col gap-1 pb-1">
-                <span className="text-[13px] font-medium text-zinc-900">Period #1</span>
-                <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                  {installmentAmount !== null ? (
-                    <MoneyParts amount={installmentAmount} currency={currency} />
-                  ) : (
-                    '—'
-                  )}
-                </span>
-                {feePerPeriod && feePerPeriod > 0 ? (
-                  <span className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
+        <InstallmentTimeline
+          account={promotedAccountCard}
+          entries={[
+            {
+              key: 'first',
+              label: 'Period #1',
+              tone: 'current',
+              connector: 'mixed',
+              amount:
+                installmentAmount !== null ? (
+                  <MoneyParts amount={installmentAmount} currency={currency} />
+                ) : (
+                  '—'
+                ),
+              fee:
+                feePerPeriod && feePerPeriod > 0 ? (
+                  <>
                     Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
-                  </span>
-                ) : null}
-                <span className="text-xs text-zinc-500 mt-0.5">
-                  {startDate
-                    ? new Date(startDate).toLocaleDateString(undefined, { dateStyle: 'medium' })
-                    : '—'}
-                </span>
-              </div>
-            </div>
-
-            {/* Period #2 to N-1 (if > 2) */}
-            {installmentsTotal && installmentsTotal > 2 ? (
-              <div className="relative z-10 flex items-stretch gap-4">
-                <div className="relative flex w-5 shrink-0 flex-col items-center">
-                  <div className="h-[6px] shrink-0" />
-                  <div className="relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full bg-background ring-4 ring-white border border-zinc-900" />
-                  <div className="absolute top-[16px] -bottom-[38px] flex w-px flex-col">
-                    <div className="min-h-0 flex-1 border-l border-dashed border-zinc-300" />
-                  </div>
-                </div>
-                <div className="min-w-0 flex-1 flex flex-col gap-1 pb-1">
-                  <span className="text-[13px] font-medium text-zinc-900">
-                    Period #2 to #{installmentsTotal - 1}
-                  </span>
-                  <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                    {installmentAmount !== null ? (
-                      <MoneyParts amount={installmentAmount} currency={currency} />
-                    ) : (
-                      '—'
-                    )}
-                  </span>
-                  {feePerPeriod && feePerPeriod > 0 ? (
-                    <span className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                      Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
-                    </span>
-                  ) : null}
-                  <span className="text-xs text-zinc-500 mt-0.5">
-                    Regular {frequency ? frequency.replace('ly', '') : 'monthly'} payments
-                  </span>
-                </div>
-              </div>
-            ) : null}
-
-            {/* Period #N */}
-            {installmentsTotal && installmentsTotal >= 2 ? (
-              <div className="relative z-10 flex items-start gap-4">
-                <div className="relative flex w-5 shrink-0 flex-col items-center">
-                  <div className="h-[6px] shrink-0" />
-                  <div
-                    className={cn(
-                      'relative z-10 flex size-[10px] shrink-0 items-center justify-center rounded-full ring-4 ring-white',
-                      installmentsTotal === 2
-                        ? 'bg-background border border-zinc-900'
-                        : 'bg-background border border-dashed border-zinc-300'
-                    )}
-                  />
-                </div>
-                <div className="min-w-0 flex-1 flex flex-col gap-1">
-                  <span className="text-[13px] font-medium text-zinc-900">
-                    Period #{installmentsTotal}
-                  </span>
-                  <span className="text-[11px] text-zinc-500 mb-0.5">
-                    {lastPeriodDue
+                  </>
+                ) : null,
+              date: startDate
+                ? new Date(startDate).toLocaleDateString(undefined, { dateStyle: 'medium' })
+                : '—',
+            },
+            ...(installmentsTotal && installmentsTotal > 2
+              ? [
+                  {
+                    key: 'middle',
+                    label: `Period #2 to #${installmentsTotal - 1}`,
+                    tone: 'current' as const,
+                    connector: 'dashed' as const,
+                    amount:
+                      installmentAmount !== null ? (
+                        <MoneyParts amount={installmentAmount} currency={currency} />
+                      ) : (
+                        '—'
+                      ),
+                    fee:
+                      feePerPeriod && feePerPeriod > 0 ? (
+                        <>
+                          Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
+                        </>
+                      ) : null,
+                    description: `Regular ${frequency ? frequency.replace('ly', '') : 'monthly'} payments`,
+                  },
+                ]
+              : []),
+            ...(installmentsTotal && installmentsTotal >= 2
+              ? [
+                  {
+                    key: 'last',
+                    label: `Period #${installmentsTotal}`,
+                    tone: installmentsTotal === 2 ? ('current' as const) : ('future' as const),
+                    dateFirst: true,
+                    date: lastPeriodDue
                       ? lastPeriodDue.toLocaleDateString(undefined, { dateStyle: 'medium' })
-                      : '—'}
-                  </span>
-                  <span className="text-[15px] font-medium tabular-nums text-zinc-900">
-                    {installmentAmount !== null ? (
-                      <MoneyParts amount={installmentAmount} currency={currency} />
-                    ) : (
-                      '—'
-                    )}
-                  </span>
-                  {feePerPeriod && feePerPeriod > 0 ? (
-                    <span className="text-[11px] text-zinc-500 mt-0.5 tabular-nums">
-                      Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
-                    </span>
-                  ) : null}
-                  <span className="text-xs text-zinc-500 mt-0.5">Pending</span>
-                </div>
-              </div>
-            ) : null}
-          </div>
-        </div>
+                      : '—',
+                    amount:
+                      installmentAmount !== null ? (
+                        <MoneyParts amount={installmentAmount} currency={currency} />
+                      ) : (
+                        '—'
+                      ),
+                    fee:
+                      feePerPeriod && feePerPeriod > 0 ? (
+                        <>
+                          Includes <MoneyParts amount={feePerPeriod} currency={currency} /> fee
+                        </>
+                      ) : null,
+                    description: 'Pending',
+                  },
+                ]
+              : []),
+          ]}
+        />
       )}
 
       {/* Form Grid (Edit Mode) */}

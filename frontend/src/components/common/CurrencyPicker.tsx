@@ -1,3 +1,4 @@
+import { AttributeChip } from './AttributeChip'
 import { ArrowDown01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
@@ -35,6 +36,7 @@ export interface CurrencyPickerProps {
   userCurrencyCodes?: string[]
   disabled?: boolean
   readOnly?: boolean
+  ariaInvalid?: boolean
   variant?: 'standalone' | 'embedded' | 'settings' | 'pill'
   /** Dashed outline for the pill variant (unconfirmed / prefill contexts). */
   dashed?: boolean
@@ -104,6 +106,7 @@ export function CurrencyPicker({
   userCurrencyCodes = [],
   disabled = false,
   readOnly = false,
+  ariaInvalid = false,
   variant = 'standalone',
   dashed = false,
   ariaLabel,
@@ -198,6 +201,7 @@ export function CurrencyPicker({
             variant="ghost"
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
+            aria-invalid={ariaInvalid || undefined}
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker
@@ -221,6 +225,7 @@ export function CurrencyPicker({
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
             aria-label={ariaLabel ?? 'Currency'}
+            aria-invalid={ariaInvalid || undefined}
             aria-expanded={open}
             aria-readonly={readOnly || undefined}
             disabled={disabled || readOnly}
@@ -241,47 +246,34 @@ export function CurrencyPicker({
             </span>
           </Button>
         ) : variant === 'pill' ? (
-          <Button
+          <AttributeChip
             id={id}
-            type="button"
-            variant="ghost"
-            // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
+            label="Currency"
+            value={selected?.code ?? normalizedValue}
+            open={open}
             role="combobox"
             aria-label={ariaLabel ?? 'Currency'}
+            aria-invalid={ariaInvalid || undefined}
             aria-expanded={open}
-            disabled={disabled}
+            aria-readonly={readOnly || undefined}
+            disabled={disabled || readOnly}
             data-currency-picker
             className={cn(
-              'h-6 min-w-[4.5rem] shrink-0 justify-between gap-1.5 rounded-full bg-white px-2 py-0 text-left shadow-none hover:bg-zinc-50 disabled:opacity-50',
-              dashed
-                ? 'border border-dashed border-zinc-300 hover:border-zinc-400'
-                : 'border-[0.5px] border-black/[0.08]'
+              dashed && 'border border-dashed border-zinc-300 shadow-none hover:border-zinc-400',
+              readOnly && 'disabled:cursor-default disabled:opacity-100',
+              triggerClassName
             )}
           >
-            <span className="flex min-w-0 items-center gap-1.5">
-              <CurrencyFlag
-                key={selected?.code ?? normalizedValue}
-                code={normalizedValue}
-                variant="small"
-                className="size-3"
-              />
-              <span
-                className={cn(
-                  'whitespace-nowrap text-[11px] font-medium',
-                  selected ? 'text-zinc-700' : 'text-zinc-500'
-                )}
-              >
-                {selected ? selected.code : 'Add currency'}
-              </span>
-            </span>
-            <HugeiconsIcon
-              icon={ArrowDown01Icon}
-              size={11}
-              strokeWidth={1.7}
-              className="shrink-0 text-zinc-400"
-              aria-hidden
+            <CurrencyFlag
+              key={selected?.code ?? normalizedValue}
+              code={normalizedValue}
+              variant="small"
+              className="size-3.5 shrink-0"
             />
-          </Button>
+            <span className={cn('whitespace-nowrap', selected && 'font-medium text-zinc-800')}>
+              {selected ? selected.code : 'Add currency'}
+            </span>
+          </AttributeChip>
         ) : (
           <Button
             id={id}
@@ -290,6 +282,7 @@ export function CurrencyPicker({
             // biome-ignore lint/a11y/useSemanticElements: shadcn command combobox trigger uses button + popover + command pattern.
             role="combobox"
             aria-label={ariaLabel ?? 'Reporting currency'}
+            aria-invalid={ariaInvalid || undefined}
             aria-expanded={open}
             disabled={disabled}
             data-currency-picker

@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
 import { VestryMultiSelection } from '@/components/ui/VestryMultiSelection'
+import { GROUPED_FORM_SURFACE_CLASS } from '@/components/ui/grouped-form-surface'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import { Textarea } from '@/components/ui/textarea'
 import {
@@ -1776,7 +1777,10 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                     }
                     placeholder="Define how this automation should work…"
                     maxLength={12_000}
-                    className="min-h-44 resize-y rounded-[16px] border-zinc-200 bg-white px-5 py-4 text-[13px] leading-6 shadow-[0_1px_2px_rgba(0,0,0,0.025)] focus-visible:ring-1 focus-visible:ring-zinc-300"
+                    className={cn(
+                      GROUPED_FORM_SURFACE_CLASS,
+                      'min-h-44 resize-y overflow-auto px-5 py-4 text-[13px] leading-6 shadow-none focus-visible:ring-1 focus-visible:ring-zinc-300'
+                    )}
                     data-testid="automation-instruction"
                   />
                 </section>
@@ -1812,7 +1816,7 @@ export function AutomationForm({ automation, saving, onCancel, onSubmit }: Autom
                       </button>
                     ) : null}
                   </div>
-                  <div className="rounded-[16px] border border-zinc-200 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+                  <div className={cn(GROUPED_FORM_SURFACE_CLASS, 'p-4')}>
                     {form.triggerMode === 'advanced' && automation ? (
                       <div
                         className="rounded-[11px] border border-zinc-200 bg-zinc-50 px-4 py-3"

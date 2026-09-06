@@ -3,28 +3,48 @@ import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Goal, GoalMetricSeries } from '@/components/goals/api'
-import GoalsPage, { buildMetricSeries, GoalDetailPage, GoalMetricTooltip } from './index'
+import GoalsPage, {
+  buildMetricSeries,
+  GoalCreatePage,
+  GoalDetailPage,
+  GoalMetricTooltip,
+} from './index'
 
 const apiMocks = vi.hoisted(() => ({
   useGoal: vi.fn(),
+  useBindGoalFunding: vi.fn(),
+  useCreateGoal: vi.fn(),
   useGoalFactorCatalog: vi.fn(),
   useGoals: vi.fn(),
   useGoalMetricSeries: vi.fn(),
+  usePreviewGoalFundingBinding: vi.fn(),
   useReviseGoalDefinition: vi.fn(),
   useTransitionGoalLifecycle: vi.fn(),
   useGoalFundingHistory: vi.fn(),
 }))
+const toastMocks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }))
+vi.mock('sonner', () => ({ toast: toastMocks }))
 vi.mock('@/components/goals/api', () => ({
   useGoal: apiMocks.useGoal,
+  useBindGoalFunding: apiMocks.useBindGoalFunding,
+  useCreateGoal: apiMocks.useCreateGoal,
   useGoalFactorCatalog: apiMocks.useGoalFactorCatalog,
   useGoals: apiMocks.useGoals,
   useGoalMetricSeries: apiMocks.useGoalMetricSeries,
+  usePreviewGoalFundingBinding: apiMocks.usePreviewGoalFundingBinding,
   useReviseGoalDefinition: apiMocks.useReviseGoalDefinition,
   useTransitionGoalLifecycle: apiMocks.useTransitionGoalLifecycle,
   useGoalFundingHistory: apiMocks.useGoalFundingHistory,
   useSetGoalFundingBalanceInclusion: () => ({ mutate: vi.fn(), isPending: false, error: null }),
 }))
-vi.mock('@/components/goals/GoalCreateDialog', () => ({ GoalCreateDialog: () => null }))
+vi.mock('@/components/transactions/api', () => ({
+  useAccountsForType: () => ({
+    data: { source_accounts: [], destination_accounts: [] },
+    isLoading: false,
+    isError: false,
+    refetch: vi.fn(),
+  }),
+}))
 vi.mock('@/components/goals/GoalFundingActions', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/goals/GoalFundingActions')>()
   return {
@@ -57,6 +77,9 @@ vi.mock('@/components/goals/GoalFundingBindingDialog', () => ({
   GoalFundingBindingDialog: () => null,
 }))
 vi.mock('@/hooks/useProfileTimezone', () => ({ useProfileTimezone: () => 'Asia/Hong_Kong' }))
+vi.mock('@/hooks/useReportingCurrency', () => ({
+  useReportingCurrency: () => ({ currency: 'HKD', isLoading: false, isError: false }),
+}))
 vi.mock('@/components/transactions/TransactionDateRangeDialog', () => ({
   TransactionDateRangeDialog: () => null,
 }))
@@ -68,8 +91,17 @@ vi.mock('@/components/transactions/PeriodSelector', () => ({
   ),
 }))
 vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
-  AccountsWorkspaceHeader: ({ breadcrumbs }: { breadcrumbs: Array<{ label: string }> }) => (
-    <header>{breadcrumbs.map((item) => item.label).join(' / ')}</header>
+  AccountsWorkspaceHeader: ({
+    breadcrumbs,
+    actions,
+  }: {
+    breadcrumbs: Array<{ label: string }>
+    actions?: React.ReactNode
+  }) => (
+    <header>
+      {breadcrumbs.map((item) => item.label).join(' / ')}
+      {actions}
+    </header>
   ),
 }))
 vi.mock('recharts', () => ({
@@ -232,6 +264,16 @@ const series = {
 
 describe('Goals library', () => {
   beforeEach(() => {
+    toastMocks.success.mockReset()
+    toastMocks.error.mockReset()
+    apiMocks.useBindGoalFunding.mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn(),
+    })
+    apiMocks.useCreateGoal.mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn(),
+    })
     apiMocks.useGoalFundingHistory.mockReturnValue({
       data: { movements: [], availability: 'available' },
       isLoading: false,
@@ -250,6 +292,10 @@ describe('Goals library', () => {
       refetch: vi.fn(),
     })
     apiMocks.useGoalMetricSeries.mockReturnValue({ data: series, isLoading: false })
+    apiMocks.usePreviewGoalFundingBinding.mockReturnValue({
+      isPending: false,
+      mutateAsync: vi.fn(),
+    })
     apiMocks.useGoalFactorCatalog.mockReturnValue({
       data: {
         catalog_version: 'factor-catalog@2',
@@ -355,6 +401,102 @@ describe('Goals library', () => {
     expect(screen.getByRole('link', { name: 'Open Archived resilience' })).toBeInTheDocument()
   })
 
+  it('creates a Goal through the shared page-level settings form', async () => {
+    const create = vi.fn().mockResolvedValue({ goal })
+    const previewFunding = vi.fn().mockResolvedValue({
+      can_execute: true,
+      blockers: [],
+      funding_mode: 'virtual',
+      selected_account_id: null,
+      expected_state: { lifecycle_state: 'active', definition_revision: 1 },
+    })
+    const bindFunding = vi.fn().mockResolvedValue({ goal })
+    apiMocks.useCreateGoal.mockReturnValue({ isPending: false, mutateAsync: create })
+    apiMocks.usePreviewGoalFundingBinding.mockReturnValue({
+      isPending: false,
+      mutateAsync: previewFunding,
+    })
+    apiMocks.useBindGoalFunding.mockReturnValue({ isPending: false, mutateAsync: bindFunding })
+
+    render(
+      <MemoryRouter initialEntries={['/goals']}>
+        <Routes>
+          <Route path="/goals" element={<GoalsPage />} />
+          <Route path="/goals/new" element={<GoalCreatePage />} />
+          <Route path="/goals/:goalId" element={<div data-testid="created-goal" />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'New goal' }))
+
+    expect(screen.getByRole('main', { name: 'New goal' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'General' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Metrics' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Danger zone' })).not.toBeInTheDocument()
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Goal name' }), {
+      target: { value: 'Emergency reserve' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Goal purpose' }), {
+      target: { value: 'Protect six months of essential spending.' },
+    })
+    fireEvent.click(screen.getByRole('combobox', { name: 'Goal metrics' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Net worth' }))
+    const healthyBoundary = screen.getByRole('textbox', { name: 'Net worth healthy boundary' })
+    fireEvent.change(healthyBoundary, {
+      target: { value: '20000' },
+    })
+    expect(healthyBoundary).toHaveValue('20,000')
+    fireEvent.change(screen.getByRole('textbox', { name: 'Net worth critical boundary' }), {
+      target: { value: '5000' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Add funding' }))
+    const fundingTarget = screen.getByRole('textbox', { name: 'Funding target amount' })
+    fireEvent.change(fundingTarget, { target: { value: '150000' } })
+    expect(fundingTarget).toHaveValue('150,000')
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }))
+
+    await waitFor(() => expect(create).toHaveBeenCalledOnce())
+    expect(create.mock.calls[0][0]).toEqual({
+      idempotency_key: expect.any(String),
+      definition: {
+        title: 'Emergency reserve',
+        purpose: 'Protect six months of essential spending.',
+        priority: 'none',
+        effective_from: expect.any(String),
+        factors: [
+          expect.objectContaining({
+            metric_key: 'net_worth',
+            presentation_role: 'primary',
+            healthy_boundary: '20000',
+            critical_boundary: '5000',
+          }),
+        ],
+        funding_plan: { currency: 'HKD', target_amount: '150000' },
+      },
+    })
+    expect(previewFunding).toHaveBeenCalledWith({
+      goal_id: goal.id,
+      request: {
+        action: 'bind',
+        funding_mode: 'virtual',
+        include_account_balance: false,
+      },
+    })
+    expect(bindFunding).toHaveBeenCalledWith({
+      goal_id: goal.id,
+      binding: {
+        idempotency_key: expect.any(String),
+        expected_state: { lifecycle_state: 'active', definition_revision: 1 },
+        funding_mode: 'virtual',
+        include_account_balance: false,
+      },
+    })
+    expect(await screen.findByTestId('created-goal')).toBeInTheDocument()
+  })
+
   it('renders one independent goal page with a Codex analytics-style metric chart', async () => {
     const transition = vi.fn().mockResolvedValue({ goal: { ...goal, lifecycle_state: 'paused' } })
     apiMocks.useTransitionGoalLifecycle.mockReturnValue({
@@ -432,6 +574,7 @@ describe('Goals library', () => {
         expect.objectContaining({ goal_id: goal.id, to_state: 'paused' })
       )
     )
+    expect(toastMocks.success).toHaveBeenCalledWith('Goal paused')
     expect(screen.getByRole('textbox', { name: 'Goal purpose' })).toHaveValue(
       'Maintain a durable savings rate.'
     )
@@ -517,6 +660,37 @@ describe('Goals library', () => {
     )
   })
 
+  it('confirms a resumed Goal through Sonner after the lifecycle command succeeds', async () => {
+    const transition = vi.fn().mockResolvedValue({ goal: { ...goal, lifecycle_state: 'active' } })
+    apiMocks.useTransitionGoalLifecycle.mockReturnValue({
+      isPending: false,
+      mutateAsync: transition,
+    })
+    apiMocks.useGoal.mockReturnValue({
+      data: { ...goal, lifecycle_state: 'paused' } as Goal,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn(),
+    })
+
+    render(
+      <MemoryRouter initialEntries={['/goals/goal-one']}>
+        <Routes>
+          <Route path="/goals/:goalId" element={<GoalDetailPage />} />
+        </Routes>
+      </MemoryRouter>
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume goal' }))
+
+    await waitFor(() =>
+      expect(transition).toHaveBeenCalledWith(
+        expect.objectContaining({ goal_id: goal.id, to_state: 'active' })
+      )
+    )
+    expect(toastMocks.success).toHaveBeenCalledWith('Goal resumed')
+  })
+
   it('shows the persisted funding binding on the Goal page', () => {
     apiMocks.useGoalFundingHistory.mockReturnValue({
       data: {
@@ -527,7 +701,7 @@ describe('Goals library', () => {
             movement_kind: 'contribution',
             date: '2026-08-14',
             source_account_name: 'Primary checking',
-            settled_amount: '500.00',
+            settled_amount: '500.0000',
             settled_currency: 'HKD',
           },
           {
@@ -611,20 +785,18 @@ describe('Goals library', () => {
     expect(
       within(fundingAccountMenu).getByRole('button', { name: 'Include account balance' })
     ).toBeVisible()
-    expect(within(fundingAccountMenu).getByRole('button', { name: 'Change binding' })).toBeVisible()
-    expect(within(fundingAccountMenu).getByRole('button', { name: 'Remove binding' })).toBeVisible()
-    expect(within(fundingAccountMenu).getByRole('button', { name: 'Archive' })).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Change account' })).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Unlink account' })).toBeVisible()
+    expect(within(fundingAccountMenu).getByRole('button', { name: 'Archive goal' })).toBeVisible()
     fireEvent.click(fundingAccountMenuTrigger)
     expect(fundingAccountPill?.querySelector('svg, img')).toBeInTheDocument()
     expect(screen.queryByText('open ended')).not.toBeInTheDocument()
     expect(screen.queryByText('Existing account · HKD')).not.toBeInTheDocument()
     expect(screen.queryByText('Current funding')).not.toBeInTheDocument()
-    expect(screen.getByText('26.02%')).toHaveClass(
-      'vestry-type-money',
-      '[--vestry-type-money-weight:400]'
-    )
-    expect(screen.queryByText('Target')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('28,627.00 HKD')).toBeInTheDocument()
+    expect(screen.getByText('26.02%')).toHaveClass('tabular-nums')
+    expect(screen.getByText('26.02%')).not.toHaveClass('vestry-type-money')
+    expect(screen.getByText('Target')).toBeInTheDocument()
+    expect(screen.getByLabelText('28,627.00 HKD')).toHaveClass('vestry-type-money')
     expect(screen.getByLabelText('110,000.00 HKD')).toBeInTheDocument()
     expect(
       screen.getByRole('progressbar', { name: 'Funding progress for 汇丰One(3197)' })
@@ -638,6 +810,8 @@ describe('Goals library', () => {
     ).not.toBeInTheDocument()
     expect(screen.getByText('Deposit history')).toBeInTheDocument()
     expect(screen.getByText('Primary checking')).toBeInTheDocument()
+    expect(screen.getByLabelText('500.00 HKD')).toBeInTheDocument()
+    expect(screen.queryByLabelText('500.0000 HKD')).not.toBeInTheDocument()
     expect(screen.queryByText('Goal account')).not.toBeInTheDocument()
   })
 

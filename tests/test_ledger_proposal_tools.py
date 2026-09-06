@@ -197,6 +197,8 @@ def _payment_options_result(
         ],
         "funding_account_count": 1,
     }
+
+
 def test_subscription_tools_register_search_and_change_contract() -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -291,9 +293,10 @@ def test_credit_card_payment_proposal_contract_requires_authoritative_ids() -> N
     assert "propose_credit_card_payment" in handlers
     assert "ledger_credit_card_payment_options_read" in tool["description"]
     assert "approved payment as authoritative" in tool["description"]
-    assert "balance correction for the variance" in tool["parameters"][
-        "properties"
-    ]["over_under_decision"]["description"]
+    assert (
+        "balance correction for the variance"
+        in tool["parameters"]["properties"]["over_under_decision"]["description"]
+    )
 
 
 def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -> None:
@@ -306,9 +309,7 @@ def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -
     )
 
     tool = next(
-        tool
-        for tool in tools
-        if tool["name"] == "propose_account_reconciliation"
+        tool for tool in tools if tool["name"] == "propose_account_reconciliation"
     )
     parameters = tool["parameters"]
 
@@ -385,9 +386,7 @@ async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
         "notes": "Bank statement balance",
         "trigger_source": "chat_account_reconciliation",
     }
-    assert payload["idempotency_key"].startswith(
-        "proposal:account-reconciliation:"
-    )
+    assert payload["idempotency_key"].startswith("proposal:account-reconciliation:")
     assert result["answer_part"] == {
         "type": "proposal_ref",
         "group_id": group["group_id"],
@@ -679,9 +678,9 @@ def test_goal_funds_proposal_tool_registers_contribution_and_release_contract() 
     )
     assert "contribute_goal_funds" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS
     assert "release_goal_funds" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS
-    assert "goal_id" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS[
-        "revise_goal_definition"
-    ]
+    assert (
+        "goal_id" not in ledger_tools.PROPOSAL_EDITABLE_FIELDS["revise_goal_definition"]
+    )
 
 
 def test_transaction_proposal_tools_reject_undeclared_internal_fields() -> None:
@@ -1253,10 +1252,8 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
                     "currency": "HKD",
                     "schedule": {
                         "frequency": "monthly",
-                        "effective_from": "2026-08-02",
+                        "effective_from": "2026-08-20",
                         "timezone": "Asia/Hong_Kong",
-                        "day_mode": "day_of_month",
-                        "day_of_month": 20,
                     },
                     "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
                     "category_id": "11111111-2222-3333-4444-555555555555",
@@ -1271,7 +1268,7 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
 
     revision = result["proposal_group"]["items"][0]["current_revision"]
     assert revision["payload"]["as_of"] == "2026-08-02"
-    assert revision["payload"]["schedule"]["day_of_month"] == 20
+    assert "day_of_month" not in revision["payload"]["schedule"]
     assert "billing_anchor_date" not in str(revision)
     assert "active" not in revision["payload"]
 
@@ -1310,7 +1307,9 @@ async def test_all_tools_register_proposal_transaction_flow(
     )
 
     tool_names = {
-        tool["name"] for tool in registry.provider_tools() if tool.get("type") == "function"
+        tool["name"]
+        for tool in registry.provider_tools()
+        if tool.get("type") == "function"
     }
     assert {
         "bookkeeping_suggest_defaults",
@@ -1326,9 +1325,10 @@ async def test_all_tools_register_proposal_transaction_flow(
     )
     bookkeeping_parameters = bookkeeping_suggest_tool["parameters"]
     assert bookkeeping_parameters["required"] == ["as_of", "query"]
-    assert "current session context" in bookkeeping_parameters["properties"][
-        "as_of"
-    ]["description"]
+    assert (
+        "current session context"
+        in bookkeeping_parameters["properties"]["as_of"]["description"]
+    )
     assert {
         "propose_budget_plan",
         "propose_subscription_change",
@@ -1338,7 +1338,9 @@ async def test_all_tools_register_proposal_transaction_flow(
     assert "propose_subscription" not in tool_names
     assert "propose_budget" not in tool_names
     budget_get_plan_tool = next(
-        tool for tool in registry.provider_tools() if tool.get("name") == "budget_get_plan"
+        tool
+        for tool in registry.provider_tools()
+        if tool.get("name") == "budget_get_plan"
     )
     propose_budget_plan_tool = next(
         tool.render_tool()
@@ -2792,10 +2794,8 @@ async def test_propose_subscription_change_create_details_include_display_names(
                     "currency": "HKD",
                     "schedule": {
                         "frequency": "monthly",
-                        "effective_from": "2026-08-02",
+                        "effective_from": "2026-08-29",
                         "timezone": "Asia/Hong_Kong",
-                        "day_mode": "day_of_month",
-                        "day_of_month": 29,
                     },
                     "account_id": "信用卡",
                     "category_id": "Software",
@@ -2843,8 +2843,6 @@ async def test_propose_subscription_change_update_details_include_display_names(
                     "frequency": "monthly",
                     "effective_from": "2026-05-29",
                     "timezone": "Asia/Hong_Kong",
-                    "day_mode": "day_of_month",
-                    "day_of_month": 29,
                 },
                 "account_id": old_account,
                 "category_id": old_category,
@@ -2907,9 +2905,7 @@ async def test_propose_subscription_change_update_details_include_display_names(
     assert details["after"]["category_display"] == "旅行"
     assert "currency" not in details["before"]
     assert "currency" not in details["after"]
-    patch = result["proposal_group"]["items"][0]["current_revision"]["payload"][
-        "patch"
-    ]
+    patch = result["proposal_group"]["items"][0]["current_revision"]["payload"]["patch"]
     assert "currency" not in patch
 
 
@@ -2968,10 +2964,8 @@ async def test_propose_subscription_change_create_details_resolve_uuid_inputs(
                     "currency": "HKD",
                     "schedule": {
                         "frequency": "monthly",
-                        "effective_from": "2026-08-02",
+                        "effective_from": "2026-08-29",
                         "timezone": "Asia/Hong_Kong",
-                        "day_mode": "day_of_month",
-                        "day_of_month": 29,
                     },
                     "account_id": account_uuid,
                     "category_id": category_uuid,

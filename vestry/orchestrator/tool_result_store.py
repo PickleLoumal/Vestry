@@ -389,6 +389,10 @@ def project_model_output(output: Any, model_view: str) -> Any:
         ):
             if key in output:
                 projected_error[key] = output[key]
+        for key in ("conflict", "recovery"):
+            value = output.get(key)
+            if isinstance(value, dict):
+                projected_error[key] = value
         return projected_error
     projected: dict[str, Any] = {}
     tool_name = output.get("tool_name")

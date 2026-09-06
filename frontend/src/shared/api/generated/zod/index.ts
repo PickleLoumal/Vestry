@@ -2493,6 +2493,10 @@ export const listTransactionsTransactionsListGetQueryParams = zod.object({
     .max(listTransactionsTransactionsListGetQueryLimitMax)
     .default(listTransactionsTransactionsListGetQueryLimitDefault)
     .describe('Records per page'),
+  account_id: zod
+    .union([zod.string().uuid(), zod.null()])
+    .optional()
+    .describe('Filter by source or destination account before pagination'),
   start_date: zod
     .union([zod.string().date(), zod.null()])
     .optional()
@@ -3866,6 +3870,19 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCa
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMinOne = 0
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountCreditCardAprMaxOne = 100
 
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesSinceDefault =
+  null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesTodayAmountDefault =
+  null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesTodayPercentDefault =
+  null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesAllTimePercentDefault =
+  null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountBalanceChangesDefault = null
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountPurchaseCount90dMinOne = 0
+
+export const getAccountPreviewAccountsAccountIdPreviewGetResponseAccountPurchaseCount90dDefault =
+  null
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemSourceAccountDefault =
   ''
 export const getAccountPreviewAccountsAccountIdPreviewGetResponseRecentTransactionsItemDestinationAccountDefault =
@@ -4049,6 +4066,40 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .optional()
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
+          ),
+        balance_changes: zod
+          .union([
+            zod
+              .object({
+                as_of: zod.string().date(),
+                currency: zod.string(),
+                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                all_time_amount: zod.number(),
+                all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+              })
+              .describe(
+                'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+          ),
+        purchase_count_90d: zod
+          .union([
+            zod
+              .number()
+              .min(
+                getAccountPreviewAccountsAccountIdPreviewGetResponseAccountPurchaseCount90dMinOne
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
           ),
       })
       .describe('Response schema for account data.'),
@@ -4863,6 +4914,15 @@ export const getAccountAccountsAccountIdGetResponseCreditCardMinimumPaymentFixed
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMinOne = 0
 export const getAccountAccountsAccountIdGetResponseCreditCardAprMaxOne = 100
 
+export const getAccountAccountsAccountIdGetResponseBalanceChangesSinceDefault = null
+export const getAccountAccountsAccountIdGetResponseBalanceChangesTodayAmountDefault = null
+export const getAccountAccountsAccountIdGetResponseBalanceChangesTodayPercentDefault = null
+export const getAccountAccountsAccountIdGetResponseBalanceChangesAllTimePercentDefault = null
+export const getAccountAccountsAccountIdGetResponseBalanceChangesDefault = null
+export const getAccountAccountsAccountIdGetResponsePurchaseCount90dMinOne = 0
+
+export const getAccountAccountsAccountIdGetResponsePurchaseCount90dDefault = null
+
 export const getAccountAccountsAccountIdGetResponse = zod
   .object({
     id: zod.string().describe('Ledger account ID'),
@@ -5019,6 +5079,36 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .optional()
       .describe(
         'Most recent ledger transaction date where this account is the primary or counterparty account.'
+      ),
+    balance_changes: zod
+      .union([
+        zod
+          .object({
+            as_of: zod.string().date(),
+            currency: zod.string(),
+            since: zod.union([zod.string().date(), zod.null()]).optional(),
+            today_amount: zod.union([zod.number(), zod.null()]).optional(),
+            today_percent: zod.union([zod.number(), zod.null()]).optional(),
+            all_time_amount: zod.number(),
+            all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+          })
+          .describe(
+            'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+          ),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+      ),
+    purchase_count_90d: zod
+      .union([
+        zod.number().min(getAccountAccountsAccountIdGetResponsePurchaseCount90dMinOne),
+        zod.null(),
+      ])
+      .optional()
+      .describe(
+        'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
       ),
   })
   .describe('Response schema for account data.')
@@ -5204,6 +5294,17 @@ export const updateAccountAccountsAccountIdPutResponseAccountCreditCardMinimumPa
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMinOne = 0
 export const updateAccountAccountsAccountIdPutResponseAccountCreditCardAprMaxOne = 100
 
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesSinceDefault = null
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesTodayAmountDefault = null
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesTodayPercentDefault =
+  null
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesAllTimePercentDefault =
+  null
+export const updateAccountAccountsAccountIdPutResponseAccountBalanceChangesDefault = null
+export const updateAccountAccountsAccountIdPutResponseAccountPurchaseCount90dMinOne = 0
+
+export const updateAccountAccountsAccountIdPutResponseAccountPurchaseCount90dDefault = null
+
 export const updateAccountAccountsAccountIdPutResponse = zod
   .object({
     success: zod.boolean().describe('Whether the update was successful'),
@@ -5384,6 +5485,38 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .describe(
                 'Most recent ledger transaction date where this account is the primary or counterparty account.'
               ),
+            balance_changes: zod
+              .union([
+                zod
+                  .object({
+                    as_of: zod.string().date(),
+                    currency: zod.string(),
+                    since: zod.union([zod.string().date(), zod.null()]).optional(),
+                    today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                    today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                    all_time_amount: zod.number(),
+                    all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+                  })
+                  .describe(
+                    'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+              ),
+            purchase_count_90d: zod
+              .union([
+                zod
+                  .number()
+                  .min(updateAccountAccountsAccountIdPutResponseAccountPurchaseCount90dMinOne),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
+              ),
           })
           .describe('Response schema for account data.'),
         zod.null(),
@@ -5448,6 +5581,14 @@ export const listAccountsAccountsGetResponseDataItemCreditCardMinimumPaymentFixe
 export const listAccountsAccountsGetResponseDataItemCreditCardAprMinOne = 0
 export const listAccountsAccountsGetResponseDataItemCreditCardAprMaxOne = 100
 
+export const listAccountsAccountsGetResponseDataItemBalanceChangesSinceDefault = null
+export const listAccountsAccountsGetResponseDataItemBalanceChangesTodayAmountDefault = null
+export const listAccountsAccountsGetResponseDataItemBalanceChangesTodayPercentDefault = null
+export const listAccountsAccountsGetResponseDataItemBalanceChangesAllTimePercentDefault = null
+export const listAccountsAccountsGetResponseDataItemBalanceChangesDefault = null
+export const listAccountsAccountsGetResponseDataItemPurchaseCount90dMinOne = 0
+
+export const listAccountsAccountsGetResponseDataItemPurchaseCount90dDefault = null
 export const listAccountsAccountsGetResponseCountMin = 0
 
 export const listAccountsAccountsGetResponse = zod
@@ -5615,6 +5756,36 @@ export const listAccountsAccountsGetResponse = zod
             .optional()
             .describe(
               'Most recent ledger transaction date where this account is the primary or counterparty account.'
+            ),
+          balance_changes: zod
+            .union([
+              zod
+                .object({
+                  as_of: zod.string().date(),
+                  currency: zod.string(),
+                  since: zod.union([zod.string().date(), zod.null()]).optional(),
+                  today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                  today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                  all_time_amount: zod.number(),
+                  all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+                })
+                .describe(
+                  'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+                ),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+            ),
+          purchase_count_90d: zod
+            .union([
+              zod.number().min(listAccountsAccountsGetResponseDataItemPurchaseCount90dMinOne),
+              zod.null(),
+            ])
+            .optional()
+            .describe(
+              'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
             ),
         })
         .describe('Response schema for account data.')
@@ -5818,6 +5989,15 @@ export const createAccountAccountsPostResponseAccountCreditCardMinimumPaymentFix
 export const createAccountAccountsPostResponseAccountCreditCardAprMinOne = 0
 export const createAccountAccountsPostResponseAccountCreditCardAprMaxOne = 100
 
+export const createAccountAccountsPostResponseAccountBalanceChangesSinceDefault = null
+export const createAccountAccountsPostResponseAccountBalanceChangesTodayAmountDefault = null
+export const createAccountAccountsPostResponseAccountBalanceChangesTodayPercentDefault = null
+export const createAccountAccountsPostResponseAccountBalanceChangesAllTimePercentDefault = null
+export const createAccountAccountsPostResponseAccountBalanceChangesDefault = null
+export const createAccountAccountsPostResponseAccountPurchaseCount90dMinOne = 0
+
+export const createAccountAccountsPostResponseAccountPurchaseCount90dDefault = null
+
 export const createAccountAccountsPostResponse = zod
   .object({
     success: zod.boolean().describe('Whether the create was successful'),
@@ -5990,6 +6170,36 @@ export const createAccountAccountsPostResponse = zod
               .describe(
                 'Most recent ledger transaction date where this account is the primary or counterparty account.'
               ),
+            balance_changes: zod
+              .union([
+                zod
+                  .object({
+                    as_of: zod.string().date(),
+                    currency: zod.string(),
+                    since: zod.union([zod.string().date(), zod.null()]).optional(),
+                    today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                    today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                    all_time_amount: zod.number(),
+                    all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+                  })
+                  .describe(
+                    'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+                  ),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+              ),
+            purchase_count_90d: zod
+              .union([
+                zod.number().min(createAccountAccountsPostResponseAccountPurchaseCount90dMinOne),
+                zod.null(),
+              ])
+              .optional()
+              .describe(
+                'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
+              ),
           })
           .describe('Response schema for account data.'),
         zod.null(),
@@ -6025,6 +6235,19 @@ export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCard
 
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMinOne = 0
 export const archiveAccountAccountsAccountIdArchivePostResponseAccountCreditCardAprMaxOne = 100
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesSinceDefault =
+  null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesTodayAmountDefault =
+  null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesTodayPercentDefault =
+  null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesAllTimePercentDefault =
+  null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountBalanceChangesDefault = null
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountPurchaseCount90dMinOne = 0
+
+export const archiveAccountAccountsAccountIdArchivePostResponseAccountPurchaseCount90dDefault = null
 
 export const archiveAccountAccountsAccountIdArchivePostResponse = zod
   .object({
@@ -6206,6 +6429,38 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
           ),
+        balance_changes: zod
+          .union([
+            zod
+              .object({
+                as_of: zod.string().date(),
+                currency: zod.string(),
+                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                all_time_amount: zod.number(),
+                all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+              })
+              .describe(
+                'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+          ),
+        purchase_count_90d: zod
+          .union([
+            zod
+              .number()
+              .min(archiveAccountAccountsAccountIdArchivePostResponseAccountPurchaseCount90dMinOne),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
+          ),
       })
       .describe('Response schema for account data.'),
     message: zod.string().describe('Status message'),
@@ -6237,6 +6492,19 @@ export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCard
 
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMinOne = 0
 export const restoreAccountAccountsAccountIdRestorePostResponseAccountCreditCardAprMaxOne = 100
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesSinceDefault =
+  null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesTodayAmountDefault =
+  null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesTodayPercentDefault =
+  null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesAllTimePercentDefault =
+  null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountBalanceChangesDefault = null
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountPurchaseCount90dMinOne = 0
+
+export const restoreAccountAccountsAccountIdRestorePostResponseAccountPurchaseCount90dDefault = null
 
 export const restoreAccountAccountsAccountIdRestorePostResponse = zod
   .object({
@@ -6417,6 +6685,38 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
           .optional()
           .describe(
             'Most recent ledger transaction date where this account is the primary or counterparty account.'
+          ),
+        balance_changes: zod
+          .union([
+            zod
+              .object({
+                as_of: zod.string().date(),
+                currency: zod.string(),
+                since: zod.union([zod.string().date(), zod.null()]).optional(),
+                today_amount: zod.union([zod.number(), zod.null()]).optional(),
+                today_percent: zod.union([zod.number(), zod.null()]).optional(),
+                all_time_amount: zod.number(),
+                all_time_percent: zod.union([zod.number(), zod.null()]).optional(),
+              })
+              .describe(
+                'Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.'
+              ),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.'
+          ),
+        purchase_count_90d: zod
+          .union([
+            zod
+              .number()
+              .min(restoreAccountAccountsAccountIdRestorePostResponseAccountPurchaseCount90dMinOne),
+            zod.null(),
+          ])
+          .optional()
+          .describe(
+            'Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.'
           ),
       })
       .describe('Response schema for account data.'),
@@ -15446,8 +15746,6 @@ export const listSubscriptionsSubscriptionsGetResponse = zod.object({
         effective_until: zod.union([zod.string(), zod.null()]),
         timezone: zod.string(),
         weekday: zod.union([zod.number(), zod.null()]).optional(),
-        day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-        day_of_month: zod.union([zod.number(), zod.null()]).optional(),
         month_of_year: zod.union([zod.number(), zod.null()]).optional(),
         quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
       }),
@@ -15459,8 +15757,6 @@ export const listSubscriptionsSubscriptionsGetResponse = zod.object({
           effective_until: zod.union([zod.string(), zod.null()]),
           timezone: zod.string(),
           weekday: zod.union([zod.number(), zod.null()]).optional(),
-          day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-          day_of_month: zod.union([zod.number(), zod.null()]).optional(),
           month_of_year: zod.union([zod.number(), zod.null()]).optional(),
           quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
         })
@@ -15520,17 +15816,11 @@ export const createSubscriptionSubscriptionsPostBodyScheduleWeekdayMax = 6
 
 export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxOne = 64
 
-export const createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxOne = 31
-
 export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxTwo = 64
-
-export const createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxFour = 31
 
 export const createSubscriptionSubscriptionsPostBodyScheduleQuarterPhaseMonthMax = 3
 
 export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxThree = 64
-
-export const createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxSeven = 31
 
 export const createSubscriptionSubscriptionsPostBodyScheduleMonthOfYearMax = 12
 
@@ -15566,13 +15856,6 @@ export const createSubscriptionSubscriptionsPostBody = zod.object({
         .string()
         .min(1)
         .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxOne),
-      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-      day_of_month: zod
-        .union([
-          zod.number().min(1).max(createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxOne),
-          zod.null(),
-        ])
-        .optional(),
       frequency: zod.literal('monthly'),
     }),
     zod.object({
@@ -15581,13 +15864,6 @@ export const createSubscriptionSubscriptionsPostBody = zod.object({
         .string()
         .min(1)
         .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxTwo),
-      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-      day_of_month: zod
-        .union([
-          zod.number().min(1).max(createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxFour),
-          zod.null(),
-        ])
-        .optional(),
       frequency: zod.literal('quarterly'),
       quarter_phase_month: zod
         .number()
@@ -15600,16 +15876,6 @@ export const createSubscriptionSubscriptionsPostBody = zod.object({
         .string()
         .min(1)
         .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxThree),
-      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-      day_of_month: zod
-        .union([
-          zod
-            .number()
-            .min(1)
-            .max(createSubscriptionSubscriptionsPostBodyScheduleDayOfMonthMaxSeven),
-          zod.null(),
-        ])
-        .optional(),
       frequency: zod.literal('yearly'),
       month_of_year: zod
         .number()
@@ -15639,8 +15905,6 @@ export const createSubscriptionSubscriptionsPostResponse = zod.object({
     effective_until: zod.union([zod.string(), zod.null()]),
     timezone: zod.string(),
     weekday: zod.union([zod.number(), zod.null()]).optional(),
-    day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-    day_of_month: zod.union([zod.number(), zod.null()]).optional(),
     month_of_year: zod.union([zod.number(), zod.null()]).optional(),
     quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
   }),
@@ -15652,8 +15916,6 @@ export const createSubscriptionSubscriptionsPostResponse = zod.object({
       effective_until: zod.union([zod.string(), zod.null()]),
       timezone: zod.string(),
       weekday: zod.union([zod.number(), zod.null()]).optional(),
-      day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-      day_of_month: zod.union([zod.number(), zod.null()]).optional(),
       month_of_year: zod.union([zod.number(), zod.null()]).optional(),
       quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
     })
@@ -15859,17 +16121,11 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChang
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxOne = 64
 
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxOne = 31
-
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxTwo = 64
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxFour = 31
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeQuarterPhaseMonthMax = 3
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxThree = 64
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxSeven = 31
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeMonthOfYearMax = 12
 
@@ -15937,18 +16193,6 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object
             .max(
               updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxOne
             ),
-          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-          day_of_month: zod
-            .union([
-              zod
-                .number()
-                .min(1)
-                .max(
-                  updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxOne
-                ),
-              zod.null(),
-            ])
-            .optional(),
           frequency: zod.literal('monthly'),
         }),
         zod.object({
@@ -15959,18 +16203,6 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object
             .max(
               updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxTwo
             ),
-          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-          day_of_month: zod
-            .union([
-              zod
-                .number()
-                .min(1)
-                .max(
-                  updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxFour
-                ),
-              zod.null(),
-            ])
-            .optional(),
           frequency: zod.literal('quarterly'),
           quarter_phase_month: zod
             .number()
@@ -15987,18 +16219,6 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object
             .max(
               updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxThree
             ),
-          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-          day_of_month: zod
-            .union([
-              zod
-                .number()
-                .min(1)
-                .max(
-                  updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeDayOfMonthMaxSeven
-                ),
-              zod.null(),
-            ])
-            .optional(),
           frequency: zod.literal('yearly'),
           month_of_year: zod
             .number()
@@ -16029,8 +16249,6 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod.ob
     effective_until: zod.union([zod.string(), zod.null()]),
     timezone: zod.string(),
     weekday: zod.union([zod.number(), zod.null()]).optional(),
-    day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-    day_of_month: zod.union([zod.number(), zod.null()]).optional(),
     month_of_year: zod.union([zod.number(), zod.null()]).optional(),
     quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
   }),
@@ -16042,8 +16260,6 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod.ob
       effective_until: zod.union([zod.string(), zod.null()]),
       timezone: zod.string(),
       weekday: zod.union([zod.number(), zod.null()]).optional(),
-      day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-      day_of_month: zod.union([zod.number(), zod.null()]).optional(),
       month_of_year: zod.union([zod.number(), zod.null()]).optional(),
       quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
     })
@@ -16127,8 +16343,6 @@ export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse = zod
     effective_until: zod.union([zod.string(), zod.null()]),
     timezone: zod.string(),
     weekday: zod.union([zod.number(), zod.null()]).optional(),
-    day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-    day_of_month: zod.union([zod.number(), zod.null()]).optional(),
     month_of_year: zod.union([zod.number(), zod.null()]).optional(),
     quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
   }),
@@ -16140,8 +16354,6 @@ export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse = zod
       effective_until: zod.union([zod.string(), zod.null()]),
       timezone: zod.string(),
       weekday: zod.union([zod.number(), zod.null()]).optional(),
-      day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-      day_of_month: zod.union([zod.number(), zod.null()]).optional(),
       month_of_year: zod.union([zod.number(), zod.null()]).optional(),
       quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
     })
@@ -16205,8 +16417,6 @@ export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse = z
     effective_until: zod.union([zod.string(), zod.null()]),
     timezone: zod.string(),
     weekday: zod.union([zod.number(), zod.null()]).optional(),
-    day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-    day_of_month: zod.union([zod.number(), zod.null()]).optional(),
     month_of_year: zod.union([zod.number(), zod.null()]).optional(),
     quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
   }),
@@ -16218,8 +16428,6 @@ export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse = z
       effective_until: zod.union([zod.string(), zod.null()]),
       timezone: zod.string(),
       weekday: zod.union([zod.number(), zod.null()]).optional(),
-      day_mode: zod.union([zod.enum(['day_of_month', 'end_of_month']), zod.null()]).optional(),
-      day_of_month: zod.union([zod.number(), zod.null()]).optional(),
       month_of_year: zod.union([zod.number(), zod.null()]).optional(),
       quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
     })
@@ -22041,82 +22249,30 @@ export const getOnboardingStateOnboardingStateGetHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const getOnboardingStateOnboardingStateGetResponseWelcomeCompletedDefault = false
-export const getOnboardingStateOnboardingStateGetResponseFormProgressCompletedMin = 0
-
-export const getOnboardingStateOnboardingStateGetResponseFormProgressTotalMin = 0
-
-export const getOnboardingStateOnboardingStateGetResponseFormProgressCurrentStepIndexMinOne = 0
+export const getOnboardingStateOnboardingStateGetResponseVersionMin = 0
 
 export const getOnboardingStateOnboardingStateGetResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
   current_step: zod.union([
-    zod.enum([
-      'baseline',
-      'profile',
-      'profile_goals',
-      'accounts',
-      'categories',
-      'budget',
-      'review',
-    ]),
+    zod
+      .enum([
+        'profile-setup',
+        'source',
+        'upload',
+        'accounts',
+        'manual-account',
+        'categories',
+        'financial-picture',
+        'review',
+      ])
+      .describe('Recoverable screens in the production onboarding flow.'),
     zod.null(),
   ]),
-  session_id: zod.union([zod.string(), zod.null()]),
-  steps: zod.array(
-    zod.object({
-      step: zod.enum([
-        'baseline',
-        'profile',
-        'profile_goals',
-        'accounts',
-        'categories',
-        'budget',
-        'review',
-      ]),
-      status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
-      draft: zod.record(zod.string(), zod.unknown()),
-      version: zod.number(),
-      confirmed_entity_ids: zod.array(zod.string()),
-    })
-  ),
+  version: zod.number().min(getOnboardingStateOnboardingStateGetResponseVersionMin),
+  draft: zod.record(zod.string(), zod.unknown()),
   created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-  locale: zod.union([zod.string(), zod.null()]).optional(),
-  welcome_completed: zod.boolean().optional(),
-  profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
-  section_completion: zod.record(zod.string(), zod.number()).optional(),
-  form_progress: zod.object({
-    current_field: zod.union([zod.string(), zod.null()]),
-    completed: zod
-      .number()
-      .min(getOnboardingStateOnboardingStateGetResponseFormProgressCompletedMin),
-    total: zod.number().min(getOnboardingStateOnboardingStateGetResponseFormProgressTotalMin),
-    current_step_index: zod
-      .union([
-        zod
-          .number()
-          .min(getOnboardingStateOnboardingStateGetResponseFormProgressCurrentStepIndexMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    fields: zod.array(
-      zod.object({
-        key: zod.string(),
-        step: zod.enum([
-          'baseline',
-          'profile',
-          'profile_goals',
-          'accounts',
-          'categories',
-          'budget',
-          'review',
-        ]),
-        status: zod.enum(['completed', 'current', 'pending', 'locked']),
-      })
-    ),
-  }),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -22130,80 +22286,30 @@ export const startOnboardingOnboardingStartPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const startOnboardingOnboardingStartPostResponseWelcomeCompletedDefault = false
-export const startOnboardingOnboardingStartPostResponseFormProgressCompletedMin = 0
-
-export const startOnboardingOnboardingStartPostResponseFormProgressTotalMin = 0
-
-export const startOnboardingOnboardingStartPostResponseFormProgressCurrentStepIndexMinOne = 0
+export const startOnboardingOnboardingStartPostResponseVersionMin = 0
 
 export const startOnboardingOnboardingStartPostResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
   current_step: zod.union([
-    zod.enum([
-      'baseline',
-      'profile',
-      'profile_goals',
-      'accounts',
-      'categories',
-      'budget',
-      'review',
-    ]),
+    zod
+      .enum([
+        'profile-setup',
+        'source',
+        'upload',
+        'accounts',
+        'manual-account',
+        'categories',
+        'financial-picture',
+        'review',
+      ])
+      .describe('Recoverable screens in the production onboarding flow.'),
     zod.null(),
   ]),
-  session_id: zod.union([zod.string(), zod.null()]),
-  steps: zod.array(
-    zod.object({
-      step: zod.enum([
-        'baseline',
-        'profile',
-        'profile_goals',
-        'accounts',
-        'categories',
-        'budget',
-        'review',
-      ]),
-      status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
-      draft: zod.record(zod.string(), zod.unknown()),
-      version: zod.number(),
-      confirmed_entity_ids: zod.array(zod.string()),
-    })
-  ),
+  version: zod.number().min(startOnboardingOnboardingStartPostResponseVersionMin),
+  draft: zod.record(zod.string(), zod.unknown()),
   created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-  locale: zod.union([zod.string(), zod.null()]).optional(),
-  welcome_completed: zod.boolean().optional(),
-  profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
-  section_completion: zod.record(zod.string(), zod.number()).optional(),
-  form_progress: zod.object({
-    current_field: zod.union([zod.string(), zod.null()]),
-    completed: zod.number().min(startOnboardingOnboardingStartPostResponseFormProgressCompletedMin),
-    total: zod.number().min(startOnboardingOnboardingStartPostResponseFormProgressTotalMin),
-    current_step_index: zod
-      .union([
-        zod
-          .number()
-          .min(startOnboardingOnboardingStartPostResponseFormProgressCurrentStepIndexMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    fields: zod.array(
-      zod.object({
-        key: zod.string(),
-        step: zod.enum([
-          'baseline',
-          'profile',
-          'profile_goals',
-          'accounts',
-          'categories',
-          'budget',
-          'review',
-        ]),
-        status: zod.enum(['completed', 'current', 'pending', 'locked']),
-      })
-    ),
-  }),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -22211,436 +22317,61 @@ export const startOnboardingOnboardingStartPostResponse = zod.object({
 })
 
 /**
- * @summary Save Onboarding Welcome
+ * @summary Replace Onboarding Draft
  */
-export const saveOnboardingWelcomeOnboardingWelcomePutHeader = zod.object({
+export const replaceOnboardingDraftOnboardingDraftPutHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
-export const saveOnboardingWelcomeOnboardingWelcomePutBody = zod.object({
-  locale: zod.enum(['en', 'zh-Hans', 'zh-Hant', 'es', 'fr', 'de', 'pt', 'ja', 'ko']),
-})
+export const replaceOnboardingDraftOnboardingDraftPutBodyExpectedVersionMin = 0
 
-export const saveOnboardingWelcomeOnboardingWelcomePutResponseWelcomeCompletedDefault = false
-export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCompletedMin = 0
-
-export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressTotalMin = 0
-
-export const saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCurrentStepIndexMinOne = 0
-
-export const saveOnboardingWelcomeOnboardingWelcomePutResponse = zod.object({
-  status: zod.enum(['not_started', 'in_progress', 'completed']),
-  current_step: zod.union([
-    zod.enum([
-      'baseline',
-      'profile',
-      'profile_goals',
+export const replaceOnboardingDraftOnboardingDraftPutBody = zod.object({
+  current_step: zod
+    .enum([
+      'profile-setup',
+      'source',
+      'upload',
       'accounts',
+      'manual-account',
       'categories',
-      'budget',
+      'financial-picture',
       'review',
-    ]),
-    zod.null(),
-  ]),
-  session_id: zod.union([zod.string(), zod.null()]),
-  steps: zod.array(
-    zod.object({
-      step: zod.enum([
-        'baseline',
-        'profile',
-        'profile_goals',
-        'accounts',
-        'categories',
-        'budget',
-        'review',
-      ]),
-      status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
-      draft: zod.record(zod.string(), zod.unknown()),
-      version: zod.number(),
-      confirmed_entity_ids: zod.array(zod.string()),
-    })
-  ),
-  created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-  updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-  completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-  locale: zod.union([zod.string(), zod.null()]).optional(),
-  welcome_completed: zod.boolean().optional(),
-  profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
-  section_completion: zod.record(zod.string(), zod.number()).optional(),
-  form_progress: zod.object({
-    current_field: zod.union([zod.string(), zod.null()]),
-    completed: zod
-      .number()
-      .min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCompletedMin),
-    total: zod.number().min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressTotalMin),
-    current_step_index: zod
-      .union([
-        zod
-          .number()
-          .min(saveOnboardingWelcomeOnboardingWelcomePutResponseFormProgressCurrentStepIndexMinOne),
-        zod.null(),
-      ])
-      .optional(),
-    fields: zod.array(
-      zod.object({
-        key: zod.string(),
-        step: zod.enum([
-          'baseline',
-          'profile',
-          'profile_goals',
-          'accounts',
-          'categories',
-          'budget',
-          'review',
-        ]),
-        status: zod.enum(['completed', 'current', 'pending', 'locked']),
-      })
-    ),
-  }),
-  completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
-  initial_health_snapshot: zod
-    .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-    .optional(),
-})
-
-/**
- * @summary Replace Onboarding Stage Draft
- */
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutParams = zod.object({
-  step: zod.enum([
-    'baseline',
-    'profile',
-    'profile_goals',
-    'accounts',
-    'categories',
-    'budget',
-    'review',
-  ]),
-})
-
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutBodyExpectedVersionMin = 0
-
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutBody = zod.object({
+    ])
+    .describe('Recoverable screens in the production onboarding flow.'),
   draft: zod.record(zod.string(), zod.unknown()),
   expected_version: zod
     .number()
-    .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutBodyExpectedVersionMin),
+    .min(replaceOnboardingDraftOnboardingDraftPutBodyExpectedVersionMin),
 })
 
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseWelcomeCompletedDefault = false
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCompletedMin = 0
+export const replaceOnboardingDraftOnboardingDraftPutResponseVersionMin = 0
 
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressTotalMin = 0
-
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCurrentStepIndexMinOne = 0
-
-export const replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponse = zod.object({
+export const replaceOnboardingDraftOnboardingDraftPutResponse = zod.object({
   status: zod.enum(['not_started', 'in_progress', 'completed']),
   current_step: zod.union([
-    zod.enum([
-      'baseline',
-      'profile',
-      'profile_goals',
-      'accounts',
-      'categories',
-      'budget',
-      'review',
-    ]),
+    zod
+      .enum([
+        'profile-setup',
+        'source',
+        'upload',
+        'accounts',
+        'manual-account',
+        'categories',
+        'financial-picture',
+        'review',
+      ])
+      .describe('Recoverable screens in the production onboarding flow.'),
     zod.null(),
   ]),
-  session_id: zod.union([zod.string(), zod.null()]),
-  steps: zod.array(
-    zod.object({
-      step: zod.enum([
-        'baseline',
-        'profile',
-        'profile_goals',
-        'accounts',
-        'categories',
-        'budget',
-        'review',
-      ]),
-      status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
-      draft: zod.record(zod.string(), zod.unknown()),
-      version: zod.number(),
-      confirmed_entity_ids: zod.array(zod.string()),
-    })
-  ),
+  version: zod.number().min(replaceOnboardingDraftOnboardingDraftPutResponseVersionMin),
+  draft: zod.record(zod.string(), zod.unknown()),
   created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
   completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-  locale: zod.union([zod.string(), zod.null()]).optional(),
-  welcome_completed: zod.boolean().optional(),
-  profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
-  section_completion: zod.record(zod.string(), zod.number()).optional(),
-  form_progress: zod.object({
-    current_field: zod.union([zod.string(), zod.null()]),
-    completed: zod
-      .number()
-      .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCompletedMin),
-    total: zod
-      .number()
-      .min(replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressTotalMin),
-    current_step_index: zod
-      .union([
-        zod
-          .number()
-          .min(
-            replaceOnboardingStageDraftOnboardingStagesStepDraftPutResponseFormProgressCurrentStepIndexMinOne
-          ),
-        zod.null(),
-      ])
-      .optional(),
-    fields: zod.array(
-      zod.object({
-        key: zod.string(),
-        step: zod.enum([
-          'baseline',
-          'profile',
-          'profile_goals',
-          'accounts',
-          'categories',
-          'budget',
-          'review',
-        ]),
-        status: zod.enum(['completed', 'current', 'pending', 'locked']),
-      })
-    ),
-  }),
   completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
   initial_health_snapshot: zod
     .union([zod.record(zod.string(), zod.unknown()), zod.null()])
     .optional(),
-})
-
-/**
- * @summary Review Onboarding Stage
- */
-export const reviewOnboardingStageOnboardingStagesStepReviewPostParams = zod.object({
-  step: zod.enum([
-    'baseline',
-    'profile',
-    'profile_goals',
-    'accounts',
-    'categories',
-    'budget',
-    'review',
-  ]),
-})
-
-export const reviewOnboardingStageOnboardingStagesStepReviewPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const reviewOnboardingStageOnboardingStagesStepReviewPostBodyExpectedVersionMin = 0
-
-export const reviewOnboardingStageOnboardingStagesStepReviewPostBody = zod.object({
-  expected_version: zod
-    .number()
-    .min(reviewOnboardingStageOnboardingStagesStepReviewPostBodyExpectedVersionMin),
-})
-
-export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateWelcomeCompletedDefault = false
-export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCompletedMin = 0
-
-export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressTotalMin = 0
-
-export const reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCurrentStepIndexMinOne = 0
-
-export const reviewOnboardingStageOnboardingStagesStepReviewPostResponse = zod.object({
-  state: zod.object({
-    status: zod.enum(['not_started', 'in_progress', 'completed']),
-    current_step: zod.union([
-      zod.enum([
-        'baseline',
-        'profile',
-        'profile_goals',
-        'accounts',
-        'categories',
-        'budget',
-        'review',
-      ]),
-      zod.null(),
-    ]),
-    session_id: zod.union([zod.string(), zod.null()]),
-    steps: zod.array(
-      zod.object({
-        step: zod.enum([
-          'baseline',
-          'profile',
-          'profile_goals',
-          'accounts',
-          'categories',
-          'budget',
-          'review',
-        ]),
-        status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
-        draft: zod.record(zod.string(), zod.unknown()),
-        version: zod.number(),
-        confirmed_entity_ids: zod.array(zod.string()),
-      })
-    ),
-    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    locale: zod.union([zod.string(), zod.null()]).optional(),
-    welcome_completed: zod.boolean().optional(),
-    profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
-    section_completion: zod.record(zod.string(), zod.number()).optional(),
-    form_progress: zod.object({
-      current_field: zod.union([zod.string(), zod.null()]),
-      completed: zod
-        .number()
-        .min(
-          reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCompletedMin
-        ),
-      total: zod
-        .number()
-        .min(reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressTotalMin),
-      current_step_index: zod
-        .union([
-          zod
-            .number()
-            .min(
-              reviewOnboardingStageOnboardingStagesStepReviewPostResponseStateFormProgressCurrentStepIndexMinOne
-            ),
-          zod.null(),
-        ])
-        .optional(),
-      fields: zod.array(
-        zod.object({
-          key: zod.string(),
-          step: zod.enum([
-            'baseline',
-            'profile',
-            'profile_goals',
-            'accounts',
-            'categories',
-            'budget',
-            'review',
-          ]),
-          status: zod.enum(['completed', 'current', 'pending', 'locked']),
-        })
-      ),
-    }),
-    completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
-    initial_health_snapshot: zod
-      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-      .optional(),
-  }),
-  reviewed_step: zod.enum([
-    'baseline',
-    'profile',
-    'profile_goals',
-    'accounts',
-    'categories',
-    'budget',
-    'review',
-  ]),
-  idempotent_retry: zod.boolean(),
-})
-
-/**
- * @summary Get Onboarding Review Projection
- */
-export const getOnboardingReviewProjectionOnboardingReviewGetHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateWelcomeCompletedDefault = false
-export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCompletedMin = 0
-
-export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressTotalMin = 0
-
-export const getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCurrentStepIndexMinOne = 0
-
-export const getOnboardingReviewProjectionOnboardingReviewGetResponse = zod.object({
-  state: zod.object({
-    status: zod.enum(['not_started', 'in_progress', 'completed']),
-    current_step: zod.union([
-      zod.enum([
-        'baseline',
-        'profile',
-        'profile_goals',
-        'accounts',
-        'categories',
-        'budget',
-        'review',
-      ]),
-      zod.null(),
-    ]),
-    session_id: zod.union([zod.string(), zod.null()]),
-    steps: zod.array(
-      zod.object({
-        step: zod.enum([
-          'baseline',
-          'profile',
-          'profile_goals',
-          'accounts',
-          'categories',
-          'budget',
-          'review',
-        ]),
-        status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
-        draft: zod.record(zod.string(), zod.unknown()),
-        version: zod.number(),
-        confirmed_entity_ids: zod.array(zod.string()),
-      })
-    ),
-    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    locale: zod.union([zod.string(), zod.null()]).optional(),
-    welcome_completed: zod.boolean().optional(),
-    profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
-    section_completion: zod.record(zod.string(), zod.number()).optional(),
-    form_progress: zod.object({
-      current_field: zod.union([zod.string(), zod.null()]),
-      completed: zod
-        .number()
-        .min(getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCompletedMin),
-      total: zod
-        .number()
-        .min(getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressTotalMin),
-      current_step_index: zod
-        .union([
-          zod
-            .number()
-            .min(
-              getOnboardingReviewProjectionOnboardingReviewGetResponseStateFormProgressCurrentStepIndexMinOne
-            ),
-          zod.null(),
-        ])
-        .optional(),
-      fields: zod.array(
-        zod.object({
-          key: zod.string(),
-          step: zod.enum([
-            'baseline',
-            'profile',
-            'profile_goals',
-            'accounts',
-            'categories',
-            'budget',
-            'review',
-          ]),
-          status: zod.enum(['completed', 'current', 'pending', 'locked']),
-        })
-      ),
-    }),
-    completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
-    initial_health_snapshot: zod
-      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-      .optional(),
-  }),
-  stage_versions: zod.record(zod.string(), zod.number()),
-  drafts: zod.record(zod.string(), zod.record(zod.string(), zod.unknown())),
-  health_preview: zod.record(zod.string(), zod.unknown()),
-  warnings: zod.array(zod.record(zod.string(), zod.unknown())),
 })
 
 /**
@@ -22650,91 +22381,39 @@ export const completeOnboardingOnboardingCompletePostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
 
+export const completeOnboardingOnboardingCompletePostBodyExpectedVersionMin = 0
+
 export const completeOnboardingOnboardingCompletePostBody = zod.object({
-  stage_versions: zod.record(zod.string(), zod.number()),
+  expected_version: zod
+    .number()
+    .min(completeOnboardingOnboardingCompletePostBodyExpectedVersionMin),
 })
 
-export const completeOnboardingOnboardingCompletePostResponseStateWelcomeCompletedDefault = false
-export const completeOnboardingOnboardingCompletePostResponseStateFormProgressCompletedMin = 0
-
-export const completeOnboardingOnboardingCompletePostResponseStateFormProgressTotalMin = 0
-
-export const completeOnboardingOnboardingCompletePostResponseStateFormProgressCurrentStepIndexMinOne = 0
+export const completeOnboardingOnboardingCompletePostResponseStateVersionMin = 0
 
 export const completeOnboardingOnboardingCompletePostResponse = zod.object({
   state: zod.object({
     status: zod.enum(['not_started', 'in_progress', 'completed']),
     current_step: zod.union([
-      zod.enum([
-        'baseline',
-        'profile',
-        'profile_goals',
-        'accounts',
-        'categories',
-        'budget',
-        'review',
-      ]),
+      zod
+        .enum([
+          'profile-setup',
+          'source',
+          'upload',
+          'accounts',
+          'manual-account',
+          'categories',
+          'financial-picture',
+          'review',
+        ])
+        .describe('Recoverable screens in the production onboarding flow.'),
       zod.null(),
     ]),
-    session_id: zod.union([zod.string(), zod.null()]),
-    steps: zod.array(
-      zod.object({
-        step: zod.enum([
-          'baseline',
-          'profile',
-          'profile_goals',
-          'accounts',
-          'categories',
-          'budget',
-          'review',
-        ]),
-        status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
-        draft: zod.record(zod.string(), zod.unknown()),
-        version: zod.number(),
-        confirmed_entity_ids: zod.array(zod.string()),
-      })
-    ),
+    version: zod.number().min(completeOnboardingOnboardingCompletePostResponseStateVersionMin),
+    draft: zod.record(zod.string(), zod.unknown()),
     created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
     updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
     completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    locale: zod.union([zod.string(), zod.null()]).optional(),
-    welcome_completed: zod.boolean().optional(),
-    profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
-    section_completion: zod.record(zod.string(), zod.number()).optional(),
-    form_progress: zod.object({
-      current_field: zod.union([zod.string(), zod.null()]),
-      completed: zod
-        .number()
-        .min(completeOnboardingOnboardingCompletePostResponseStateFormProgressCompletedMin),
-      total: zod
-        .number()
-        .min(completeOnboardingOnboardingCompletePostResponseStateFormProgressTotalMin),
-      current_step_index: zod
-        .union([
-          zod
-            .number()
-            .min(
-              completeOnboardingOnboardingCompletePostResponseStateFormProgressCurrentStepIndexMinOne
-            ),
-          zod.null(),
-        ])
-        .optional(),
-      fields: zod.array(
-        zod.object({
-          key: zod.string(),
-          step: zod.enum([
-            'baseline',
-            'profile',
-            'profile_goals',
-            'accounts',
-            'categories',
-            'budget',
-            'review',
-          ]),
-          status: zod.enum(['completed', 'current', 'pending', 'locked']),
-        })
-      ),
-    }),
     completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
     initial_health_snapshot: zod
       .union([zod.record(zod.string(), zod.unknown()), zod.null()])
@@ -22742,136 +22421,6 @@ export const completeOnboardingOnboardingCompletePostResponse = zod.object({
   }),
   entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())),
   health_snapshot: zod.record(zod.string(), zod.unknown()),
-  idempotent_retry: zod.boolean(),
-})
-
-/**
- * @summary Confirm Onboarding Stage
- */
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostParams = zod.object({
-  step: zod.enum([
-    'baseline',
-    'profile',
-    'profile_goals',
-    'accounts',
-    'categories',
-    'budget',
-    'review',
-  ]),
-})
-
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostBodyExpectedVersionMin = 0
-
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostBody = zod.object({
-  expected_version: zod
-    .number()
-    .min(confirmOnboardingStageOnboardingStagesStepConfirmPostBodyExpectedVersionMin),
-})
-
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateWelcomeCompletedDefault = false
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCompletedMin = 0
-
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressTotalMin = 0
-
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCurrentStepIndexMinOne = 0
-
-export const confirmOnboardingStageOnboardingStagesStepConfirmPostResponse = zod.object({
-  state: zod.object({
-    status: zod.enum(['not_started', 'in_progress', 'completed']),
-    current_step: zod.union([
-      zod.enum([
-        'baseline',
-        'profile',
-        'profile_goals',
-        'accounts',
-        'categories',
-        'budget',
-        'review',
-      ]),
-      zod.null(),
-    ]),
-    session_id: zod.union([zod.string(), zod.null()]),
-    steps: zod.array(
-      zod.object({
-        step: zod.enum([
-          'baseline',
-          'profile',
-          'profile_goals',
-          'accounts',
-          'categories',
-          'budget',
-          'review',
-        ]),
-        status: zod.enum(['pending', 'draft', 'reviewed', 'confirmed']),
-        draft: zod.record(zod.string(), zod.unknown()),
-        version: zod.number(),
-        confirmed_entity_ids: zod.array(zod.string()),
-      })
-    ),
-    created_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    updated_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    completed_at: zod.union([zod.string().datetime({}), zod.null()]).optional(),
-    locale: zod.union([zod.string(), zod.null()]).optional(),
-    welcome_completed: zod.boolean().optional(),
-    profile_focus: zod.enum(['about_me', 'style', 'goals', 'profile_ready']).optional(),
-    section_completion: zod.record(zod.string(), zod.number()).optional(),
-    form_progress: zod.object({
-      current_field: zod.union([zod.string(), zod.null()]),
-      completed: zod
-        .number()
-        .min(
-          confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCompletedMin
-        ),
-      total: zod
-        .number()
-        .min(
-          confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressTotalMin
-        ),
-      current_step_index: zod
-        .union([
-          zod
-            .number()
-            .min(
-              confirmOnboardingStageOnboardingStagesStepConfirmPostResponseStateFormProgressCurrentStepIndexMinOne
-            ),
-          zod.null(),
-        ])
-        .optional(),
-      fields: zod.array(
-        zod.object({
-          key: zod.string(),
-          step: zod.enum([
-            'baseline',
-            'profile',
-            'profile_goals',
-            'accounts',
-            'categories',
-            'budget',
-            'review',
-          ]),
-          status: zod.enum(['completed', 'current', 'pending', 'locked']),
-        })
-      ),
-    }),
-    completion_entity_ids_by_type: zod.record(zod.string(), zod.array(zod.string())).optional(),
-    initial_health_snapshot: zod
-      .union([zod.record(zod.string(), zod.unknown()), zod.null()])
-      .optional(),
-  }),
-  confirmed_step: zod.enum([
-    'baseline',
-    'profile',
-    'profile_goals',
-    'accounts',
-    'categories',
-    'budget',
-    'review',
-  ]),
-  created_entity_ids: zod.array(zod.string()),
   idempotent_retry: zod.boolean(),
 })
 
@@ -22971,17 +22520,11 @@ export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsSched
 
 export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -23026,6 +22569,29 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -23189,18 +22755,6 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
                     .max(
                       listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -23211,18 +22765,6 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
                     .max(
                       listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -23239,18 +22781,6 @@ export const listCsvImportsImportsGetResponseItem = zod.object({
                     .max(
                       listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          listCsvImportsImportsGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -23470,17 +23000,11 @@ export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetai
 
 export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -23523,6 +23047,29 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -23686,18 +23233,6 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
                     .max(
                       getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -23708,18 +23243,6 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
                     .max(
                       getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -23736,18 +23259,6 @@ export const getCsvImportImportsSessionIdGetResponse = zod.object({
                     .max(
                       getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          getCsvImportImportsSessionIdGetResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -24011,17 +23522,11 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringD
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxOne = 64
 
-export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxOne = 31
-
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxTwo = 64
-
-export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxFour = 31
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxThree = 64
-
-export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleMonthOfYearMax = 12
 
@@ -24060,17 +23565,11 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestion
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxOne = 64
 
-export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne = 31
-
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxTwo = 64
-
-export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour = 31
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxThree = 64
-
-export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleMonthOfYearMax = 12
 
@@ -24233,18 +23732,6 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                           .max(
                             listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxOne
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxOne
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('monthly'),
                       }),
                       zod.object({
@@ -24255,18 +23742,6 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                           .max(
                             listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxTwo
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxFour
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('quarterly'),
                         quarter_phase_month: zod
                           .number()
@@ -24283,18 +23758,6 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                           .max(
                             listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleTimezoneMaxThree
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemRecurringDetailsScheduleDayOfMonthMaxSeven
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('yearly'),
                         month_of_year: zod
                           .number()
@@ -24760,18 +24223,6 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                               .max(
                                 listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxOne
                               ),
-                            day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                            day_of_month: zod
-                              .union([
-                                zod
-                                  .number()
-                                  .min(1)
-                                  .max(
-                                    listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne
-                                  ),
-                                zod.null(),
-                              ])
-                              .optional(),
                             frequency: zod.literal('monthly'),
                           }),
                           zod.object({
@@ -24782,18 +24233,6 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                               .max(
                                 listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxTwo
                               ),
-                            day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                            day_of_month: zod
-                              .union([
-                                zod
-                                  .number()
-                                  .min(1)
-                                  .max(
-                                    listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour
-                                  ),
-                                zod.null(),
-                              ])
-                              .optional(),
                             frequency: zod.literal('quarterly'),
                             quarter_phase_month: zod
                               .number()
@@ -24810,18 +24249,6 @@ export const listCsvImportRowsImportsSessionIdRowsGetResponse = zod.object({
                               .max(
                                 listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleTimezoneMaxThree
                               ),
-                            day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                            day_of_month: zod
-                              .union([
-                                zod
-                                  .number()
-                                  .min(1)
-                                  .max(
-                                    listCsvImportRowsImportsSessionIdRowsGetResponseItemsItemSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven
-                                  ),
-                                zod.null(),
-                              ])
-                              .optional(),
                             frequency: zod.literal('yearly'),
                             month_of_year: zod
                               .number()
@@ -25098,17 +24525,11 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurring
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxOne = 64
 
-export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxOne = 31
-
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxTwo = 64
-
-export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxFour = 31
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxThree = 64
-
-export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleMonthOfYearMax = 12
 
@@ -25147,17 +24568,11 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestio
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxOne = 64
 
-export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne = 31
-
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxTwo = 64
-
-export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour = 31
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxThree = 64
-
-export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleMonthOfYearMax = 12
 
@@ -25316,18 +24731,6 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                       .max(
                         getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxOne
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxOne
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('monthly'),
                   }),
                   zod.object({
@@ -25338,18 +24741,6 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                       .max(
                         getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxTwo
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxFour
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('quarterly'),
                     quarter_phase_month: zod
                       .number()
@@ -25366,18 +24757,6 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                       .max(
                         getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleTimezoneMaxThree
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseRecurringDetailsScheduleDayOfMonthMaxSeven
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('yearly'),
                     month_of_year: zod
                       .number()
@@ -25837,18 +25216,6 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                           .max(
                             getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxOne
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('monthly'),
                       }),
                       zod.object({
@@ -25859,18 +25226,6 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                           .max(
                             getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxTwo
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('quarterly'),
                         quarter_phase_month: zod
                           .number()
@@ -25887,18 +25242,6 @@ export const getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseItem = zo
                           .max(
                             getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleTimezoneMaxThree
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvImportRowsBatchImportsSessionIdRowsBatchPostResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('yearly'),
                         month_of_year: zod
                           .number()
@@ -26162,17 +25505,11 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetails
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxOne = 64
 
-export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxOne = 31
-
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxTwo = 64
-
-export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxFour = 31
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxThree = 64
-
-export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleMonthOfYearMax = 12
 
@@ -26210,17 +25547,11 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemA
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxOne = 64
 
-export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne = 31
-
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxTwo = 64
-
-export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour = 31
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxThree = 64
-
-export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleMonthOfYearMax = 12
 
@@ -26375,18 +25706,6 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                       .max(
                         getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxOne
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxOne
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('monthly'),
                   }),
                   zod.object({
@@ -26397,18 +25716,6 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                       .max(
                         getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxTwo
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxFour
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('quarterly'),
                     quarter_phase_month: zod
                       .number()
@@ -26425,18 +25732,6 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                       .max(
                         getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleTimezoneMaxThree
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            getCsvImportRowImportsSessionIdRowsRowIdGetResponseRecurringDetailsScheduleDayOfMonthMaxSeven
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('yearly'),
                     month_of_year: zod
                       .number()
@@ -26896,18 +26191,6 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                           .max(
                             getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxOne
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxOne
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('monthly'),
                       }),
                       zod.object({
@@ -26918,18 +26201,6 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                           .max(
                             getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxTwo
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxFour
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('quarterly'),
                         quarter_phase_month: zod
                           .number()
@@ -26946,18 +26217,6 @@ export const getCsvImportRowImportsSessionIdRowsRowIdGetResponse = zod.object({
                           .max(
                             getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleTimezoneMaxThree
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvImportRowImportsSessionIdRowsRowIdGetResponseSuggestionsItemActionDetailsScheduleDayOfMonthMaxSeven
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('yearly'),
                         month_of_year: zod
                           .number()
@@ -27237,17 +26496,11 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCa
 
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -27290,6 +26543,29 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.obje
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -27455,18 +26731,6 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.obje
                     .max(
                       updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -27477,18 +26741,6 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.obje
                     .max(
                       updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -27505,18 +26757,6 @@ export const updateCsvImportRowImportsSessionIdRowsRowIdPatchResponse = zod.obje
                     .max(
                       updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowImportsSessionIdRowsRowIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -27756,17 +26996,11 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
 
 export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxOne = 64
 
-export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
-
 export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
-
-export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
 
 export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxThree = 64
-
-export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleMonthOfYearMax = 12
 
@@ -27972,18 +27206,6 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
                             .max(
                               getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxOne
                             ),
-                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                          day_of_month: zod
-                            .union([
-                              zod
-                                .number()
-                                .min(1)
-                                .max(
-                                  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne
-                                ),
-                              zod.null(),
-                            ])
-                            .optional(),
                           frequency: zod.literal('monthly'),
                         }),
                         zod.object({
@@ -27994,18 +27216,6 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
                             .max(
                               getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxTwo
                             ),
-                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                          day_of_month: zod
-                            .union([
-                              zod
-                                .number()
-                                .min(1)
-                                .max(
-                                  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour
-                                ),
-                              zod.null(),
-                            ])
-                            .optional(),
                           frequency: zod.literal('quarterly'),
                           quarter_phase_month: zod
                             .number()
@@ -28022,18 +27232,6 @@ export const getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionR
                             .max(
                               getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleTimezoneMaxThree
                             ),
-                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                          day_of_month: zod
-                            .union([
-                              zod
-                                .number()
-                                .min(1)
-                                .max(
-                                  getLatestActiveCsvReviewResolutionImportsSessionIdReviewResolutionRunsActiveGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven
-                                ),
-                              zod.null(),
-                            ])
-                            .optional(),
                           frequency: zod.literal('yearly'),
                           month_of_year: zod
                             .number()
@@ -28287,17 +27485,11 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
 
 export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxOne = 64
 
-export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
-
 export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
-
-export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
 
 export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxThree = 64
-
-export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleMonthOfYearMax = 12
 
@@ -28496,18 +27688,6 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
                           .max(
                             getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxOne
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('monthly'),
                       }),
                       zod.object({
@@ -28518,18 +27698,6 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
                           .max(
                             getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxTwo
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('quarterly'),
                         quarter_phase_month: zod
                           .number()
@@ -28546,18 +27714,6 @@ export const getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetR
                           .max(
                             getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleTimezoneMaxThree
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                getCsvReviewResolutionImportsSessionIdReviewResolutionRunsRunIdGetResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('yearly'),
                         month_of_year: zod
                           .number()
@@ -28840,17 +27996,11 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
 
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -28883,17 +28033,11 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
 
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxOne = 64
 
-export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
-
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
-
-export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
 
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxThree = 64
-
-export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleMonthOfYearMax = 12
 
@@ -28940,6 +28084,29 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
       row_count: zod.union([zod.number(), zod.null()]),
       date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
       currencies: zod.array(zod.string()),
+      cash_flow_summary: zod
+        .union([
+          zod.object({
+            availability: zod.enum(['available', 'partial', 'unavailable']),
+            reporting_currency: zod.string(),
+            period_start: zod.union([zod.string(), zod.null()]).optional(),
+            period_end: zod.union([zod.string(), zod.null()]).optional(),
+            complete_months: zod.array(zod.string()),
+            average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+            average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+            income_stability: zod
+              .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+              .optional(),
+            coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+            source_rows: zod.number(),
+            included_rows: zod.number(),
+            converted_rows: zod.number(),
+            omitted_rows: zod.number(),
+            method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+          }),
+          zod.null(),
+        ])
+        .optional(),
       counts: zod.object({
         total: zod.number(),
         importable: zod.number(),
@@ -29105,18 +28272,6 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                         .max(
                           acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                         ),
-                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                      day_of_month: zod
-                        .union([
-                          zod
-                            .number()
-                            .min(1)
-                            .max(
-                              acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                            ),
-                          zod.null(),
-                        ])
-                        .optional(),
                       frequency: zod.literal('monthly'),
                     }),
                     zod.object({
@@ -29127,18 +28282,6 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                         .max(
                           acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                         ),
-                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                      day_of_month: zod
-                        .union([
-                          zod
-                            .number()
-                            .min(1)
-                            .max(
-                              acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                            ),
-                          zod.null(),
-                        ])
-                        .optional(),
                       frequency: zod.literal('quarterly'),
                       quarter_phase_month: zod
                         .number()
@@ -29155,18 +28298,6 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                         .max(
                           acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                         ),
-                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                      day_of_month: zod
-                        .union([
-                          zod
-                            .number()
-                            .min(1)
-                            .max(
-                              acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                            ),
-                          zod.null(),
-                        ])
-                        .optional(),
                       frequency: zod.literal('yearly'),
                       month_of_year: zod
                         .number()
@@ -29545,18 +28676,6 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                                     .max(
                                       acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxOne
                                     ),
-                                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                                  day_of_month: zod
-                                    .union([
-                                      zod
-                                        .number()
-                                        .min(1)
-                                        .max(
-                                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxOne
-                                        ),
-                                      zod.null(),
-                                    ])
-                                    .optional(),
                                   frequency: zod.literal('monthly'),
                                 }),
                                 zod.object({
@@ -29567,18 +28686,6 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                                     .max(
                                       acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxTwo
                                     ),
-                                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                                  day_of_month: zod
-                                    .union([
-                                      zod
-                                        .number()
-                                        .min(1)
-                                        .max(
-                                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxFour
-                                        ),
-                                      zod.null(),
-                                    ])
-                                    .optional(),
                                   frequency: zod.literal('quarterly'),
                                   quarter_phase_month: zod
                                     .number()
@@ -29595,18 +28702,6 @@ export const acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItems
                                     .max(
                                       acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleTimezoneMaxThree
                                     ),
-                                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                                  day_of_month: zod
-                                    .union([
-                                      zod
-                                        .number()
-                                        .min(1)
-                                        .max(
-                                          acceptCsvReviewResolutionItemsImportsSessionIdReviewResolutionItemsAcceptBatchPostResponseReceiptUnitsItemResultItemsItemActionDetailsScheduleDayOfMonthMaxSeven
-                                        ),
-                                      zod.null(),
-                                    ])
-                                    .optional(),
                                   frequency: zod.literal('yearly'),
                                   month_of_year: zod
                                     .number()
@@ -29882,17 +28977,11 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
 
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -29925,17 +29014,11 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
 
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxOne = 64
 
-export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
-
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
-
-export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
 
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxThree = 64
-
-export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleMonthOfYearMax = 12
 
@@ -29982,6 +29065,29 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
       row_count: zod.union([zod.number(), zod.null()]),
       date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
       currencies: zod.array(zod.string()),
+      cash_flow_summary: zod
+        .union([
+          zod.object({
+            availability: zod.enum(['available', 'partial', 'unavailable']),
+            reporting_currency: zod.string(),
+            period_start: zod.union([zod.string(), zod.null()]).optional(),
+            period_end: zod.union([zod.string(), zod.null()]).optional(),
+            complete_months: zod.array(zod.string()),
+            average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+            average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+            income_stability: zod
+              .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+              .optional(),
+            coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+            source_rows: zod.number(),
+            included_rows: zod.number(),
+            converted_rows: zod.number(),
+            omitted_rows: zod.number(),
+            method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+          }),
+          zod.null(),
+        ])
+        .optional(),
       counts: zod.object({
         total: zod.number(),
         importable: zod.number(),
@@ -30147,18 +29253,6 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                         .max(
                           acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                         ),
-                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                      day_of_month: zod
-                        .union([
-                          zod
-                            .number()
-                            .min(1)
-                            .max(
-                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                            ),
-                          zod.null(),
-                        ])
-                        .optional(),
                       frequency: zod.literal('monthly'),
                     }),
                     zod.object({
@@ -30169,18 +29263,6 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                         .max(
                           acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                         ),
-                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                      day_of_month: zod
-                        .union([
-                          zod
-                            .number()
-                            .min(1)
-                            .max(
-                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                            ),
-                          zod.null(),
-                        ])
-                        .optional(),
                       frequency: zod.literal('quarterly'),
                       quarter_phase_month: zod
                         .number()
@@ -30197,18 +29279,6 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                         .max(
                           acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                         ),
-                      day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                      day_of_month: zod
-                        .union([
-                          zod
-                            .number()
-                            .min(1)
-                            .max(
-                              acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseSessionRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                            ),
-                          zod.null(),
-                        ])
-                        .optional(),
                       frequency: zod.literal('yearly'),
                       month_of_year: zod
                         .number()
@@ -30568,18 +29638,6 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                             .max(
                               acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxOne
                             ),
-                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                          day_of_month: zod
-                            .union([
-                              zod
-                                .number()
-                                .min(1)
-                                .max(
-                                  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxOne
-                                ),
-                              zod.null(),
-                            ])
-                            .optional(),
                           frequency: zod.literal('monthly'),
                         }),
                         zod.object({
@@ -30590,18 +29648,6 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                             .max(
                               acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxTwo
                             ),
-                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                          day_of_month: zod
-                            .union([
-                              zod
-                                .number()
-                                .min(1)
-                                .max(
-                                  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxFour
-                                ),
-                              zod.null(),
-                            ])
-                            .optional(),
                           frequency: zod.literal('quarterly'),
                           quarter_phase_month: zod
                             .number()
@@ -30618,18 +29664,6 @@ export const acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                             .max(
                               acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleTimezoneMaxThree
                             ),
-                          day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                          day_of_month: zod
-                            .union([
-                              zod
-                                .number()
-                                .min(1)
-                                .max(
-                                  acceptCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdAcceptPostResponseResultItemsItemActionDetailsScheduleDayOfMonthMaxSeven
-                                ),
-                              zod.null(),
-                            ])
-                            .optional(),
                           frequency: zod.literal('yearly'),
                           month_of_year: zod
                             .number()
@@ -30885,17 +29919,11 @@ export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
 
 export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxOne = 64
 
-export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne = 31
-
 export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxTwo = 64
-
-export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour = 31
 
 export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxThree = 64
-
-export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleMonthOfYearMax = 12
 
@@ -31076,18 +30104,6 @@ export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                           .max(
                             rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxOne
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxOne
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('monthly'),
                       }),
                       zod.object({
@@ -31098,18 +30114,6 @@ export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                           .max(
                             rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxTwo
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxFour
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('quarterly'),
                         quarter_phase_month: zod
                           .number()
@@ -31126,18 +30130,6 @@ export const rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsI
                           .max(
                             rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleTimezoneMaxThree
                           ),
-                        day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                        day_of_month: zod
-                          .union([
-                            zod
-                              .number()
-                              .min(1)
-                              .max(
-                                rejectCsvReviewResolutionItemImportsSessionIdReviewResolutionItemsItemIdRejectPostResponseItemsItemActionDetailsScheduleDayOfMonthMaxSeven
-                              ),
-                            zod.null(),
-                          ])
-                          .optional(),
                         frequency: zod.literal('yearly'),
                         month_of_year: zod
                           .number()
@@ -31410,17 +30402,11 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
 
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -31463,6 +30449,29 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -31628,18 +30637,6 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
                     .max(
                       updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -31650,18 +30647,6 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
                     .max(
                       updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -31678,18 +30663,6 @@ export const updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchRespon
                     .max(
                       updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowDecisionsImportsSessionIdRowsDecisionsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -31930,17 +30903,11 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
 
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -31984,6 +30951,29 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
     row_count: zod.union([zod.number(), zod.null()]),
     date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
     currencies: zod.array(zod.string()),
+    cash_flow_summary: zod
+      .union([
+        zod.object({
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          reporting_currency: zod.string(),
+          period_start: zod.union([zod.string(), zod.null()]).optional(),
+          period_end: zod.union([zod.string(), zod.null()]).optional(),
+          complete_months: zod.array(zod.string()),
+          average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+          average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+          income_stability: zod
+            .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+            .optional(),
+          coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+          source_rows: zod.number(),
+          included_rows: zod.number(),
+          converted_rows: zod.number(),
+          omitted_rows: zod.number(),
+          method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+        }),
+        zod.null(),
+      ])
+      .optional(),
     counts: zod.object({
       total: zod.number(),
       importable: zod.number(),
@@ -32149,18 +31139,6 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
                       .max(
                         updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('monthly'),
                   }),
                   zod.object({
@@ -32171,18 +31149,6 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
                       .max(
                         updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('quarterly'),
                     quarter_phase_month: zod
                       .number()
@@ -32199,18 +31165,6 @@ export const updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatc
                       .max(
                         updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            updateCsvImportDuplicateDecisionsImportsSessionIdRowsDuplicatesPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('yearly'),
                     month_of_year: zod
                       .number()
@@ -32460,17 +31414,11 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecu
 
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -32513,6 +31461,29 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -32678,18 +31649,6 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
                     .max(
                       assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -32700,18 +31659,6 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
                     .max(
                       assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -32728,18 +31675,6 @@ export const assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponse = z
                     .max(
                       assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          assignCsvImportRowsImportsSessionIdRowsAssignmentsPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -32992,17 +31927,11 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
 
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -33046,6 +31975,29 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
     row_count: zod.union([zod.number(), zod.null()]),
     date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
     currencies: zod.array(zod.string()),
+    cash_flow_summary: zod
+      .union([
+        zod.object({
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          reporting_currency: zod.string(),
+          period_start: zod.union([zod.string(), zod.null()]).optional(),
+          period_end: zod.union([zod.string(), zod.null()]).optional(),
+          complete_months: zod.array(zod.string()),
+          average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+          average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+          income_stability: zod
+            .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+            .optional(),
+          coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+          source_rows: zod.number(),
+          included_rows: zod.number(),
+          converted_rows: zod.number(),
+          omitted_rows: zod.number(),
+          method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+        }),
+        zod.null(),
+      ])
+      .optional(),
     counts: zod.object({
       total: zod.number(),
       importable: zod.number(),
@@ -33211,18 +32163,6 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
                       .max(
                         updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('monthly'),
                   }),
                   zod.object({
@@ -33233,18 +32173,6 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
                       .max(
                         updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('quarterly'),
                     quarter_phase_month: zod
                       .number()
@@ -33261,18 +32189,6 @@ export const updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatc
                       .max(
                         updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            updateCsvImportRowSettlementImportsSessionIdRowsRowIdSettlementPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('yearly'),
                     month_of_year: zod
                       .number()
@@ -33515,17 +32431,11 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
 
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -33568,6 +32478,29 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -33733,18 +32666,6 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
                     .max(
                       updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -33755,18 +32676,6 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
                     .max(
                       updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -33783,18 +32692,6 @@ export const updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchRes
                     .max(
                       updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportRowCurrencyImportsSessionIdRowsRowIdCurrencyPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -34174,17 +33071,11 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
 
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -34227,6 +33118,29 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -34392,18 +33306,6 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
                     .max(
                       confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -34414,18 +33316,6 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
                     .max(
                       confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -34442,18 +33332,6 @@ export const confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponse
                     .max(
                       confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          confirmCsvImportAccountsImportsSessionIdAccountsConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -34724,17 +33602,11 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
 
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -34777,6 +33649,29 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -34942,18 +33837,6 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
                     .max(
                       confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -34964,18 +33847,6 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
                     .max(
                       confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -34992,18 +33863,6 @@ export const confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResp
                     .max(
                       confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          confirmCsvImportCategoriesImportsSessionIdCategoriesConfirmPostResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -35231,17 +34090,11 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurring
 
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -35284,6 +34137,29 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
   row_count: zod.union([zod.number(), zod.null()]),
   date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
   currencies: zod.array(zod.string()),
+  cash_flow_summary: zod
+    .union([
+      zod.object({
+        availability: zod.enum(['available', 'partial', 'unavailable']),
+        reporting_currency: zod.string(),
+        period_start: zod.union([zod.string(), zod.null()]).optional(),
+        period_end: zod.union([zod.string(), zod.null()]).optional(),
+        complete_months: zod.array(zod.string()),
+        average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+        average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+        income_stability: zod
+          .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+          .optional(),
+        coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+        source_rows: zod.number(),
+        included_rows: zod.number(),
+        converted_rows: zod.number(),
+        omitted_rows: zod.number(),
+        method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+      }),
+      zod.null(),
+    ])
+    .optional(),
   counts: zod.object({
     total: zod.number(),
     importable: zod.number(),
@@ -35449,18 +34325,6 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
                     .max(
                       updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -35471,18 +34335,6 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
                     .max(
                       updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -35499,18 +34351,6 @@ export const updateCsvImportMappingImportsSessionIdMappingPatchResponse = zod.ob
                     .max(
                       updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          updateCsvImportMappingImportsSessionIdMappingPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -35730,17 +34570,11 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxOne = 64
 
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxOne = 31
-
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxTwo = 64
-
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxFour = 31
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxThree = 64
-
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleMonthOfYearMax = 12
 
@@ -35815,18 +34649,6 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
                     .max(
                       reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxOne
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxOne
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('monthly'),
                 }),
                 zod.object({
@@ -35837,18 +34659,6 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
                     .max(
                       reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxTwo
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxFour
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('quarterly'),
                   quarter_phase_month: zod
                     .number()
@@ -35865,18 +34675,6 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
                     .max(
                       reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleTimezoneMaxThree
                     ),
-                  day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                  day_of_month: zod
-                    .union([
-                      zod
-                        .number()
-                        .min(1)
-                        .max(
-                          reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchBodyDetailsScheduleDayOfMonthMaxSeven
-                        ),
-                      zod.null(),
-                    ])
-                    .optional(),
                   frequency: zod.literal('yearly'),
                   month_of_year: zod
                     .number()
@@ -36011,17 +34809,11 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne = 64
 
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne = 31
-
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo = 64
-
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour = 31
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleQuarterPhaseMonthMax = 3
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree = 64
-
-export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven = 31
 
 export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleMonthOfYearMax = 12
 
@@ -36065,6 +34857,29 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
     row_count: zod.union([zod.number(), zod.null()]),
     date_range: zod.union([zod.record(zod.string(), zod.string()), zod.null()]).optional(),
     currencies: zod.array(zod.string()),
+    cash_flow_summary: zod
+      .union([
+        zod.object({
+          availability: zod.enum(['available', 'partial', 'unavailable']),
+          reporting_currency: zod.string(),
+          period_start: zod.union([zod.string(), zod.null()]).optional(),
+          period_end: zod.union([zod.string(), zod.null()]).optional(),
+          complete_months: zod.array(zod.string()),
+          average_monthly_income: zod.union([zod.string(), zod.null()]).optional(),
+          average_monthly_spending: zod.union([zod.string(), zod.null()]).optional(),
+          income_stability: zod
+            .union([zod.enum(['stable', 'somewhat_variable', 'highly_variable']), zod.null()])
+            .optional(),
+          coefficient_of_variation: zod.union([zod.string(), zod.null()]).optional(),
+          source_rows: zod.number(),
+          included_rows: zod.number(),
+          converted_rows: zod.number(),
+          omitted_rows: zod.number(),
+          method: zod.literal('complete_calendar_months_daily_historical_fx_v1'),
+        }),
+        zod.null(),
+      ])
+      .optional(),
     counts: zod.object({
       total: zod.number(),
       importable: zod.number(),
@@ -36230,18 +35045,6 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
                       .max(
                         reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxOne
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxOne
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('monthly'),
                   }),
                   zod.object({
@@ -36252,18 +35055,6 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
                       .max(
                         reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxTwo
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxFour
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('quarterly'),
                     quarter_phase_month: zod
                       .number()
@@ -36280,18 +35071,6 @@ export const reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidate
                       .max(
                         reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleTimezoneMaxThree
                       ),
-                    day_mode: zod.enum(['day_of_month', 'end_of_month']),
-                    day_of_month: zod
-                      .union([
-                        zod
-                          .number()
-                          .min(1)
-                          .max(
-                            reviewCsvImportRecurringCandidateImportsSessionIdRecurringCandidateIdPatchResponseRecurringCandidatesItemDetailsScheduleDayOfMonthMaxSeven
-                          ),
-                        zod.null(),
-                      ])
-                      .optional(),
                     frequency: zod.literal('yearly'),
                     month_of_year: zod
                       .number()

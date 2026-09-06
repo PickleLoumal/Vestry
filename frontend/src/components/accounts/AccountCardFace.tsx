@@ -21,8 +21,14 @@ import wechatLogo from '@/assets/cards/issuers/wechat.svg'
 import wellsFargoLogo from '@/assets/cards/issuers/wellsfargo.svg'
 import { cn } from '@/lib/utils'
 import type { AccountResponse } from '@/shared/api'
+import type { CSSProperties, ReactNode, Ref } from 'react'
+import { Link } from 'react-router'
+import { AccountBalancePrivacy } from './AccountBalancePrivacy'
+import { AccountCardFrost } from './AccountCardFrost'
 import { CardNetworkLogo } from './CardNetworkLogo'
+import { ACCOUNT_CARD_COLORS, useAccountCardColor } from './accountCardColor'
 import { type CardNetwork, resolveCardNetwork } from './cardNetwork'
+import './account-card-face.css'
 
 /**
  * AccountCardFace — generative wallet-style card art. No copy on the face:
@@ -311,7 +317,11 @@ export function resolveCardBrand(account: {
 }
 
 /** Any-color SVG → confident white silhouette (flatten via brightness/invert). */
-function IssuerMark({ src, sizeClass }: { src: string; sizeClass?: string }) {
+function IssuerMark({
+  src,
+  sizeClass,
+  light = false,
+}: { src: string; sizeClass?: string; light?: boolean }) {
   return (
     <img
       src={src}
@@ -319,7 +329,8 @@ function IssuerMark({ src, sizeClass }: { src: string; sizeClass?: string }) {
       draggable={false}
       aria-hidden
       className={cn(
-        'select-none object-contain object-left opacity-95 brightness-0 invert',
+        'select-none object-contain object-left brightness-0',
+        light ? 'opacity-60' : 'opacity-95 invert',
         sizeClass ?? 'h-6 w-20'
       )}
     />
@@ -356,7 +367,11 @@ function ContactlessMark({ className }: { className?: string }) {
   )
 }
 
-function NetworkMark({ network }: { network: CardNetwork }) {
+function NetworkMark({
+  network,
+  light = false,
+  mono = false,
+}: { network: CardNetwork; light?: boolean; mono?: boolean }) {
   const className =
     network === 'visa'
       ? 'h-4'
@@ -365,23 +380,165 @@ function NetworkMark({ network }: { network: CardNetwork }) {
         : network === 'unionpay'
           ? 'h-6'
           : 'h-7'
-  return <CardNetworkLogo network={network} surface="dark" className={className} />
+  return (
+    <CardNetworkLogo
+      network={network}
+      surface={light ? 'light' : 'dark'}
+      tone={mono ? 'mono' : 'brand'}
+      className={cn('shrink-0', className)}
+    />
+  )
 }
 
 interface AccountCardFaceProps {
   account: AccountResponse
   className?: string
+  surface?: 'brand' | 'vestry'
+  detailsHref?: string
+  detailsAction?: ReactNode
+  onOpenDetails?: () => void
+  faceRef?: Ref<HTMLDivElement>
+  side?: 'front' | 'back'
+  overlay?: ReactNode
+  frozen?: boolean
 }
 
-export function AccountCardFace({ account, className }: AccountCardFaceProps) {
+function AccountCardSummary({
+  account,
+  className,
+  detailsHref,
+  detailsAction,
+  onOpenDetails,
+  faceRef,
+  side = 'front',
+  overlay,
+  frozen,
+}: AccountCardFaceProps) {
+  const [cardColor] = useAccountCardColor(account.id)
+  const network = resolveCardNetwork(account.card_network, account.name)
+  return (
+    // biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard activation is owned by the native title button, not a second focusable card container.
+    <div
+      data-card-surface="vestry"
+      data-card-side={side}
+      data-card-color={cardColor}
+      style={
+        {
+          '--card-face-color': ACCOUNT_CARD_COLORS.find((color) => color.id === cardColor)?.value,
+        } as CSSProperties
+      }
+      ref={faceRef}
+      onClick={
+        onOpenDetails
+          ? (event) => {
+              if (!(event.target instanceof Element) || event.target.closest('button, a')) return
+              onOpenDetails()
+            }
+          : undefined
+      }
+      className={cn(
+        'account-card-face--vestry relative flex min-h-[220px] aspect-[1.586] flex-col justify-between gap-4 overflow-hidden p-5',
+        onOpenDetails && 'cursor-pointer',
+        className
+      )}
+    >
+      {side === 'front' ? (
+        <div className="flex min-w-0 items-center justify-between gap-3">
+          {detailsAction ??
+            (detailsHref ? (
+              <Link
+                to={detailsHref}
+                aria-label={`Open card ${account.name}`}
+                className="account-card-face-title vestry-type-normal truncate focus-visible:outline-2 focus-visible:outline-offset-4"
+              >
+                {account.name}
+              </Link>
+            ) : (
+              <span className="account-card-face-title vestry-type-normal truncate">
+                {account.name}
+              </span>
+            ))}
+          <NetworkMark network={network} mono />
+        </div>
+      ) : (
+        <>
+          <div className="account-card-back-microprint">
+            VESTRY · PERSONAL FINANCE · CARD DETAILS
+          </div>
+          <div className="account-card-back-stripe" aria-hidden />
+          <ContactlessMark className="account-card-back-contactless size-5 opacity-40" />
+        </>
+      )}
+      {side === 'front' ? (
+        <>
+          <AccountBalancePrivacy account={account} />
+          <div className="account-card-face-number vestry-type-normal tracking-wider">
+            {`•••• •••• •••• ${account.card_last4 || '••••'}`}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="mt-auto flex items-end justify-between gap-4 vestry-type-normal opacity-65">
+            <div className="min-w-0">
+              <div className="vestry-type-small">Card number</div>
+              <div className="mt-1 whitespace-nowrap tracking-wider">
+                {`•••• •••• •••• ${account.card_last4 || '••••'}`}
+              </div>
+            </div>
+            <div>
+              <div className="vestry-type-small">Exp</div>
+              <div className="mt-1 opacity-50">–</div>
+            </div>
+            <div>
+              <div className="vestry-type-small">CVC</div>
+              <div className="mt-1 opacity-50">–</div>
+            </div>
+          </div>
+        </>
+      )}
+      <AccountCardFrost archived={frozen ?? !!account.archived_at} />
+      {overlay}
+    </div>
+  )
+}
+
+export function AccountCardFace({
+  account,
+  className,
+  surface = 'brand',
+  detailsHref,
+  detailsAction,
+  onOpenDetails,
+  faceRef,
+  side,
+  overlay,
+  frozen,
+}: AccountCardFaceProps) {
   const brand = resolveCardBrand(account)
   const network = resolveCardNetwork(account.card_network, account.name)
+  if (surface === 'vestry')
+    return (
+      <AccountCardSummary
+        account={account}
+        className={className}
+        detailsHref={detailsHref}
+        detailsAction={detailsAction}
+        onOpenDetails={onOpenDetails}
+        faceRef={faceRef}
+        side={side}
+        overlay={overlay}
+        frozen={frozen}
+      />
+    )
 
   return (
     <div className={cn('relative w-full select-none', className)}>
-      {/* Depth: a quiet slab behind the card */}
       <div
-        className="relative flex aspect-[1.586] w-full flex-col justify-between overflow-hidden rounded-2xl p-6 text-white shadow-[0_2px_4px_rgba(0,0,0,0.18),0_18px_40px_rgba(0,0,0,0.28)] ring-1 ring-white/10"
+        data-card-surface={surface}
+        className={cn(
+          'relative flex aspect-[1.586] w-full flex-col justify-between overflow-hidden rounded-2xl p-6',
+          'text-white shadow-[0_2px_4px_rgba(0,0,0,0.18),0_18px_40px_rgba(0,0,0,0.28)] ring-1 ring-white/10'
+        )}
         style={{ backgroundImage: `linear-gradient(135deg, ${brand.from}, ${brand.to})` }}
       >
         {/* Tier 1: full-bleed curated card art */}
@@ -395,30 +552,34 @@ export function AccountCardFace({ account, className }: AccountCardFaceProps) {
         ) : (
           <>
             {/* Sheen: one diagonal light pass, no texture noise */}
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-white/[0.10] via-white/[0.02] to-transparent"
-            />
+            {
+              <div
+                aria-hidden
+                className="pointer-events-none absolute inset-0 bg-gradient-to-tr from-white/[0.10] via-white/[0.02] to-transparent"
+              />
+            }
             {/* Radial glow anchored behind the issuer mark */}
-            <div
-              aria-hidden
-              className="pointer-events-none absolute -left-16 -top-20 size-64 rounded-full bg-white/[0.06] blur-3xl"
-            />
+            {
+              <div
+                aria-hidden
+                className="pointer-events-none absolute -left-16 -top-20 size-64 rounded-full bg-white/[0.06] blur-3xl"
+              />
+            }
 
             {brand.kind === 'transit' ? (
               <>
                 {/* Transit layout: IC tag + contactless top, large issuer mark riding low-left */}
                 <div className="relative z-10 flex items-start justify-between">
-                  <span className="rounded-[4px] border border-white/35 px-1.5 py-0.5 text-[9px] font-medium tracking-[0.14em] text-white/80">
+                  <span className="rounded-[4px] border border-current/35 px-1.5 py-0.5 text-[9px] font-medium tracking-[0.14em] opacity-80">
                     IC
                   </span>
-                  <ContactlessMark className="size-6 text-white/85" />
+                  <ContactlessMark className="size-6 opacity-85" />
                 </div>
                 <div className="relative z-10 mt-auto">
                   {brand.logo ? (
                     <IssuerMark src={brand.logo} sizeClass={brand.logoSize} />
                   ) : (
-                    <span className="text-2xl font-medium tracking-[0.08em] text-white/90">
+                    <span className="text-2xl font-medium tracking-[0.08em] opacity-90">
                       {brand.monogram}
                     </span>
                   )}
@@ -431,11 +592,11 @@ export function AccountCardFace({ account, className }: AccountCardFaceProps) {
                   {brand.logo ? (
                     <IssuerMark src={brand.logo} sizeClass={brand.logoSize} />
                   ) : (
-                    <span className="text-[15px] font-medium tracking-[0.12em] text-white/85">
+                    <span className="text-[15px] font-medium tracking-[0.12em] opacity-85">
                       {brand.monogram}
                     </span>
                   )}
-                  <ContactlessMark className="size-6 shrink-0 text-white/85" />
+                  <ContactlessMark className="size-6 shrink-0 opacity-85" />
                 </div>
 
                 <div className="relative z-10 mt-auto flex items-end justify-between">

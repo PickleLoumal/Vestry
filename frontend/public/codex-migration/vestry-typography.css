@@ -1,0 +1,74 @@
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./inter-latin-wght-normal.woff2") format("woff2-variations");
+}
+
+.recovered-migration-announcement {
+  --vestry-font-family-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system,
+    BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-family: var(--vestry-font-family-sans);
+  font-synthesis: none;
+  font-variant-numeric: lining-nums tabular-nums;
+  letter-spacing: -0.005em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.recovered-migration-announcement :is(button, input, select, textarea) {
+  font-family: var(--vestry-font-family-sans);
+}
+
+.recovered-migration-announcement .vestry-welcome-title {
+  font-size: 26px !important;
+  font-weight: 600 !important;
+  line-height: 30px !important;
+  letter-spacing: -0.02em !important;
+}
+
+.recovered-migration-announcement .vestry-welcome-benefit-title {
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  line-height: 21px !important;
+  letter-spacing: -0.01em !important;
+}
+
+.recovered-migration-announcement .vestry-welcome-benefit-icon-slot {
+  align-self: start;
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin-top: 2.5px;
+}
+
+.recovered-migration-announcement .vestry-welcome-benefit-icon-slot > svg {
+  display: block;
+  width: 16px;
+  height: 16px;
+}
+
+.recovered-migration-announcement .vestry-welcome-benefit-detail {
+  font-size: 14px !important;
+  font-weight: 400 !important;
+  line-height: 21px !important;
+  letter-spacing: -0.01em !important;
+}
+
+.recovered-migration-announcement .vestry-welcome-separator {
+  visibility: hidden !important;
+}
+
+.recovered-migration-announcement .vestry-welcome-separator-region {
+  gap: 28px !important;
+}
+
+.recovered-migration-announcement .vestry-welcome-action {
+  cursor: pointer !important;
+  margin-top: 4px !important;
+  font-size: 14px !important;
+  font-weight: 500 !important;
+  line-height: 20px !important;
+  letter-spacing: -0.01em !important;
+}

@@ -103,8 +103,19 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         category_ids: set[Any] | None = None,
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
+        account_id: str | None = None,
     ) -> list[Any]:
         conditions: list[Any] = [CurrentTransactionModel.ledger_id == ledger_id]
+        if account_id is not None:
+            account_uuid = self._coerce_uuid(account_id)
+            if account_uuid is None:
+                raise ValueError("Invalid account id")
+            conditions.append(
+                or_(
+                    CurrentTransactionModel.account_id == account_uuid,
+                    CurrentTransactionModel.counter_account_id == account_uuid,
+                )
+            )
         if start_date is not None:
             conditions.append(CurrentTransactionModel.date >= start_date)
         if end_date is not None:
@@ -502,6 +513,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         include_descendants: bool = True,
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
+        account_id: str | None = None,
     ) -> list[Transaction]:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
@@ -515,6 +527,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 start_date=start_date,
                 end_date=end_date,
+                account_id=account_id,
                 tag=tag,
                 category_ids=category_ids,
                 tag_operator=tag_operator,
@@ -541,12 +554,14 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         include_descendants: bool = True,
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
+        account_id: str | None = None,
     ) -> tuple[list[Transaction], int]:
         if user_id and user_id != self._owner_user_id:
             scoped = type(self)(ledger_id=self._ledger_id, owner_user_id=user_id)
             return await scoped.get_page(
                 page=page,
                 limit=limit,
+                account_id=account_id,
                 tag=tag,
                 category_id=category_id,
                 include_descendants=include_descendants,
@@ -568,6 +583,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
             conditions = self._build_conditions(
                 ledger_id=ledger_id,
+                account_id=account_id,
                 tag=tag,
                 category_ids=category_ids,
                 tag_operator=tag_operator,

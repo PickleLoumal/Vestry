@@ -2,6 +2,31 @@
 
 This matrix is the acceptance checklist for the public product documentation. A feature is covered only when the linked page explains where to find it, prerequisites, the exact workflow, the expected result, and relevant recovery paths.
 
+## September 5, 2026 refresh
+
+The current pass starts at the last broad public-guide sync, `87d90084`, and reviews the subsequent commit history through `997bc6e8`. The August Goals follow-up, August privacy notice, and September category/recurring-posting updates are included rather than treated as a new full-site baseline. Source and route inspection resolve changed workflows; commit titles alone are not product acceptance evidence.
+
+The checkout contains substantial pre-existing uncommitted product work. This refresh does not certify it as released. In particular, mobile QR pairing, the new mobile sync transport, account-card presentation experiments, and separate AI service work are excluded from the published stable workflow. Mobile is documented as an engineering preview. No product source, generated API contract, privacy-policy text, or release metadata was changed by this docs pass.
+
+| Area | Commit evidence | Source checked | Result |
+| --- | --- | --- | --- |
+| Onboarding | `b4ddbcea`, `d2081f88`, `bab2d55c`, `908e8e45` | `OnboardingPage.tsx`, `CsvOnboardingFlow.tsx`, app routes | New setup guide: forms, account/category confirmation, complete-month cash flow, checkpoints, completion recovery |
+| Chat images | `7779e9f5`, `f89d2583`, `eacced1b` | `ChatInput.tsx`, `useAgentAnalyzeStream.ts` | New image guide; formats, limits, vision selection, replay, CSV boundary |
+| Missions | `958b40e0`, `f9146f40`, `23941067` | Chat admission, `FinancialMissionPlanChip.tsx`, Mission services | New Mission guide; explicit mode, progress, freshness, completion and recovery |
+| Plugins and navigation | `acf3155e`, `f9ed7bea`, `1457c7ce`, `8e3d57ba` | Plugin catalog/detail, `App.tsx`, `workspaceTabs.ts` | New plugin guide; typed prompt entry, tabs, actual route table, retired Tools entry |
+| Verification | `c119fcb7`, `e76a283d`, `e72e971e`, `1d914efe`, `e95fcc5f` | `AnswerVerifier` in `runtime/loop/execution.py`, Working projection | Remove obsolete unconditional fallback claim; document structural failures, live evidence and compaction |
+| Goals | `469df1d4`, `32d8c494`, `3530c6eb` | Goal create page, funding actions/binding dialog, Goal repository | Dedicated creation and retry; balance inclusion, attributed funds, settlement on rebind, ownership history |
+| Categories | `5b66ec1f` | Category change and its tests, current assignment contract | Repair stale parent/leaf claims in the category landing guide |
+| Accounts, transfers and analysis | `c98672fa`, `c55030ec`, `fd05763a`, `518ee5c3`, `fbfe954a`, `3d32e145` | Card-payment tool, transaction writer, account visibility, activity/period sources | Open-cycle prepayment, settlement currency, historical account scope, calendar-month comparisons |
+| Subscriptions and installments | `932d3599`, `a3f82950` | Subscription form/input contract/recurrence engine; existing recurring-posting guides | Effective-date day anchor; remove obsolete end-of-month input claims; retain current ledger-wide automatic posting instructions |
+| Automations | `55075a78`, `93b2b7a0`, `908e8e45` | Chat rerun path, Automation form routes, atomic answer verification | Dedicated forms, conflict recovery, published live results, server-owned rerun |
+| Models and usage | `1ccd2f74`, `841e5cfc` | Chat model picker, AI usage page | Credential-aware availability, vision requirement, adjacent-period comparisons |
+| Memory, Dream and Skills | `f5d11aec`, `7d8cbad0`, `5167f29f`, `cdb4c1d4`, `db30d4dd` | Memory service, Dream commit contract, skill catalog | Revision conflicts, financial snapshot boundary, committed Dream evidence, companion-file loading |
+| Desktop and mobile | `f02768c9`, `c4da5078`, `c94eb912`, `997bc6e8` | Desktop update menu, committed mobile README and root workspace | Update check, isolated development state, explicitly limited mobile preview |
+| Privacy | `050d665e`, `740f0462` | Existing notice and public guide | Preserve the canonical notice; link image processing to existing privacy guidance |
+
+The older reconciliation tables below are historical audit evidence, not the current operating contract. Where they describe the former Tool Playground, full-account-only Goal funding, unconditional answer fallback, or independent subscription day rules, this September pass supersedes them.
+
 ## Commit-review baseline
 
 The 2026-08-07 documentation sync used Git history rather than file timestamps alone:
@@ -42,10 +67,12 @@ Merge-only commits, version bumps, generated-contract refreshes, and tests were 
 
 | Product area | User-facing capabilities | Documentation |
 | --- | --- | --- |
+| First setup | Profile forms, CSV or manual entry, cash-flow estimates, checkpoint recovery | `getting-started/setup.mdx` |
 | Product concepts | Deterministic ledger, Intelligence, currencies, dates, direct permissions, proposals, and derived views | `getting-started/concepts.mdx` |
 | Overview | Canonical period KPIs, net worth, cash flow, spending, budget pace, recent activity, and Intelligence follow-up | `ledger/overview.mdx` |
 | Vestry Intelligence | Chat workflow, prompts, model/effort choice, files, history, skills, Memory, Dream, tools, and controlled actions | `vestry-intelligence/overview.mdx` |
-| Chat Evidence | Value and claim Evidence, generation-time proofs, answer-preserving verification, post-hoc replay, and source boundaries | `vestry-intelligence/evidence.mdx` |
+| Images, Missions and Plugins | Native image context, multi-step objectives, Goal/Budget prompt entry and boundaries | `vestry-intelligence/images.mdx`, `vestry-intelligence/financial-missions.mdx`, `vestry-intelligence/plugins.mdx` |
+| Chat Evidence | Value and claim Evidence, generation-time proofs, claim-local flags and structural publication gates, post-hoc replay, and source boundaries | `vestry-intelligence/evidence.mdx` |
 | Sessions | Canonical live/replay turns, local Queue/Steer follow-ups, questions, permission continuation, acknowledged read state, rename, pin, archive, delete, restore, and branch history | `vestry-intelligence/chat-history-and-sessions.mdx`, `vestry-intelligence/archived-chats.mdx` |
 | Accounts | Create assets, liabilities, and cards; opening snapshots; balances; currencies; archive, restore, and protected deletion | `ledger/accounts/` |
 | Credit cards | Limits, statements, open forecasts, obligations, payment options, FX settlement, carry-forward, and reminders | `ledger/accounts/credit-cards.mdx`, `ledger/accounts/credit-card-statements.mdx` |
@@ -60,7 +87,8 @@ Merge-only commits, version bumps, generated-contract refreshes, and tests were 
 | Profile and desktop | Identity, timezone, reporting currency, menu behavior, privacy controls, feedback, and encrypted backup/restore | `account-and-app/` |
 | Privacy | Invited-access data handling, third-party processing, diagnostics, retention, rights, security, and contact details | `privacy/privacy-policy.mdx` |
 | AI settings and credentials | Supporting-feature models, reasoning, all actor-scoped provider credentials, metered usage, and troubleshooting | `models-and-usage/` |
-| Developer tools | Tool catalog, schemas, arguments, typed results, Evidence, and controlled execution | `developer-tools/tools.mdx` |
+| Mobile preview | Ledger-first native prototype, local persistence, sync limits, availability | `account-and-app/mobile.mdx` |
+| Developer tools | Tools-to-Skills redirect, current result inspection, typed execution contracts | `developer-tools/tools.mdx` |
 | Reference | Current navigation, owning-layer troubleshooting, release summary, and documentation/release distinction | `reference/` |
 
 ## Documentation validation contract
@@ -73,3 +101,11 @@ Before publishing a docs change:
 4. check that local-first and provider-data statements agree with `desktop/DATA_PROCESSING.md` and current credential resolution;
 5. run the docs type/content check when authorized, without substituting a production build for that check;
 6. update this matrix when a commit changes a documented workflow or proves that no public workflow change was required.
+
+## Validation recorded for the September refresh
+
+- `npm run types:check` passed: React Router route types, Fumadocs content generation, and TypeScript. The toolchain emitted an existing `envFile` deprecation warning.
+- All 79 MDX pages passed a direct `@mdx-js/mdx` syntax compile without a production build.
+- All 228 internal links, including 11 anchor links, resolved; every explicit navigation entry resolved to a page or section.
+- `git diff --check -- docs-site` passed.
+- No production build, browser/desktop visual verification, commit, push, or deployment was performed. These checks establish content structure and type validity, not rendered or released behavior.

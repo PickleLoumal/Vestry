@@ -1,190 +1,118 @@
-import { userClient } from '@/lib/userClient'
+import { UserApiError, userClient } from '@/lib/userClient'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { onboardingApi } from './api'
 
-vi.mock('@/lib/userClient', () => ({
-  userClient: {
-    get: vi.fn(),
-    post: vi.fn(),
-    put: vi.fn(),
-  },
+vi.mock('@/lib/userClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/userClient')>()),
+  userClient: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
+}))
+vi.mock('@/lib/telemetry', () => ({
+  captureTelemetryError: vi.fn(),
+  captureTelemetryEvent: vi.fn(),
 }))
 
-const stateWire = {
-  status: 'in_progress',
-  current_step: 'accounts',
-  session_id: 'onboarding-session-1',
-  steps: [
-    {
-      step: 'profile_goals',
-      status: 'confirmed',
-      draft: { preferences: { language: 'English' }, goals: [] },
-      version: 2,
-      confirmed_entity_ids: ['goal-1'],
-    },
-    {
-      step: 'accounts',
-      status: 'draft',
-      draft: { reporting_currency: 'HKD', accounts: [] },
-      version: 4,
-      confirmed_entity_ids: [],
-    },
-  ],
-  created_at: '2026-07-11T01:00:00Z',
-  updated_at: '2026-07-11T02:00:00Z',
-  completed_at: null,
-  locale: 'en',
-  welcome_completed: true,
-  profile_focus: 'about_me',
-  section_completion: {
-    about_me: 0,
-    style: 0.75,
-    goals: 0,
-    accounts: 0,
-    categories: 0,
-    budget: 0,
-  },
-  form_progress: {
-    current_field: 'accounts.cash.0.balance',
-    completed: 13,
-    total: 26,
-    current_step_index: 2,
-    fields: [
-      { key: 'accounts.cash.0.name', step: 'accounts', status: 'completed' },
-      { key: 'accounts.cash.0.balance', step: 'accounts', status: 'current' },
+const wireState = {
+  status: 'in_progress' as const,
+  current_step: 'manual-account' as const,
+  version: 3,
+  draft: {
+    source: 'manual' as const,
+    accounts: [
+      {
+        name: 'Daily account',
+        account_type: 'asset',
+        currency_code: 'HKD',
+        card_network: 'generic',
+      },
     ],
   },
+  created_at: '2026-09-03T00:00:00Z',
+  updated_at: '2026-09-03T00:01:00Z',
+  completed_at: null,
+  completion_entity_ids_by_type: {},
+  initial_health_snapshot: null,
 }
 
 describe('onboardingApi', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-  })
+  beforeEach(() => vi.clearAllMocks())
 
-  it('normalizes state while preserving the full draft payload', async () => {
-    vi.mocked(userClient.get).mockResolvedValue(stateWire)
+  it('normalizes the single recoverable draft', async () => {
+    vi.mocked(userClient.get).mockResolvedValue(wireState)
 
     const state = await onboardingApi.getState()
 
-    expect(userClient.get).toHaveBeenCalledWith('/onboarding/state')
-    expect(state).toMatchObject({
-      status: 'in_progress',
-      currentStep: 'accounts',
-      sessionId: 'onboarding-session-1',
-      completedAt: null,
-    })
-    expect(state.steps[0]).toEqual({
-      step: 'profile_goals',
-      status: 'confirmed',
-      version: 2,
-      confirmedEntityIds: ['goal-1'],
-      draft: { preferences: { language: 'English' }, goals: [] },
-    })
-    expect(state.formProgress).toEqual({
-      currentField: 'accounts.cash.0.balance',
-      completed: 13,
-      total: 26,
-      currentStepIndex: 2,
-      fields: [
-        { key: 'accounts.cash.0.name', step: 'accounts', status: 'completed' },
-        { key: 'accounts.cash.0.balance', step: 'accounts', status: 'current' },
-      ],
+    expect(state.currentStep).toBe('manual-account')
+    expect(state.draft.accounts?.[0]).toMatchObject({
+      accountType: 'asset',
+      currencyCode: 'HKD',
     })
   })
 
-  it('saves the complete draft with optimistic versioning', async () => {
-    vi.mocked(userClient.put).mockResolvedValue(stateWire)
-    const draft = {
-      reporting_currency: 'HKD',
-      accounts: [{ draft_id: 'account-1', name: 'Main account', opening_balance: 12_000 }],
-      future_server_field: { keep: true },
-    }
+  it('saves a whole draft with optimistic versioning', async () => {
+    vi.mocked(userClient.put).mockResolvedValue(wireState)
+    const draft = { source: 'manual', preferred_name: 'Ada' }
 
-    const state = await onboardingApi.saveDraft('accounts', draft, 4)
+    await onboardingApi.saveDraft('manual-account', draft, 2)
 
-    expect(userClient.put).toHaveBeenCalledWith('/onboarding/stages/accounts/draft', {
+    expect(userClient.put).toHaveBeenCalledWith('/onboarding/draft', {
+      current_step: 'manual-account',
       draft,
-      expected_version: 4,
-    })
-    expect(state.currentStep).toBe('accounts')
-  })
-
-  it('starts onboarding through its idempotent endpoint', async () => {
-    vi.mocked(userClient.post).mockResolvedValue(stateWire)
-
-    const state = await onboardingApi.start()
-
-    expect(userClient.post).toHaveBeenCalledWith('/onboarding/start')
-    expect(state.sessionId).toBe('onboarding-session-1')
-  })
-
-  it('normalizes older state payloads safely during a rolling backend restart', async () => {
-    const {
-      locale: _locale,
-      welcome_completed: _welcomeCompleted,
-      profile_focus: _profileFocus,
-      section_completion: _sectionCompletion,
-      form_progress: _formProgress,
-      ...olderState
-    } = stateWire
-    vi.mocked(userClient.get).mockResolvedValue(olderState)
-
-    const state = await onboardingApi.getState()
-
-    expect(state).toMatchObject({
-      locale: null,
-      welcomeCompleted: false,
-      profileFocus: 'about_me',
-      sectionCompletion: {
-        about_me: 0,
-        style: 0,
-        goals: 0,
-        accounts: 0,
-        categories: 0,
-        budget: 0,
-      },
-      formProgress: null,
+      expected_version: 2,
     })
   })
 
-  it('saves the welcome locale and normalizes resumable presentation state', async () => {
-    vi.mocked(userClient.put).mockResolvedValue({
-      ...stateWire,
-      locale: 'zh-Hant',
-      welcome_completed: true,
-      profile_focus: 'about_me',
-    })
-
-    const state = await onboardingApi.saveWelcome('zh-Hant')
-
-    expect(userClient.put).toHaveBeenCalledWith('/onboarding/welcome', {
-      locale: 'zh-Hant',
-    })
-    expect(state).toMatchObject({
-      locale: 'zh-Hant',
-      welcomeCompleted: true,
-      profileFocus: 'about_me',
-    })
-  })
-
-  it('confirms a stage against the draft version and normalizes the result', async () => {
+  it('completes against the current draft version', async () => {
     vi.mocked(userClient.post).mockResolvedValue({
-      state: { ...stateWire, current_step: 'categories' },
-      confirmed_step: 'accounts',
-      created_entity_ids: ['account-1'],
+      state: { ...wireState, status: 'completed', current_step: null },
+      entity_ids_by_type: { accounts: ['account-1'] },
+      health_snapshot: { metrics: {}, source_legend: {} },
       idempotent_retry: false,
     })
 
-    const result = await onboardingApi.confirm('accounts', 4)
+    const result = await onboardingApi.complete(3)
 
-    expect(userClient.post).toHaveBeenCalledWith('/onboarding/stages/accounts/confirm', {
-      expected_version: 4,
+    expect(userClient.post).toHaveBeenCalledWith('/onboarding/complete', {
+      expected_version: 3,
     })
-    expect(result).toMatchObject({
-      confirmedStep: 'accounts',
-      createdEntityIds: ['account-1'],
-      idempotentRetry: false,
-      state: { currentStep: 'categories' },
-    })
+    expect(result.state.status).toBe('completed')
+  })
+
+  it('accepts the completed state returned with a stale draft conflict', async () => {
+    const completedWireState = {
+      ...wireState,
+      status: 'completed' as const,
+      current_step: null,
+      completed_at: '2026-09-03T06:05:30Z',
+      initial_health_snapshot: { metrics: {}, source_legend: {} },
+    }
+    vi.mocked(userClient.put).mockRejectedValue(
+      new UserApiError(409, 'Onboarding changed before draft save', {
+        detail: { code: 'draft_version_conflict', state: completedWireState },
+      })
+    )
+
+    const result = await onboardingApi.saveDraft('manual-account', {}, 3)
+
+    expect(result.status).toBe('completed')
+    expect(userClient.get).not.toHaveBeenCalled()
+  })
+
+  it('reconciles an ambiguous completion failure with the canonical completed state', async () => {
+    const completedWireState = {
+      ...wireState,
+      status: 'completed' as const,
+      current_step: null,
+      completed_at: '2026-09-03T06:05:30Z',
+      completion_entity_ids_by_type: { accounts: ['account-1'] },
+      initial_health_snapshot: { metrics: {}, source_legend: {} },
+    }
+    vi.mocked(userClient.post).mockRejectedValue(new TypeError('Failed to fetch'))
+    vi.mocked(userClient.get).mockResolvedValue(completedWireState)
+
+    const result = await onboardingApi.complete(3)
+
+    expect(userClient.get).toHaveBeenCalledWith('/onboarding/state')
+    expect(result.state.status).toBe('completed')
+    expect(result.idempotentRetry).toBe(true)
   })
 })

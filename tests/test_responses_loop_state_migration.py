@@ -9,7 +9,9 @@ from vestry.infrastructure.rag.migration_contract import (
 )
 from vestry.infrastructure.rag.responses_loop_state_migration import (
     migrate_responses_loop_state_v10,
+    migrate_responses_loop_state_v11,
     responses_loop_state_hardcut_sql,
+    responses_loop_state_v11_hardcut_sql,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,6 +28,13 @@ CHAT_FAILURE_CLOSURE_MIGRATION = (
     / "20260816040000_deepseek_reasoning_effort_cutover_v2.sql"
 )
 MARKER = "20260816-responses-loop-state-v10-hardcut-v2"
+V11_MIGRATION = (
+    ROOT
+    / "supabase"
+    / "migrations"
+    / "20260904010000_responses_loop_state_v11_hardcut_v1.sql"
+)
+V11_MARKER = "20260904010000-responses-loop-state-v11-hardcut-v1"
 
 
 def _chat_failure_closure_procedure_sql() -> str:
@@ -72,12 +81,52 @@ def test_hardcut_uses_shared_closure_and_covers_every_live_frontier() -> None:
     assert "unscoped.matched_run_count <> 1" in core
     for source in (core, memory, bootstrap):
         lowered = source.lower()
-        assert "rag_intent_checkpoints_loop_state_v10_live" in lowered
-        assert "rag_tool_continuations_loop_state_v10_live" in lowered
         assert "force_final_synthesis" in lowered
         assert "emitted_source_urls" in lowered
         assert "schema_version}" in lowered
         assert ") is true" in lowered
+    assert "rag_intent_checkpoints_loop_state_v10_live" in core
+    assert "rag_tool_continuations_loop_state_v10_live" in core
+
+
+def test_v11_hardcut_retires_v10_and_fences_current_runtime_schema() -> None:
+    migration = V11_MIGRATION.read_text(encoding="utf-8")
+    core = responses_loop_state_v11_hardcut_sql()
+    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(
+        encoding="utf-8"
+    )
+    bootstrap = (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text(
+        encoding="utf-8"
+    )
+    expected_closure = _chat_failure_closure_procedure_sql().replace(
+        "vestry_close_failed_chat_runs_v2",
+        "vestry_close_failed_chat_runs_v3",
+    )
+
+    assert core in migration
+    assert V11_MARKER in migration
+    assert expected_closure in core
+    assert core.count(expected_closure) == 1
+    assert "payload->'schema_version' = '11'::jsonb" in core
+    assert "payload ? 'onboarding_text_only_closeout'" in core
+    checkpoint_v10_constraint = (
+        "DROP CONSTRAINT IF EXISTS rag_intent_checkpoints_loop_state_v10_live"
+    )
+    continuation_v10_constraint = (
+        "DROP CONSTRAINT IF EXISTS rag_tool_continuations_loop_state_v10_live"
+    )
+    assert checkpoint_v10_constraint in core
+    assert continuation_v10_constraint in core
+    assert "migrate_responses_loop_state_v11" in memory
+    assert memory.index("migrate_responses_loop_state_v10") < memory.index(
+        "migrate_responses_loop_state_v11"
+    )
+    for source in (core, memory, bootstrap):
+        lowered = source.lower()
+        assert "rag_intent_checkpoints_loop_state_v11_live" in lowered
+        assert "rag_tool_continuations_loop_state_v11_live" in lowered
+        assert "'11'::jsonb" in lowered
+        assert "onboarding_text_only_closeout" in lowered
 
 
 class _Transaction:
@@ -155,6 +204,29 @@ async def test_local_hardcut_ignores_v1_marker_and_v2_is_idempotent() -> None:
 
     repeated = _Connection(applied_markers={MARKER})
     assert await migrate_responses_loop_state_v10(_Memory(repeated)) is False  # type: ignore[arg-type]
+    assert not any(
+        "intent_loop_state_requires_retirement" in query
+        for query, _args in repeated.commands
+    )
+
+
+@pytest.mark.asyncio
+async def test_local_v11_hardcut_is_marker_guarded_and_idempotent() -> None:
+    first = _Connection(applied_markers={MARKER})
+    migrated = await migrate_responses_loop_state_v11(_Memory(first))  # type: ignore[arg-type]
+    assert migrated is True
+    assert any(
+        "CREATE OR REPLACE PROCEDURE vestry_close_failed_chat_runs_v3" in query
+        for query, _args in first.commands
+    )
+    assert any(
+        "rag_intent_checkpoints_loop_state_v11_live" in query
+        for query, _args in first.commands
+    )
+
+    repeated = _Connection(applied_markers={V11_MARKER})
+    migrated = await migrate_responses_loop_state_v11(_Memory(repeated))  # type: ignore[arg-type]
+    assert migrated is False
     assert not any(
         "intent_loop_state_requires_retirement" in query
         for query, _args in repeated.commands

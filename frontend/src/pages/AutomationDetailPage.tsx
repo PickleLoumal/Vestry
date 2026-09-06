@@ -11,6 +11,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { GROUPED_FORM_SURFACE_CLASS } from '@/components/ui/grouped-form-surface'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
 import {
   VestrySelectionMenuContent,
@@ -27,6 +28,7 @@ import {
   useAutomationMemory,
   useAutomationRuns,
   useAutomations,
+  useMarkAllAutomationRunsReviewed,
   useMarkAutomationRunReviewed,
   usePauseAutomation,
   useResetAutomationMemory,
@@ -45,11 +47,13 @@ import {
 } from '@/pages/ChatPage/chatModelSelection'
 import {
   Cancel01Icon,
+  CheckmarkCircle04Icon,
   InformationCircleIcon,
   MoreHorizontalIcon,
   PauseIcon,
   PlayIcon,
   RefreshIcon,
+  WorkHistoryIcon,
   WorkflowCircle06Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
@@ -113,6 +117,7 @@ export function AutomationDetailPage() {
   const pause = usePauseAutomation()
   const resume = useResumeAutomation()
   const markReviewed = useMarkAutomationRunReviewed()
+  const markAllReviewed = useMarkAllAutomationRunsReviewed()
   const [resetOpen, setResetOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [instructionDraft, setInstructionDraft] = useState('')
@@ -359,7 +364,10 @@ export function AutomationDetailPage() {
                     void updateInline({ instruction: nextInstruction })
                   }
                 }}
-                className="min-h-[140px] w-full resize-y rounded-2xl border border-zinc-200 bg-transparent px-5 py-5 text-[13px] leading-6 text-zinc-800 outline-none transition-colors placeholder:text-zinc-400 hover:border-zinc-300 focus:border-zinc-400"
+                className={cn(
+                  GROUPED_FORM_SURFACE_CLASS,
+                  'min-h-[140px] w-full resize-y overflow-auto px-5 py-5 text-[13px] leading-6 text-zinc-800 shadow-none outline-none transition-colors placeholder:text-zinc-400 hover:border-black/[0.1] focus:border-black/[0.14]'
+                )}
               />
             </section>
 
@@ -399,7 +407,7 @@ export function AutomationDetailPage() {
               {memoryOpen ? (
                 <div
                   id="automation-memory-panel"
-                  className="min-h-[120px] rounded-2xl border border-zinc-200 px-5 py-4"
+                  className={cn(GROUPED_FORM_SURFACE_CLASS, 'min-h-[120px] px-5 py-4')}
                 >
                   {memory.isLoading ? (
                     <p className="text-[12px] text-zinc-400">Loading memory…</p>
@@ -467,7 +475,7 @@ export function AutomationDetailPage() {
               >
                 Triggers
               </h2>
-              <div className="overflow-hidden rounded-2xl border border-zinc-200">
+              <div className={GROUPED_FORM_SURFACE_CLASS}>
                 <div className="flex h-[46px] items-center justify-between border-b border-zinc-100 px-4 text-[12px]">
                   <span className="text-zinc-700">Condition</span>
                   <span className="max-w-[70%] truncate text-right text-zinc-500">
@@ -590,12 +598,33 @@ export function AutomationDetailPage() {
                 <h2 id="runs-heading" className="text-[13px] font-normal text-zinc-400">
                   Previous runs
                 </h2>
-                <HugeiconsIcon
-                  icon={MoreHorizontalIcon}
-                  size={15}
-                  strokeWidth={1.7}
-                  className="text-zinc-500"
-                />
+                <button
+                  type="button"
+                  aria-label="Mark all runs as read"
+                  title="Read all"
+                  aria-busy={markAllReviewed.isPending}
+                  disabled={
+                    markAllReviewed.isPending || !runs.data?.some((run) => !run.reviewed_at)
+                  }
+                  onClick={async () => {
+                    try {
+                      await markAllReviewed.mutateAsync(item.id)
+                    } catch (error) {
+                      toast.error('Could not mark all runs as read', {
+                        description: error instanceof Error ? error.message : 'Try again.',
+                      })
+                    }
+                  }}
+                  className="-my-1.5 inline-flex h-7 items-center justify-center gap-1.5 rounded-md px-1.5 text-[12px] text-zinc-500 transition-colors hover:bg-zinc-100 hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-40"
+                >
+                  <HugeiconsIcon
+                    icon={CheckmarkCircle04Icon}
+                    size={15}
+                    strokeWidth={1.7}
+                    aria-hidden
+                  />
+                  <span>Read all</span>
+                </button>
               </div>
               <div className="mt-3">
                 {runs.isLoading ? (
@@ -622,7 +651,36 @@ export function AutomationDetailPage() {
                     )
                   })
                 ) : (
-                  <p className="px-2 py-4 text-[12px] text-zinc-400">No runs yet.</p>
+                  <output className="flex min-h-40 flex-col items-center justify-center gap-4 px-4 text-center">
+                    <HugeiconsIcon
+                      icon={WorkHistoryIcon}
+                      size={20}
+                      strokeWidth={1.6}
+                      className="text-zinc-500"
+                      aria-hidden
+                    />
+                    <div className="flex max-w-sm flex-col gap-1.5">
+                      <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No runs yet</p>
+                      <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                        Run this automation to start building its history.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void performStatusAction('run')}
+                      disabled={runNow.isPending}
+                      className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 disabled:pointer-events-none disabled:opacity-50"
+                    >
+                      <HugeiconsIcon
+                        icon={PlayIcon}
+                        size={14}
+                        strokeWidth={1.8}
+                        className="shrink-0 text-zinc-500"
+                        aria-hidden
+                      />
+                      Run now
+                    </button>
+                  </output>
                 )}
               </div>
             </section>

@@ -1,5 +1,9 @@
 import { type FormatCurrencyOptions, cn } from '@/lib/utils'
 import NumberFlow from '@number-flow/react'
+import { MoneyPrivacy, type MoneyPrivacyMode } from './MoneyPrivacy'
+
+// Shared by the account-detail headline and the animated repayment amount.
+export const ACCOUNT_BALANCE_TYPOGRAPHY = 'font-sans font-normal tracking-tight tabular-nums'
 
 const MONEY_VALUE_RE = /^([+\-−]?)([\d,]+)(\.\d+)?(?:\s+(\S+))?$/
 
@@ -116,6 +120,7 @@ export function MoneyDisplayParts({
   currencyClassName,
   lineThrough = false,
   lineThroughClassName,
+  privacyMode,
 }: {
   value: string | null | undefined
   className?: string
@@ -131,6 +136,7 @@ export function MoneyDisplayParts({
    */
   lineThrough?: boolean
   lineThroughClassName?: string
+  privacyMode?: MoneyPrivacyMode
 }) {
   if (!value) return <>—</>
 
@@ -139,6 +145,18 @@ export function MoneyDisplayParts({
 
   const minorClasses = cn(MONEY_PARTS_MINOR, minorClassName)
   const currencyClasses = cn(minorClasses, currencyClassName)
+
+  if (privacyMode)
+    return (
+      <MoneyPrivacy
+        parts={parts}
+        mode={privacyMode}
+        className={cn(MONEY_FLOW_ROOT, className)}
+        integerClassName={integerClassName}
+        minorClassName={minorClasses}
+        currencyClassName={currencyClasses}
+      />
+    )
 
   return (
     <span
@@ -181,6 +199,7 @@ export function MoneyParts({
   lineThrough = false,
   lineThroughClassName,
   animated = false,
+  privacyMode,
 }: {
   amount: number | string
   currency: string | null | undefined
@@ -198,8 +217,10 @@ export function MoneyParts({
    * Ignored when `lineThrough` is set.
    */
   animated?: boolean
+  /** Source-restored digit-to-dot privacy transition, retaining MoneyParts formatting. */
+  privacyMode?: MoneyPrivacyMode
 }) {
-  if (animated && !lineThrough && typeof amount === 'number') {
+  if (animated && !privacyMode && !lineThrough && typeof amount === 'number') {
     const minFD = options?.minimumFractionDigits ?? 0
     const maxFD = options?.maximumFractionDigits ?? minFD
     const value = normalizeMoneyValue(sign ? Math.abs(amount) : amount, maxFD)
@@ -232,6 +253,7 @@ export function MoneyParts({
       currencyClassName={currencyClassName}
       lineThrough={lineThrough}
       lineThroughClassName={lineThroughClassName}
+      privacyMode={privacyMode}
     />
   )
 }

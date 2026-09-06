@@ -72,7 +72,13 @@ describe('AccountCardPill', () => {
 
   it('owns the inline mention geometry in the Vestry account pill', () => {
     const { container } = render(
-      <VestryAccountPill variant="account" value="Cash" network="generic" size="inline" />
+      <VestryAccountPill
+        variant="account"
+        value="Cash"
+        network="generic"
+        size="inline"
+        cardLast4="7486"
+      />
     )
 
     const pill = container.querySelector('[data-slot="vestry-account-pill"]')
@@ -81,10 +87,35 @@ describe('AccountCardPill', () => {
       fontSize: '13px',
       lineHeight: `${(16 * 13) / 12}px`,
       fontWeight: '500',
+      paddingBlock: '4px',
       paddingInlineStart: `${(7 * 13) / 12}px`,
       paddingInlineEnd: `${(8 * 13) / 12}px`,
     })
+    const zoom = Number((pill as HTMLElement).style.zoom)
+    expect(zoom).toBeCloseTo(24 / (16 * (13 / 12) + 8 + 2))
+    expect((16 * (13 / 12) + 8 + 2) * zoom).toBeCloseTo(24)
     expect(pill?.querySelector('svg')).toHaveAttribute('width', '15')
+    expect(pill?.querySelector('[data-slot="account-mask-value"]')).toHaveClass(
+      'inline-flex',
+      'items-center',
+      'leading-none',
+      'ms-[0.2em]',
+      'gap-[0.25em]'
+    )
+    expect(pill?.querySelector('[data-slot="account-last4"]')).toHaveClass('leading-none')
+    const dots = pill?.querySelector('[data-slot="account-mask-dots"]')
+    expect(dots).toHaveAttribute('viewBox', '0 0 31 20')
+    expect(dots).toHaveAttribute('preserveAspectRatio', 'xMidYMid meet')
+    expect(dots).toHaveStyle({ width: '1.55em', height: '1em' })
+    expect(dots).toHaveAttribute('aria-hidden', 'true')
+    expect(dots?.children).toHaveLength(4)
+    Array.from(dots?.children ?? []).forEach((dot) => {
+      expect(dot.tagName).toBe('circle')
+      expect(dot).toHaveAttribute('cy', '10')
+      expect(dot).toHaveAttribute('r', '2')
+    })
+    expect(pill?.querySelector('[data-slot="account-last4"]')?.textContent).toBe('7486')
+    expect(pill).toHaveTextContent('•••• 7486')
   })
 
   it('normalizes account labels that end with four digits', () => {

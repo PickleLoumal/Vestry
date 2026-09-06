@@ -18,6 +18,7 @@ from vestry.infrastructure.rag.migration_contract import (
 )
 from vestry.infrastructure.rag.responses_loop_state_migration import (
     responses_loop_state_hardcut_sql,
+    responses_loop_state_v11_hardcut_sql,
 )
 from vestry.runtime.loop_state import ResponsesLoopState
 
@@ -1303,7 +1304,11 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
                         "provider": "deepseek",
                         "schema_version": 3,
                     },
-                    "loop_state": ResponsesLoopState.create().to_payload(),
+                    "loop_state": {
+                        "schema_version": 10,
+                        "force_final_synthesis": False,
+                        "onboarding_text_only_closeout": False,
+                    },
                 }
             ),
             json.dumps(
@@ -1374,7 +1379,11 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
                         "provider": "deepseek",
                         "schema_version": 3,
                     },
-                    "loop_state": ResponsesLoopState.create().to_payload(),
+                    "loop_state": {
+                        "schema_version": 10,
+                        "force_final_synthesis": False,
+                        "onboarding_text_only_closeout": False,
+                    },
                 }
             ),
             json.dumps(
@@ -1409,6 +1418,64 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
                 "vestry_close_failed_chat_runs_v2(TEXT, TEXT, TEXT, TEXT)"
             )
             await conn.execute(responses_loop_state_hardcut_sql())
+
+        async with conn.transaction():
+            await conn.execute("SET LOCAL lock_timeout = '10s'")
+            await conn.execute("SET LOCAL statement_timeout = '10min'")
+            await conn.execute(responses_loop_state_v11_hardcut_sql())
+
+        await _insert_loop_state_chat_run(
+            conn,
+            run_id="loop-v11",
+            session_id="loop-v11-session",
+            permission_call_id="call-loop-v11",
+        )
+        current_loop_state = ResponsesLoopState.create().to_payload()
+        await conn.execute(
+            """
+            INSERT INTO rag_intent_checkpoints (
+                user_id, session_id, run_id, status, frontier_index,
+                checkpoint, checkpoint_hash
+            ) VALUES (
+                'user', 'loop-v11-session', 'loop-v11', 'active', 1,
+                $1::jsonb, 'loop-v11-hash'
+            )
+            """,
+            json.dumps(
+                {
+                    "schema_version": 6,
+                    "phase": "frontier",
+                    "frontier_index": 1,
+                    "provider": "deepseek",
+                    "continuation_state": {
+                        "provider": "deepseek",
+                        "schema_version": 3,
+                    },
+                    "loop_state": current_loop_state,
+                }
+            ),
+        )
+        await conn.execute(
+            """
+            INSERT INTO rag_tool_continuations (
+                user_id, session_id, call_id, run_id,
+                status, snapshot, version
+            ) VALUES (
+                'user', 'loop-v11-session', 'call-loop-v11', 'loop-v11',
+                'resolved', $1::jsonb, 5
+            )
+            """,
+            json.dumps(
+                {
+                    "provider": "deepseek",
+                    "continuation_state": {
+                        "provider": "deepseek",
+                        "schema_version": 3,
+                    },
+                    "loop_state": current_loop_state,
+                }
+            ),
+        )
 
         for retired_run in (
             "loop-v9-deepseek",
@@ -1525,19 +1592,40 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
                 "SELECT status FROM rag_intent_checkpoints "
                 "WHERE run_id = 'loop-v10'"
             )
-            == "active"
+            == "abandoned"
         )
         assert (
             await conn.fetchval(
                 "SELECT status FROM rag_tool_continuations "
                 "WHERE call_id = 'call-loop-v10'"
             )
-            == "resolved"
+            == "completed"
         )
         assert (
             await conn.fetchval(
                 "SELECT COUNT(*) FROM chat_run_events "
                 "WHERE run_id = 'loop-v10' AND event->>'event' = 'run_failed'"
+            )
+            == 1
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT status FROM rag_intent_checkpoints "
+                "WHERE run_id = 'loop-v11'"
+            )
+            == "active"
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT status FROM rag_tool_continuations "
+                "WHERE call_id = 'call-loop-v11'"
+            )
+            == "resolved"
+        )
+        assert (
+            await conn.fetchval(
+                "SELECT COUNT(*) FROM chat_run_events "
+                "WHERE run_id = 'loop-v11' AND event->>'event' = 'run_failed'"
             )
             == 0
         )
@@ -1578,6 +1666,11 @@ async def test_cutover_executes_on_disposable_local_and_cloud_layouts(
             {"schema_version": 9},
             {"schema_version": "10", "force_final_synthesis": False},
             {"schema_version": 10},
+            {
+                "schema_version": 10,
+                "force_final_synthesis": False,
+                "onboarding_text_only_closeout": False,
+            },
             {
                 "schema_version": 10,
                 "force_final_synthesis": False,

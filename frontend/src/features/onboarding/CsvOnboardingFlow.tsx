@@ -1,8 +1,4 @@
-import {
-  CheckmarkCircle02Icon,
-  InformationCircleIcon,
-  PencilEdit02Icon,
-} from '@hugeicons/core-free-icons'
+import { InformationCircleIcon, PencilEdit02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
@@ -31,6 +27,8 @@ import type {
   CsvImportCategoryTreeNode,
   CsvImportSession,
 } from '../csv-import/types'
+import { NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND } from '../guidance/checklistVisuals'
+import { OnboardingCompletionWelcome } from './OnboardingCompletionWelcome'
 
 export type CsvOnboardingSource = 'csv' | 'manual'
 
@@ -56,9 +54,14 @@ export type CsvOnboardingPrefill = {
   averageMonthlyIncome?: string
   averageMonthlyExpenses?: string
   incomeStability?: 'stable' | 'somewhat_variable' | 'highly_variable'
+  cashFlowAvailability?: 'available' | 'partial' | 'unavailable'
+  cashFlowCompleteMonths?: number
+  cashFlowOmittedRows?: number
   accountImportSession?: CsvImportSession
   accountSummaries?: CsvOnboardingAccountSummary[]
   categories?: string[]
+  categoryTree?: CsvImportCategoryTreeNode[]
+  accounts?: CreateAccountMorphingSubmitData[]
 }
 
 export type CsvOnboardingAccountSummary = {
@@ -82,6 +85,7 @@ export type CsvOnboardingValues = {
   ageBand: string
   employmentStatus: string
   categories: string[]
+  categoryTree: CsvImportCategoryTreeNode[]
 }
 
 export type CsvOnboardingFlowProps = {
@@ -93,9 +97,19 @@ export type CsvOnboardingFlowProps = {
   prefill?: CsvOnboardingPrefill
   manualAccountPrefill?: Partial<CreateAccountMorphingSubmitData>
   onAnalyzeCsv?: (file: File) => Promise<CsvOnboardingPrefill>
-  onConfirmCsvAccounts?: (accounts: CsvImportAccountConfirmation[]) => void | Promise<void>
-  onConfirmCsvCategories?: (payload: CsvOnboardingCategoryConfirmation) => void | Promise<void>
+  onConfirmCsvAccounts?: (
+    accounts: CsvImportAccountConfirmation[]
+  ) => CsvOnboardingPrefill | undefined | Promise<CsvOnboardingPrefill | undefined>
+  onConfirmCsvCategories?: (
+    payload: CsvOnboardingCategoryConfirmation
+  ) => CsvOnboardingPrefill | undefined | Promise<CsvOnboardingPrefill | undefined>
+  onCheckpoint?: (
+    step: CsvOnboardingStep,
+    values: CsvOnboardingValues,
+    prefill?: CsvOnboardingPrefill
+  ) => void | Promise<void>
   onComplete?: (values: CsvOnboardingValues) => void | Promise<void>
+  onEnterApp?: () => void
 }
 
 export type CsvOnboardingCategoryConfirmation = {
@@ -225,7 +239,7 @@ function initialValues(
     source: source ?? 'manual',
     preferredName: prefill?.preferredName ?? '',
     profilePhoto: null,
-    accounts: [],
+    accounts: prefill?.accounts ?? [],
     reportingCurrency: prefill?.reportingCurrency ?? '',
     averageMonthlyIncome: prefill?.averageMonthlyIncome ?? '',
     averageMonthlyExpenses: prefill?.averageMonthlyExpenses ?? '',
@@ -233,6 +247,40 @@ function initialValues(
     ageBand: prefill?.ageBand ?? (includeProfileSetup ? '25–34' : ''),
     employmentStatus: prefill?.employmentStatus ?? '',
     categories: prefill?.categories ?? [],
+    categoryTree: prefill?.categoryTree ?? [],
+  }
+}
+
+function csvCashFlowCopy(
+  prefill: CsvOnboardingPrefill | undefined,
+  selectedCurrency: string
+): string {
+  if (
+    !prefill?.cashFlowCompleteMonths ||
+    !prefill.reportingCurrency ||
+    selectedCurrency !== prefill.reportingCurrency
+  ) {
+    return 'Enter averages in your selected reporting currency.'
+  }
+  const monthLabel = `${prefill.cashFlowCompleteMonths} complete ${
+    prefill.cashFlowCompleteMonths === 1 ? 'month' : 'months'
+  }`
+  if (prefill.cashFlowAvailability === 'partial' && prefill.cashFlowOmittedRows) {
+    return `Calculated from ${monthLabel}; ${prefill.cashFlowOmittedRows} rows without historical FX were omitted. Update where needed.`
+  }
+  return `Calculated from ${monthLabel} using transaction-date FX. Update where needed.`
+}
+
+function valuesFromCsvPrefill(
+  values: CsvOnboardingValues,
+  prefill: CsvOnboardingPrefill | undefined
+): CsvOnboardingValues {
+  return {
+    ...values,
+    reportingCurrency: prefill?.reportingCurrency ?? values.reportingCurrency,
+    averageMonthlyIncome: prefill?.averageMonthlyIncome ?? values.averageMonthlyIncome,
+    averageMonthlyExpenses: prefill?.averageMonthlyExpenses ?? values.averageMonthlyExpenses,
+    incomeStability: prefill?.incomeStability ?? values.incomeStability,
   }
 }
 
@@ -371,7 +419,9 @@ export function CsvOnboardingFlow({
   onAnalyzeCsv,
   onConfirmCsvAccounts,
   onConfirmCsvCategories,
+  onCheckpoint,
   onComplete,
+  onEnterApp,
 }: CsvOnboardingFlowProps) {
   const reduceMotion = useReducedMotion()
   const [source, setSource] = useState<CsvOnboardingSource | undefined>(initialSource)
@@ -408,48 +458,80 @@ export function CsvOnboardingFlow({
     [avatarPreviewUrl]
   )
 
-  const goTo = (next: CsvOnboardingStep) => {
+  const goTo = async (next: CsvOnboardingStep, nextValues = values, nextPrefill = prefill) => {
     setError(null)
-    setStep(next)
+    try {
+      await onCheckpoint?.(next, nextValues, nextPrefill)
+      setStep(next)
+    } catch {
+      setError('Your progress could not be saved. Try again.')
+    }
   }
 
-  const goBack = () => {
+  const goBack = async () => {
     if (currentIndex <= 0) return
-    goTo(steps[currentIndex - 1])
+    await goTo(steps[currentIndex - 1])
   }
 
-  const goForward = () => {
+  const goForward = async () => {
     if (currentIndex >= steps.length - 1) return
-    goTo(steps[currentIndex + 1])
+    await goTo(steps[currentIndex + 1])
   }
 
   const chooseSource = (nextSource: CsvOnboardingSource) => {
     setSourceChoice(nextSource)
   }
 
-  const continueFromSource = () => {
+  const continueFromSource = async () => {
     if (!sourceChoice) return
+    const sourceChanged = source !== undefined && source !== sourceChoice
+    const nextValues: CsvOnboardingValues = {
+      ...values,
+      source: sourceChoice,
+      ...(sourceChanged
+        ? {
+            accounts: [],
+            categories: [],
+            categoryTree: [],
+            reportingCurrency: '',
+            averageMonthlyIncome: '',
+            averageMonthlyExpenses: '',
+            incomeStability: undefined,
+          }
+        : {}),
+    }
     setSource(sourceChoice)
-    setValues((current) => ({ ...current, source: sourceChoice }))
-    goTo(sourceChoice === 'csv' ? 'upload' : 'manual-account')
+    setValues(nextValues)
+    await goTo(sourceChoice === 'csv' ? 'upload' : 'manual-account', nextValues)
   }
 
-  const saveManualAccount = (account: CreateAccountMorphingSubmitData) => {
-    setValues((current) => ({
-      ...current,
-      accounts: [...current.accounts, account],
-      reportingCurrency: current.reportingCurrency || account.currencyCode,
-    }))
+  const confirmManualAccount = async (account: CreateAccountMorphingSubmitData) => {
+    const nextValues = {
+      ...values,
+      accounts: [...values.accounts, account],
+      reportingCurrency: values.reportingCurrency || account.currencyCode,
+    }
+    setValues(nextValues)
+    await goTo(steps[currentIndex + 1], nextValues)
   }
 
-  const confirmManualAccount = (account: CreateAccountMorphingSubmitData) => {
-    saveManualAccount(account)
-    goForward()
-  }
-
-  const confirmManualAccountAndAddAnother = (account: CreateAccountMorphingSubmitData) => {
-    saveManualAccount(account)
-    setManualAccountFormKey((current) => current + 1)
+  const confirmManualAccountAndAddAnother = async (account: CreateAccountMorphingSubmitData) => {
+    const nextValues = {
+      ...values,
+      accounts: [...values.accounts, account],
+      reportingCurrency: values.reportingCurrency || account.currencyCode,
+    }
+    setBusy(true)
+    setError(null)
+    try {
+      await onCheckpoint?.('manual-account', nextValues, prefill)
+      setValues(nextValues)
+      setManualAccountFormKey((current) => current + 1)
+    } catch {
+      setError('Your account could not be saved. Try again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const analyzeCsv = async (event: FormEvent) => {
@@ -463,16 +545,18 @@ export function CsvOnboardingFlow({
     setError(null)
     try {
       const result = onAnalyzeCsv ? await onAnalyzeCsv(file) : { ...prefill, fileName: file.name }
+      const nextValues = {
+        ...values,
+        reportingCurrency: result.reportingCurrency ?? values.reportingCurrency,
+        averageMonthlyIncome: result.averageMonthlyIncome ?? values.averageMonthlyIncome,
+        averageMonthlyExpenses: result.averageMonthlyExpenses ?? values.averageMonthlyExpenses,
+        incomeStability: result.incomeStability ?? values.incomeStability,
+        categories: result.categories ?? values.categories,
+        categoryTree: result.categoryTree ?? values.categoryTree,
+      }
       setPrefill(result)
-      setValues((current) => ({
-        ...current,
-        reportingCurrency: result.reportingCurrency ?? current.reportingCurrency,
-        averageMonthlyIncome: result.averageMonthlyIncome ?? current.averageMonthlyIncome,
-        averageMonthlyExpenses: result.averageMonthlyExpenses ?? current.averageMonthlyExpenses,
-        incomeStability: result.incomeStability ?? current.incomeStability,
-        categories: result.categories ?? current.categories,
-      }))
-      goTo('accounts')
+      setValues(nextValues)
+      await goTo('accounts', nextValues, result)
     } catch {
       setError('We could not read that file. Check the CSV and try again.')
     } finally {
@@ -485,7 +569,7 @@ export function CsvOnboardingFlow({
     setError(null)
     try {
       await onComplete?.(values)
-      goTo('complete')
+      setStep('complete')
     } catch {
       setError('Your details could not be saved. Try again.')
     } finally {
@@ -497,8 +581,12 @@ export function CsvOnboardingFlow({
     setBusy(true)
     setError(null)
     try {
-      await onConfirmCsvAccounts?.(accounts)
-      goForward()
+      const confirmedPrefill = await onConfirmCsvAccounts?.(accounts)
+      const nextPrefill = confirmedPrefill ? { ...prefill, ...confirmedPrefill } : prefill
+      const nextValues = valuesFromCsvPrefill(values, nextPrefill)
+      if (confirmedPrefill) setPrefill(nextPrefill)
+      setValues(nextValues)
+      await goTo(steps[currentIndex + 1], nextValues, nextPrefill)
     } catch {
       setError('The account matches could not be confirmed. Try again.')
     } finally {
@@ -510,12 +598,20 @@ export function CsvOnboardingFlow({
     setBusy(true)
     setError(null)
     try {
-      await onConfirmCsvCategories?.(payload)
-      setValues((current) => ({
-        ...current,
-        categories: categoryNames(payload.tree),
-      }))
-      goForward()
+      const confirmedPrefill =
+        source === 'csv' ? await onConfirmCsvCategories?.(payload) : undefined
+      const nextPrefill = confirmedPrefill ? { ...prefill, ...confirmedPrefill } : prefill
+      const nextValues = valuesFromCsvPrefill(
+        {
+          ...values,
+          categories: categoryNames(payload.tree),
+          categoryTree: payload.tree,
+        },
+        nextPrefill
+      )
+      if (confirmedPrefill) setPrefill(nextPrefill)
+      setValues(nextValues)
+      await goTo(steps[currentIndex + 1], nextValues, nextPrefill)
     } catch {
       setError('The category setup could not be confirmed. Try again.')
     } finally {
@@ -555,9 +651,7 @@ export function CsvOnboardingFlow({
         </div>
       ) : null}
 
-      <div
-        className="relative z-10 flex flex-1 items-center justify-center px-6 py-12 sm:py-16"
-      >
+      <div className="relative z-10 flex flex-1 items-center justify-center px-6 py-12 sm:py-16">
         <AnimatePresence mode="wait" initial={false}>
           <motion.section
             key={step}
@@ -567,7 +661,7 @@ export function CsvOnboardingFlow({
             transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
             className={cn(
               'w-full',
-              step === 'accounts'
+              step === 'accounts' || step === 'complete'
                 ? 'max-w-3xl'
                 : step === 'review'
                   ? 'max-w-xl'
@@ -579,7 +673,7 @@ export function CsvOnboardingFlow({
                 className="mx-auto w-full max-w-[320px]"
                 onSubmit={(event) => {
                   event.preventDefault()
-                  if (values.preferredName.trim()) goForward()
+                  if (values.preferredName.trim() && values.employmentStatus) void goForward()
                 }}
               >
                 <header className="text-center">
@@ -676,7 +770,7 @@ export function CsvOnboardingFlow({
                   </div>
                   <Button
                     type="submit"
-                    disabled={!values.preferredName.trim()}
+                    disabled={!values.preferredName.trim() || !values.employmentStatus}
                     className="mt-4 w-full"
                   >
                     Continue
@@ -824,14 +918,21 @@ export function CsvOnboardingFlow({
               <form
                 onSubmit={(event) => {
                   event.preventDefault()
-                  goForward()
+                  if (
+                    values.reportingCurrency &&
+                    values.averageMonthlyIncome &&
+                    values.averageMonthlyExpenses &&
+                    values.incomeStability
+                  ) {
+                    void goForward()
+                  }
                 }}
               >
                 <StepHeading
                   title="Establish your monthly cash flow"
                   copy={
                     source === 'csv'
-                      ? `Calculated from ${prefill?.dateRange ?? 'your file'}. Update the figures where needed.`
+                      ? csvCashFlowCopy(prefill, values.reportingCurrency)
                       : 'Enter your average monthly income and spending in your reporting currency.'
                   }
                 />
@@ -847,7 +948,23 @@ export function CsvOnboardingFlow({
                       ariaLabel="Reporting currency"
                       triggerClassName="h-10 w-full rounded-[10px] px-3 text-[13px]"
                       contentClassName="w-[min(24rem,calc(100vw-2rem))]"
-                      onValueChange={(value) => setValue('reportingCurrency', value)}
+                      onValueChange={(value) => {
+                        if (source !== 'csv') {
+                          setValue('reportingCurrency', value)
+                          return
+                        }
+                        if (value === prefill?.reportingCurrency) {
+                          setValues((current) => valuesFromCsvPrefill(current, prefill))
+                          return
+                        }
+                        setValues((current) => ({
+                          ...current,
+                          reportingCurrency: value,
+                          averageMonthlyIncome: '',
+                          averageMonthlyExpenses: '',
+                          incomeStability: '',
+                        }))
+                      }}
                     />
                   </div>
                   <div className="grid grid-cols-2 gap-3">
@@ -941,7 +1058,16 @@ export function CsvOnboardingFlow({
                     </div>
                   </fieldset>
                 </div>
-                <StepActions onBack={goBack} continueType="submit" />
+                <StepActions
+                  onBack={goBack}
+                  continueType="submit"
+                  continueDisabled={
+                    !values.reportingCurrency ||
+                    !values.averageMonthlyIncome ||
+                    !values.averageMonthlyExpenses ||
+                    !values.incomeStability
+                  }
+                />
               </form>
             ) : null}
 
@@ -1062,19 +1188,7 @@ export function CsvOnboardingFlow({
             ) : null}
 
             {step === 'complete' ? (
-              <div className="text-center">
-                <HugeiconsIcon
-                  icon={CheckmarkCircle02Icon}
-                  size={28}
-                  strokeWidth={1.5}
-                  className="mx-auto text-zinc-950"
-                  aria-hidden
-                />
-                <h1 className="mt-5 text-xl font-medium tracking-[-0.03em] text-zinc-950">
-                  You’re all set
-                </h1>
-                <p className="mt-2 text-[13px] text-zinc-500">Your Vestry workspace is ready.</p>
-              </div>
+              <OnboardingCompletionWelcome onEnter={() => onEnterApp?.()} />
             ) : null}
           </motion.section>
         </AnimatePresence>
@@ -1133,6 +1247,12 @@ function parseReviewAmount(value: string): number {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
+function parseOptionalReviewAmount(value: string | number | null | undefined): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined
+  const parsed = Number(typeof value === 'string' ? value.replaceAll(',', '').trim() : value)
+  return Number.isFinite(parsed) ? parsed : undefined
+}
+
 function resolveReviewAccounts(
   values: CsvOnboardingValues,
   currency: string,
@@ -1145,7 +1265,7 @@ function resolveReviewAccounts(
       accountType: account.accountType,
       currencyCode: account.currencyCode,
       balance: account.openingBalance,
-      creditLimit: account.creditCard?.credit_limit ?? undefined,
+      creditLimit: parseOptionalReviewAmount(account.creditCard?.credit_limit),
       cardLast4: account.cardLast4,
     }))
   }
@@ -1226,10 +1346,9 @@ export function FinancialProfileCard({
       <div className="p-3">
         <div
           data-testid="financial-profile-cover"
-          className="relative h-52 overflow-hidden rounded-[20px] bg-[url('/onboarding/financial-profile-background-teal.png')] bg-cover bg-center"
-        >
-          <div className="absolute inset-0 bg-white/70" aria-hidden />
-        </div>
+          className="relative h-52 overflow-hidden rounded-[20px]"
+          style={{ backgroundImage: NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND }}
+        />
       </div>
 
       <section className="relative px-6 pt-12 pb-0 sm:px-7">
@@ -1244,15 +1363,15 @@ export function FinancialProfileCard({
           )}
         </div>
 
-        <div className="min-w-0">
+        <div data-testid="financial-profile-identity" className="flex min-w-0 flex-col gap-1.5">
           <h1 className="vestry-type-display truncate text-zinc-950 [--vestry-type-display-line-height:26px] [--vestry-type-display-size:22px] [--vestry-type-display-weight:600]">
             {displayName}
           </h1>
-          <p className="vestry-type-normal mt-1 truncate text-zinc-400">
+          <p className="vestry-type-normal truncate text-zinc-400">
             {readableValue(values.employmentStatus)}
           </p>
           {accountEmail ? (
-            <p className="vestry-type-normal mt-1 truncate text-zinc-400">{accountEmail}</p>
+            <p className="vestry-type-normal truncate text-zinc-400">{accountEmail}</p>
           ) : null}
         </div>
       </section>

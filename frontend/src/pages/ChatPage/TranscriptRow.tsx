@@ -311,7 +311,10 @@ export const TranscriptRow = memo(function TranscriptRow({
             <UserMessageImages msg={msg} />
             {msg.content ? (
               <div data-user-message-bubble className={userMessageBubbleClass}>
-                <CollapsibleMessageBody key={msg.content}>
+                <CollapsibleMessageBody
+                  key={msg.content}
+                  fadeFromClassName="from-[var(--vestry-user-message-bubble-background)]"
+                >
                   <div className="whitespace-pre-wrap">
                     <UserMessageContent msg={msg} />
                   </div>

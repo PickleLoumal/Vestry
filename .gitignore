@@ -46,6 +46,16 @@ docs/architecture/*
 !.agents/skills/vestry-workflow/session-precedence.md
 !.agents/skills/vestry-workflow/tool-contracts.md
 !.agents/skills/vestry-workflow/release-handoff.md
+!.agents/skills/vestry-workflow/audit.md
+!.agents/skills/vestry-workflow/research-evidence.md
+!.agents/skills/vestry-workflow/frontend-foundations.md
+!.agents/skills/vestry-workflow/frontend-workspaces.md
+!.agents/skills/vestry-workflow/frontend-selection.md
+!.agents/skills/vestry-workflow/frontend-transactions.md
+!.agents/skills/vestry-workflow/frontend-csv.md
+!.agents/skills/vestry-workflow/frontend-settings.md
+!.agents/skills/vestry-workflow/frontend-accounts.md
+!.agents/skills/vestry-workflow/frontend-validation.md
 !.agents/skills/vestry-desktop-release/
 !.agents/skills/vestry-desktop-release/**
 !.agents/skills/vestry-canonical-migration-recovery/

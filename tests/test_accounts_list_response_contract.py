@@ -30,9 +30,16 @@ def _app(repo: object) -> FastAPI:
 
 def test_accounts_list_projects_decimal_balances_through_typed_response() -> None:
     class Repo:
-        async def list_accounts(self, account_type: str, *, archived: bool = False):
+        async def list_accounts(
+            self,
+            account_type: str,
+            *,
+            archived: bool = False,
+            include_balance_changes: bool = False,
+        ):
             assert account_type == "asset"
             assert archived is False
+            assert include_balance_changes is True
             return [
                 {
                     "id": "asset-1",
@@ -55,6 +62,7 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                         "planned_monthly_payment": Decimal("1000.00"),
                     },
                     "last_activity_date": None,
+                    "purchase_count_90d": 8,
                 }
             ]
 
@@ -104,6 +112,8 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "next_statement_cycle_end": None,
                 },
                 "last_activity_date": None,
+                "balance_changes": None,
+                "purchase_count_90d": 8,
             }
         ],
         "count": 1,

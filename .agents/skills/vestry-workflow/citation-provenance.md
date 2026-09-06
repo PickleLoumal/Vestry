@@ -67,7 +67,7 @@ source snapshot / user statement
   -> claim compiler
   -> deterministic verification / critic
   -> runtime event and persistence
-  -> WS/SSE normalization
+  -> WebSocket runtime projection
   -> live and history renderer
 ```
 

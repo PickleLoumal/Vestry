@@ -97,6 +97,27 @@ class CsvImportCountsResponse(BaseModel):
     committed: int | None = None
 
 
+class CsvImportCashFlowSummaryResponse(BaseModel):
+    model_config = ConfigDict(strict=True)
+
+    availability: Literal["available", "partial", "unavailable"]
+    reporting_currency: str
+    period_start: str | None = None
+    period_end: str | None = None
+    complete_months: list[str]
+    average_monthly_income: str | None = None
+    average_monthly_spending: str | None = None
+    income_stability: (
+        Literal["stable", "somewhat_variable", "highly_variable"] | None
+    ) = None
+    coefficient_of_variation: str | None = None
+    source_rows: int
+    included_rows: int
+    converted_rows: int
+    omitted_rows: int
+    method: Literal["complete_calendar_months_daily_historical_fx_v1"]
+
+
 class CsvImportFieldMappingResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
@@ -258,6 +279,7 @@ class CsvImportSessionResponse(BaseModel):
     row_count: int | None
     date_range: dict[str, str] | None = None
     currencies: list[str]
+    cash_flow_summary: CsvImportCashFlowSummaryResponse | None = None
     counts: CsvImportCountsResponse
     progress: CsvImportProgressResponse
     mapping: CsvImportMappingResponse | None
@@ -303,6 +325,7 @@ class CsvImportSessionResponse(BaseModel):
                 "row_count": counts["total"] if counts["total"] > 0 else None,
                 "date_range": _date_range(session.mapping),
                 "currencies": _currencies(session.mapping),
+                "cash_flow_summary": _cash_flow_summary(session.mapping),
                 "counts": counts,
                 "progress": _public_progress(session),
                 "mapping": _public_mapping(session.mapping),
@@ -1724,6 +1747,11 @@ def _currencies(mapping: dict[str, Any]) -> list[str]:
         return [str(value) for value in values]
     default = mapping.get("default_currency")
     return [str(default)] if default else []
+
+
+def _cash_flow_summary(mapping: dict[str, Any]) -> dict[str, Any] | None:
+    value = mapping.get("cash_flow_summary")
+    return dict(value) if isinstance(value, dict) else None
 
 
 def _mapped_value(

@@ -1,8 +1,11 @@
+import {
+  AccountIdentityPicker,
+  uniqueRealAssetAccounts,
+} from '@/components/accounts/AccountIdentityPicker'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { VestryAccountPill } from '@/components/accounts/VestryAccountPill'
 import { BudgetPaceTickStrip } from '@/components/budgeting/MonthlyPaceCard'
 import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
-import { GoalCreateDialog } from '@/components/goals/GoalCreateDialog'
 import {
   GoalFundingActions,
   GoalFundingManagementMenu,
@@ -21,18 +24,23 @@ import {
   type GoalFactorRuleInput,
   type GoalFactorWindow,
   type GoalFunding,
+  type GoalFundingMode,
   type GoalLifecycleState,
   type GoalMetricSeries,
+  useBindGoalFunding,
+  useCreateGoal,
   useGoal,
   useGoalFactorCatalog,
   useGoalMetricSeries,
   useGoals,
+  usePreviewGoalFundingBinding,
   useReviseGoalDefinition,
   useTransitionGoalLifecycle,
 } from '@/components/goals/api'
 import { createGoalCommandIdempotencyKey, goalExpectedState } from '@/components/goals/goalCommand'
 import {
   compareGoalDecimals,
+  formatGoalDecimalInput,
   goalDecimalToNumber,
   normalizeGoalDecimalPrecision,
   roundGoalDecimal,
@@ -41,14 +49,19 @@ import { goalFactorSetValidationError } from '@/components/goals/goalFactorValid
 import { goalCurrencyFractionDigits } from '@/components/goals/goalFundsMoney'
 import { type Period, PeriodSelector } from '@/components/transactions/PeriodSelector'
 import { TransactionDateRangeDialog } from '@/components/transactions/TransactionDateRangeDialog'
+import { useAccountsForType } from '@/components/transactions/api'
 import { getPeriodDates } from '@/components/transactions/periodRange'
 import { Button } from '@/components/ui/Button'
 import { VestryDatePicker } from '@/components/ui/VestryDatePicker'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
 import { VestryMultiSelection } from '@/components/ui/VestryMultiSelection'
 import { VestrySearchInput } from '@/components/ui/VestrySearchInput'
+import { GROUPED_FORM_SURFACE_CLASS } from '@/components/ui/grouped-form-surface'
+import { Switch } from '@/components/ui/switch'
 import { VestryItemAlignedSelection } from '@/components/ui/vestry-selection-menu'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
+import { useReportingCurrency } from '@/hooks/useReportingCurrency'
+import { cn } from '@/lib/utils'
 import {
   Add01Icon,
   Alert02Icon,
@@ -56,9 +69,18 @@ import {
   PauseIcon,
   PlayIcon,
   PlusSignIcon,
+  Target02Icon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type FormEvent, type KeyboardEvent, useEffect, useId, useMemo, useState } from 'react'
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import {
   CartesianGrid,
@@ -70,6 +92,7 @@ import {
   XAxis,
   YAxis,
 } from 'recharts'
+import { toast } from 'sonner'
 
 const GOALS_WORKSPACE_LIFECYCLE_STATES = [
   'active',
@@ -97,10 +120,8 @@ function formatUpdated(value: string) {
     : new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' }).format(date)
 }
 
-function defaultCurrency(goals: Goal[]) {
-  return (
-    goals.find((goal) => goal.definition.funding_plan)?.definition.funding_plan?.currency ?? 'HKD'
-  )
+function today() {
+  return new Date().toISOString().slice(0, 10)
 }
 
 function GoalPageError({ retry }: { retry: () => void }) {
@@ -221,7 +242,6 @@ export default function GoalsPage() {
   const goals = portfolio.data?.goals ?? []
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<GoalLibraryFilter>('all')
-  const [createOpen, setCreateOpen] = useState(false)
   const navigate = useNavigate()
   const filterOptions = useMemo(
     () => [
@@ -264,7 +284,7 @@ export default function GoalsPage() {
             variant="outline"
             size="sm"
             className="!text-[12px]"
-            onClick={() => setCreateOpen(true)}
+            onClick={() => navigate('/goals/new')}
           >
             <HugeiconsIcon icon={Add01Icon} size={14} strokeWidth={1.7} aria-hidden />
             New goal
@@ -312,19 +332,43 @@ export default function GoalsPage() {
                   <GoalPageError retry={() => portfolio.refetch()} />
                 </div>
               ) : filtered.length === 0 ? (
-                <div className="col-span-full flex min-h-72 flex-col items-center justify-center gap-3 text-sm text-zinc-500">
-                  <span>{goals.length === 0 ? 'No goals yet' : 'No matching goals'}</span>
+                <output className="col-span-full flex min-h-72 flex-col items-center justify-center gap-4 px-4 text-center">
                   {goals.length === 0 ? (
-                    <button
-                      type="button"
-                      onClick={() => setCreateOpen(true)}
-                      className="flex items-center gap-1.5 rounded-md px-2 py-1 text-sm font-medium hover:bg-zinc-100"
-                    >
-                      <HugeiconsIcon icon={PlusSignIcon} size={14} />
-                      New goal
-                    </button>
-                  ) : null}
-                </div>
+                    <>
+                      <HugeiconsIcon
+                        icon={Target02Icon}
+                        size={20}
+                        strokeWidth={1.6}
+                        className="text-zinc-500"
+                        aria-hidden
+                      />
+                      <div className="flex max-w-sm flex-col gap-1.5">
+                        <p className="text-[13px] tracking-[-0.01em] text-zinc-500">No goals yet</p>
+                        <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
+                          Create a goal to start tracking progress toward your financial priorities.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/goals/new')}
+                        className="inline-flex h-7 items-center gap-1.5 rounded-[8px] border border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 transition-colors hover:bg-zinc-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+                      >
+                        <HugeiconsIcon
+                          icon={PlusSignIcon}
+                          size={14}
+                          strokeWidth={1.8}
+                          className="shrink-0 text-zinc-500"
+                          aria-hidden
+                        />
+                        New goal
+                      </button>
+                    </>
+                  ) : (
+                    <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
+                      No matching goals
+                    </p>
+                  )}
+                </output>
               ) : (
                 <>
                   {currentGoals.map((goal) => (
@@ -344,12 +388,6 @@ export default function GoalsPage() {
           </div>
         </main>
       </div>
-      <GoalCreateDialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        defaultCurrency={defaultCurrency(goals)}
-        onCreated={(goalId) => navigate(`/goals/${goalId}`)}
-      />
     </div>
   )
 }
@@ -493,6 +531,7 @@ function GoalBoundaryInput({
   onCommit: () => void
   compact?: boolean
 }) {
+  const money = isMoneyUnit(unit)
   return (
     <label
       className={
@@ -508,9 +547,11 @@ function GoalBoundaryInput({
           className={`h-8 w-full min-w-0 rounded-[9px] border border-zinc-200 bg-white py-0 ps-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400 ${unit.length > 3 ? 'pe-20' : 'pe-14'}`}
           disabled={disabled}
           inputMode="decimal"
-          value={value}
+          value={money ? formatGoalDecimalInput(value) : value}
           onBlur={onCommit}
-          onChange={(event) => onChange(event.target.value)}
+          onChange={(event) =>
+            onChange(money ? event.target.value.replaceAll(',', '') : event.target.value)
+          }
         />
         <span
           aria-hidden
@@ -669,34 +710,149 @@ export function GoalMetricTooltip({
   )
 }
 
-function GoalDefinitionPanel({ goal }: { goal: Goal }) {
+function GoalIdentityFields({
+  title,
+  purpose,
+  disabled,
+  error,
+  appearance = 'detail',
+  titlePlaceholder,
+  onTitleChange,
+  onPurposeChange,
+  onBlur,
+  onKeyDown,
+}: {
+  title: string
+  purpose: string
+  disabled: boolean
+  error: string | null
+  appearance?: 'detail' | 'creation'
+  titlePlaceholder?: string
+  onTitleChange: (value: string) => void
+  onPurposeChange: (value: string) => void
+  onBlur?: () => void
+  onKeyDown?: (event: KeyboardEvent<HTMLInputElement>) => void
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-0.5">
+      <input
+        aria-label="Goal name"
+        aria-invalid={Boolean(error)}
+        className={cn(
+          'w-full border-0 bg-transparent outline-none placeholder:text-zinc-400 disabled:opacity-50',
+          appearance === 'creation'
+            ? 'min-w-0 p-0 text-[24px] font-semibold tracking-[-0.035em] text-zinc-950 placeholder:tracking-[-0.025em]'
+            : 'vestry-type-display -mx-1 px-1 font-normal text-zinc-900'
+        )}
+        disabled={disabled}
+        maxLength={255}
+        placeholder={titlePlaceholder}
+        value={title}
+        onChange={(event) => onTitleChange(event.target.value)}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+      />
+      <input
+        aria-label="Goal purpose"
+        className={cn(
+          'w-full border-0 bg-transparent text-zinc-500 outline-none placeholder:text-zinc-400 disabled:opacity-50',
+          appearance === 'creation'
+            ? 'mt-2 p-0 text-[13px] tracking-[-0.01em]'
+            : '-mx-1 mt-1.5 px-1 text-xs'
+        )}
+        disabled={disabled}
+        placeholder="Why does this goal matter?"
+        value={purpose}
+        onChange={(event) => onPurposeChange(event.target.value)}
+        onBlur={onBlur}
+        onKeyDown={onKeyDown}
+      />
+      {error ? (
+        <p className="text-xs text-red-600" role="alert">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  )
+}
+
+type GoalDefinitionPanelProps =
+  | {
+      mode: 'create'
+      reportingCurrency: string
+      saving: boolean
+      locked: boolean
+      onCancel: () => void
+      onSubmit: (submission: GoalCreateSubmission) => Promise<void>
+      goal?: never
+    }
+  | { mode?: 'edit'; goal: Goal; reportingCurrency?: never }
+
+type GoalCreateFundingSetup = {
+  mode: GoalFundingMode
+  accountId: string | null
+  includeAccountBalance: boolean
+}
+
+type GoalCreateSubmission = {
+  definition: GoalDefinitionInput
+  funding: GoalCreateFundingSetup | null
+}
+
+function GoalDefinitionPanel(props: GoalDefinitionPanelProps) {
+  const creating = props.mode === 'create'
+  const goal = creating ? null : props.goal
   const navigate = useNavigate()
-  const revise = useReviseGoalDefinition(goal.id)
+  const revise = useReviseGoalDefinition(goal?.id ?? '')
   const transition = useTransitionGoalLifecycle()
   const catalogQuery = useGoalFactorCatalog()
   const catalog = catalogQuery.data?.factors ?? []
-  const [priority, setPriority] = useState(goal.definition.priority)
-  const [effectiveFrom, setEffectiveFrom] = useState(goal.definition.effective_from)
+  const [title, setTitle] = useState(goal?.definition.title ?? '')
+  const [purpose, setPurpose] = useState(goal?.definition.purpose ?? '')
+  const [priority, setPriority] = useState(goal?.definition.priority ?? 'none')
+  const [effectiveFrom, setEffectiveFrom] = useState(goal?.definition.effective_from ?? today())
   const [factorDrafts, setFactorDrafts] = useState<GoalFactorDraft[]>(() =>
-    goal.definition.factors.map(factorDraftFromRule)
+    goal ? goal.definition.factors.map(factorDraftFromRule) : []
   )
+  const [includeFunding, setIncludeFunding] = useState(false)
+  const [fundingTarget, setFundingTarget] = useState('')
+  const [fundingMode, setFundingMode] = useState<GoalFundingMode>('virtual')
+  const [fundingAccountId, setFundingAccountId] = useState('')
+  const [includeAccountBalance, setIncludeAccountBalance] = useState(true)
   const [factorSearch, setFactorSearch] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const busy = revise.isPending || transition.isPending
+  const createLocked = creating && props.locked
+  const busy = creating ? props.saving : revise.isPending || transition.isPending
+  const definitionDisabled = busy || createLocked
   const enabledFactorDrafts = factorDrafts.filter((factor) => factor.enabled)
   const selectedMetricKeys = Array.from(
     new Set(enabledFactorDrafts.map((factor) => factor.metricKey))
   )
-  const reportingCurrency =
-    goal.definition.factors.find((factor) => isMoneyUnit(factor.unit))?.unit ??
-    goal.assessment?.factors.find((factor) => factor.observation.scope_payload?.reporting_currency)
-      ?.observation.scope_payload.reporting_currency ??
-    goal.definition.funding_plan?.currency ??
-    'currency'
+  const reportingCurrency = creating
+    ? props.reportingCurrency
+    : (goal?.definition.factors.find((factor) => isMoneyUnit(factor.unit))?.unit ??
+      goal?.assessment?.factors.find(
+        (factor) => factor.observation.scope_payload?.reporting_currency
+      )?.observation.scope_payload.reporting_currency ??
+      goal?.definition.funding_plan?.currency ??
+      'currency')
+  const accountsQuery = useAccountsForType('transfer', {
+    enabled: creating && includeFunding && fundingMode === 'existing',
+  })
+  const fundingAccounts = useMemo(
+    () =>
+      uniqueRealAssetAccounts([
+        accountsQuery.data?.source_accounts,
+        accountsQuery.data?.destination_accounts,
+      ]).filter((account) => account.currency_code === reportingCurrency),
+    [accountsQuery.data, reportingCurrency]
+  )
   const dirty =
-    priority !== goal.definition.priority ||
-    effectiveFrom !== goal.definition.effective_from ||
-    !factorDraftsMatchGoal(factorDrafts, goal.definition.factors)
+    creating ||
+    (goal !== null &&
+      (priority !== goal.definition.priority ||
+        effectiveFrom !== goal.definition.effective_from ||
+        !factorDraftsMatchGoal(factorDrafts, goal.definition.factors)))
 
   const updateFactorDraft = (key: string, patch: Partial<GoalFactorDraft>) => {
     setFactorDrafts((current) =>
@@ -749,8 +905,15 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
 
   const save = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
-    if (enabledFactorDrafts.length === 0) {
-      setError('Select at least one metric')
+    if (creating && !title.trim()) {
+      setError('Enter a goal name')
+      return
+    }
+    if (
+      enabledFactorDrafts.length === 0 &&
+      (creating ? !includeFunding : !goal?.definition.funding_plan)
+    ) {
+      setError('Select at least one metric or add funding')
       return
     }
     const normalized = normalizeFactorDrafts(factorDrafts, catalog)
@@ -758,8 +921,56 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
       setError(normalized.error ?? 'Unable to prepare Goal metrics')
       return
     }
+    const normalizedFundingTarget = fundingTarget.trim()
+      ? normalizeGoalDecimalPrecision(
+          fundingTarget,
+          goalCurrencyFractionDigits(reportingCurrency),
+          24
+        )
+      : null
+    if (
+      creating &&
+      includeFunding &&
+      fundingTarget.trim() &&
+      (normalizedFundingTarget === null || compareGoalDecimals(normalizedFundingTarget, '0') !== 1)
+    ) {
+      setError('Funding target must be greater than zero')
+      return
+    }
+    if (
+      creating &&
+      includeFunding &&
+      fundingMode === 'existing' &&
+      !fundingAccounts.some((account) => account.id === fundingAccountId)
+    ) {
+      setError(`Choose an existing ${reportingCurrency} funding account`)
+      return
+    }
     setError(null)
     try {
+      if (creating) {
+        await props.onSubmit({
+          definition: {
+            title: title.trim(),
+            purpose: purpose.trim() || null,
+            priority,
+            effective_from: effectiveFrom,
+            factors: normalized.factors,
+            funding_plan: includeFunding
+              ? { currency: reportingCurrency, target_amount: normalizedFundingTarget }
+              : null,
+          },
+          funding: includeFunding
+            ? {
+                mode: fundingMode,
+                accountId: fundingMode === 'existing' ? fundingAccountId : null,
+                includeAccountBalance: fundingMode === 'existing' && includeAccountBalance,
+              }
+            : null,
+        })
+        return
+      }
+      if (!goal) return
       const definitionChanged =
         priority !== goal.definition.priority ||
         effectiveFrom !== goal.definition.effective_from ||
@@ -779,11 +990,18 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
         })
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Unable to save goal settings')
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : creating
+            ? 'Unable to create goal'
+            : 'Unable to save goal settings'
+      )
     }
   }
 
   const archive = async () => {
+    if (!goal) return
     setError(null)
     try {
       await transition.mutateAsync({
@@ -800,17 +1018,41 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
   }
 
   return (
-    <form role="tabpanel" aria-label="Settings" className="flex flex-col gap-10" onSubmit={save}>
+    <form
+      role={creating ? undefined : 'tabpanel'}
+      aria-label={creating ? 'Create goal' : 'Settings'}
+      className={creating ? 'flex flex-col gap-8' : 'flex flex-col gap-10'}
+      onSubmit={save}
+    >
+      {creating ? (
+        <div className="mb-2 flex min-w-0 items-start gap-3 px-1">
+          <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] bg-zinc-100/80 text-zinc-400">
+            <HugeiconsIcon icon={Target02Icon} size={17} strokeWidth={1.7} aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <GoalIdentityFields
+              title={title}
+              purpose={purpose}
+              disabled={definitionDisabled}
+              error={null}
+              appearance="creation"
+              titlePlaceholder="New goal"
+              onTitleChange={setTitle}
+              onPurposeChange={setPurpose}
+            />
+          </div>
+        </div>
+      ) : null}
       <section className="flex flex-col gap-3">
         <header className="px-2">
           <h2 className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900">General</h2>
         </header>
-        <div className="overflow-hidden rounded-[16px] border border-zinc-200 bg-white px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+        <div className={`${GROUPED_FORM_SURFACE_CLASS} px-4`}>
           <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
             <span className="text-sm font-medium text-zinc-900">Priority</span>
             <VestryItemAlignedSelection
               ariaLabel="Goal priority"
-              disabled={busy}
+              disabled={definitionDisabled}
               value={priority}
               onValueChange={(value) => setPriority(value as Goal['definition']['priority'])}
               options={GOAL_PRIORITY_OPTIONS}
@@ -825,6 +1067,7 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
               value={effectiveFrom}
               onChange={setEffectiveFrom}
               ariaLabel="Goal effective date"
+              disabled={definitionDisabled}
             />
           </div>
         </div>
@@ -863,9 +1106,10 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
             error={catalogQuery.isError}
             onRetry={() => catalogQuery.refetch()}
             triggerVariant="add"
+            disabled={definitionDisabled}
           />
         </div>
-        <div className="rounded-[16px] border border-zinc-200 bg-white p-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
+        <div className={`${GROUPED_FORM_SURFACE_CLASS} p-4`}>
           {enabledFactorDrafts.map((draft) => {
             const item = catalog.find((candidate) => candidate.key === draft.metricKey)
             if (!item) return null
@@ -883,7 +1127,7 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <VestryItemAlignedSelection
                       ariaLabel={`${item.label} metric type`}
-                      disabled={busy}
+                      disabled={definitionDisabled}
                       value={item.key}
                       onValueChange={(value) => replaceMetric(draft.key, value)}
                       options={catalog
@@ -899,7 +1143,7 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
                     />
                     <VestryItemAlignedSelection
                       ariaLabel={`${item.label} health effect`}
-                      disabled={busy}
+                      disabled={definitionDisabled}
                       value={draft.healthEffect}
                       onValueChange={(value) =>
                         updateFactorDraft(draft.key, {
@@ -922,7 +1166,7 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
                       <button
                         type="button"
                         aria-label={`Remove ${item.label} metric`}
-                        disabled={busy}
+                        disabled={definitionDisabled}
                         className="flex size-7 items-center justify-center rounded-[8px] text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40"
                         onClick={() => toggleMetric(item.key, false)}
                       >
@@ -947,7 +1191,7 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
                         <span>Observe</span>
                         <VestryItemAlignedSelection
                           ariaLabel={`${item.label} window`}
-                          disabled={busy}
+                          disabled={definitionDisabled}
                           value={draft.windowKind}
                           onValueChange={(value) =>
                             updateFactorDraft(draft.key, {
@@ -969,7 +1213,7 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
                         <input
                           aria-label={`${item.label} trailing months`}
                           className="h-8 w-16 rounded-[9px] border border-zinc-200 bg-white px-2.5 text-[13px] text-zinc-900 outline-none focus:border-zinc-400"
-                          disabled={busy}
+                          disabled={definitionDisabled}
                           type="number"
                           min="1"
                           max="24"
@@ -987,7 +1231,7 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
                       ariaLabel={`${item.label} healthy boundary`}
                       value={draft.healthyBoundary}
                       unit={boundaryUnit}
-                      disabled={busy}
+                      disabled={definitionDisabled}
                       compact
                       onChange={(value) => updateFactorDraft(draft.key, { healthyBoundary: value })}
                       onCommit={() =>
@@ -1005,7 +1249,7 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
                       ariaLabel={`${item.label} critical boundary`}
                       value={draft.criticalBoundary}
                       unit={boundaryUnit}
-                      disabled={busy}
+                      disabled={definitionDisabled}
                       compact
                       onChange={(value) =>
                         updateFactorDraft(draft.key, { criticalBoundary: value })
@@ -1028,33 +1272,201 @@ function GoalDefinitionPanel({ goal }: { goal: Goal }) {
         </div>
       </section>
 
-      <section className="flex flex-col gap-3">
-        <header className="px-2">
-          <h2 className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900">Danger zone</h2>
-        </header>
-        <div className="rounded-[16px] border border-zinc-200 bg-white px-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
-          <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
-            <span className="text-sm font-medium text-zinc-900">Archive goal</span>
-            <Button type="button" variant="destructive" size="sm" disabled={busy} onClick={archive}>
-              Archive goal
+      {creating ? (
+        <section className="flex flex-col gap-3" aria-labelledby="goal-create-funding-heading">
+          <div className="flex items-center justify-between gap-3 px-2">
+            <h2
+              id="goal-create-funding-heading"
+              className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900"
+            >
+              Funding
+            </h2>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={definitionDisabled}
+              onClick={() => {
+                setIncludeFunding((current) => !current)
+                setError(null)
+              }}
+            >
+              {includeFunding ? 'Remove funding' : 'Add funding'}
             </Button>
           </div>
-        </div>
-      </section>
+          {includeFunding ? (
+            <div className={`${GROUPED_FORM_SURFACE_CLASS} px-4`}>
+              <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
+                <span className="text-sm font-medium text-zinc-900">Target amount</span>
+                <GoalBoundaryInput
+                  label="Funding target"
+                  ariaLabel="Funding target amount"
+                  value={fundingTarget}
+                  unit={reportingCurrency}
+                  disabled={definitionDisabled}
+                  compact
+                  onChange={setFundingTarget}
+                  onCommit={() =>
+                    setFundingTarget(roundedFactorBoundary(fundingTarget, reportingCurrency))
+                  }
+                />
+              </div>
+              <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
+                <span className="text-sm font-medium text-zinc-900">Funding account</span>
+                <VestryItemAlignedSelection
+                  ariaLabel="Funding account type"
+                  disabled={busy}
+                  value={fundingMode}
+                  onValueChange={(value) => {
+                    setFundingMode(value as GoalFundingMode)
+                    setFundingAccountId('')
+                    setError(null)
+                  }}
+                  options={[
+                    { value: 'virtual', label: 'Virtual account' },
+                    { value: 'existing', label: 'Existing account' },
+                  ]}
+                  triggerClassName="h-7 w-40 rounded-[8px] px-2 text-[14px]"
+                  contentClassName="w-40"
+                  itemClassName="text-[14px]"
+                />
+              </div>
+              {fundingMode === 'existing' ? (
+                <>
+                  <div className="flex min-h-[60px] items-center justify-between gap-6 border-b border-zinc-100 py-3">
+                    <span className="text-sm font-medium text-zinc-900">Account</span>
+                    <AccountIdentityPicker
+                      id="goal-create-funding-account"
+                      label="Funding account"
+                      value={fundingAccountId}
+                      accounts={fundingAccounts}
+                      onValueChange={(value) => {
+                        setFundingAccountId(value)
+                        setError(null)
+                      }}
+                      placeholder={`Choose a ${reportingCurrency} account`}
+                      emptyMessage={`No ${reportingCurrency} asset accounts found.`}
+                      loading={accountsQuery.isLoading}
+                      disabled={busy}
+                      className="h-8 w-64 rounded-[9px]"
+                      contentClassName="w-64"
+                    />
+                  </div>
+                  <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
+                    <label
+                      className="text-sm font-medium text-zinc-900"
+                      htmlFor="goal-create-include-balance"
+                    >
+                      Include account balance
+                    </label>
+                    <Switch
+                      id="goal-create-include-balance"
+                      checked={includeAccountBalance}
+                      onCheckedChange={setIncludeAccountBalance}
+                      disabled={busy}
+                    />
+                  </div>
+                </>
+              ) : null}
+            </div>
+          ) : null}
+          {includeFunding && fundingMode === 'existing' && accountsQuery.isError ? (
+            <div
+              className="flex items-center justify-between gap-3 px-2 text-[13px] text-red-600"
+              role="alert"
+            >
+              <span>Accounts could not be loaded.</span>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => accountsQuery.refetch()}
+              >
+                Retry
+              </Button>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
 
-      <div className="flex items-center justify-between gap-4 px-4 py-3">
-        <p className="text-sm text-red-600" role={error ? 'alert' : undefined}>
-          {error}
-        </p>
-        <Button
-          className="ms-auto"
-          type="submit"
-          size="sm"
-          disabled={!dirty || busy || catalogQuery.isLoading || catalogQuery.isError}
-        >
-          {busy ? 'Saving…' : 'Save'}
-        </Button>
-      </div>
+      {creating ? null : (
+        <section className="flex flex-col gap-3">
+          <header className="px-2">
+            <h2 className="text-[15px] font-medium tracking-[-0.02em] text-zinc-900">
+              Danger zone
+            </h2>
+          </header>
+          <div className={`${GROUPED_FORM_SURFACE_CLASS} px-4`}>
+            <div className="flex min-h-[60px] items-center justify-between gap-6 py-3">
+              <span className="text-sm font-medium text-zinc-900">Archive goal</span>
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                disabled={definitionDisabled}
+                onClick={archive}
+              >
+                Archive goal
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {creating ? (
+        <>
+          {error ? (
+            <p className="px-1 text-[13px] text-red-600" role="alert">
+              {error}
+            </p>
+          ) : null}
+          <div className="flex items-center justify-end gap-2 px-1 pt-1">
+            <Button type="button" variant="outline" size="sm" onClick={props.onCancel}>
+              Cancel
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={
+                busy ||
+                (!createLocked &&
+                  (!dirty ||
+                    !title.trim() ||
+                    (enabledFactorDrafts.length === 0 && !includeFunding) ||
+                    (enabledFactorDrafts.length > 0 &&
+                      (catalogQuery.isLoading || catalogQuery.isError)))) ||
+                (includeFunding &&
+                  fundingMode === 'existing' &&
+                  (accountsQuery.isLoading ||
+                    accountsQuery.isError ||
+                    fundingAccounts.length === 0))
+              }
+            >
+              {busy
+                ? createLocked
+                  ? 'Binding funding…'
+                  : 'Creating goal…'
+                : createLocked
+                  ? 'Retry funding'
+                  : 'Confirm'}
+            </Button>
+          </div>
+        </>
+      ) : (
+        <div className="flex items-center justify-between gap-4 px-4 py-3">
+          <p className="text-sm text-red-600" role={error ? 'alert' : undefined}>
+            {error}
+          </p>
+          <Button
+            className="ms-auto"
+            type="submit"
+            size="sm"
+            disabled={!dirty || busy || catalogQuery.isLoading || catalogQuery.isError}
+          >
+            {busy ? 'Saving…' : 'Save'}
+          </Button>
+        </div>
+      )}
     </form>
   )
 }
@@ -1113,7 +1525,7 @@ function GoalFundingAccountControl({
       accountName={funding.funding_account.name}
       className="max-w-full rounded-none border-0 bg-transparent"
       style={{ paddingBlock: 0, paddingInlineStart: 0, paddingInlineEnd: 0 }}
-      textClassName="max-w-none"
+      textClassName="min-w-0 truncate"
     />
   )
 
@@ -1169,47 +1581,54 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
           Funding
         </h2>
       </header>
-      <div className="rounded-[16px] border border-zinc-200 bg-white px-4 py-4 shadow-[0_1px_2px_rgba(0,0,0,0.025)]">
-        {funding ? (
-          <GoalFundingAccountControl
-            goal={goal}
-            funding={funding}
-            virtualFundsNeedRelease={virtualFundsNeedRelease}
-            onBindingAction={setBindingAction}
-          />
-        ) : null}
-        <div
-          className={`${funding ? 'mt-4 ' : ''}flex flex-wrap items-baseline justify-between gap-3`}
-        >
-          <span className="vestry-type-money block text-zinc-900 [--vestry-type-money-weight:400]">
-            {fundingPercentage}
-          </span>
-          {plan.target_amount ? (
-            <p className="flex items-baseline gap-1 text-xs text-zinc-500">
-              <GoalMetricValue value={funding?.current_amount ?? null} unit={plan.currency} />
-              <span aria-hidden="true">/</span>
-              <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
-            </p>
-          ) : null}
-        </div>
-        {fundingProgress !== null ? (
-          <BudgetPaceTickStrip
-            ratio={fundingProgress / 100}
-            progressbarLabel={`Funding progress for ${fundingAccountName}`}
-            className="mt-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
-          />
-        ) : null}
-
-        {goal.lifecycle_state !== 'archived' ? (
-          <div className="mt-3 flex flex-wrap items-center gap-1.5">
-            <GoalFundingControls
+      <div className={`${GROUPED_FORM_SURFACE_CLASS} p-5`}>
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+          {funding ? (
+            <GoalFundingAccountControl
               goal={goal}
               funding={funding}
               virtualFundsNeedRelease={virtualFundsNeedRelease}
               onBindingAction={setBindingAction}
             />
+          ) : null}
+          {goal.lifecycle_state !== 'archived' ? (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <GoalFundingControls
+                goal={goal}
+                funding={funding}
+                virtualFundsNeedRelease={virtualFundsNeedRelease}
+                onBindingAction={setBindingAction}
+              />
+            </div>
+          ) : null}
+        </div>
+        <div className="mt-5 space-y-1.5">
+          <GoalMetricValue
+            value={funding?.current_amount ?? null}
+            unit={plan.currency}
+            className="vestry-type-money block py-3 text-center text-zinc-950"
+          />
+          <div className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-3">
+            {plan.target_amount ? (
+              <p className="flex flex-wrap items-baseline gap-x-1.5 text-xs text-zinc-500">
+                <span>Target</span>
+                <GoalMetricValue value={plan.target_amount} unit={plan.currency} />
+              </p>
+            ) : null}
+            <p className="flex items-baseline gap-1.5 text-xs text-zinc-500">
+              <span className="tabular-nums text-zinc-900">{fundingPercentage}</span>
+              <span>funded</span>
+            </p>
           </div>
+        </div>
+        {fundingProgress !== null ? (
+          <BudgetPaceTickStrip
+            ratio={fundingProgress / 100}
+            progressbarLabel={`Funding progress for ${fundingAccountName}`}
+            className="mt-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300"
+          />
         ) : null}
+
         {funding ? <GoalFundingLedger goal={goal} /> : null}
       </div>
       {bindingAction ? (
@@ -1551,33 +1970,142 @@ function GoalInlineIdentity({ goal }: { goal: Goal }) {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <input
-        aria-label="Goal name"
-        aria-invalid={Boolean(error)}
-        className="vestry-type-display -mx-1 w-full border-0 bg-transparent px-1 font-normal text-zinc-900 outline-none disabled:opacity-50"
-        disabled={revise.isPending}
-        maxLength={255}
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        onBlur={() => void save()}
-        onKeyDown={handleKeyDown}
+    <GoalIdentityFields
+      title={title}
+      purpose={purpose}
+      disabled={revise.isPending}
+      error={error}
+      onTitleChange={setTitle}
+      onPurposeChange={setPurpose}
+      onBlur={() => void save()}
+      onKeyDown={handleKeyDown}
+    />
+  )
+}
+
+export function GoalCreatePage() {
+  const navigate = useNavigate()
+  const createGoal = useCreateGoal()
+  const previewFunding = usePreviewGoalFundingBinding()
+  const bindFunding = useBindGoalFunding()
+  const {
+    currency: reportingCurrency,
+    isLoading: reportingCurrencyLoading,
+    isError: reportingCurrencyError,
+  } = useReportingCurrency()
+  const createCommandKey = useRef(createGoalCommandIdempotencyKey('create'))
+  const bindingCommandKey = useRef(createGoalCommandIdempotencyKey('bind'))
+  const [createdGoal, setCreatedGoal] = useState<Goal | null>(null)
+
+  const submitGoal = async (submission: GoalCreateSubmission) => {
+    let goal = createdGoal
+    try {
+      if (!goal) {
+        goal = (
+          await createGoal.mutateAsync({
+            idempotency_key: createCommandKey.current,
+            definition: submission.definition,
+          })
+        ).goal
+        setCreatedGoal(goal)
+      }
+      if (submission.funding) {
+        const actionability = await previewFunding.mutateAsync({
+          goal_id: goal.id,
+          request:
+            submission.funding.mode === 'existing'
+              ? {
+                  action: 'bind',
+                  funding_mode: 'existing',
+                  existing_account_id: submission.funding.accountId as string,
+                  include_account_balance: submission.funding.includeAccountBalance,
+                }
+              : {
+                  action: 'bind',
+                  funding_mode: 'virtual',
+                  include_account_balance: false,
+                },
+        })
+        if (!actionability.can_execute) {
+          throw new Error(actionability.blockers[0] ?? 'This funding account cannot be bound')
+        }
+        if (!actionability.funding_mode) {
+          throw new Error('Funding account type is unavailable')
+        }
+        if (actionability.funding_mode === 'existing' && !actionability.selected_account_id) {
+          throw new Error('Choose an existing funding account')
+        }
+        await bindFunding.mutateAsync({
+          goal_id: goal.id,
+          binding:
+            actionability.funding_mode === 'existing'
+              ? {
+                  idempotency_key: bindingCommandKey.current,
+                  expected_state: actionability.expected_state,
+                  funding_mode: 'existing',
+                  existing_account_id: actionability.selected_account_id as string,
+                  include_account_balance: submission.funding.includeAccountBalance,
+                }
+              : {
+                  idempotency_key: bindingCommandKey.current,
+                  expected_state: actionability.expected_state,
+                  funding_mode: 'virtual',
+                  include_account_balance: false,
+                },
+        })
+      }
+      toast.success('Goal created')
+      navigate(`/goals/${encodeURIComponent(goal.id)}`)
+    } catch (error) {
+      toast.error(goal ? 'Could not bind funding' : 'Could not create goal', {
+        description: error instanceof Error ? error.message : 'Try again in a moment.',
+      })
+    }
+  }
+
+  return (
+    <div className="flex min-h-0 w-full flex-1 flex-col bg-white font-sans text-foreground">
+      <AccountsWorkspaceHeader
+        breadcrumbs={[{ label: 'Goals', to: '/goals', icon: Target02Icon }, { label: 'New goal' }]}
       />
-      <input
-        aria-label="Goal purpose"
-        className="-mx-1 mt-1.5 w-full border-0 bg-transparent px-1 text-xs text-zinc-500 outline-none placeholder:text-zinc-400 disabled:opacity-50"
-        disabled={revise.isPending}
-        placeholder="Why does this goal matter?"
-        value={purpose}
-        onChange={(event) => setPurpose(event.target.value)}
-        onBlur={() => void save()}
-        onKeyDown={handleKeyDown}
-      />
-      {error ? (
-        <p className="text-xs text-red-600" role="alert">
-          {error}
-        </p>
-      ) : null}
+
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <main
+          className="vestry-page-container flex min-h-full w-full flex-col overflow-x-hidden p-4 select-none [&_input]:select-text"
+          aria-label="New goal"
+        >
+          <h1 className="sr-only">New goal</h1>
+          <div className="mx-auto w-full max-w-[760px] py-6 md:py-8">
+            {reportingCurrencyLoading ? (
+              <p className="px-1 text-[13px] text-zinc-500">Loading goal setup…</p>
+            ) : reportingCurrencyError || !reportingCurrency ? (
+              <div className="px-1">
+                <p className="text-[13px] text-red-600">Reporting currency is unavailable.</p>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mt-4"
+                  onClick={() => navigate('/goals')}
+                >
+                  Back to goals
+                </Button>
+              </div>
+            ) : (
+              <GoalDefinitionPanel
+                mode="create"
+                reportingCurrency={reportingCurrency}
+                saving={createGoal.isPending || previewFunding.isPending || bindFunding.isPending}
+                locked={createdGoal !== null}
+                onCancel={() =>
+                  navigate(createdGoal ? `/goals/${encodeURIComponent(createdGoal.id)}` : '/goals')
+                }
+                onSubmit={submitGoal}
+              />
+            )}
+          </div>
+        </main>
+      </div>
     </div>
   )
 }
@@ -1611,6 +2139,7 @@ export function GoalDetailPage() {
         to_state: toState,
         reason: toState === 'active' ? 'Resumed from Goal details' : 'Paused from Goal details',
       })
+      toast.success(toState === 'paused' ? 'Goal paused' : 'Goal resumed')
     } catch (cause) {
       setLifecycleError(cause instanceof Error ? cause.message : 'Unable to update Goal lifecycle')
     }

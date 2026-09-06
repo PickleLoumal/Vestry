@@ -644,9 +644,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
                 ]
             )
         },
-        tool_defs=_runtime_tool_defs(
-            "ledger_credit_card_payment_options_read"
-        ),
+        tool_defs=_runtime_tool_defs("ledger_credit_card_payment_options_read"),
         attribution_run=attribution_run,
     )
     output = (
@@ -887,8 +885,6 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                                 "frequency": "monthly",
                                 "effective_from": "2026-01-12",
                                 "timezone": "Asia/Hong_Kong",
-                                "day_mode": "day_of_month",
-                                "day_of_month": 12,
                             },
                             "category_id": "category-streaming",
                             "category_name": "Media",
@@ -925,8 +921,6 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                                 "frequency": "monthly",
                                 "effective_from": "2026-01-15",
                                 "timezone": "Asia/Hong_Kong",
-                                "day_mode": "day_of_month",
-                                "day_of_month": 15,
                             },
                             "source_url": None,
                             "active": True,
@@ -1058,7 +1052,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
     )
     assert spotify.metadata["account_name"] == "HSBC Pulse CNY"
     assert spotify.metadata["frequency"] == "monthly"
-    assert spotify.metadata["schedule"]["day_of_month"] == 12
+    assert "day_of_month" not in spotify.metadata["schedule"]
     assert spotify.metadata["category"] == "App subscriptions / Media"
     assert (
         spotify.metadata["query_scope_fingerprint"]
@@ -1285,8 +1279,6 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                                 "frequency": "monthly",
                                 "effective_from": "2026-01-12",
                                 "timezone": "Asia/Hong_Kong",
-                                "day_mode": "day_of_month",
-                                "day_of_month": 12,
                             },
                             "source_url": None,
                             "active": True,
@@ -1327,11 +1319,11 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
         session_id="session",
     )
     selected_names = (
-            "ledger_transactions_query",
-            "ledger_accounts_read",
-            "ledger_subscriptions_read",
-            "ledger_card_statement_read",
-            "ledger_upcoming_payments_read",
+        "ledger_transactions_query",
+        "ledger_accounts_read",
+        "ledger_subscriptions_read",
+        "ledger_card_statement_read",
+        "ledger_upcoming_payments_read",
     )
     raw_handlers = ledger_read_handlers.build_ledger_read_handlers()
     handlers = build_runtime_tool_handlers(

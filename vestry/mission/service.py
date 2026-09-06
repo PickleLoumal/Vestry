@@ -426,6 +426,7 @@ class FinancialMissionService:
         *,
         user_id: str,
         mission_id: UUID,
+        expected_version: int,
         command: ArchiveFinancialMissionChatTerminal,
         connection: asyncpg.Connection | None = None,
     ) -> FinancialMissionCommit:
@@ -435,6 +436,7 @@ class FinancialMissionService:
         archive_kwargs: dict[str, Any] = {
             "user_id": user_id,
             "mission_id": mission_id,
+            "expected_version": expected_version,
             "command_id": canonical_command_id,
             "command_hash": canonical_payload_sha256(
                 {"operation": "archive_chat_terminal", "command": command_payload}

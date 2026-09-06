@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import hmac
@@ -88,6 +89,7 @@ class UserService:
     ) -> AppUser:
         normalized = self._normalize_username(username)
         self._validate_password(password)
+        password_hash = await asyncio.to_thread(hash_password, password)
         async with self._memory._connection() as conn:
             row = await conn.fetchrow(
                 """
@@ -96,7 +98,7 @@ class UserService:
                 RETURNING *
                 """,
                 normalized,
-                hash_password(password),
+                password_hash,
                 is_admin,
             )
         if row is None:
@@ -127,7 +129,7 @@ class UserService:
             if user is not None and user.is_active
             else _DUMMY_PASSWORD_HASH
         )
-        password_matches = verify_password(password, encoded)
+        password_matches = await asyncio.to_thread(verify_password, password, encoded)
         if user is None or not user.is_active or not password_matches:
             return None
         return user

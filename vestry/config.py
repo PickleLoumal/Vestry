@@ -350,14 +350,14 @@ class Settings(BaseSettings):
         description="x.ai agent model (grok-4.3-latest)",
     )
     transaction_parse_provider: Literal["glm", "deepseek", "qwen"] = Field(
-        default="qwen",
+        default="deepseek",
         validation_alias=AliasChoices(
             "transaction_parse_provider", "TRANSACTION_PARSE_PROVIDER"
         ),
         description="Provider for the transaction parsing model slot.",
     )
     transaction_parse_model: str = Field(
-        default="Qwen3.6-27B",
+        default="deepseek-v4-flash-vision-exp",
         validation_alias=AliasChoices(
             "transaction_parse_model", "TRANSACTION_PARSE_MODEL"
         ),

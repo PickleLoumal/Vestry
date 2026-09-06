@@ -9,7 +9,6 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.application.services.subscription_schedule_contract import (
-    DayMode,
     FrequencyType,
     SubscriptionScheduleInput,
 )
@@ -25,8 +24,6 @@ class SubscriptionScheduleRevisionResponse(BaseModel):
     effective_until: str | None
     timezone: str
     weekday: int | None = None
-    day_mode: DayMode | None = None
-    day_of_month: int | None = None
     month_of_year: int | None = None
     quarter_phase_month: int | None = None
 

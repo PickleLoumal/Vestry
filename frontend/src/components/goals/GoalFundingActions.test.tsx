@@ -100,10 +100,10 @@ describe('GoalFundingActions', () => {
     expect(screen.getByRole('button', { name: 'Deposit' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Withdraw' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'More funding actions' })).toHaveTextContent('Manage')
-    expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Archive goal' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
-    expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Archive goal' })).toBeInTheDocument()
   })
 
   it('groups binding management inside the secondary action menu', () => {
@@ -112,11 +112,11 @@ describe('GoalFundingActions', () => {
     renderActions({ onChangeBinding, onRemoveBinding })
 
     fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Change binding' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Change account' }))
     expect(onChangeBinding).toHaveBeenCalledOnce()
 
     fireEvent.click(screen.getByRole('button', { name: 'More funding actions' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove binding' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink account' }))
     expect(onRemoveBinding).toHaveBeenCalledOnce()
   })
 
@@ -165,7 +165,7 @@ describe('GoalFundingActions', () => {
 
     expect(screen.queryByRole('button', { name: 'More funding actions' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Funding account' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove binding' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Unlink account' }))
     expect(onRemoveBinding).toHaveBeenCalledOnce()
     expect(onChangeBinding).not.toHaveBeenCalled()
   })

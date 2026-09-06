@@ -61,6 +61,13 @@ final class CapturedTransaction {
     @Attribute(.unique) var captureID: UUID
     @Attribute(.unique) var idempotencyKey: String
     var remoteTransactionID: String?
+    var remoteJournalEntryID: String?
+    var remoteLedgerID: String?
+    var pendingOperationData: Data?
+    var pendingOperationRevision: Int?
+    var pendingOperationMethod: String?
+    var pendingOperationPath: String?
+    var additionalTags: [String] = []
 
     var kindRaw: String
     var amountMinorUnits: Int64
@@ -179,6 +186,9 @@ final class AccountSnapshot {
     var cardLast4: String?
     var isArchived: Bool
     var sortOrder: Int
+    var accountType: String = "asset"
+    var cardNetwork: String = "generic"
+    var detailsJSON: Data?
 
     init(
         id: String,
@@ -213,6 +223,11 @@ final class CategorySnapshot {
     var symbolName: String
     var isLeaf: Bool
     var sortOrder: Int
+    var parentID: String?
+    var isArchived: Bool = false
+    var iconKey: String?
+    var color: String?
+    var detailsJSON: Data?
 
     init(
         id: String,
@@ -234,5 +249,39 @@ final class CategorySnapshot {
 
     var kind: TransactionKind {
         TransactionKind(rawValue: kindRaw) ?? .expense
+    }
+}
+
+@Model
+final class TagSnapshot {
+    @Attribute(.unique) var id: String
+    var name: String
+    var isBusiness: Bool
+    var isArchived: Bool = false
+
+    init(id: String, name: String, isBusiness: Bool) {
+        self.id = id
+        self.name = name
+        self.isBusiness = isBusiness
+    }
+}
+
+@Model
+final class LedgerSnapshot {
+    @Attribute(.unique) var id: String
+    var name: String
+    var reportingCurrency: String
+    var timezone: String
+    var revision: Int64
+    var currenciesJSON: Data
+
+    init(id: String, name: String, reportingCurrency: String, timezone: String,
+         revision: Int64, currenciesJSON: Data) {
+        self.id = id
+        self.name = name
+        self.reportingCurrency = reportingCurrency
+        self.timezone = timezone
+        self.revision = revision
+        self.currenciesJSON = currenciesJSON
     }
 }

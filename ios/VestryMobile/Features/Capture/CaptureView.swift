@@ -1,22 +1,32 @@
-import PhotosUI
 import SwiftData
 import SwiftUI
+import UIKit
 
 struct CaptureView: View {
+    @ObserveInjection private var inject
+    @Environment(\.dismiss) private var dismiss
     @Environment(\.modelContext) private var modelContext
     @Environment(SyncCoordinator.self) private var syncCoordinator
-    @Query(sort: \AccountSnapshot.sortOrder) private var accounts: [AccountSnapshot]
-    @Query(sort: \CategorySnapshot.sortOrder) private var categories: [CategorySnapshot]
-    @Query(sort: \CapturedTransaction.createdAt, order: .reverse) private var recentTransactions: [CapturedTransaction]
+    @Query(filter: #Predicate<AccountSnapshot> { !$0.isArchived }, sort: \AccountSnapshot.sortOrder) private var accounts: [AccountSnapshot]
+    @Query(filter: #Predicate<CategorySnapshot> { !$0.isArchived }, sort: \CategorySnapshot.sortOrder) private var categories: [CategorySnapshot]
 
-    @State private var viewModel = CaptureViewModel()
-    @State private var selectedPhoto: PhotosPickerItem?
-    @State private var showingSavedConfirmation = false
+    @Query(filter: #Predicate<TagSnapshot> { !$0.isArchived }, sort: \TagSnapshot.name) private var syncedTags: [TagSnapshot]
+    @Query private var ledgers: [LedgerSnapshot]
+
+    @State private var viewModel: CaptureViewModel
+    @StateObject private var pickerPresenter = IndependentPagePresenter()
+    @State private var amountFieldWidth: CGFloat = 56
+    @State private var suspendedField: Field?
     @FocusState private var focusedField: Field?
 
-    let onSaved: () -> Void
+    private let transaction: CapturedTransaction?
 
-    enum Field { case amount, description, note }
+    init(transaction: CapturedTransaction? = nil) {
+        self.transaction = transaction
+        _viewModel = State(initialValue: CaptureViewModel(transaction: transaction))
+    }
+
+    enum Field { case amount, description }
 
     private var selectedAccount: AccountSnapshot? {
         accounts.first { $0.id == viewModel.draft.sourceAccountID }
@@ -38,362 +48,603 @@ struct CaptureView: View {
         NavigationStack {
             ZStack {
                 VestryCanvas()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 28) {
-                        kindPicker
-                        amountEditor
-                        attributeControls
-                        if viewModel.isAnalyzing || viewModel.analysis != nil {
-                            analysisPanel
-                                .transition(.opacity.combined(with: .move(edge: .top)))
-                        }
-                        receiptSection
-                        noteSection
+                VStack(spacing: 0) {
+                    captureHeader
+
+                    if let message = transaction?.lastSyncError {
+                        Text(message)
+                            .font(.footnote)
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 20)
                     }
+
+                    captureBody
+                }
+            }
+            .toolbar(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom, spacing: 8) {
+                attributeControls
                     .padding(.horizontal, 20)
-                    .padding(.top, 8)
-                    .padding(.bottom, 150)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .vestryScrollEdgeEffect()
-            }
-            .navigationTitle("记一笔")
-            .navigationBarTitleDisplayMode(.large)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        focusedField = focusedField == nil ? .amount : nil
-                    } label: {
-                        Image(systemName: "sparkles")
-                    }
-                    .accessibilityLabel("聚焦记账")
-                }
-            }
-            .safeAreaInset(edge: .bottom) {
-                saveAction
+                    .padding(.vertical, 8)
             }
             .task {
                 viewModel.prepare(accounts: accounts)
-                focusedField = .amount
             }
-            .onChange(of: viewModel.draft.amountText) { _, _ in scheduleAnalysis() }
-            .onChange(of: viewModel.draft.descriptionText) { _, _ in scheduleAnalysis() }
-            .onChange(of: selectedPhoto) { _, item in
-                guard let item else { return }
-                Task { await loadReceipt(item) }
+            .background {
+                PresentationDidAppearObserver {
+                    focusedField = .amount
+                }
+                .frame(width: 0, height: 0)
             }
-            .sensoryFeedback(.success, trigger: showingSavedConfirmation)
-            .alert("已保存到此 iPhone", isPresented: $showingSavedConfirmation) {
-                Button("查看流水", action: onSaved)
-                Button("继续记账", role: .cancel) { focusedField = .amount }
+            .alert("无法保存流水", isPresented: Binding(
+                get: { viewModel.errorMessage != nil },
+                set: { if !$0 { viewModel.errorMessage = nil } }
+            )) {
+                Button("好") { viewModel.errorMessage = nil }
             } message: {
-                Text(syncCoordinator.isBound ? "电脑可用时会自动录入同一 Vestry 账户。" : "绑定 Vestry 账户前，流水会安全保存在本机。")
+                Text(viewModel.errorMessage ?? "请稍后重试。")
             }
         }
+        .enableInjection()
+    }
+
+    private var captureHeader: some View {
+        ZStack {
+            HStack {
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.body.weight(.medium))
+                        .imageScale(.medium)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(VestryDesign.accent)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .accessibilityLabel("关闭")
+
+                Spacer()
+
+                Button(action: save) {
+                    Image(systemName: "arrow.up")
+                        .font(.body.weight(.semibold))
+                        .imageScale(.medium)
+                        .frame(width: 44, height: 44)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(VestryDesign.accent)
+                .glassEffect(.regular.interactive(), in: .circle)
+                .disabled(!viewModel.draft.isValid)
+                .accessibilityLabel("保存流水")
+            }
+
+            kindPicker
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 28)
+        .padding(.bottom, 8)
     }
 
     private var kindPicker: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 8) {
-                ForEach(TransactionKind.allCases) { kind in
-                    Button {
-                        withAnimation(.smooth(duration: 0.28)) {
-                            viewModel.selectKind(kind, accounts: accounts)
-                        }
-                        scheduleAnalysis()
-                    } label: {
-                        Label(kind.title, systemImage: kind.symbol)
-                            .font(.subheadline.weight(.semibold))
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                    }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(viewModel.draft.kind == kind ? .white : .primary)
-                    .glassEffect(
-                        .regular
-                            .tint(viewModel.draft.kind == kind ? VestryDesign.cobalt : nil)
-                            .interactive(),
-                        in: .capsule
-                    )
-                    .accessibilityAddTraits(viewModel.draft.kind == kind ? .isSelected : [])
-                }
+        Button {
+            present(.kind)
+        } label: {
+            Label(viewModel.draft.kind.title, systemImage: viewModel.draft.kind.symbol)
+                .font(.footnote.weight(.semibold))
+                .imageScale(.small)
+                .padding(.horizontal, 14)
+                .frame(minHeight: 40)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(VestryDesign.ink)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityLabel("流水类型")
+        .accessibilityValue(viewModel.draft.kind.title)
+    }
+
+    private var captureBody: some View {
+        GeometryReader { proxy in
+            VStack(spacing: 0) {
+                amountEditor
+                    .frame(height: min(max(proxy.size.height * 0.34, 132), 200))
+
+                descriptionEditor
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .padding(.horizontal, 20)
         }
     }
 
     private var amountEditor: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            SectionEyebrow(text: "金额")
-            HStack(alignment: .firstTextBaseline, spacing: 7) {
-                Text(currencySymbol(viewModel.draft.currencyCode))
-                    .font(.system(size: 30, weight: .medium, design: .rounded))
-                    .foregroundStyle(.secondary)
-                TextField("0.00", text: $viewModel.draft.amountText)
-                    .font(.system(size: 58, weight: .medium, design: .rounded))
-                    .tracking(-2.4)
-                    .keyboardType(.decimalPad)
-                    .focused($focusedField, equals: .amount)
-                    .minimumScaleFactor(0.55)
-                    .lineLimit(1)
-                    .accessibilityLabel("金额")
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            TextField("0.00", text: $viewModel.draft.amountText)
+                .font(.system(size: 44, weight: .medium, design: .rounded).monospacedDigit())
+                .multilineTextAlignment(.trailing)
+                .keyboardType(.decimalPad)
+                .focused($focusedField, equals: .amount)
+                .minimumScaleFactor(0.7)
+                .lineLimit(1)
+                .frame(width: amountFieldWidth)
+                .background {
+                    Text(viewModel.draft.amountText.isEmpty ? "0.00" : viewModel.draft.amountText)
+                        .font(.system(size: 44, weight: .medium, design: .rounded).monospacedDigit())
+                        .fixedSize()
+                        .hidden()
+                        .background {
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: AmountFieldWidthKey.self,
+                                    value: proxy.size.width
+                                )
+                            }
+                        }
+                }
+                .accessibilityLabel("金额")
+                .onChange(of: viewModel.draft.amountText) { _, value in
+                    let grouped = MoneyInput.groupedEditingText(value)
+                    if grouped != value {
+                        viewModel.draft.amountText = grouped
+                    }
+                }
+
+            Text(viewModel.draft.currencyCode.uppercased())
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+        .onPreferenceChange(AmountFieldWidthKey.self) { width in
+            amountFieldWidth = min(max(width + 4, 68), 300)
+        }
+    }
+
+    private var descriptionEditor: some View {
+        ZStack(alignment: .topLeading) {
+            if viewModel.draft.descriptionText.isEmpty {
+                Text(descriptionPrompt)
+                    .font(.footnote)
+                    .foregroundStyle(.tertiary)
+                    .padding(.top, 8)
+                    .allowsHitTesting(false)
             }
 
-            TextField(descriptionPrompt, text: $viewModel.draft.descriptionText)
-                .font(.title2.weight(.medium))
+            TextEditor(text: $viewModel.draft.descriptionText)
+                .font(.footnote)
                 .textInputAutocapitalization(.sentences)
-                .submitLabel(.done)
                 .focused($focusedField, equals: .description)
-                .padding(.vertical, 8)
-                .overlay(alignment: .bottom) {
-                    Rectangle().fill(.separator).frame(height: 0.5)
-                }
+                .scrollContentBackground(.hidden)
+                .padding(.horizontal, -5)
+                .accessibilityLabel(descriptionPrompt)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            focusedField = .description
         }
     }
 
     private var attributeControls: some View {
-        GlassEffectContainer(spacing: 18) {
+        GlassEffectContainer(spacing: 0) {
             ScrollView(.horizontal) {
                 HStack(spacing: 10) {
-                    Menu {
-                        ForEach(accounts.filter { !$0.isArchived }) { account in
-                            Button {
-                                viewModel.selectAccount(account)
-                                scheduleAnalysis()
-                            } label: {
-                                Label(account.displayName, systemImage: account.symbolName)
-                            }
-                        }
+                    dateAttributeControl
+                    currencyAttributeControl
+
+                    Button {
+                        present(.sourceAccount)
                     } label: {
                         Label(selectedAccount?.displayName ?? "选择账户", systemImage: selectedAccount?.symbolName ?? "wallet.bifold")
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 13)
-                            .frame(minHeight: 44)
+                            .font(.footnote.weight(.medium))
+                            .imageScale(.medium)
+                            .padding(.horizontal, 10)
+                            .frame(height: 36)
                     }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.primary)
                     .glassEffect(.regular.interactive(), in: .capsule)
+                    .frame(minHeight: 44)
 
                     if viewModel.draft.kind == .transfer {
-                        Menu {
-                            ForEach(accounts.filter { !$0.isArchived && $0.id != viewModel.draft.sourceAccountID }) { account in
-                                Button {
-                                    viewModel.draft.destinationAccountID = account.id
-                                } label: {
-                                    Label(account.displayName, systemImage: account.symbolName)
-                                }
-                            }
+                        Button {
+                            present(.destinationAccount)
                         } label: {
                             Label(
                                 selectedDestinationAccount?.displayName ?? "选择转入账户",
                                 systemImage: "arrow.down.to.line.compact"
                             )
-                            .font(.subheadline.weight(.medium))
-                            .padding(.horizontal, 13)
-                            .frame(minHeight: 44)
+                            .font(.footnote.weight(.medium))
+                            .imageScale(.medium)
+                            .padding(.horizontal, 10)
+                            .frame(height: 36)
                         }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
                         .glassEffect(.regular.interactive(), in: .capsule)
+                        .frame(minHeight: 44)
                     } else {
-                        Menu {
-                            Button("暂不分类") { viewModel.draft.categoryID = nil }
-                            ForEach(eligibleCategories) { category in
-                                Button {
-                                    viewModel.draft.categoryID = category.id
-                                } label: {
-                                    Label(category.fullPath, systemImage: category.symbolName)
-                                }
-                            }
+                        Button {
+                            present(.category)
                         } label: {
-                            Label(selectedCategory?.name ?? viewModel.analysis?.suggestedCategoryPath ?? "选择分类", systemImage: selectedCategory?.symbolName ?? "square.grid.2x2")
-                                .font(.subheadline.weight(.medium))
-                                .padding(.horizontal, 13)
-                                .frame(minHeight: 44)
+                            Label(selectedCategory?.name ?? "选择分类", systemImage: "square.stack.3d.up")
+                                .font(.footnote.weight(.medium))
+                                .imageScale(.medium)
+                                .padding(.horizontal, 10)
+                                .frame(height: 36)
                         }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
                         .glassEffect(.regular.interactive(), in: .capsule)
+                        .frame(minHeight: 44)
 
-                        Menu {
-                            Button("无标签") { viewModel.draft.businessTag = nil }
-                            ForEach(BusinessTag.allCases) { tag in
-                                Button {
-                                    viewModel.draft.businessTag = tag.rawValue
-                                } label: {
-                                    Label(tag.title, systemImage: tag.symbol)
-                                }
-                            }
+                        Button {
+                            present(.businessTag)
                         } label: {
-                            let tag = viewModel.draft.businessTag.flatMap(BusinessTag.init(rawValue:))
-                            Label(tag?.title ?? "支出标签", systemImage: tag?.symbol ?? "briefcase")
-                                .font(.subheadline.weight(.medium))
-                                .padding(.horizontal, 13)
-                                .frame(minHeight: 44)
+                            Label(selectedTagTitle, systemImage: "number")
+                                .font(.footnote.weight(.medium))
+                                .imageScale(.medium)
+                                .padding(.horizontal, 10)
+                                .frame(height: 36)
                         }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
                         .glassEffect(.regular.interactive(), in: .capsule)
+                        .frame(minHeight: 44)
                     }
-
-                    DatePicker(
-                        "日期",
-                        selection: $viewModel.draft.transactionDate,
-                        displayedComponents: .date
-                    )
-                    .labelsHidden()
-                    .padding(.horizontal, 12)
-                    .frame(minHeight: 44)
-                    .glassEffect(.regular.interactive(), in: .capsule)
                 }
                 .padding(.vertical, 4)
             }
             .scrollIndicators(.hidden)
+            .defaultScrollAnchor(.leading)
         }
     }
 
-    @ViewBuilder
-    private var analysisPanel: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                Label(viewModel.analysis?.source.title ?? "AI 正在分析", systemImage: "sparkles")
-                    .font(.headline)
-                Spacer()
-                if let confidence = viewModel.analysis?.confidence {
-                    Text("置信度 \(confidence, format: .percent.precision(.fractionLength(0)))")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(VestryDesign.cobalt)
-                } else {
-                    ProgressView().controlSize(.small)
-                }
+    private var dateAttributeControl: some View {
+        Button {
+            present(.date)
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "calendar")
+                    .imageScale(.medium)
+                Text(relativeDateLabel)
+                    .font(.footnote.weight(.medium))
             }
-
-            if let analysis = viewModel.analysis {
-                AnalysisRow(label: "商户", value: analysis.merchant, systemImage: "storefront")
-                AnalysisRow(label: "分类（叶子）", value: analysis.suggestedCategoryPath ?? "等待选择", systemImage: "tag")
-                AnalysisRow(label: "Business Tag", value: analysis.suggestedTag ?? "无", systemImage: "briefcase")
-                HStack {
-                    Label("重复检查", systemImage: "checkmark.shield")
-                    Spacer()
-                    Text(analysis.duplicateRisk ? "发现疑似重复" : "未发现重复")
-                        .foregroundStyle(analysis.duplicateRisk ? .orange : VestryDesign.success)
-                }
-                .font(.subheadline)
-
-                Text(analysis.summary)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if analysis.suggestedCategoryID != nil || analysis.suggestedTag != nil {
-                    Button("采用 AI 建议") { viewModel.acceptAnalysis() }
-                        .buttonStyle(.glass)
-                }
-            }
+            .padding(.horizontal, 10)
+            .frame(height: 36)
         }
-        .padding(18)
-        .background(.background.opacity(0.78), in: .rect(cornerRadius: 24))
-        .overlay {
-            RoundedRectangle(cornerRadius: 24)
-                .stroke(.white.opacity(0.72), lineWidth: 0.75)
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(minHeight: 44)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("日期")
+        .accessibilityValue(viewModel.draft.transactionDate.formatted(date: .abbreviated, time: .omitted))
+    }
+
+    private var relativeDateLabel: String {
+        let calendar = Calendar.current
+        let start = calendar.startOfDay(for: viewModel.draft.transactionDate)
+        let today = calendar.startOfDay(for: .now)
+        let dayOffset = calendar.dateComponents([.day], from: today, to: start).day ?? 0
+        switch dayOffset {
+        case -1: return "Yesterday"
+        case 0: return "Today"
+        case 1: return "Tomorrow"
+        default:
+            let formatter = RelativeDateTimeFormatter()
+            formatter.dateTimeStyle = .named
+            return formatter.localizedString(for: start, relativeTo: today)
         }
     }
 
-    private var receiptSection: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                SectionEyebrow(text: "收据")
-                Spacer()
-                PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                    Label(viewModel.draft.receiptImageData == nil ? "添加" : "更换", systemImage: "camera")
-                }
-                .buttonStyle(.glass)
+    private var currencyAttributeControl: some View {
+        Button {
+            present(.currency)
+        } label: {
+            HStack(spacing: 7) {
+                CurrencyFlagIcon(code: viewModel.draft.currencyCode)
+                Text(viewModel.draft.currencyCode.uppercased())
+                    .font(.footnote.weight(.medium))
             }
+            .padding(.horizontal, 10)
+            .frame(height: 36)
+        }
+        .buttonStyle(.plain)
+        .foregroundStyle(.primary)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .frame(minHeight: 44)
+        .accessibilityLabel("货币")
+        .accessibilityValue(viewModel.draft.currencyCode.uppercased())
+    }
 
-            if let data = viewModel.draft.receiptImageData {
-                HStack(spacing: 14) {
-                    ReceiptThumbnail(data: data)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(viewModel.draft.receiptFilename ?? "收据图片")
-                            .font(.subheadline.weight(.semibold))
-                        Text("已安全保存到本机流水")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+    private func selectionPanel(for picker: CapturePicker) -> some View {
+        let options = pickerOptions(for: picker)
+
+        return IndependentPickerPanel(title: picker.title, onDismiss: dismissPicker) {
+            ScrollView {
+                LazyVStack(spacing: 2) {
+                    ForEach(options) { option in
+                        Button {
+                            select(option, for: picker)
+                        } label: {
+                            HStack(spacing: 12) {
+                                if let currencyCode = option.currencyCode {
+                                    CurrencyFlagIcon(code: currencyCode)
+                                        .frame(width: 20)
+                                } else {
+                                    Image(systemName: option.systemImage)
+                                        .font(.footnote)
+                                        .frame(width: 20)
+                                }
+                                Text(option.title)
+                                    .font(.footnote)
+                                    .lineLimit(1)
+                                if let detail = option.detail {
+                                    Text(detail)
+                                        .font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                        .lineLimit(1)
+                                }
+                                Spacer()
+                                if option.isSelected {
+                                    Image(systemName: "checkmark")
+                                        .font(.footnote.weight(.semibold))
+                                        .frame(width: 42)
+                                }
+                            }
+                            .frame(minHeight: 42)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.primary)
                     }
-                    Spacer()
-                    Button(role: .destructive) {
-                        viewModel.draft.receiptImageData = nil
-                        viewModel.draft.receiptFilename = nil
-                        selectedPhoto = nil
-                    } label: {
-                        Image(systemName: "xmark")
-                    }
-                    .buttonStyle(.glass)
                 }
             }
+            .scrollIndicators(.hidden)
+            .frame(height: min(CGFloat(options.count) * 44, 352))
         }
     }
 
-    private var noteSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            SectionEyebrow(text: "备注")
-            TextField("补充说明（可选）", text: $viewModel.draft.note, axis: .vertical)
-                .lineLimit(2 ... 5)
-                .focused($focusedField, equals: .note)
-                .padding(16)
-                .background(.background.opacity(0.7), in: .rect(cornerRadius: 18))
-        }
-    }
-
-    private var saveAction: some View {
-        VStack(spacing: 8) {
-            Button {
-                save()
-            } label: {
-                Label("保存流水", systemImage: "square.and.arrow.down")
-                    .font(.headline)
-                    .frame(maxWidth: .infinity, minHeight: 54)
-            }
-            .buttonStyle(.glassProminent)
-            .tint(VestryDesign.cobalt)
-            .disabled(!viewModel.draft.isValid)
-
-            Label("先保存到此 iPhone", systemImage: "iphone")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if let errorMessage = viewModel.errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
-            }
-        }
-        .padding(.horizontal, 20)
-        .padding(.top, 10)
-        .padding(.bottom, 4)
-    }
-
-    private func scheduleAnalysis() {
-        viewModel.scheduleAnalysis(
-            accounts: accounts,
-            categories: categories,
-            recent: recentTransactions
+    private var calendarPanel: some View {
+        DatePicker(
+            "日期",
+            selection: $viewModel.draft.transactionDate,
+            displayedComponents: .date
         )
+        .labelsHidden()
+        .datePickerStyle(.graphical)
+        .tint(VestryDesign.accent)
+        .frame(width: 320)
+        .scaleEffect(0.86)
+        .frame(width: 300, height: 306)
+        .padding(8)
+        .background(.regularMaterial, in: .rect(cornerRadius: 30))
+        .shadow(color: .black.opacity(0.12), radius: 20, y: 8)
+        .onChange(of: viewModel.draft.transactionDate) { _, _ in
+            dismissPicker()
+        }
+    }
+
+    private func present(_ picker: CapturePicker) {
+        if !pickerPresenter.isPresented {
+            suspendedField = focusedField
+            focusedField = nil
+        }
+        pickerPresenter.present(AnyView(
+            pickerPage(for: picker)
+                .transaction { $0.disablesAnimations = true }
+        ))
+    }
+
+    private func dismissPicker() {
+        let fieldToRestore = suspendedField
+        suspendedField = nil
+        focusedField = fieldToRestore
+        pickerPresenter.dismiss()
+    }
+
+    private func pickerPage(for picker: CapturePicker) -> some View {
+        IndependentPickerPage(onDismiss: dismissPicker) {
+            if picker == .customDate {
+                calendarPanel
+            } else {
+                selectionPanel(for: picker)
+            }
+        }
+    }
+
+    private func pickerOptions(for picker: CapturePicker) -> [CapturePickerOption] {
+        switch picker {
+        case .kind:
+            TransactionKind.allCases.map { kind in
+                CapturePickerOption(
+                    id: kind.rawValue,
+                    title: kind.title,
+                    systemImage: kind.symbol,
+                    isSelected: viewModel.draft.kind == kind
+                )
+            }
+        case .sourceAccount:
+            accounts.filter { !$0.isArchived }.map { account in
+                CapturePickerOption(
+                    id: account.id,
+                    title: account.displayName,
+                    systemImage: account.symbolName,
+                    isSelected: viewModel.draft.sourceAccountID == account.id
+                )
+            }
+        case .destinationAccount:
+            accounts.filter { !$0.isArchived && $0.id != viewModel.draft.sourceAccountID }.map { account in
+                CapturePickerOption(
+                    id: account.id,
+                    title: account.displayName,
+                    systemImage: account.symbolName,
+                    isSelected: viewModel.draft.destinationAccountID == account.id
+                )
+            }
+        case .currency:
+            availableCurrencyCodes.map { code in
+                CapturePickerOption(
+                    id: code,
+                    title: code,
+                    systemImage: "banknote",
+                    isSelected: viewModel.draft.currencyCode.uppercased() == code,
+                    detail: Locale.current.localizedString(forCurrencyCode: code),
+                    currencyCode: code
+                )
+            }
+        case .category:
+            [CapturePickerOption(
+                id: CapturePickerOption.noneID,
+                title: "暂不分类",
+                systemImage: "circle.slash",
+                isSelected: viewModel.draft.categoryID == nil
+            )] + eligibleCategories.map { category in
+                CapturePickerOption(
+                    id: category.id,
+                    title: category.fullPath,
+                    systemImage: category.symbolName,
+                    isSelected: viewModel.draft.categoryID == category.id
+                )
+            }
+        case .businessTag:
+            [CapturePickerOption(
+                id: CapturePickerOption.noneID,
+                title: "无标签",
+                systemImage: "circle.slash",
+                isSelected: viewModel.draft.businessTag == nil && viewModel.draft.additionalTags.isEmpty
+            )] + tagOptions.map { tag in
+                CapturePickerOption(
+                    id: tag.id,
+                    title: BusinessTag(rawValue: tag.name)?.title ?? tag.name,
+                    systemImage: BusinessTag(rawValue: tag.name)?.symbol ?? "tag",
+                    isSelected: viewModel.draft.businessTag == tag.id || viewModel.draft.additionalTags.contains(tag.id)
+                )
+            }
+        case .date:
+            dateOptions
+        case .customDate:
+            []
+        }
+    }
+
+    private var selectedTagTitle: String {
+        let business = viewModel.draft.businessTag.map { BusinessTag(rawValue: $0)?.title ?? $0 }
+        let names = [business].compactMap { $0 } + viewModel.draft.additionalTags
+        return names.isEmpty ? "标签" : names.joined(separator: " · ")
+    }
+
+    private var availableCurrencyCodes: [String] {
+        if let data = ledgers.first?.currenciesJSON,
+           let currencies = try? JSONDecoder().decode([ReferenceSnapshot.Currency].self, from: data) {
+            return currencies.map(\.code)
+        }
+        return ["HKD", "USD", "EUR", "GBP", "JPY", "CNY", "SGD", "AUD"]
+    }
+
+    private var tagOptions: [(id: String, name: String, isBusiness: Bool)] {
+        if !ledgers.isEmpty { return syncedTags.map { ($0.id, $0.name, $0.isBusiness) } }
+        return BusinessTag.allCases.map { ($0.rawValue, $0.rawValue, true) }
+    }
+
+    private var dateOptions: [CapturePickerOption] {
+        let calendar = Calendar.current
+        let now = Date.now
+        let yesterday = calendar.date(byAdding: .day, value: -1, to: now) ?? now
+        let weekAgo = calendar.date(byAdding: .day, value: -7, to: now) ?? now
+
+        return [
+            CapturePickerOption(
+                id: "today",
+                title: "今天",
+                systemImage: "calendar",
+                isSelected: calendar.isDate(viewModel.draft.transactionDate, inSameDayAs: now),
+                detail: now.formatted(date: .abbreviated, time: .omitted)
+            ),
+            CapturePickerOption(
+                id: "yesterday",
+                title: "昨天",
+                systemImage: "calendar",
+                isSelected: calendar.isDate(viewModel.draft.transactionDate, inSameDayAs: yesterday),
+                detail: yesterday.formatted(date: .abbreviated, time: .omitted)
+            ),
+            CapturePickerOption(
+                id: "weekAgo",
+                title: "一周前",
+                systemImage: "calendar",
+                isSelected: calendar.isDate(viewModel.draft.transactionDate, inSameDayAs: weekAgo),
+                detail: weekAgo.formatted(date: .abbreviated, time: .omitted)
+            ),
+            CapturePickerOption(
+                id: "custom",
+                title: "自定义…",
+                systemImage: "calendar.badge.plus",
+                isSelected: false
+            ),
+        ]
+    }
+
+    private func select(_ option: CapturePickerOption, for picker: CapturePicker) {
+        switch picker {
+        case .kind:
+            if let kind = TransactionKind(rawValue: option.id) {
+                viewModel.selectKind(kind, accounts: accounts)
+            }
+        case .sourceAccount:
+            if let account = accounts.first(where: { $0.id == option.id }) {
+                viewModel.selectAccount(account)
+            }
+        case .destinationAccount:
+            viewModel.draft.destinationAccountID = option.id
+        case .currency:
+            viewModel.draft.currencyCode = option.id
+        case .category:
+            viewModel.draft.categoryID = option.id == CapturePickerOption.noneID ? nil : option.id
+        case .businessTag:
+            if option.id == CapturePickerOption.noneID {
+                viewModel.draft.businessTag = nil
+                viewModel.draft.additionalTags = []
+            } else if tagOptions.first(where: { $0.id == option.id })?.isBusiness == true {
+                viewModel.draft.businessTag = viewModel.draft.businessTag == option.id ? nil : option.id
+            } else if viewModel.draft.additionalTags.contains(option.id) {
+                viewModel.draft.additionalTags.removeAll { $0 == option.id }
+            } else {
+                viewModel.draft.additionalTags.append(option.id)
+            }
+        case .date:
+            let calendar = Calendar.current
+            switch option.id {
+            case "today":
+                viewModel.draft.transactionDate = .now
+            case "yesterday":
+                viewModel.draft.transactionDate = calendar.date(byAdding: .day, value: -1, to: .now) ?? .now
+            case "weekAgo":
+                viewModel.draft.transactionDate = calendar.date(byAdding: .day, value: -7, to: .now) ?? .now
+            case "custom":
+                present(.customDate)
+                return
+            default:
+                break
+            }
+        case .customDate:
+            return
+        }
+        dismissPicker()
     }
 
     private func save() {
         do {
-            _ = try viewModel.save(context: modelContext, accounts: accounts, categories: categories)
-            showingSavedConfirmation = true
+            _ = try viewModel.save(
+                transaction: transaction,
+                context: modelContext,
+                accounts: accounts,
+                categories: categories
+            )
             focusedField = nil
-            Task { await syncCoordinator.synchronize(context: modelContext) }
+            Task { @MainActor in
+                await syncCoordinator.synchronize(context: modelContext)
+            }
+            dismiss()
         } catch {
             viewModel.errorMessage = error.localizedDescription
-        }
-    }
-
-    private func loadReceipt(_ item: PhotosPickerItem) async {
-        guard let data = try? await item.loadTransferable(type: Data.self) else { return }
-        await MainActor.run {
-            viewModel.draft.receiptImageData = data
-            viewModel.draft.receiptFilename = "receipt-\(Date.now.formatted(.iso8601.year().month().day())).jpg"
-        }
-    }
-
-    private func currencySymbol(_ code: String) -> String {
-        switch code {
-        case "HKD": "HK$"
-        case "USD": "US$"
-        case "CNY": "CN¥"
-        default: code
         }
     }
 
@@ -406,22 +657,98 @@ struct CaptureView: View {
     }
 }
 
-private struct AnalysisRow: View {
-    let label: String
-    let value: String
-    let systemImage: String
+private struct PresentationDidAppearObserver: UIViewControllerRepresentable {
+    let action: @MainActor () -> Void
 
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .frame(width: 22)
-                .foregroundStyle(.secondary)
-            Text(label).foregroundStyle(.secondary)
-            Spacer()
-            Text(value)
-                .fontWeight(.medium)
-                .multilineTextAlignment(.trailing)
+    func makeUIViewController(context: Context) -> ObserverViewController {
+        ObserverViewController(action: action)
+    }
+
+    func updateUIViewController(_ controller: ObserverViewController, context: Context) {
+        controller.action = action
+    }
+
+    final class ObserverViewController: UIViewController {
+        var action: @MainActor () -> Void
+        private var hasAppeared = false
+
+        init(action: @escaping @MainActor () -> Void) {
+            self.action = action
+            super.init(nibName: nil, bundle: nil)
+            view.isHidden = true
         }
-        .font(.subheadline)
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            guard !hasAppeared else { return }
+            hasAppeared = true
+            action()
+        }
+    }
+}
+
+private enum CapturePicker: String, Identifiable, Equatable {
+    case kind
+    case sourceAccount
+    case destinationAccount
+    case currency
+    case category
+    case businessTag
+    case date
+    case customDate
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .kind: "流水类型"
+        case .sourceAccount: "账户"
+        case .destinationAccount: "转入账户"
+        case .currency: "货币"
+        case .category: "分类"
+        case .businessTag: "支出标签"
+        case .date: "日期"
+        case .customDate: "自定义日期"
+        }
+    }
+}
+
+private struct CapturePickerOption: Identifiable {
+    static let noneID = "__none__"
+
+    let id: String
+    let title: String
+    let systemImage: String
+    let isSelected: Bool
+    let detail: String?
+    let currencyCode: String?
+
+    init(
+        id: String,
+        title: String,
+        systemImage: String,
+        isSelected: Bool,
+        detail: String? = nil,
+        currencyCode: String? = nil
+    ) {
+        self.id = id
+        self.title = title
+        self.systemImage = systemImage
+        self.isSelected = isSelected
+        self.detail = detail
+        self.currencyCode = currencyCode
+    }
+}
+
+private struct AmountFieldWidthKey: PreferenceKey {
+    static let defaultValue: CGFloat = 56
+
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
+        value = max(value, nextValue())
     }
 }

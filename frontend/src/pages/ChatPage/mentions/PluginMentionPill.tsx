@@ -8,7 +8,7 @@ export function PluginMentionPill({ mention }: { mention: PluginChatMention }) {
   const label = plugin?.name ?? mention.label_snapshot
 
   return (
-    <span className="relative -top-px inline-flex align-middle" style={{ font: 'inherit' }}>
+    <span className="relative inline-flex align-middle" style={{ font: 'inherit' }}>
       <button
         type="button"
         onClick={(event) => {

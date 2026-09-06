@@ -9,7 +9,7 @@ A Goal can combine lifecycle, factor assessment, and funding progress. Start by 
 
 This can be correct.
 
-**Healthy** comes from the Required factors. **Funded** means the funding-account balance reached the optional funding target. A combined Goal can satisfy one without satisfying the other.
+**Healthy** comes from the Required factors. **Funded** means the funded amount, using the selected balance-inclusion setting, reached the optional funding target. A combined Goal can satisfy one without satisfying the other.
 
 Likewise, a Funded Goal can be At risk or Critical when a Required factor is outside its healthy range.
 
@@ -23,14 +23,14 @@ Vestry does not pause or archive a Goal automatically when the account reaches i
 
 Open the Goal and inspect the bound funding account.
 
-For an existing-account binding, the full current account balance is funding progress. Check:
+For an existing-account binding, first check **Include account balance**. If enabled, the full balance counts; otherwise, only Goal-attributed funds count. For full-balance differences, check:
 
 - opening balance and as-of date;
 - income, spending, and transfers;
 - transaction currency and settlement;
 - reconciliation or correction activity.
 
-The Goal does not isolate the portion you intended mentally. If the account is mixed-use, release or preserve any required funds, then deliberately change or remove the binding.
+For a mixed-use account, compare Goal-attributed contributions and releases separately from ordinary activity. Changing the balance-inclusion setting changes the progress measure without moving funds.
 
 For a virtual account, inspect:
 
@@ -64,7 +64,7 @@ If the Goal has a funding plan but no binding, select **Bind funding account** f
 
 ## A binding cannot be changed or removed
 
-A virtual funding account must be empty before its binding can change or close. Release all funds first.
+A virtual funding account must be empty before removing its binding. Rebinding can settle attributed funds through **Move to new account** or **Return to sources**; inspect that preview and its blockers.
 
 Also check that:
 

@@ -6,6 +6,7 @@ import {
   InstallmentCards,
   InstallmentConfirmationSheet,
   InstallmentCreateForm,
+  InstallmentDetailDialog,
   InstallmentEditDialog,
   type InstallmentPreviewData,
   type InstallmentPreviewInput,
@@ -151,6 +152,7 @@ export function InstallmentsPage() {
   const [previewData, setPreviewData] = useState<InstallmentPreviewData | null>(null)
   const [createIdempotencyKey, setCreateIdempotencyKey] = useState<string | null>(null)
   const [editingInstallment, setEditingInstallment] = useState<InstallmentResponse | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
 
   const { data, isLoading, isError } = useInstallments(false)
@@ -216,6 +218,7 @@ export function InstallmentsPage() {
   )
 
   const isEmpty = installments.length === 0
+  const detailInstallment = installments.find((plan) => plan.id === detailId) ?? null
 
   const openCreate = () => {
     setActionError(null)
@@ -458,9 +461,9 @@ export function InstallmentsPage() {
                           <InstallmentCards
                             installments={group.items}
                             accountNameById={accountNameById}
-                            onEdit={(installment) => {
+                            onOpenDetails={(installment) => {
                               setActionError(null)
-                              setEditingInstallment(installment)
+                              setDetailId(installment.id)
                             }}
                           />
                         </section>
@@ -506,6 +509,35 @@ export function InstallmentsPage() {
           } else {
             setIsSheetOpen(true)
           }
+        }}
+      />
+
+      <InstallmentDetailDialog
+        installment={detailInstallment}
+        accountNetwork={
+          detailInstallment
+            ? accountsById.get(detailInstallment.account_id)?.card_network
+            : undefined
+        }
+        cardLast4={
+          detailInstallment ? accountsById.get(detailInstallment.account_id)?.card_last4 : undefined
+        }
+        accountName={
+          detailInstallment ? accountNameById.get(detailInstallment.account_id) : undefined
+        }
+        categoryName={
+          detailInstallment?.category_id
+            ? categoriesById.get(detailInstallment.category_id)?.name
+            : undefined
+        }
+        open={detailInstallment !== null && editingInstallment === null}
+        editing={editingInstallment !== null}
+        onOpenChange={(open) => {
+          if (!open) setDetailId(null)
+        }}
+        onEdit={(plan) => {
+          setActionError(null)
+          setEditingInstallment(plan)
         }}
       />
 

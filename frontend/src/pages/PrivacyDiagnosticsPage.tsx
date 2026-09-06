@@ -1,9 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
-import {
-  SETTINGS_GROUP_DIVIDER_CLASS,
-  SETTINGS_GROUP_SURFACE_CLASS,
-} from '@/components/settings/settingsSurface'
 import { Button } from '@/components/ui/Button'
 import { Input } from '@/components/ui/Input'
 import {
@@ -14,6 +10,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  GROUPED_FORM_DIVIDER_CLASS,
+  GROUPED_FORM_SURFACE_CLASS,
+} from '@/components/ui/grouped-form-surface'
 import { Switch } from '@/components/ui/switch'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { listQueuedFeedback, requestBetaFeedback } from '@/lib/betaFeedback'
@@ -127,7 +127,7 @@ export function PrivacyDiagnosticsPage() {
             </p>
           </header>
 
-          <section className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS}`}>
+          <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
             <SettingRow
               title="Share product analytics"
               description="Share pseudonymous information about which Vestry features you use and whether they work as expected. Vestry never records your screen or what you type."
@@ -155,7 +155,7 @@ export function PrivacyDiagnosticsPage() {
           </section>
 
           {window.vestryDesktop ? (
-            <section className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS}`}>
+            <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
               <ActionRow
                 title="Export local data"
                 description="Create a password-encrypted backup containing your local databases, uploaded files, automations, and encrypted provider credentials."
@@ -171,7 +171,7 @@ export function PrivacyDiagnosticsPage() {
             </section>
           ) : null}
 
-          <section className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS}`}>
+          <section className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS}`}>
             <ActionRow
               title="Report a problem"
               description="Send a bug, question, or product idea to the Vestry beta inbox."

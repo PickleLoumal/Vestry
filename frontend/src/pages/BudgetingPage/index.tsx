@@ -5,10 +5,6 @@ import { BudgetUtilizationHistory } from '@/components/budgeting/BudgetUtilizati
 import { MonthlyPaceCard, setMonthlyBudgetChatHref } from '@/components/budgeting/MonthlyPaceCard'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
 import { SettingsRowTitle } from '@/components/settings/SettingsRowTitle'
-import {
-  SETTINGS_GROUP_DIVIDER_CLASS,
-  SETTINGS_GROUP_SURFACE_CLASS,
-} from '@/components/settings/settingsSurface'
 import { Button } from '@/components/ui/Button'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
@@ -21,6 +17,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  GROUPED_FORM_DIVIDER_CLASS,
+  GROUPED_FORM_SURFACE_CLASS,
+} from '@/components/ui/grouped-form-surface'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { Skeleton } from '@/components/ui/skeleton'
 import { VestrySelection } from '@/components/ui/vestry-selection-menu'
@@ -350,9 +350,7 @@ export function BudgetingPage() {
               <OverviewSectionTitle id="budgeting-plan-settings-heading">
                 Plan settings
               </OverviewSectionTitle>
-              <div
-                className={`${SETTINGS_GROUP_SURFACE_CLASS} ${SETTINGS_GROUP_DIVIDER_CLASS} w-full`}
-              >
+              <div className={`${GROUPED_FORM_SURFACE_CLASS} ${GROUPED_FORM_DIVIDER_CLASS} w-full`}>
                 <div className="grid gap-3 px-4 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(16rem,1fr)] sm:items-center sm:gap-8">
                   <div className="min-w-0">
                     <label className="text-sm font-normal text-zinc-900" htmlFor="budget-month">
@@ -385,12 +383,10 @@ export function BudgetingPage() {
                   </div>
                   <div className="w-full sm:w-60 sm:max-w-full sm:justify-self-end">
                     <CurrencyAmountInput
+                      size="sm"
                       id="global-budget"
                       currency={currency}
-                      currencyOptions={currency ? [currency] : []}
-                      userCurrencyCodes={currency ? [currency] : []}
                       amount={totalDraft}
-                      onCurrencyChange={() => undefined}
                       onAmountChange={(value) =>
                         setTotalDraft(formatGroupedBudgetDraft(value, currency))
                       }
@@ -398,13 +394,9 @@ export function BudgetingPage() {
                         const amount = parseBudgetDraft(totalDraft)
                         if (amount != null) setTotalDraft(formatGlobalBudgetDraft(amount, currency))
                       }}
-                      amountAriaLabel="Global monthly budget"
+                      amountAriaLabel={`Global monthly budget (${currency})`}
                       amountPlaceholder="0.00"
-                      hideCurrencyPicker
-                      currencyReadOnly
                       className="h-8 rounded-[9px] border-zinc-200 px-2.5 shadow-none focus-within:border-zinc-200 focus-within:ring-2 focus-within:ring-zinc-300"
-                      amountInputClassName="text-left text-[13px] font-normal tracking-normal sm:text-[13px]"
-                      currencyLabelClassName="text-[13px] font-normal tracking-normal sm:text-[13px]"
                     />
                   </div>
                 </div>

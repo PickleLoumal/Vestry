@@ -1,4 +1,9 @@
 {
   "title": "Account and app",
-  "pages": ["profile", "privacy-and-backups", "desktop"]
+  "pages": [
+    "profile",
+    "privacy-and-backups",
+    "desktop",
+    "mobile"
+  ]
 }

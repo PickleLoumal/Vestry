@@ -24,11 +24,12 @@ import { BalanceReconciliationDialog } from '@/components/accounts/BalanceReconc
 import {
   CreditCardRepaymentDialog,
   type CreditCardRepaymentDraft,
+  type CreditCardRepaymentResult,
 } from '@/components/accounts/CreditCardRepaymentDialog'
 import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import { StatementStatusPill } from '@/components/accounts/StatementStatusPill'
-import { MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
+import { ACCOUNT_BALANCE_TYPOGRAPHY, MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { AccountTransactionDetailSidebar } from '@/components/transactions/AccountTransactionDetailSidebar'
 import { TransactionReviewDetailEmpty } from '@/components/transactions/review-detail'
@@ -584,14 +585,14 @@ export function TransactionTableRow({
   return (
     <TableRow
       className={cn(
-        'border-zinc-100 transition-colors',
+        'border-0 transition-colors',
         canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
       )}
       onClick={() => {
         if (canMutate) onEdit?.(transaction)
       }}
     >
-      <TableCell className="w-[30%] min-w-0 py-3 pl-4 pr-3 align-middle">
+      <TableCell className="w-[30%] min-w-0 py-1.5 pl-4 pr-3 align-middle">
         <div
           className={cn(
             'truncate text-[13px] font-normal leading-snug',
@@ -601,20 +602,20 @@ export function TransactionTableRow({
           {transaction.description || (readOnly ? 'Balance reconciliation' : '—')}
         </div>
       </TableCell>
-      <TableCell className="w-24 py-3 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
+      <TableCell className="w-24 py-1.5 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
         {formatActivityDate(transaction.date)}
       </TableCell>
-      <TableCell className="w-[24%] py-3 pl-3 pr-3 align-middle">
+      <TableCell className="w-[24%] py-1.5 pl-3 pr-3 align-middle">
         <span className="block truncate text-[13px] leading-snug text-zinc-900">
           {categoryLabel ?? '—'}
         </span>
       </TableCell>
-      <TableCell className="w-[22%] py-3 pl-3 pr-3 align-middle">
+      <TableCell className="w-[22%] py-1.5 pl-3 pr-3 align-middle">
         <span className="block truncate text-[13px] leading-snug text-zinc-900">
           {accountLabel}
         </span>
       </TableCell>
-      <TableCell className="w-36 py-3 pl-3 pr-4 text-right align-middle">
+      <TableCell className="w-36 py-1.5 pl-3 pr-4 text-right align-middle">
         <div className="flex flex-col items-end whitespace-nowrap tabular-nums">
           {sentAmount != null && sentCurrency && receivedAmount != null && receivedCurrency ? (
             <>
@@ -651,7 +652,15 @@ export function TransactionTableRow({
               ) : null}
             </>
           ) : (
-            <>
+            <div className="flex items-baseline justify-end gap-1.5">
+              {originalAmount != null && originalCurrency ? (
+                <MoneyParts
+                  amount={originalAmount}
+                  currency={originalCurrency}
+                  options={currencyMoneyOptions(originalCurrency)}
+                  className="shrink-0 text-[11px] text-zinc-400"
+                />
+              ) : null}
               <div
                 className={cn(
                   'text-[14px] font-normal tracking-tight',
@@ -665,17 +674,7 @@ export function TransactionTableRow({
                   options={transactionMoneyOptions}
                 />
               </div>
-              {originalAmount != null && originalCurrency ? (
-                <div className="mt-0.5 text-[10px] text-zinc-400">
-                  Original{' '}
-                  <MoneyParts
-                    amount={originalAmount}
-                    currency={originalCurrency}
-                    options={currencyMoneyOptions(originalCurrency)}
-                  />
-                </div>
-              ) : null}
-            </>
+            </div>
           )}
         </div>
       </TableCell>
@@ -757,14 +756,14 @@ function StatementActivityRow({
   return (
     <TableRow
       className={cn(
-        'border-zinc-100 transition-colors',
+        'border-0 transition-colors',
         canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
       )}
       onClick={() => {
         if (canMutate) onEdit?.(transaction)
       }}
     >
-      <TableCell className="w-[30%] min-w-0 py-3 pl-4 pr-3 align-middle">
+      <TableCell className="w-[30%] min-w-0 py-1.5 pl-4 pr-3 align-middle">
         <div
           className={cn(
             'truncate text-[13px] font-normal leading-snug',
@@ -774,21 +773,29 @@ function StatementActivityRow({
           {transaction.description || (readOnly ? 'Balance reconciliation' : '—')}
         </div>
       </TableCell>
-      <TableCell className="w-24 py-3 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
+      <TableCell className="w-24 py-1.5 pl-3 pr-3 align-middle text-[13px] tabular-nums text-zinc-900">
         {formatActivityDate(transaction.date)}
       </TableCell>
-      <TableCell className="w-[24%] py-3 pl-3 pr-3 align-middle">
+      <TableCell className="w-[24%] py-1.5 pl-3 pr-3 align-middle">
         <span className="block truncate text-[13px] leading-snug text-zinc-900">
           {categoryLabel ?? '—'}
         </span>
       </TableCell>
-      <TableCell className="w-[22%] py-3 pl-3 pr-3 align-middle">
+      <TableCell className="w-[22%] py-1.5 pl-3 pr-3 align-middle">
         <span className="block truncate text-[13px] leading-snug text-zinc-900">
           {accountLabel}
         </span>
       </TableCell>
-      <TableCell className="w-36 py-3 pl-3 pr-4 text-right align-middle">
-        <div className="flex flex-col items-end tabular-nums">
+      <TableCell className="w-36 py-1.5 pl-3 pr-4 text-right align-middle">
+        <div className="flex items-baseline justify-end gap-1.5 whitespace-nowrap tabular-nums">
+          {originalAmount != null && originalCurrency ? (
+            <MoneyParts
+              amount={originalAmount}
+              currency={originalCurrency}
+              options={currencyMoneyOptions(originalCurrency)}
+              className="shrink-0 text-[11px] text-zinc-400"
+            />
+          ) : null}
           <span
             className={cn(
               'text-[14px] font-normal tracking-tight',
@@ -802,16 +809,6 @@ function StatementActivityRow({
               options={transactionMoneyOptions}
             />
           </span>
-          {originalAmount != null && originalCurrency ? (
-            <span className="mt-0.5 text-[10px] text-zinc-400">
-              Original{' '}
-              <MoneyParts
-                amount={originalAmount}
-                currency={originalCurrency}
-                options={currencyMoneyOptions(originalCurrency)}
-              />
-            </span>
-          ) : null}
         </div>
       </TableCell>
     </TableRow>
@@ -847,11 +844,11 @@ function StatementActivityGroup({
       : Math.abs(subtotalAmount)
 
   return (
-    <div className="border-t border-zinc-100 py-2 first:border-t-0">
+    <div className="py-1">
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex min-h-9 w-full items-center justify-between gap-3 rounded-lg bg-zinc-100/80 px-4 py-2 text-left transition-colors hover:bg-zinc-100"
+        className="flex min-h-8 w-full items-center justify-between gap-3 rounded-lg bg-zinc-100/80 px-4 py-1.5 text-left transition-colors hover:bg-zinc-100"
         aria-expanded={open}
       >
         <span className="flex items-center gap-2">
@@ -876,19 +873,19 @@ function StatementActivityGroup({
       </button>
       {open ? (
         <Table className="mt-1">
-          <TableHeader>
-            <TableRow className="border-zinc-100 hover:bg-transparent">
-              <TableHead className="h-8 w-[30%] pl-4 text-[11px] font-normal text-zinc-400">
+          <TableHeader className="[&_tr]:border-0">
+            <TableRow className="border-0 hover:bg-transparent">
+              <TableHead className="h-7 w-[30%] pl-4 text-[11px] font-normal text-zinc-400">
                 Description
               </TableHead>
-              <TableHead className="h-8 w-24 text-[11px] font-normal text-zinc-400">Date</TableHead>
-              <TableHead className="h-8 w-[24%] text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 w-24 text-[11px] font-normal text-zinc-400">Date</TableHead>
+              <TableHead className="h-7 w-[24%] text-[11px] font-normal text-zinc-400">
                 Category
               </TableHead>
-              <TableHead className="h-8 w-[22%] text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 w-[22%] text-[11px] font-normal text-zinc-400">
                 Account
               </TableHead>
-              <TableHead className="h-8 w-36 pr-4 text-right text-[11px] font-normal text-zinc-400">
+              <TableHead className="h-7 w-36 pr-4 text-right text-[11px] font-normal text-zinc-400">
                 Amount
               </TableHead>
             </TableRow>
@@ -1003,6 +1000,10 @@ export function AccountDetailPage() {
 
   const activateTransaction = (transaction: TransactionResponse) => {
     if (isBalanceReconciliationTransaction(transaction)) return
+    if (detailSidebarOpen && activeTransaction?.id === transaction.id) {
+      setDetailSidebarOpen(false)
+      return
+    }
     setActiveTransaction(transaction)
     setDetailSidebarOpen(true)
   }
@@ -1377,20 +1378,22 @@ export function AccountDetailPage() {
     payIdempotencyKeyRef.current = crypto.randomUUID()
   }
 
-  async function submitStatementPayment(draft: CreditCardRepaymentDraft) {
-    if (!account || !statementToPay?.id) return
+  async function submitStatementPayment(
+    draft: CreditCardRepaymentDraft
+  ): Promise<CreditCardRepaymentResult | null> {
+    if (!account || !statementToPay?.id) return null
     const remainingDue = statementRemainingDue(statementToPay)
     const tolerance = currencyTolerance(account.currency_code)
     if (remainingDue <= tolerance) {
       setPayError('This statement is already fully paid.')
-      return
+      return null
     }
     const paymentIdempotencyKey = payIdempotencyKeyRef.current ?? crypto.randomUUID()
     payIdempotencyKeyRef.current = paymentIdempotencyKey
     setPayBusy(true)
     setPayError(null)
     try {
-      await customFetch<CreditCardStatementPaymentResponse>(
+      const posted = await customFetch<CreditCardStatementPaymentResponse>(
         `/accounts/${account.id}/statements/${statementToPay.id}/pay`,
         {
           method: 'POST',
@@ -1404,20 +1407,20 @@ export function AccountDetailPage() {
           },
         }
       )
-      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
-      await queryClient.invalidateQueries({ queryKey: statementsQueryKey })
-      await invalidateLedgerDerivedQueries(queryClient)
+      // A refresh failure must never turn an accepted payment into a retryable write.
+      const refreshes = await Promise.allSettled([
+        queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() }),
+        queryClient.invalidateQueries({ queryKey: statementsQueryKey }),
+        invalidateLedgerDerivedQueries(queryClient),
+      ])
       payIdempotencyKeyRef.current = null
-      setStatementToPay(null)
-      toast.success('Payment recorded.', {
-        description: `${moneyDisplayString(
-          draft.paymentAmount,
-          account.currency_code,
-          currencyMoneyOptions(account.currency_code)
-        )} paid to ${account.name}.`,
-      })
+      if (refreshes.some((refresh) => refresh.status === 'rejected')) {
+        toast.warning('Payment recorded. Some balances could not refresh; reload to update them.')
+      }
+      return { remainingAmount: statementRemainingDue(posted.statement) }
     } catch (error) {
       setPayError(error instanceof Error ? error.message : 'Payment failed.')
+      return null
     } finally {
       setPayBusy(false)
     }
@@ -1507,7 +1510,7 @@ export function AccountDetailPage() {
           {/* Middle: Balance & Flow */}
           <div className="flex flex-col justify-center xl:px-8 xl:border-r border-zinc-300/50 flex-1">
             <div className="text-zinc-600 text-[15px] mb-1">{balanceLabel}</div>
-            <div className="text-[40px] font-normal tracking-tight text-zinc-900 mb-2 leading-none">
+            <div className={cn(ACCOUNT_BALANCE_TYPOGRAPHY, 'text-[40px] text-zinc-900 mb-2 leading-none')}>
               <MoneyParts
                 amount={headlineBalance}
                 currency={account.currency_code}
@@ -1575,8 +1578,8 @@ export function AccountDetailPage() {
                   </span>
                 </div>
 
-                <dl className="flex flex-col divide-y divide-zinc-200/70">
-                  <div className="flex items-baseline justify-between gap-6 py-3">
+                <dl className="flex flex-col">
+                  <div className="flex items-baseline justify-between gap-6 py-2">
                     <dt className="text-sm text-zinc-500">Current cycle owed</dt>
                     <dd className="text-right text-2xl font-normal tracking-tight text-zinc-900 tabular-nums">
                       {typeof creditCard?.next_statement_amount === 'number' ? (
@@ -1591,7 +1594,7 @@ export function AccountDetailPage() {
                     </dd>
                   </div>
 
-                  <div className="flex items-baseline justify-between gap-6 py-3">
+                  <div className="flex items-baseline justify-between gap-6 py-2">
                     <dt className="text-sm text-zinc-500">This cycle new</dt>
                     <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
                       {typeof creditCard?.next_statement_new_charges === 'number' ? (
@@ -1606,7 +1609,7 @@ export function AccountDetailPage() {
                     </dd>
                   </div>
 
-                  <div className="flex items-baseline justify-between gap-6 py-3">
+                  <div className="flex items-baseline justify-between gap-6 py-2">
                     <dt className="text-sm text-zinc-500">Credit limit</dt>
                     <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
                       {typeof creditCard?.credit_limit === 'number' ? (
@@ -1621,7 +1624,7 @@ export function AccountDetailPage() {
                     </dd>
                   </div>
 
-                  <div className="flex items-baseline justify-between gap-6 py-3">
+                  <div className="flex items-baseline justify-between gap-6 py-2">
                     <dt className="text-sm text-zinc-500">Available credit</dt>
                     <dd className="text-right text-sm font-normal text-zinc-900 tabular-nums">
                       {typeof creditCard?.available_credit === 'number' ? (
@@ -1636,7 +1639,7 @@ export function AccountDetailPage() {
                     </dd>
                   </div>
 
-                  <div className="flex items-baseline justify-between gap-6 py-3">
+                  <div className="flex items-baseline justify-between gap-6 py-2">
                     <dt className="text-sm text-zinc-500">Utilization</dt>
                     <dd className="flex min-w-[180px] items-center justify-end gap-2 text-right text-sm font-normal text-zinc-900 tabular-nums">
                       {utilizationPct == null ? (
@@ -2039,8 +2042,10 @@ export function AccountDetailPage() {
                   // Same bleed pattern as Categories, tighter gutters for account detail density.
                   <div className="-mx-10 h-full min-h-0 w-[calc(100%+5rem)] min-w-0 flex-1 overflow-auto px-10 pb-28 pt-1 scrollbar-hide">
                     <TransactionActivityTable
+                      density="compact"
+                      className="[&_tr]:border-0 [&_th]:border-0 [&_td]:border-0"
                       transactions={paginatedTransactions}
-                      activeTransactionId={activeTransaction?.id ?? null}
+                      activeTransactionId={detailSidebarOpen ? activeTransaction?.id ?? null : null}
                       selectedIds={checkedTransactionIds}
                       accounts={accounts.map((item) => ({
                         id: item.id,
@@ -2139,6 +2144,7 @@ export function AccountDetailPage() {
               cycleStartDate={statementToPay.cycle_start_date}
               closingDate={statementToPay.closing_date}
               dueDate={statementToPay.due_date}
+              paymentDate={localIsoDate(new Date(), timezone)}
               minimumAmount={statementMinimumRemaining(statementToPay)}
               remainingAmount={statementRemainingDue(statementToPay)}
               fxRates={layoutContext?.marketData?.fx_rates}

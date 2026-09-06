@@ -50,11 +50,15 @@ a worker, or replace the normal Working transcript.
   original Working block. A Mission acknowledgement is never the final answer.
 - The Mission Board mirrors live progress to the user: the running node must
   always be the node currently being worked. The moment a node's work is done,
-  the next action batch must call `update_progress` to mark it succeeded and
-  start the next ready node — before any further analysis tools. Never batch
-  several completed steps into one late report. The Board is a control event,
-  like a plan update; after each update, continue sampling and doing the
-  underlying work. Never wait for a background Mission executor.
+  before any further analysis tools, call `financial_mission_query` with
+  `action="get"` for the bound Mission. Then immediately call `update_progress`
+  with the returned version and a new command id to mark it succeeded and start
+  the next ready node. On `financial_mission_conflict`, query again and rebuild
+  the intended mutation from the new snapshot; never reuse a command id after
+  changing any argument. Never batch several completed steps into one late
+  report. The Board is a control event, like a plan update; after each update,
+  continue sampling and doing the underlying work. Never wait for a background
+  Mission executor.
 - Make nodes outcome-oriented and independently executable. Put prerequisite
   relationships in edges rather than relying on array order. Use acceptance
   clauses for required scenarios, metrics, evidence, and deliverables; do not

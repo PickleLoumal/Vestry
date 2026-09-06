@@ -2998,7 +2998,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/onboarding/welcome": {
+    "/onboarding/draft": {
         parameters: {
             query?: never;
             header?: never;
@@ -3006,59 +3006,8 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Save Onboarding Welcome */
-        put: operations["save_onboarding_welcome_onboarding_welcome_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/onboarding/stages/{step}/draft": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        /** Replace Onboarding Stage Draft */
-        put: operations["replace_onboarding_stage_draft_onboarding_stages__step__draft_put"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/onboarding/stages/{step}/review": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Review Onboarding Stage */
-        post: operations["review_onboarding_stage_onboarding_stages__step__review_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/onboarding/review": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get Onboarding Review Projection */
-        get: operations["get_onboarding_review_projection_onboarding_review_get"];
-        put?: never;
+        /** Replace Onboarding Draft */
+        put: operations["replace_onboarding_draft_onboarding_draft_put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3077,23 +3026,6 @@ export interface paths {
         put?: never;
         /** Complete Onboarding */
         post: operations["complete_onboarding_onboarding_complete_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/onboarding/stages/{step}/confirm": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Confirm Onboarding Stage */
-        post: operations["confirm_onboarding_stage_onboarding_stages__step__confirm_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6437,6 +6369,43 @@ export interface components {
             /** Idempotency Key */
             idempotency_key: string;
         };
+        /** CsvImportCashFlowSummaryResponse */
+        CsvImportCashFlowSummaryResponse: {
+            /**
+             * Availability
+             * @enum {string}
+             */
+            availability: "available" | "partial" | "unavailable";
+            /** Reporting Currency */
+            reporting_currency: string;
+            /** Period Start */
+            period_start?: string | null;
+            /** Period End */
+            period_end?: string | null;
+            /** Complete Months */
+            complete_months: string[];
+            /** Average Monthly Income */
+            average_monthly_income?: string | null;
+            /** Average Monthly Spending */
+            average_monthly_spending?: string | null;
+            /** Income Stability */
+            income_stability?: ("stable" | "somewhat_variable" | "highly_variable") | null;
+            /** Coefficient Of Variation */
+            coefficient_of_variation?: string | null;
+            /** Source Rows */
+            source_rows: number;
+            /** Included Rows */
+            included_rows: number;
+            /** Converted Rows */
+            converted_rows: number;
+            /** Omitted Rows */
+            omitted_rows: number;
+            /**
+             * Method
+             * @constant
+             */
+            method: "complete_calendar_months_daily_historical_fx_v1";
+        };
         /** CsvImportCategoriesConfirmRequest */
         CsvImportCategoriesConfirmRequest: {
             /** Version */
@@ -7056,6 +7025,7 @@ export interface components {
             } | null;
             /** Currencies */
             currencies: string[];
+            cash_flow_summary?: components["schemas"]["CsvImportCashFlowSummaryResponse"] | null;
             counts: components["schemas"]["CsvImportCountsResponse"];
             progress: components["schemas"]["CsvImportProgressResponse"];
             mapping: components["schemas"]["CsvImportMappingResponse"] | null;
@@ -11730,13 +11700,6 @@ export interface components {
             /** Timezone */
             timezone: string;
             /**
-             * Day Mode
-             * @enum {string}
-             */
-            day_mode: "day_of_month" | "end_of_month";
-            /** Day Of Month */
-            day_of_month?: number | null;
-            /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
              */
@@ -11772,10 +11735,8 @@ export interface components {
         NotRecurringReviewDetails: Record<string, never>;
         /** OnboardingCompleteRequest */
         OnboardingCompleteRequest: {
-            /** Stage Versions */
-            stage_versions: {
-                [key: string]: number;
-            };
+            /** Expected Version */
+            expected_version: number;
         };
         /** OnboardingCompleteResponse */
         OnboardingCompleteResponse: {
@@ -11791,22 +11752,9 @@ export interface components {
             /** Idempotent Retry */
             idempotent_retry: boolean;
         };
-        /** OnboardingConfirmRequest */
-        OnboardingConfirmRequest: {
-            /** Expected Version */
-            expected_version: number;
-        };
-        /** OnboardingConfirmResponse */
-        OnboardingConfirmResponse: {
-            state: components["schemas"]["OnboardingStateResponse"];
-            confirmed_step: components["schemas"]["OnboardingStep"];
-            /** Created Entity Ids */
-            created_entity_ids: string[];
-            /** Idempotent Retry */
-            idempotent_retry: boolean;
-        };
         /** OnboardingDraftReplaceRequest */
         OnboardingDraftReplaceRequest: {
+            current_step: components["schemas"]["OnboardingStep"];
             /** Draft */
             draft: {
                 [key: string]: unknown;
@@ -11814,110 +11762,22 @@ export interface components {
             /** Expected Version */
             expected_version: number;
         };
-        /** OnboardingFormFieldProgressResponse */
-        OnboardingFormFieldProgressResponse: {
-            /** Key */
-            key: string;
-            step: components["schemas"]["OnboardingStep"];
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "completed" | "current" | "pending" | "locked";
-        };
-        /** OnboardingFormProgressResponse */
-        OnboardingFormProgressResponse: {
-            /** Current Field */
-            current_field: string | null;
-            /** Completed */
-            completed: number;
-            /** Total */
-            total: number;
-            /** Current Step Index */
-            current_step_index?: number | null;
-            /** Fields */
-            fields: components["schemas"]["OnboardingFormFieldProgressResponse"][];
-        };
-        /**
-         * OnboardingProfileFocus
-         * @enum {string}
-         */
-        OnboardingProfileFocus: "about_me" | "style" | "goals" | "profile_ready";
-        /** OnboardingReviewProjectionResponse */
-        OnboardingReviewProjectionResponse: {
-            state: components["schemas"]["OnboardingStateResponse"];
-            /** Stage Versions */
-            stage_versions: {
-                [key: string]: number;
-            };
-            /** Drafts */
-            drafts: {
-                [key: string]: {
-                    [key: string]: unknown;
-                };
-            };
-            /** Health Preview */
-            health_preview: {
-                [key: string]: unknown;
-            };
-            /** Warnings */
-            warnings: {
-                [key: string]: unknown;
-            }[];
-        };
-        /** OnboardingStageResponse */
-        OnboardingStageResponse: {
-            step: components["schemas"]["OnboardingStep"];
-            status: components["schemas"]["OnboardingStageStatus"];
-            /** Draft */
-            draft: {
-                [key: string]: unknown;
-            };
-            /** Version */
-            version: number;
-            /** Confirmed Entity Ids */
-            confirmed_entity_ids: string[];
-        };
-        /** OnboardingStageReviewResponse */
-        OnboardingStageReviewResponse: {
-            state: components["schemas"]["OnboardingStateResponse"];
-            reviewed_step: components["schemas"]["OnboardingStep"];
-            /** Idempotent Retry */
-            idempotent_retry: boolean;
-        };
-        /**
-         * OnboardingStageStatus
-         * @enum {string}
-         */
-        OnboardingStageStatus: "pending" | "draft" | "reviewed" | "confirmed";
         /** OnboardingStateResponse */
         OnboardingStateResponse: {
             status: components["schemas"]["OnboardingStatus"];
             current_step: components["schemas"]["OnboardingStep"] | null;
-            /** Session Id */
-            session_id: string | null;
-            /** Steps */
-            steps: components["schemas"]["OnboardingStageResponse"][];
+            /** Version */
+            version: number;
+            /** Draft */
+            draft: {
+                [key: string]: unknown;
+            };
             /** Created At */
             created_at?: string | null;
             /** Updated At */
             updated_at?: string | null;
             /** Completed At */
             completed_at?: string | null;
-            /** Locale */
-            locale?: string | null;
-            /**
-             * Welcome Completed
-             * @default false
-             */
-            welcome_completed: boolean;
-            /** @default about_me */
-            profile_focus: components["schemas"]["OnboardingProfileFocus"];
-            /** Section Completion */
-            section_completion?: {
-                [key: string]: number;
-            };
-            form_progress: components["schemas"]["OnboardingFormProgressResponse"];
             /** Completion Entity Ids By Type */
             completion_entity_ids_by_type?: {
                 [key: string]: string[];
@@ -11934,17 +11794,10 @@ export interface components {
         OnboardingStatus: "not_started" | "in_progress" | "completed";
         /**
          * OnboardingStep
+         * @description Recoverable screens in the production onboarding flow.
          * @enum {string}
          */
-        OnboardingStep: "baseline" | "profile" | "profile_goals" | "accounts" | "categories" | "budget" | "review";
-        /** OnboardingWelcomeRequest */
-        OnboardingWelcomeRequest: {
-            /**
-             * Locale
-             * @enum {string}
-             */
-            locale: "en" | "zh-Hans" | "zh-Hant" | "es" | "fr" | "de" | "pt" | "ja" | "ko";
-        };
+        OnboardingStep: "profile-setup" | "source" | "upload" | "accounts" | "manual-account" | "categories" | "financial-picture" | "review";
         /** PendingAccountReference */
         PendingAccountReference: {
             /**
@@ -12760,13 +12613,6 @@ export interface components {
             effective_from: string;
             /** Timezone */
             timezone: string;
-            /**
-             * Day Mode
-             * @enum {string}
-             */
-            day_mode: "day_of_month" | "end_of_month";
-            /** Day Of Month */
-            day_of_month?: number | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -13793,10 +13639,6 @@ export interface components {
             timezone: string;
             /** Weekday */
             weekday?: number | null;
-            /** Day Mode */
-            day_mode?: ("day_of_month" | "end_of_month") | null;
-            /** Day Of Month */
-            day_of_month?: number | null;
             /** Month Of Year */
             month_of_year?: number | null;
             /** Quarter Phase Month */
@@ -14732,13 +14574,6 @@ export interface components {
             effective_from: string;
             /** Timezone */
             timezone: string;
-            /**
-             * Day Mode
-             * @enum {string}
-             */
-            day_mode: "day_of_month" | "end_of_month";
-            /** Day Of Month */
-            day_of_month?: number | null;
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -21414,52 +21249,13 @@ export interface operations {
             };
         };
     };
-    save_onboarding_welcome_onboarding_welcome_put: {
+    replace_onboarding_draft_onboarding_draft_put: {
         parameters: {
             query?: never;
             header?: {
                 authorization?: string | null;
             };
             path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OnboardingWelcomeRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnboardingStateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    replace_onboarding_stage_draft_onboarding_stages__step__draft_put: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                step: components["schemas"]["OnboardingStep"];
-            };
             cookie?: {
                 vestry_session?: string | null;
             };
@@ -21477,78 +21273,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OnboardingStateResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    review_onboarding_stage_onboarding_stages__step__review_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                step: components["schemas"]["OnboardingStep"];
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OnboardingConfirmRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnboardingStageReviewResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    get_onboarding_review_projection_onboarding_review_get: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnboardingReviewProjectionResponse"];
                 };
             };
             /** @description Validation Error */
@@ -21586,45 +21310,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OnboardingCompleteResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    confirm_onboarding_stage_onboarding_stages__step__confirm_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                step: components["schemas"]["OnboardingStep"];
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["OnboardingConfirmRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["OnboardingConfirmResponse"];
                 };
             };
             /** @description Validation Error */

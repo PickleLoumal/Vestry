@@ -1,210 +1,282 @@
-import ChatPage from '@/pages/ChatPage'
-import { Navigation03Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { useCallback, useState } from 'react'
-import { OnboardingCompletion } from './OnboardingCompletion'
+import { useUserAuth } from '@/contexts/UserAuthContext'
+import {
+  confirmCsvImportAccounts,
+  confirmCsvImportCategories,
+  getCsvImport,
+  uploadCsvImport,
+} from '@/features/csv-import/api'
+import type {
+  CsvImportAccountConfirmation,
+  CsvImportCategoryTreeNode,
+  CsvImportSession,
+} from '@/features/csv-import/types'
+import {
+  acknowledgeOnboardingCompletion,
+  clearCompletedOnboardingStorage,
+  hasPendingOnboardingCompletion,
+  markOnboardingCompletionPending,
+} from '@/shared/userStorage'
+import { useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
+import {
+  type CsvOnboardingCategoryConfirmation,
+  CsvOnboardingFlow,
+  type CsvOnboardingPrefill,
+  type CsvOnboardingStep,
+  type CsvOnboardingValues,
+} from './CsvOnboardingFlow'
 import { useOnboarding } from './OnboardingGate'
-import { OnboardingProfileForm, profileProgress } from './OnboardingProfileForm'
-import { OnboardingWelcome } from './OnboardingWelcome'
 import { onboardingApi } from './api'
-import { onboardingCopy } from './localization'
-import type { OnboardingLocale, OnboardingState } from './types'
+import type { OnboardingState } from './types'
 
-export {
-  calculateProfileCanvasDragConstraints,
-  calculateProfileCanvasFocusTranslation,
-  calculateProfileCanvasLogoTranslation,
-} from './OnboardingProfileForm'
+const ANALYSIS_COMPLETE_STATUSES = new Set(['needs_input', 'ready', 'committed'])
 
-type ProfileEntrancePhase = 'waiting' | 'logo' | 'form' | 'complete'
+function wait(delay: number) {
+  return new Promise((resolve) => window.setTimeout(resolve, delay))
+}
 
-function hasStartedOnboardingProfile(state: OnboardingState): boolean {
-  return (
-    (state.formProgress?.completed ?? 0) > 0 ||
-    state.steps.some((step) => step.status === 'reviewed' || step.status === 'confirmed') ||
-    (state.currentStep !== null && state.currentStep !== 'baseline') ||
-    Object.values(state.sectionCompletion).some((completion) => completion > 0)
-  )
+async function waitForCsvAnalysis(initial: CsvImportSession): Promise<CsvImportSession> {
+  let session = initial
+  for (let attempt = 0; attempt < 120; attempt += 1) {
+    if (session.status === 'failed') throw new Error(session.error || 'CSV analysis failed')
+    if (ANALYSIS_COMPLETE_STATUSES.has(session.status)) return session
+    await wait(1000)
+    session = await getCsvImport(session.id)
+  }
+  throw new Error('CSV analysis timed out')
+}
+
+function dateRangeLabel(session: CsvImportSession): string | undefined {
+  if (!session.date_range) return undefined
+  return `${session.date_range.start} – ${session.date_range.end}`
+}
+
+function prefillFromSession(session: CsvImportSession): CsvOnboardingPrefill {
+  const summary = session.cash_flow_summary
+  return {
+    fileName: session.filename,
+    dateRange: dateRangeLabel(session),
+    reportingCurrency:
+      summary?.reporting_currency || session.mapping?.default_currency || undefined,
+    averageMonthlyIncome: summary?.average_monthly_income ?? undefined,
+    averageMonthlyExpenses: summary?.average_monthly_spending ?? undefined,
+    incomeStability: summary?.income_stability ?? undefined,
+    cashFlowAvailability: summary?.availability,
+    cashFlowCompleteMonths: summary?.complete_months.length,
+    cashFlowOmittedRows: summary?.omitted_rows,
+    accountImportSession: session,
+  }
+}
+
+function serializeAccount(account: CsvOnboardingValues['accounts'][number]) {
+  return {
+    name: account.name,
+    account_type: account.accountType,
+    currency_code: account.currencyCode,
+    opening_balance: account.openingBalance ?? 0,
+    opening_balance_as_of: account.openingBalanceAsOf ?? null,
+    include_net_worth: account.includeNetWorth ?? true,
+    notes: account.notes ?? null,
+    card_network: account.cardNetwork,
+    card_last4: account.cardLast4 ?? null,
+    credit_card: account.creditCard ?? null,
+    seed_statement: account.seedStatement ?? null,
+  }
+}
+
+function serializeCategory(node: CsvImportCategoryTreeNode): CsvImportCategoryTreeNode {
+  return {
+    name: node.name,
+    category_type: node.category_type,
+    children: (node.children ?? []).map(serializeCategory),
+  }
+}
+
+function serializeDraft(
+  values: CsvOnboardingValues,
+  prefill?: CsvOnboardingPrefill
+): Record<string, unknown> {
+  return {
+    source: values.source,
+    preferred_name: values.preferredName,
+    age_band: values.ageBand,
+    employment_status: values.employmentStatus,
+    reporting_currency: values.reportingCurrency,
+    average_monthly_take_home_income: values.averageMonthlyIncome.replaceAll(',', ''),
+    average_monthly_all_in_expenses: values.averageMonthlyExpenses.replaceAll(',', ''),
+    income_stability: values.incomeStability,
+    accounts: values.accounts.map(serializeAccount),
+    categories: values.categoryTree.map(serializeCategory),
+    csv_import_session_id:
+      values.source === 'csv' ? (prefill?.accountImportSession?.id ?? null) : null,
+  }
+}
+
+function restoredPrefill(state: OnboardingState, session?: CsvImportSession): CsvOnboardingPrefill {
+  const sessionPrefill = session ? prefillFromSession(session) : {}
+  return {
+    ...sessionPrefill,
+    preferredName: state.draft.preferred_name,
+    ageBand: state.draft.age_band,
+    employmentStatus: state.draft.employment_status,
+    reportingCurrency: state.draft.reporting_currency ?? sessionPrefill.reportingCurrency,
+    averageMonthlyIncome:
+      state.draft.average_monthly_take_home_income ?? sessionPrefill.averageMonthlyIncome,
+    averageMonthlyExpenses:
+      state.draft.average_monthly_all_in_expenses ?? sessionPrefill.averageMonthlyExpenses,
+    incomeStability: (state.draft.income_stability ??
+      sessionPrefill.incomeStability) as CsvOnboardingPrefill['incomeStability'],
+    accounts: state.draft.accounts,
+    categoryTree: state.draft.categories,
+    categories: categoryNames(state.draft.categories ?? []),
+  }
+}
+
+function categoryNames(nodes: CsvImportCategoryTreeNode[]): string[] {
+  return nodes.flatMap((node) => [node.name, ...categoryNames(node.children ?? [])])
 }
 
 export function OnboardingPage() {
-  const { state, refresh, updateState } = useOnboarding()
-  const locale: OnboardingLocale = state.locale ?? 'en'
-  const copy = onboardingCopy(locale)
-  const progress = profileProgress(state)
-  const [profileFollowPaused, setProfileFollowPaused] = useState(false)
-  const [profileFollowRequestKey, setProfileFollowRequestKey] = useState(0)
-  const [welcomeFlowActive, setWelcomeFlowActive] = useState(() => !state.welcomeCompleted)
-  const [profileEntrancePhase, setProfileEntrancePhase] = useState<ProfileEntrancePhase>(() =>
-    state.welcomeCompleted ? 'complete' : 'waiting'
+  const { state, updateState } = useOnboarding()
+  const { me, updateProfile, uploadAvatar } = useUserAuth()
+  const navigate = useNavigate()
+  const stateRef = useRef(state)
+  const uploadedAvatarFileRef = useRef<File | null>(null)
+  const [restoredSession, setRestoredSession] = useState<CsvImportSession | undefined>()
+  const [restoring, setRestoring] = useState(
+    state.draft.source === 'csv' && Boolean(state.draft.csv_import_session_id)
   )
-  const reduceMotion = useReducedMotion()
-  const profileEntranceActive = profileEntrancePhase === 'logo' || profileEntrancePhase === 'form'
-  const showOnboardingGuide = !hasStartedOnboardingProfile(state)
-  const handleProfileFollowUpdatesChange = useCallback((following: boolean) => {
-    setProfileFollowPaused(!following)
-  }, [])
-  const handleProfileEntranceReveal = useCallback(() => {
-    setProfileEntrancePhase('form')
-  }, [])
-  const handleProfileEntranceComplete = useCallback(() => {
-    setProfileEntrancePhase('complete')
-  }, [])
+  const [restoreError, setRestoreError] = useState<string | null>(null)
 
-  if (state.status === 'completed') {
-    return <OnboardingCompletion state={state} locale={locale} />
+  useEffect(() => {
+    stateRef.current = state
+  }, [state])
+
+  useEffect(() => {
+    const sessionId = state.draft.csv_import_session_id
+    if (state.draft.source !== 'csv' || !sessionId || restoredSession?.id === sessionId) {
+      setRestoring(false)
+      return
+    }
+    let active = true
+    setRestoring(true)
+    getCsvImport(sessionId)
+      .then((session) => {
+        if (active) setRestoredSession(session)
+      })
+      .catch(() => {
+        if (active) setRestoreError('We could not restore your CSV import. Upload it again.')
+      })
+      .finally(() => {
+        if (active) setRestoring(false)
+      })
+    return () => {
+      active = false
+    }
+  }, [restoredSession?.id, state.draft.csv_import_session_id, state.draft.source])
+
+  const checkpoint = async (
+    step: CsvOnboardingStep,
+    values: CsvOnboardingValues,
+    prefill?: CsvOnboardingPrefill
+  ) => {
+    if (step === 'complete' || step === 'profile') return
+    if (stateRef.current.status === 'completed') return
+    if (values.profilePhoto && uploadedAvatarFileRef.current !== values.profilePhoto) {
+      await uploadAvatar(values.profilePhoto)
+      uploadedAvatarFileRef.current = values.profilePhoto
+    }
+    const next = await onboardingApi.saveDraft(
+      step,
+      serializeDraft(values, prefill),
+      stateRef.current.version
+    )
+    stateRef.current = next
+    updateState(next)
   }
 
-  if (welcomeFlowActive) {
+  if (restoring) {
     return (
-      <OnboardingWelcome
-        onSaveLocale={async (selectedLocale) => {
-          updateState(await onboardingApi.saveWelcome(selectedLocale))
-        }}
-        onFinish={() => {
-          setProfileEntrancePhase('logo')
-          setWelcomeFlowActive(false)
-        }}
-      />
+      <div className="flex min-h-screen items-center justify-center bg-[#FBFBFC] text-sm text-zinc-500">
+        Restoring your setup…
+      </div>
     )
   }
 
+  const prefill = restoredPrefill(state, restoredSession)
   return (
-    <AnimatePresence mode="wait">
-      <motion.div
-        key="onboarding-chat"
-        data-onboarding-entrance={profileEntrancePhase}
-        initial={profileEntrancePhase === 'complete' ? { opacity: 0, scale: 0.995 } : false}
-        animate={{ opacity: 1, scale: 1 }}
-        transition={{ duration: reduceMotion ? 0 : 0.72, ease: [0.22, 1, 0.36, 1] }}
-        className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-zinc-100 text-zinc-900"
-      >
-        {state.sessionId ? (
-          <main
-            data-onboarding-layout="form-canvas-floating-chat"
-            className="relative isolate flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-zinc-100"
-          >
-            <motion.section
-              data-onboarding-profile-region
-              data-testid="onboarding-profile-region"
-              aria-label={copy.formTitle}
-              className="absolute inset-0 hidden items-center justify-center bg-zinc-100 px-8 py-6 lg:flex xl:px-12 xl:py-8"
-            >
-              <motion.div
-                aria-hidden
-                data-testid="onboarding-entry-wash"
-                className="pointer-events-none absolute inset-0 z-0 bg-white"
-                initial={{ opacity: profileEntranceActive ? 1 : 0 }}
-                animate={{ opacity: profileEntrancePhase === 'logo' ? 1 : 0 }}
-                transition={{
-                  duration: reduceMotion ? 0 : 0.82,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-              />
-              <motion.div
-                aria-hidden
-                data-testid="onboarding-dot-grid"
-                initial={profileEntranceActive ? { opacity: 0 } : false}
-                animate={{ opacity: profileEntrancePhase === 'logo' ? 0 : 1 }}
-                transition={{
-                  duration: reduceMotion ? 0 : 0.9,
-                  delay: profileEntrancePhase === 'form' ? 0.12 : 0,
-                  ease: [0.22, 1, 0.36, 1],
-                }}
-                className="pointer-events-none absolute inset-0 z-[1] overflow-hidden"
-              >
-                <div
-                  data-testid="onboarding-dot-grid-primary"
-                  className="absolute bottom-0 left-0 h-[76%] w-[72%] bg-[radial-gradient(circle,rgba(82,82,91,0.3)_1px,transparent_1.2px)] [background-position:20px_20px] [background-size:40px_40px] [mask-image:radial-gradient(ellipse_at_34%_62%,black_0%,black_68%,transparent_92%)] [-webkit-mask-image:radial-gradient(ellipse_at_34%_62%,black_0%,black_68%,transparent_92%)]"
-                />
-                <div
-                  data-testid="onboarding-dot-grid-boundary"
-                  className="absolute bottom-[8%] left-[57%] h-[54%] w-[24%] bg-[radial-gradient(circle,rgba(82,82,91,0.22)_0.55px,transparent_0.8px)] [background-position:20px_20px] [background-size:40px_40px] [mask-image:radial-gradient(ellipse_at_left_center,black_0%,black_56%,transparent_88%)] [-webkit-mask-image:radial-gradient(ellipse_at_left_center,black_0%,black_56%,transparent_88%)]"
-                />
-              </motion.div>
-              <OnboardingProfileForm
-                state={state}
-                locale={locale}
-                followUpdatesRequestKey={profileFollowRequestKey}
-                onFollowUpdatesChange={handleProfileFollowUpdatesChange}
-                draggableCanvas
-                entranceActive={profileEntranceActive}
-                onEntranceReveal={handleProfileEntranceReveal}
-                onEntranceComplete={handleProfileEntranceComplete}
-              />
-            </motion.section>
-            {profileEntrancePhase === 'complete' ? (
-              <details className="group max-h-[55vh] shrink-0 bg-white lg:hidden">
-                <summary className="flex h-11 cursor-pointer list-none items-center justify-between px-4 text-xs font-medium text-zinc-700">
-                  <span>{copy.formTitle}</span>
-                  <span className="text-zinc-400">{progress}%</span>
-                </summary>
-                <div className="h-[min(28rem,48vh)]">
-                  <OnboardingProfileForm
-                    state={state}
-                    locale={locale}
-                    followUpdatesRequestKey={profileFollowRequestKey}
-                    onFollowUpdatesChange={handleProfileFollowUpdatesChange}
-                  />
-                </div>
-              </details>
-            ) : null}
-            <AnimatePresence>
-              {profileEntrancePhase === 'complete' ? (
-                <motion.aside
-                  data-testid="onboarding-chat-overlay"
-                  initial={{ opacity: 0, x: 56 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={{ duration: 0.65, delay: 0.08, ease: [0.22, 1, 0.36, 1] }}
-                  className="relative min-h-0 min-w-0 flex-1 bg-transparent lg:absolute lg:inset-y-0 lg:right-0 lg:z-30 lg:w-[clamp(28rem,38vw,42rem)] lg:flex-none"
-                >
-                  <div
-                    aria-hidden
-                    data-testid="onboarding-chat-boundary"
-                    className="pointer-events-none absolute inset-y-0 -left-[18rem] right-0 hidden bg-[#F4F4F5] [mask-image:linear-gradient(to_right,transparent_0,black_18rem,black_100%)] [-webkit-mask-image:linear-gradient(to_right,transparent_0,black_18rem,black_100%)] lg:block"
-                  />
-                  <ChatPage
-                    mode="onboarding"
-                    fixedSessionId={state.sessionId}
-                    onboardingIntro={showOnboardingGuide ? copy.chatGuide : null}
-                    composerPlaceholder={copy.placeholder}
-                    composerAccessory={
-                      profileFollowPaused ? (
-                        <button
-                          type="button"
-                          className="relative inline-flex h-8 items-center justify-center gap-1.5 rounded-full bg-white px-3 text-[11px] text-zinc-600 shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_0_rgba(0,0,0,0.04)] transition-[box-shadow,transform] duration-150 ease-out after:absolute after:left-1/2 after:top-1/2 after:h-10 after:w-full after:min-w-10 after:-translate-x-1/2 after:-translate-y-1/2 hover:shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_1px_2px_-1px_rgba(0,0,0,0.08),0_2px_4px_0_rgba(0,0,0,0.06)] active:scale-[0.96]"
-                          onClick={() => {
-                            setProfileFollowRequestKey((current) => current + 1)
-                          }}
-                        >
-                          <HugeiconsIcon
-                            icon={Navigation03Icon}
-                            size={13}
-                            strokeWidth={1.8}
-                            aria-hidden
-                          />
-                          {copy.current}
-                        </button>
-                      ) : null
-                    }
-                    onOnboardingDraftUpdated={() => {
-                      void refresh()
-                    }}
-                    onSessionSettled={() => {
-                      void refresh()
-                    }}
-                  />
-                </motion.aside>
-              ) : null}
-            </AnimatePresence>
-          </main>
-        ) : (
-          <div className="flex min-h-0 flex-1 items-center justify-center text-sm text-zinc-500">
-            {copy.preparing}
-          </div>
-        )}
-      </motion.div>
-    </AnimatePresence>
+    <>
+      {restoreError ? (
+        <div role="alert" className="fixed inset-x-0 top-20 z-50 text-center text-sm text-red-600">
+          {restoreError}
+        </div>
+      ) : null}
+      <CsvOnboardingFlow
+        includeProfileSetup
+        accountEmail={me?.username}
+        initialSource={state.draft.source}
+        initialStep={
+          me && state.status === 'completed' && hasPendingOnboardingCompletion(me.id)
+            ? 'complete'
+            : (state.currentStep ?? 'profile-setup')
+        }
+        prefill={prefill}
+        onCheckpoint={checkpoint}
+        onAnalyzeCsv={async (file) => {
+          let session = await waitForCsvAnalysis(await uploadCsvImport(file))
+          if ((session.account_matches?.length ?? 0) === 0) {
+            session = await confirmCsvImportAccounts(session.id, {
+              version: session.version,
+              accounts: [],
+            })
+          }
+          setRestoredSession(session)
+          return { ...prefill, ...prefillFromSession(session) }
+        }}
+        onConfirmCsvAccounts={async (accounts: CsvImportAccountConfirmation[]) => {
+          if (!restoredSession) throw new Error('CSV import is not available')
+          const session = await confirmCsvImportAccounts(restoredSession.id, {
+            version: restoredSession.version,
+            accounts,
+          })
+          setRestoredSession(session)
+          return { ...prefill, ...prefillFromSession(session) }
+        }}
+        onConfirmCsvCategories={async (payload: CsvOnboardingCategoryConfirmation) => {
+          if (!restoredSession) throw new Error('CSV import is not available')
+          const session = await confirmCsvImportCategories(restoredSession.id, {
+            version: restoredSession.version,
+            source: payload.source,
+            strategy_id: payload.strategyId,
+            tree: payload.tree,
+          })
+          setRestoredSession(session)
+          return { ...prefill, ...prefillFromSession(session) }
+        }}
+        onComplete={async (values) => {
+          if (!me) throw new Error('Authenticated user is unavailable')
+          await updateProfile({
+            username: me.username,
+            displayName: values.preferredName.trim(),
+            avatarUrl: me.avatarUrl,
+            timezone: me.timezone,
+          })
+          if (values.profilePhoto && uploadedAvatarFileRef.current !== values.profilePhoto) {
+            await uploadAvatar(values.profilePhoto)
+            uploadedAvatarFileRef.current = values.profilePhoto
+          }
+          const result = await onboardingApi.complete(stateRef.current.version)
+          clearCompletedOnboardingStorage(me.id)
+          markOnboardingCompletionPending(me.id)
+          stateRef.current = result.state
+          updateState(result.state)
+        }}
+        onEnterApp={() => {
+          if (!me) return
+          acknowledgeOnboardingCompletion(me.id)
+          navigate('/chat', { replace: true })
+        }}
+      />
+    </>
   )
 }

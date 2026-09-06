@@ -58,6 +58,7 @@ function appendRepeatedFilter(
 export const transactionKeys = {
   all: ['transactions'] as const,
   list: (params: {
+    accountId?: string
     page?: number
     limit?: number
     startDate?: string
@@ -178,6 +179,7 @@ export function useQuantOverviewPeriod(
  * Fetch transactions with pagination and optional date filtering.
  */
 type TransactionsListQueryParams = {
+  accountId?: string
   page?: number
   limit?: number
   startDate?: string
@@ -195,6 +197,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
   const {
     page = 1,
     limit = 50,
+    accountId,
     startDate,
     endDate,
     tag,
@@ -212,6 +215,7 @@ function transactionsListQueryOptions(params: TransactionsListQueryParams = {}) 
         limit: String(Math.min(limit, 500)), // Respect backend max
       })
       if (startDate) searchParams.set('start_date', startDate)
+      if (accountId) searchParams.set('account_id', accountId)
       if (endDate) searchParams.set('end_date', endDate)
       appendRepeatedFilter(searchParams, 'tag', tag, { dropAll: true })
       if (tagOperator === 'not') searchParams.set('tag_operator', tagOperator)
@@ -234,7 +238,8 @@ export function useTransactionsList(params: TransactionsListQueryParams = {}) {
   return useQuery({
     ...transactionsListQueryOptions(params),
     enabled: params.enabled ?? true,
-    placeholderData: keepPreviousData,
+    // Never show the previous account's rows when switching account-scoped reads.
+    placeholderData: params.accountId ? undefined : keepPreviousData,
   })
 }
 

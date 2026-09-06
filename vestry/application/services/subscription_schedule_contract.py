@@ -5,12 +5,11 @@ from __future__ import annotations
 from datetime import date
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from vestry.ledger.business_date import normalize_timezone_name
 
 FrequencyType = Literal["weekly", "monthly", "quarterly", "yearly"]
-DayMode = Literal["day_of_month", "end_of_month"]
 
 
 class ScheduleBase(BaseModel):
@@ -30,29 +29,16 @@ class WeeklyScheduleInput(ScheduleBase):
     weekday: int = Field(ge=0, le=6)
 
 
-class CalendarScheduleBase(ScheduleBase):
-    day_mode: DayMode
-    day_of_month: int | None = Field(default=None, ge=1, le=31)
-
-    @model_validator(mode="after")
-    def validate_day_rule(self):
-        if self.day_mode == "day_of_month" and self.day_of_month is None:
-            raise ValueError("day_of_month is required for day_of_month schedules")
-        if self.day_mode == "end_of_month" and self.day_of_month is not None:
-            raise ValueError("end_of_month schedules cannot include day_of_month")
-        return self
-
-
-class MonthlyScheduleInput(CalendarScheduleBase):
+class MonthlyScheduleInput(ScheduleBase):
     frequency: Literal["monthly"]
 
 
-class QuarterlyScheduleInput(CalendarScheduleBase):
+class QuarterlyScheduleInput(ScheduleBase):
     frequency: Literal["quarterly"]
     quarter_phase_month: int = Field(ge=1, le=3)
 
 
-class YearlyScheduleInput(CalendarScheduleBase):
+class YearlyScheduleInput(ScheduleBase):
     frequency: Literal["yearly"]
     month_of_year: int = Field(ge=1, le=12)
 
@@ -71,14 +57,6 @@ def subscription_schedule_tool_schema() -> dict[str, Any]:
     base_properties = {
         "effective_from": {"type": "string", "pattern": r"^\d{4}-\d{2}-\d{2}$"},
         "timezone": {"type": "string", "minLength": 1},
-    }
-    calendar_properties = {
-        **base_properties,
-        "day_mode": {
-            "type": "string",
-            "enum": ["day_of_month", "end_of_month"],
-        },
-        "day_of_month": {"type": "integer", "minimum": 1, "maximum": 31},
     }
 
     def schedule_variant(
@@ -106,30 +84,30 @@ def subscription_schedule_tool_schema() -> dict[str, Any]:
                 },
                 ["weekday"],
             ),
-            schedule_variant("monthly", calendar_properties, ["day_mode"]),
+            schedule_variant("monthly", base_properties, []),
             schedule_variant(
                 "quarterly",
                 {
-                    **calendar_properties,
+                    **base_properties,
                     "quarter_phase_month": {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 3,
                     },
                 },
-                ["day_mode", "quarter_phase_month"],
+                ["quarter_phase_month"],
             ),
             schedule_variant(
                 "yearly",
                 {
-                    **calendar_properties,
+                    **base_properties,
                     "month_of_year": {
                         "type": "integer",
                         "minimum": 1,
                         "maximum": 12,
                     },
                 },
-                ["day_mode", "month_of_year"],
+                ["month_of_year"],
             ),
         ]
     }
@@ -149,12 +127,10 @@ def schedule_from_occurrence_date(
     }
     if frequency == "weekly":
         payload["weekday"] = effective_from.weekday()
-    else:
-        payload.update({"day_mode": "day_of_month", "day_of_month": effective_from.day})
-        if frequency == "quarterly":
-            payload["quarter_phase_month"] = ((effective_from.month - 1) % 3) + 1
-        elif frequency == "yearly":
-            payload["month_of_year"] = effective_from.month
+    elif frequency == "quarterly":
+        payload["quarter_phase_month"] = ((effective_from.month - 1) % 3) + 1
+    elif frequency == "yearly":
+        payload["month_of_year"] = effective_from.month
     from pydantic import TypeAdapter
 
     return (

@@ -91,17 +91,11 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
         ),
         ModelSlot.SESSION_TITLE: ("qwen", "Qwen3.6-27B", True, "qwen3.6-27b"),
         ModelSlot.MEMORY_EXTRACTOR: ("glm", "glm-5.2", False, "glm-5.2-effort-high"),
-        ModelSlot.ONBOARDING: (
+        ModelSlot.TRANSACTION_PARSE: (
             "deepseek",
             "deepseek-v4-flash-vision-exp",
             True,
-            "deepseek-v4-flash-vision-exp-effort-high",
-        ),
-        ModelSlot.TRANSACTION_PARSE: (
-            "qwen",
-            "Qwen3.6-27B",
-            True,
-            "qwen3.6-27b-thinking",
+            "deepseek-v4-flash-vision-exp-effort-low",
         ),
         ModelSlot.TRANSACTION_DEFAULTS: (
             "qwen",
@@ -272,9 +266,7 @@ def test_transaction_parse_environment_model_infers_provider(
 
     monkeypatch.delenv("TRANSACTION_PARSE_PROVIDER", raising=False)
     monkeypatch.delenv("transaction_parse_provider", raising=False)
-    monkeypatch.setenv(
-        "TRANSACTION_PARSE_MODEL", "deepseek-v4-flash-vision-exp"
-    )
+    monkeypatch.setenv("TRANSACTION_PARSE_MODEL", "deepseek-v4-flash-vision-exp")
     configured = Settings(_env_file=None)
     monkeypatch.setattr(config_module, "get_settings", lambda: configured)
 
@@ -295,8 +287,11 @@ def test_invalid_transaction_parse_setting_falls_back_to_catalog(
 
     binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=UserModelPreferences())
 
-    assert (binding.provider, binding.model) == ("qwen", "Qwen3.6-27B")
-    assert binding.mode == "qwen3.6-27b-thinking"
+    assert (binding.provider, binding.model) == (
+        "deepseek",
+        "deepseek-v4-flash-vision-exp",
+    )
+    assert binding.mode == "deepseek-v4-flash-vision-exp-effort-low"
     assert binding.source == "catalog"
 
 
@@ -399,7 +394,10 @@ def test_disallowed_override_falls_back_with_catalog_source(
 
     binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=prefs)
 
-    assert (binding.provider, binding.model) == ("qwen", "Qwen3.6-27B")
+    assert (binding.provider, binding.model) == (
+        "deepseek",
+        "deepseek-v4-flash-vision-exp",
+    )
     assert binding.source == "catalog"
 
 
@@ -611,3 +609,32 @@ async def test_empty_put_persists_reset_payload(
     assert memory.payload == {"version": 1, "slots": {}}
     assert response.slots
     assert all(slot.source != "override" for slot in response.slots)
+
+
+def test_screenshot_parse_uses_deepseek_while_preserving_text_override(monkeypatch):
+    _install_settings(monkeypatch, transaction_parse_model="glm-5.1")
+    prefs = UserModelPreferences(
+        overrides={
+            ModelSlot.TRANSACTION_PARSE: SlotOverride(
+                provider="qwen",
+                model="Qwen3.6-27B",
+                mode="qwen3.6-27b-thinking",
+            )
+        }
+    )
+    text_binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=prefs)
+    image_binding = resolve(
+        ModelSlot.TRANSACTION_PARSE, prefs=prefs, input_modality="image"
+    )
+    assert text_binding.provider == "qwen"
+    assert image_binding.provider == "deepseek"
+    assert image_binding.model == "deepseek-v4-flash-vision-exp"
+    assert image_binding.mode == "deepseek-v4-flash-vision-exp-effort-low"
+
+
+def test_visual_binding_is_shared_across_consumers(monkeypatch):
+    _install_settings(monkeypatch)
+    for slot in (ModelSlot.TRANSACTION_PARSE, ModelSlot.TRANSACTION_DEFAULTS):
+        binding = resolve(slot, prefs=UserModelPreferences(), input_modality="image")
+        assert binding.provider == "deepseek"
+        assert binding.model == "deepseek-v4-flash-vision-exp"

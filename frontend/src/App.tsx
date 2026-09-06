@@ -62,6 +62,9 @@ const CsvImportPage = lazy(() =>
   import('./pages/CsvImportPage').then((module) => ({ default: module.CsvImportPage }))
 )
 const GoalsPage = lazy(() => import('./pages/GoalsPage'))
+const GoalCreatePage = lazy(() =>
+  import('./pages/GoalsPage').then((module) => ({ default: module.GoalCreatePage }))
+)
 const GoalDetailPage = lazy(() =>
   import('./pages/GoalsPage').then((module) => ({ default: module.GoalDetailPage }))
 )
@@ -193,12 +196,13 @@ function AppContent() {
         <Route element={<RequireUser />}>
           <Route element={<DesktopAuthenticatedBridge />}>
             <Route element={<OnboardingGate />}>
+              <Route path="/onboarding" element={<OnboardingPage />} />
               <Route element={<AppLayout marketData={marketData} marketLoading={marketLoading} />}>
-                <Route path="/onboarding" element={<OnboardingPage />} />
                 <Route path="/quant" element={<QuantPage />} />
                 <Route path="/quant/:metric" element={<QuantMetricDetailPage />} />
                 <Route path="/transactions" element={<TransactionsPage />} />
                 <Route path="/goals" element={<GoalsPage />} />
+                <Route path="/goals/new" element={<GoalCreatePage />} />
                 <Route path="/goals/:goalId" element={<GoalDetailPage />} />
                 <Route path="/plugins" element={<PluginsPage />} />
                 <Route path="/plugins/:pluginId" element={<PluginDetailPage />} />

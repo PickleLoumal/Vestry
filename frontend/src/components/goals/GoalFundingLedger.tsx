@@ -1,5 +1,6 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { type Goal, useGoalFundingHistory } from '@/components/goals/api'
+import { roundGoalDecimal } from '@/components/goals/goalDecimal'
 
 function fundingErrorMessage(error: unknown): string | null {
   if (!error) return null
@@ -16,28 +17,34 @@ export function GoalFundingLedger({ goal }: { goal: Goal }) {
   if (!funding) return null
 
   return (
-    <div className="mt-4 border-t border-zinc-100 pt-3">
+    <div className="mt-5 border-t border-black/[0.06] pt-4">
       <div>
-        <p className="text-xs font-medium text-zinc-900">Deposit history</p>
+        <h3 className="text-xs font-medium text-zinc-500">Deposit history</h3>
         {history.isLoading ? (
           <p className="py-2 text-xs text-zinc-400">Loading…</p>
         ) : deposits?.length ? (
-          <div className="mt-1">
+          <ul className="mt-2 divide-y divide-black/[0.04]">
             {deposits.map((movement) => (
-              <div
+              <li
                 key={movement.transaction_id}
-                className="grid min-h-9 grid-cols-[88px_minmax(0,1fr)_auto] items-center gap-3 border-t border-zinc-100 text-xs first:border-t-0"
+                className="grid min-h-9 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 py-2 text-xs"
               >
-                <span className="tabular-nums text-zinc-400">{movement.date}</span>
-                <span className="truncate text-zinc-700">{movement.source_account_name}</span>
+                <time
+                  dateTime={movement.date}
+                  className="whitespace-nowrap tabular-nums text-zinc-500"
+                >
+                  {movement.date}
+                </time>
+                <span className="truncate text-zinc-900">{movement.source_account_name}</span>
                 <MoneyParts
-                  amount={movement.settled_amount}
+                  amount={roundGoalDecimal(movement.settled_amount, 2) ?? movement.settled_amount}
                   currency={movement.settled_currency}
-                  className="tabular-nums text-zinc-900"
+                  options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                  className="shrink-0 text-right tabular-nums text-zinc-900"
                 />
-              </div>
+              </li>
             ))}
-          </div>
+          </ul>
         ) : (
           <p className="py-2 text-xs text-zinc-400">No deposits yet.</p>
         )}

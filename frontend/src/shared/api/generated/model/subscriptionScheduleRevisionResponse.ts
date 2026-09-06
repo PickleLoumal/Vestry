@@ -8,8 +8,6 @@
 import type { SubscriptionScheduleRevisionResponseFrequency } from './subscriptionScheduleRevisionResponseFrequency'
 import type { SubscriptionScheduleRevisionResponseEffectiveUntil } from './subscriptionScheduleRevisionResponseEffectiveUntil'
 import type { SubscriptionScheduleRevisionResponseWeekday } from './subscriptionScheduleRevisionResponseWeekday'
-import type { SubscriptionScheduleRevisionResponseDayMode } from './subscriptionScheduleRevisionResponseDayMode'
-import type { SubscriptionScheduleRevisionResponseDayOfMonth } from './subscriptionScheduleRevisionResponseDayOfMonth'
 import type { SubscriptionScheduleRevisionResponseMonthOfYear } from './subscriptionScheduleRevisionResponseMonthOfYear'
 import type { SubscriptionScheduleRevisionResponseQuarterPhaseMonth } from './subscriptionScheduleRevisionResponseQuarterPhaseMonth'
 
@@ -20,8 +18,6 @@ export interface SubscriptionScheduleRevisionResponse {
   effective_until: SubscriptionScheduleRevisionResponseEffectiveUntil
   timezone: string
   weekday?: SubscriptionScheduleRevisionResponseWeekday
-  day_mode?: SubscriptionScheduleRevisionResponseDayMode
-  day_of_month?: SubscriptionScheduleRevisionResponseDayOfMonth
   month_of_year?: SubscriptionScheduleRevisionResponseMonthOfYear
   quarter_phase_month?: SubscriptionScheduleRevisionResponseQuarterPhaseMonth
 }

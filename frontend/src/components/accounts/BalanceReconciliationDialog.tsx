@@ -171,15 +171,6 @@ export function BalanceReconciliationPanel({
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-4">
         {readOnly ? (
           <div className="flex h-14 shrink-0 items-center rounded-full border border-zinc-100 bg-white py-0 pr-4 pl-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]">
-            <CurrencyPicker
-              id={`${id}-currency`}
-              value={currency}
-              currencyCodes={[currency]}
-              userCurrencyCodes={[currency]}
-              variant="embedded"
-              onValueChange={() => undefined}
-              readOnly
-            />
             <MoneyParts
               amount={targetBalanceValue}
               currency={currency}
@@ -194,24 +185,15 @@ export function BalanceReconciliationPanel({
           <CurrencyAmountInput
             id={id}
             currency={currency}
-            currencyOptions={[currency]}
-            userCurrencyCodes={[currency]}
             amount={targetBalanceValue}
             amountInputRef={inputRef}
             amountAriaLabel="New balance"
             amountAriaInvalid={Boolean(error)}
             amountInputStep={inputStep}
-            amountInputClassName={cn(
-              'min-w-[3ch] max-w-full flex-none text-[22px] font-light tracking-[-0.02em] [field-sizing:content] [font-family:var(--font-family-sans)] sm:text-[24px]',
-              targetBalanceValue === currentBalanceInputValue && 'text-zinc-400'
-            )}
-            currencyLabelClassName="text-[15px] font-light tracking-[-0.01em] [font-family:var(--font-family-sans)] sm:text-[16px]"
-            onCurrencyChange={() => undefined}
             onAmountChange={onTargetBalanceChange}
-            currencyReadOnly
             disabled={busy}
             required
-            className="h-14 shrink-0 rounded-full border-zinc-100 py-0 pr-4 pl-2 shadow-[0_12px_32px_-28px_rgba(24,24,27,0.45)]"
+            className="shrink-0"
           />
         )}
 
@@ -233,6 +215,16 @@ export function BalanceReconciliationPanel({
         ) : null}
 
         <footer className="mt-4 flex min-h-[30px] flex-wrap items-center gap-2 pt-1">
+          <CurrencyPicker
+            id={`${id}-currency`}
+            value={currency}
+            currencyCodes={[currency]}
+            userCurrencyCodes={[currency]}
+            variant="pill"
+            onValueChange={() => undefined}
+            disabled={busy}
+            readOnly
+          />
           <AccountPicker
             label="Account"
             value={account.id}
@@ -332,7 +324,7 @@ export function BalanceReconciliationDialog({
             <Button
               type="button"
               size="sm"
-              className="ml-auto h-7 rounded-full px-3 text-[12px]"
+              className="ml-auto h-7 shrink-0 px-[13px] text-[12px]"
               disabled={busy}
               onClick={() => void onSubmit()}
             >

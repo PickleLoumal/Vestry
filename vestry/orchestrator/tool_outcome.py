@@ -101,7 +101,10 @@ _EXPECTED_RESPONSE_ACTIONS = {
         {ToolResponseAction.CONTINUE_WITHOUT_RESULT}
     ),
     ToolOutcomeKind.HANDLER_FAILED: frozenset(
-        {ToolResponseAction.CONTINUE_WITHOUT_RESULT}
+        {
+            ToolResponseAction.CONTINUE_WITHOUT_RESULT,
+            ToolResponseAction.REPAIR_CALL,
+        }
     ),
     ToolOutcomeKind.OUTPUT_REJECTED: frozenset(
         {ToolResponseAction.CONTINUE_WITHOUT_RESULT}
@@ -518,6 +521,31 @@ class ToolOutcome:
             response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
             summary=summary or f"{tool_name} failed during execution.",
             error_code=error_code,
+            internal_error_type=error_type,
+        )
+
+    @classmethod
+    def repairable_handler_failure(
+        cls,
+        *,
+        tool_name: str,
+        error_type: str,
+        error_code: str,
+        summary: str,
+        details: Mapping[str, Any],
+    ) -> ToolOutcome:
+        """Return a started handler rejection known to have committed nothing."""
+
+        return cls(
+            tool_name=tool_name,
+            kind=ToolOutcomeKind.HANDLER_FAILED,
+            execution_state=ToolHandlerExecutionState.STARTED,
+            side_effect_state=ToolSideEffectState.NONE,
+            publication_state=ToolPublicationState.PUBLISHED,
+            response_action=ToolResponseAction.REPAIR_CALL,
+            summary=summary,
+            error_code=error_code,
+            details=details,
             internal_error_type=error_type,
         )
 

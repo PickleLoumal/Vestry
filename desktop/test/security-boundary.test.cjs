@@ -74,7 +74,7 @@ test('external navigation only opens credential-free HTTPS URLs', () => {
   assert.equal(isSafeExternalUrl('https://user:password@example.com/'), false)
 })
 
-test('production CSP contains exact loopback origins and blocks framing', () => {
+test('production CSP contains exact loopback origins and allows only same-origin frames', () => {
   const csp = buildDesktopCsp(
     {},
     { localConnectOrigins: ['http://127.0.0.1:49152'] }
@@ -84,6 +84,13 @@ test('production CSP contains exact loopback origins and blocks framing', () => 
   assert.match(csp, /ws:\/\/127\.0\.0\.1:49152/)
   assert.doesNotMatch(csp, /localhost:\*/)
   assert.doesNotMatch(csp, /127\.0\.0\.1:\*/)
-  assert.match(csp, /frame-src 'none'/)
+  assert.match(csp, /frame-src 'self'/)
   assert.match(csp, /frame-ancestors 'none'/)
+})
+
+test('embedded renderer CSP allows only a same-origin parent and blocks nested frames', () => {
+  const csp = buildDesktopCsp({}, { documentType: 'same-origin-frame' })
+
+  assert.match(csp, /frame-src 'none'/)
+  assert.match(csp, /frame-ancestors 'self'/)
 })

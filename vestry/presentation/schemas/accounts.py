@@ -87,12 +87,8 @@ class CreditCardProfileInput(BaseModel):
 
 class CreditCardProfileResponse(CreditCardProfileInput):
     credit_limit: float | None = Field(None, ge=0, allow_inf_nan=False)
-    minimum_payment_fixed_amount: float | None = Field(
-        None, ge=0, allow_inf_nan=False
-    )
-    planned_monthly_payment: float | None = Field(
-        None, gt=0, allow_inf_nan=False
-    )
+    minimum_payment_fixed_amount: float | None = Field(None, ge=0, allow_inf_nan=False)
+    planned_monthly_payment: float | None = Field(None, gt=0, allow_inf_nan=False)
     installment_outstanding_amount: float | None = Field(
         None,
         allow_inf_nan=False,
@@ -145,9 +141,7 @@ class CreditCardProfileResponse(CreditCardProfileInput):
 class CreditCardSeedStatementInput(BaseModel):
     model_config = ConfigDict(strict=False)
 
-    statement_balance: Decimal = Field(
-        ..., ge=0, allow_inf_nan=False, strict=False
-    )
+    statement_balance: Decimal = Field(..., ge=0, allow_inf_nan=False, strict=False)
     closing_date: date
     due_date: date
     minimum_due: Decimal = Field(..., ge=0, allow_inf_nan=False, strict=False)
@@ -232,9 +226,7 @@ class CreditCardStatementPaymentRequest(BaseModel):
     model_config = ConfigDict(strict=False)
 
     mode: PaymentMode
-    custom_amount: Decimal | None = Field(
-        None, ge=0, allow_inf_nan=False, strict=False
-    )
+    custom_amount: Decimal | None = Field(None, ge=0, allow_inf_nan=False, strict=False)
     funding_account_id: str
     funding_amount: Decimal | None = Field(
         None,
@@ -286,8 +278,7 @@ class AccountUpdateRequest(BaseModel):
     card_network: CardNetwork | None = Field(
         None,
         description=(
-            "Payment card brand for UI "
-            "(visa, mastercard, amex, unionpay, jcb, generic)"
+            "Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)"
         ),
     )
     card_last4: str | None = Field(
@@ -320,6 +311,7 @@ class AccountUpdateRequest(BaseModel):
             )
         return self
 
+
 class AccountCreateRequest(BaseModel):
     """Request schema for creating an account."""
 
@@ -340,8 +332,7 @@ class AccountCreateRequest(BaseModel):
     card_network: CardNetwork = Field(
         default="generic",
         description=(
-            "Payment card brand for UI "
-            "(visa, mastercard, amex, unionpay, jcb, generic)"
+            "Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)"
         ),
     )
     card_last4: str | None = Field(
@@ -403,6 +394,21 @@ class AccountCreateRequest(BaseModel):
         return self
 
 
+class AccountBalanceChangesResponse(BaseModel):
+    """Account-currency balance deltas, including installment exposure.
+
+    These changes are not investment returns.
+    """
+
+    as_of: date
+    currency: str
+    since: date | None = None
+    today_amount: float | None = Field(None, allow_inf_nan=False)
+    today_percent: float | None = Field(None, allow_inf_nan=False)
+    all_time_amount: float = Field(..., allow_inf_nan=False)
+    all_time_percent: float | None = Field(None, allow_inf_nan=False)
+
+
 class AccountResponse(BaseModel):
     """Response schema for account data."""
 
@@ -454,8 +460,7 @@ class AccountResponse(BaseModel):
     card_network: CardNetwork = Field(
         ...,
         description=(
-            "Payment card brand for UI "
-            "(visa, mastercard, amex, unionpay, jcb, generic)"
+            "Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic)"
         ),
     )
     card_last4: str | None = Field(
@@ -471,6 +476,23 @@ class AccountResponse(BaseModel):
         description=(
             "Most recent ledger transaction date where this account is the primary or "
             "counterparty account."
+        ),
+    )
+    balance_changes: AccountBalanceChangesResponse | None = Field(
+        None,
+        description=(
+            "Balance changes in account currency; all-time is relative to the "
+            "recorded opening balance. Percent uses the absolute baseline, "
+            "or null for a zero baseline."
+        ),
+    )
+    purchase_count_90d: int | None = Field(
+        None,
+        ge=0,
+        description=(
+            "Posted expense transaction count over the last 90 "
+            "inclusive business dates. Transfers, repayments, void and superseded "
+            "revisions are excluded. Null when this read did not load usage."
         ),
     )
 
