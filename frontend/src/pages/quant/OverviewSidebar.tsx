@@ -185,7 +185,7 @@ function UpcomingPaymentsCalendar({
         modifiers={{ marked: markedDates }}
         components={{ Nav: () => <></>, MonthCaption }}
         className={calendarEnlargedClassName}
-        classNames={calendarEnlargedClassNames}
+        classNames={{ ...calendarEnlargedClassNames, weekdays: 'flex pb-2' }}
       />
     </div>
   )
