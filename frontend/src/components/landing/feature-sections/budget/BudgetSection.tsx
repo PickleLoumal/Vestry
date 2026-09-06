@@ -1,5 +1,5 @@
 import { MonthlyPaceCard } from '@/components/budgeting/MonthlyPaceCard'
-import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
+import { DemoProposalCard } from '@/components/landing/DemoProposalCard'
 
 import { ScrollReveal } from '../../motion'
 import { AppWindow, FeatureBlock, SectionTitle, SmallTile } from '../../primitives'
@@ -202,7 +202,7 @@ export function BudgetSection() {
             title="Budgets built with professional statistics."
             body="Vestry builds budget options from your own spending statistics — more than a simple average."
           >
-            <ToolPermissionCard
+            <DemoProposalCard
               proposalGroup={DEMO_BUDGET_GROUP}
               messageId={4}
               canAct

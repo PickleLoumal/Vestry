@@ -1,5 +1,5 @@
 import proposalDemoBackgroundUrl from '@/assets/landing/solution-proposal-background.png'
-import { ToolPermissionCard } from '@/components/tool-permission/ToolPermissionCard'
+import { DemoProposalCard } from '@/components/landing/DemoProposalCard'
 import { motion, useScroll, useTransform } from 'framer-motion'
 import { ArrowUp } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
@@ -142,7 +142,7 @@ export function SolutionProposalDemo() {
             transition={{ duration: 0.28, ease: 'easeOut' }}
             className="landing-proposal-glass mx-auto w-full max-w-[760px]"
           >
-            <ToolPermissionCard
+            <DemoProposalCard
               proposalGroup={completedDemo.proposalGroup}
               messageId={completedDemo.messageId}
               canAct

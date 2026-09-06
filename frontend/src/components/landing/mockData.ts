@@ -1130,6 +1130,7 @@ export const DEMO_GOAL_UPDATE_GROUP: ProposalGroupView = {
 
 /** Offline lookup data so the proposal cards never query the API on the landing page. */
 export const DEMO_LOOKUP_DATA: ToolPermissionCardLookupData = {
+  timezone: 'Asia/Hong_Kong',
   accountsData: {
     source_accounts: [
       {
