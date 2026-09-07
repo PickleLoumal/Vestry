@@ -20,17 +20,25 @@ import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
+import { ApiError } from '@/shared/api/fetcher'
 import type {
   SubscriptionCreateRequestSchedule,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
 import currencyCodes from '@/shared/currency-codes.json'
-import { Alert02Icon, Link01Icon, Loading03Icon } from '@hugeicons/core-free-icons'
+import {
+  Alert02Icon,
+  Link01Icon,
+  Loading03Icon,
+  PauseIcon,
+  PlayIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { motion } from 'framer-motion'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
-import { useCreateSubscription, useUpdateSubscription } from './api'
+import { useCreateSubscription, useSubscriptionLifecycle, useUpdateSubscription } from './api'
 
 function todayISO(timeZone: string): string {
   return getLocalDateKey(new Date(), timeZone)
@@ -187,7 +195,9 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
 
   const createSubscription = useCreateSubscription()
   const updateSubscription = useUpdateSubscription()
-  const isPending = createSubscription.isPending || updateSubscription.isPending
+  const lifecycle = useSubscriptionLifecycle()
+  const isSaving = createSubscription.isPending || updateSubscription.isPending
+  const isPending = isSaving || lifecycle.isPending
   const previewUsesStoredIcon =
     editing != null && name === editing.name && sourceUrl === (editing.source_url ?? '')
 
@@ -225,6 +235,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
 
   const handleSubmit = async (event: FormEvent) => {
     event.preventDefault()
+    if (isPending) return
     setServerError(null)
 
     const nextErrors: FieldErrors = {}
@@ -291,6 +302,29 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     }
   }
 
+  const handleLifecycle = async () => {
+    if (!editing || isPending) return
+    const action = editing.active ? 'pause' : 'resume'
+    setServerError(null)
+    try {
+      await lifecycle.mutateAsync({
+        id: editing.id,
+        action,
+        expected_version: editing.version,
+        effective_on: todayISO(timezone),
+      })
+      toast.success(action === 'pause' ? 'Subscription paused' : 'Subscription resumed')
+      onSuccess?.()
+      onClose()
+    } catch (error) {
+      setServerError(
+        error instanceof ApiError && error.status === 409
+          ? 'Subscription changed. Close and reopen it, then try again.'
+          : `Failed to ${action} subscription. Please try again.`
+      )
+    }
+  }
+
   return (
     <WorkspaceFormDialog
       open={open}
@@ -305,34 +339,67 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       dismissDisabled={isPending}
       contentProps={{ 'aria-describedby': undefined }}
       footer={
-        <motion.div
-          className="ml-auto flex items-center gap-2"
-          animate={shake ? { x: [0, -4, 4, -4, 4, 0] } : { x: 0 }}
-          transition={{ duration: 0.32, ease: 'easeInOut' }}
-          onAnimationComplete={() => setShake(false)}
-        >
-          <Button type="button" variant="outline" size="sm" disabled={isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={isPending} aria-busy={isPending}>
-            {isPending ? (
-              <>
-                <HugeiconsIcon
-                  icon={Loading03Icon}
-                  size={14}
-                  strokeWidth={1.7}
-                  className="animate-spin"
-                  aria-hidden
-                />
-                Saving…
-              </>
-            ) : isEdit ? (
-              'Save changes'
-            ) : (
-              'Create subscription'
-            )}
-          </Button>
-        </motion.div>
+        <>
+          {editing && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isPending}
+              aria-busy={lifecycle.isPending}
+              onClick={handleLifecycle}
+            >
+              <HugeiconsIcon
+                icon={lifecycle.isPending ? Loading03Icon : editing.active ? PauseIcon : PlayIcon}
+                size={14}
+                strokeWidth={1.7}
+                className={lifecycle.isPending ? 'animate-spin' : undefined}
+                aria-hidden
+              />
+              {lifecycle.isPending
+                ? editing.active
+                  ? 'Pausing…'
+                  : 'Resuming…'
+                : editing.active
+                  ? 'Pause subscription'
+                  : 'Resume subscription'}
+            </Button>
+          )}
+          <motion.div
+            className="ml-auto flex items-center gap-2"
+            animate={shake ? { x: [0, -4, 4, -4, 4, 0] } : { x: 0 }}
+            transition={{ duration: 0.32, ease: 'easeInOut' }}
+            onAnimationComplete={() => setShake(false)}
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isPending}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={isPending} aria-busy={isPending}>
+              {isSaving ? (
+                <>
+                  <HugeiconsIcon
+                    icon={Loading03Icon}
+                    size={14}
+                    strokeWidth={1.7}
+                    className="animate-spin"
+                    aria-hidden
+                  />
+                  Saving…
+                </>
+              ) : isEdit ? (
+                'Save changes'
+              ) : (
+                'Create subscription'
+              )}
+            </Button>
+          </motion.div>
+        </>
       }
     >
       <FieldGroup ref={fieldsRef} className="gap-5 [&_[data-slot=field]]:gap-2">

@@ -1,3 +1,5 @@
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { ApiError } from '@/shared/api/fetcher'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -9,13 +11,19 @@ const subscriptionMocks = vi.hoisted(() => ({
   update: vi.fn(),
   useCreateSubscription: vi.fn(),
   useUpdateSubscription: vi.fn(),
+  lifecycle: vi.fn(),
+  useSubscriptionLifecycle: vi.fn(),
+  success: vi.fn(),
 }))
 
 vi.mock('./api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./api')>()),
   useCreateSubscription: subscriptionMocks.useCreateSubscription,
   useUpdateSubscription: subscriptionMocks.useUpdateSubscription,
+  useSubscriptionLifecycle: subscriptionMocks.useSubscriptionLifecycle,
 }))
+
+vi.mock('sonner', () => ({ toast: { success: subscriptionMocks.success } }))
 
 vi.mock('@/components/transactions/api', () => ({
   useAccountsForType: () => ({
@@ -81,6 +89,11 @@ describe('SubscriptionForm', () => {
       isPending: false,
     })
     subscriptionMocks.update.mockResolvedValue({})
+    subscriptionMocks.lifecycle.mockReset().mockResolvedValue({})
+    subscriptionMocks.useSubscriptionLifecycle.mockReturnValue({
+      mutateAsync: subscriptionMocks.lifecycle,
+      isPending: false,
+    })
   })
 
   it('edits and submits the subscription category', async () => {
@@ -188,5 +201,62 @@ describe('SubscriptionForm', () => {
       'outline-offset-0'
     )
     await waitFor(() => expect(name).toHaveFocus())
+  })
+
+  it.each([true, false])(
+    'uses the lifecycle endpoint for active=%s without saving other edits',
+    async (active) => {
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      renderForm({ open: true, editing: buildSubscriptionFixture({ active, version: 7 }), onClose })
+      await user.clear(screen.getByLabelText('Subscription date'))
+      await user.type(screen.getByLabelText('Subscription date'), '2026-12-12')
+      await user.click(
+        screen.getByRole('button', { name: active ? 'Pause subscription' : 'Resume subscription' })
+      )
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+      expect(subscriptionMocks.lifecycle).toHaveBeenCalledWith({
+        id: 'sub_1',
+        action: active ? 'pause' : 'resume',
+        expected_version: 7,
+        effective_on: getLocalDateKey(new Date(), 'Asia/Hong_Kong'),
+      })
+      expect(subscriptionMocks.update).not.toHaveBeenCalled()
+      expect(subscriptionMocks.success).toHaveBeenCalledWith(
+        active ? 'Subscription paused' : 'Subscription resumed'
+      )
+    }
+  )
+
+  it('does not expose lifecycle actions for an unsaved subscription', () => {
+    renderForm({ open: true, onClose: vi.fn() })
+    expect(
+      screen.queryByRole('button', { name: /Pause subscription|Resume subscription/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [new Error('offline'), 'Failed to pause subscription. Please try again.'],
+    [new ApiError(409, 'stale'), 'Subscription changed. Close and reopen it, then try again.'],
+  ])('keeps the form open on lifecycle failure: %s', async (error, message) => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    subscriptionMocks.lifecycle.mockRejectedValue(error)
+    renderForm({ open: true, editing: buildSubscriptionFixture(), onClose })
+    await user.click(screen.getByRole('button', { name: 'Pause subscription' }))
+    expect(await screen.findByText(message as string)).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(subscriptionMocks.success).not.toHaveBeenCalled()
+  })
+
+  it('disables both save and lifecycle actions while a transition is pending', () => {
+    subscriptionMocks.useSubscriptionLifecycle.mockReturnValue({
+      mutateAsync: subscriptionMocks.lifecycle,
+      isPending: true,
+    })
+    renderForm({ open: true, editing: buildSubscriptionFixture(), onClose: vi.fn() })
+    expect(screen.getByRole('button', { name: 'Pausing…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   })
 })
