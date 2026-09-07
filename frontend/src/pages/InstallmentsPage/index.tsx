@@ -274,8 +274,10 @@ export function InstallmentsPage() {
         data,
       })
       setEditingInstallment(null)
-    } catch {
-      setActionError('Failed to update installment. Please try again.')
+    } catch (error) {
+      setActionError(
+        error instanceof Error ? error.message : 'Failed to update installment. Please try again.'
+      )
     }
   }
 
@@ -542,6 +544,8 @@ export function InstallmentsPage() {
       />
 
       <InstallmentEditDialog
+        accounts={accounts}
+        categories={categories}
         open={editingInstallment !== null}
         installment={editingInstallment}
         isSubmitting={updateInstallment.isPending}

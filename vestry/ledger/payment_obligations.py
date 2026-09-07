@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any
 
 from vestry.application.services.installment_policy import (
+    persisted_installment_schedule,
     scheduled_due_date,
     scheduled_installment_amount,
 )
@@ -301,6 +302,11 @@ def project_installment_obligations(
         "source_transaction_id": _optional_str(row.get("source_transaction_id")),
     }
     obligations: list[PaymentObligation] = []
+    snapshot = (
+        persisted_installment_schedule(row)
+        if row.get("schedule_snapshot") is not None
+        else None
+    )
     for payment_number in range(installments_paid + 1, installments_total + 1):
         due_date = scheduled_due_date(
             anchor_date=anchor,
@@ -317,7 +323,9 @@ def project_installment_obligations(
                     f"installment:{source_id}:{payment_number}:{due_date.isoformat()}"
                 ),
                 name=str(row.get("name") or "Installment"),
-                amount=scheduled_installment_amount(
+                amount=Decimal(snapshot[payment_number - 1]["total"])
+                if snapshot is not None
+                else scheduled_installment_amount(
                     total_amount=total_amount,
                     regular_amount=regular_amount,
                     installments_total=installments_total,

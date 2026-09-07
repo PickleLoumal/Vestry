@@ -1758,3 +1758,7 @@ export * from './validationErrorLocItem'
 export * from './verifiableDerivationObservation'
 export * from './weeklyScheduleInput'
 export * from './yearlyScheduleInput'
+
+export * from './installmentTermsRequest'
+
+export * from './installmentTermsRequestFrequency'

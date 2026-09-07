@@ -99,9 +99,7 @@ class InstallmentTermsRequest(BaseModel):
                     "conversion_context is required for statement_conversion origin"
                 )
         elif self.conversion_context is not None:
-            raise ValueError(
-                "conversion_context requires statement_conversion origin"
-            )
+            raise ValueError("conversion_context requires statement_conversion origin")
         return self
 
 
@@ -121,6 +119,25 @@ class InstallmentUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=255)
     auto_post: bool | None = None
     notes: str | None = None
+    terms: InstallmentTermsRequest | None = None
+    expected_revision: int | None = Field(default=None, ge=0)
+    expected_installments_paid: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def validate_amendment(self) -> InstallmentUpdateRequest:
+        if self.terms is not None:
+            if (
+                self.expected_revision is None
+                or self.expected_installments_paid is None
+            ):
+                raise ValueError("Previewed revision and billed progress are required")
+            if {"name", "notes", "auto_post"} & self.model_fields_set:
+                raise ValueError(
+                    "Use the terms object alone for a full contract amendment"
+                )
+        elif not ({"name", "notes", "auto_post"} & self.model_fields_set):
+            raise ValueError("No fields to update")
+        return self
 
 
 class InstallmentPayRequest(BaseModel):
@@ -162,6 +179,8 @@ class InstallmentResponse(BaseModel):
     origin_metadata: dict[str, Any] = Field(default_factory=dict)
     progress_basis: InstallmentProgressBasis
     contract_version: int
+    edit_revision: int = 0
+    schedule: list[InstallmentScheduleItem] = Field(default_factory=list)
     status: InstallmentStatus
     repair_reason: str | None = None
     auto_post: bool

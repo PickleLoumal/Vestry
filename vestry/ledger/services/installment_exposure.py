@@ -11,6 +11,9 @@ from decimal import Decimal
 
 from sqlalchemy import select
 
+from vestry.application.services.installment_policy import (
+    persisted_installment_schedule,
+)
 from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.models import InstallmentModel, InstallmentPaymentRequestModel
 
@@ -62,6 +65,14 @@ def compute_contractual_remaining_amount(
         else int(installments_paid)
     )
     paid_count = max(0, min(raw_paid_count, int(row.installments_total or 0)))
+    if getattr(row, "schedule_snapshot", None) is not None:
+        return sum(
+            (
+                Decimal(entry["total"])
+                for entry in persisted_installment_schedule(vars(row))[paid_count:]
+            ),
+            Decimal(0),
+        )
     if paid_count >= int(row.installments_total or 0):
         return quantize_currency_amount(Decimal("0"), row.currency)
     paid_amount = Decimal(str(row.installment_amount or 0)) * Decimal(paid_count)

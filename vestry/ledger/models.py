@@ -1623,6 +1623,8 @@ class InstallmentModel(Base):
     fee_basis: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     fee_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
     contract_version: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    edit_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    schedule_snapshot: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
     repair_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     origin: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
     origin_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)

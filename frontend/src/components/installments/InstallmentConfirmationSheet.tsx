@@ -46,6 +46,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
 }
 
 interface InstallmentConfirmationSheetProps {
+  mode?: 'create' | 'edit'
   open: boolean
   preview: InstallmentPreviewData | null
   draft: InstallmentPreviewInput | null
@@ -59,6 +60,7 @@ interface InstallmentConfirmationSheetProps {
 }
 
 export function InstallmentConfirmationSheet({
+  mode = 'create',
   open,
   preview,
   draft,
@@ -80,7 +82,7 @@ export function InstallmentConfirmationSheet({
         <DialogHeader className="sr-only">
           <DialogTitle>Installment contract preview</DialogTitle>
           <DialogDescription>
-            Review the backend-derived accounting contract before creation.
+            Review the backend-derived accounting contract before saving.
           </DialogDescription>
         </DialogHeader>
 
@@ -97,9 +99,15 @@ export function InstallmentConfirmationSheet({
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                <Badge variant="outline">Contract v2</Badge>
                 <Badge variant="outline">
-                  {recordsFirstPayment ? 'Create + payment 1' : 'Create only'}
+                  {mode === 'edit' ? 'Revised contract' : 'Contract v2'}
+                </Badge>
+                <Badge variant="outline">
+                  {mode === 'edit'
+                    ? 'Update unpaid periods · billed payments unchanged'
+                    : recordsFirstPayment
+                      ? 'Create + payment 1'
+                      : 'Create only'}
                 </Badge>
               </div>
             </div>
@@ -172,7 +180,10 @@ export function InstallmentConfirmationSheet({
                           )}`
                     }
                   />
-                  <SummaryRow label="Auto post" value={summary.auto_post ? 'Enabled' : 'Disabled'} />
+                  <SummaryRow
+                    label="Auto post"
+                    value={summary.auto_post ? 'Enabled' : 'Disabled'}
+                  />
                   <SummaryRow
                     label="Statement principal"
                     value={
@@ -241,6 +252,8 @@ export function InstallmentConfirmationSheet({
                   <Spinner data-icon="inline-start" className="text-primary-foreground" />
                   Creating…
                 </>
+              ) : mode === 'edit' ? (
+                'Save changes'
               ) : (
                 'Create installment'
               )}

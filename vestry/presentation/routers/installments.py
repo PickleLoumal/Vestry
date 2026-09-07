@@ -83,11 +83,32 @@ async def update_installment(
     request: InstallmentUpdateRequest,
     installment_id: str = Path(..., description="Installment ID"),
 ) -> InstallmentResponse:
-    changes = request.model_dump(exclude_unset=True)
+    changes = request.model_dump(mode="json", exclude_unset=True)
     if not changes:
         raise HTTPException(status_code=400, detail="No fields to update")
     try:
         row = await _lifecycle().update(installment_id, **changes)
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    if row is None:
+        raise HTTPException(status_code=404, detail="Installment not found")
+    return InstallmentResponse.model_validate(row)
+
+
+@router.post(
+    "/{installment_id}/preview",
+    response_model=InstallmentResponse,
+    dependencies=[Depends(get_current_user)],
+)
+async def preview_installment_update(
+    request: InstallmentUpdateRequest, installment_id: str
+) -> InstallmentResponse:
+    try:
+        row = await _lifecycle().update(
+            installment_id,
+            preview=True,
+            **request.model_dump(mode="json", exclude_unset=True),
+        )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:

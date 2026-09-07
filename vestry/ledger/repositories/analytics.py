@@ -16,6 +16,7 @@ from typing import Any, Literal
 from sqlalchemy import and_, func, or_, select
 
 from vestry.application.services.installment_policy import (
+    persisted_installment_schedule,
     scheduled_installment_amount,
 )
 from vestry.domain.financial_metrics import LiquidityCoverage, MetricAvailability
@@ -631,9 +632,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                                     AccountModel.archived_at.is_(None),
                                     func.date(AccountModel.archived_at) > earliest,
                                 ),
-                                user_or_goal_funding_account_visible_as_of(
-                                    earliest
-                                ),
+                                user_or_goal_funding_account_visible_as_of(earliest),
                             )
                         )
                     )
@@ -1172,6 +1171,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             .all()
         )
         for row in installment_rows:
+            snapshot = (
+                persisted_installment_schedule(vars(row))
+                if getattr(row, "schedule_snapshot", None) is not None
+                else None
+            )
             due = row.next_due_date
             if due is None:
                 continue
@@ -1182,12 +1186,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             counted = 0
             while due <= end and counted < remaining:
                 if due >= start:
-                    amount = scheduled_installment_amount(
-                        total_amount=Decimal(str(row.total_amount or 0)),
-                        regular_amount=Decimal(str(row.installment_amount or 0)),
-                        installments_total=int(row.installments_total or 0),
-                        payment_number=int(row.installments_paid or 0) + counted + 1,
-                        currency=row.currency,
+                    amount = (
+                        Decimal(
+                            snapshot[int(row.installments_paid or 0) + counted]["total"]
+                        )
+                        if snapshot is not None
+                        else scheduled_installment_amount(
+                            total_amount=Decimal(str(row.total_amount or 0)),
+                            regular_amount=Decimal(str(row.installment_amount or 0)),
+                            installments_total=int(row.installments_total or 0),
+                            payment_number=int(row.installments_paid or 0)
+                            + counted
+                            + 1,
+                            currency=row.currency,
+                        )
                     )
                     total += await self._convert_to_base(
                         amount=amount,
@@ -1198,13 +1210,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         ledger_id=ledger_id,
                         rate_cache=rate_cache,
                     )
-                due = self._advance_occurrence_date(
-                    due,
-                    frequency=row.frequency,
-                    anchor_day=None,
-                    allow_quarterly=False,
-                )
                 counted += 1
+                if snapshot is not None:
+                    if counted >= remaining:
+                        break
+                    due = date.fromisoformat(
+                        snapshot[int(row.installments_paid or 0) + counted]["due_date"]
+                    )
+                else:
+                    due = self._advance_occurrence_date(
+                        due,
+                        frequency=row.frequency,
+                        anchor_day=None,
+                        allow_quarterly=False,
+                    )
         return total
 
     @staticmethod

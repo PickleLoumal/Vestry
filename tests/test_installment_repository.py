@@ -57,7 +57,9 @@ class _InstallmentSession:
             return _ExecuteRows([self._account])
         return _ExecuteRows([self._installment])
 
-    async def get(self, model: object, key: object) -> SimpleNamespace | None:
+    async def get(
+        self, model: object, key: object, **_kwargs
+    ) -> SimpleNamespace | None:
         if model is InstallmentModel and key == self._installment.id:
             return self._installment
         if model is AccountModel and key == self._account.id:
@@ -777,6 +779,110 @@ async def test_posted_installment_financial_terms_are_immutable(
     assert updated is not None
     assert row.name == "Renamed plan"
     assert row.notes == "Issuer reference 123"
+
+
+@pytest.mark.asyncio
+async def test_amendment_preserves_posted_history_and_recomputes_future_payments(
+    monkeypatch,
+):
+    from vestry.ledger.services.installment_exposure import (
+        compute_contractual_remaining_amount,
+    )
+
+    ledger_id, installment_id, account_id = uuid4(), uuid4(), uuid4()
+    row = _installment_row(
+        ledger_id=ledger_id, installment_id=installment_id, account_id=account_id
+    )
+    account = SimpleNamespace(
+        id=account_id, ledger_id=ledger_id, currency="HKD", type="liability"
+    )
+    session = _InstallmentSession(installment=row, account=account)
+    writer = _CapturingWriteService()
+
+    @asynccontextmanager
+    async def scope():
+        yield session
+
+    repo = LedgerInstallmentRepository()
+    monkeypatch.setattr("vestry.ledger.repositories.installment.session_scope", scope)
+    monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
+    monkeypatch.setattr(repo, "_get_transaction_module", lambda: writer)
+    first = await repo.pay(
+        str(installment_id),
+        expected_payment_number=1,
+        idempotency_key="amend:test:payment:1",
+        payment_date=date(2026, 6, 18),
+    )
+    frozen = first["schedule"][0]
+    payloads = list(writer.payloads)
+    terms = {
+        "name": "Revised plan",
+        "amount_basis": "repayment_total",
+        "amount": 3600,
+        "fee_basis": "total",
+        "fee_amount": 60,
+        "currency": "HKD",
+        "frequency": "monthly",
+        "installments_total": 6,
+        "installments_paid": 1,
+        "start_date": "2026-06-18",
+        "account_id": str(account_id),
+        "category_id": None,
+        "tags": ["equipment"],
+        "auto_post": True,
+        "exclude_from_budget": True,
+        "exclude_from_ei": True,
+    }
+    request = {"terms": terms, "expected_revision": 0, "expected_installments_paid": 1}
+    preview = await repo.update(str(installment_id), preview=True, **request)
+    assert row.total_amount == Decimal("3013.59")
+    assert writer.payloads == payloads
+    assert preview["schedule"][0] == frozen
+    updated = await repo.update(str(installment_id), **request)
+    assert updated["paid_amount"] == first["paid_amount"]
+    assert updated["remaining_amount"] == 3097.73
+    assert updated["schedule"] == preview["schedule"]
+    assert compute_contractual_remaining_amount(row) == Decimal("3097.73")
+    assert writer.payloads == payloads
+    assert sum(
+        Decimal(str(entry["total"])) for entry in updated["schedule"]
+    ) == Decimal(3600)
+    with pytest.raises(ValueError, match="changed"):
+        await repo.update(str(installment_id), **request)
+    replay = await repo.pay(
+        str(installment_id),
+        expected_payment_number=1,
+        idempotency_key="amend:test:payment:1",
+    )
+    assert replay["payment_amount"] == first["payment_amount"]
+    assert writer.payloads == payloads
+    second = await repo.pay(
+        str(installment_id),
+        expected_payment_number=2,
+        idempotency_key="amend:test:payment:2",
+        payment_date=date(2026, 7, 18),
+    )
+    assert second["payment_amount"] == preview["schedule"][1]["total"]
+    assert second["paid_amount"] == pytest.approx(
+        first["paid_amount"] + second["payment_amount"]
+    )
+    # A second edit freezes both billed periods, not a reconstructed old rate.
+    second_preview = await repo.update(
+        str(installment_id),
+        preview=True,
+        terms={**terms, "amount": 4200, "installments_paid": 2},
+        expected_revision=1,
+        expected_installments_paid=2,
+    )
+    assert second_preview["schedule"][:2] == second["schedule"][:2]
+    with pytest.raises(ValueError, match="Currency"):
+        await repo.update(
+            str(installment_id),
+            preview=True,
+            terms={**terms, "currency": "USD", "installments_paid": 2},
+            expected_revision=1,
+            expected_installments_paid=2,
+        )
 
 
 @pytest.mark.asyncio
