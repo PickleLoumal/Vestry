@@ -37,9 +37,22 @@ export function AccountRecentTransactions({ accountId }: { accountId: string }) 
   return (
     <section className="account-card-information mt-7" aria-label="Recent transactions">
       <h3 className="account-card-drawer-heading">Recent transactions</h3>
-      <div className="account-card-drawer-panel">
+      <div className="account-card-drawer-panel account-card-recent-panel" aria-busy={isPending}>
         {isPending ? (
-          <output className="account-card-drawer-row text-black/50">Loading transactions…</output>
+          <>
+            <output className="sr-only">Loading transactions…</output>
+            <div aria-hidden="true" className="account-card-recent-rows">
+              {[0, 1, 2].map((slot) => (
+                <div key={slot} className="account-card-drawer-row">
+                  <div className="flex flex-col gap-2">
+                    <span className="h-3 w-28 rounded bg-black/5" />
+                    <span className="h-2 w-16 rounded bg-black/5" />
+                  </div>
+                  <span className="h-3 w-16 rounded bg-black/5" />
+                </div>
+              ))}
+            </div>
+          </>
         ) : isError ? (
           <div className="account-card-drawer-row">
             <span role="alert" className="text-black/50">
@@ -57,13 +70,16 @@ export function AccountRecentTransactions({ accountId }: { accountId: string }) 
         ) : !data?.transactions.length ? (
           <div className="account-card-drawer-row text-black/50">No transactions yet.</div>
         ) : (
-          <ul className="m-0 list-none p-0">
+          <ul className="account-card-recent-rows m-0 list-none p-0">
             {data.transactions.map((transaction) => {
               const money = transactionMoney(transaction, accountId)
               return (
                 <li key={transaction.id} className="account-card-drawer-row">
-                  <div className="min-w-0">
-                    <div className="truncate">
+                  <div className="min-w-0 flex-1">
+                    <div
+                      className="truncate"
+                      title={transaction.description || transaction.category_name || 'Transaction'}
+                    >
                       {transaction.description || transaction.category_name || 'Transaction'}
                     </div>
                     <time dateTime={transaction.date} className="vestry-type-small text-black/50">

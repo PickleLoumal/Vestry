@@ -6,15 +6,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { AccountCardDialog, type AccountCardSelection } from './AccountCardDialog'
 import { AccountCardFace } from './AccountCardFace'
 import { resolveCardNetwork } from './cardNetwork'
-
-const EDGE_FADE_WIDTH = 128
-const EDGE_FADE_STRENGTH = 0.55
-// Flat slopes at both ends avoid a visible seam where the fade begins/ends.
-const smootherstep = (t: number) => t * t * t * (t * (t * 6 - 15) + 10)
-const EDGE_FADE_STOPS = Array.from({ length: 17 }, (_, index) => {
-  const progress = index / 16
-  return { loss: smootherstep(progress), inset: EDGE_FADE_WIDTH * (1 - progress) }
-})
+import '@/components/ui/horizontal-scroll-fade.css'
 
 export function selectMostUsedCards(accounts: AccountResponse[]): AccountResponse[] {
   return accounts
@@ -41,11 +33,7 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
   const cards = useMemo(() => selectMostUsedCards(accounts), [accounts])
   const viewport = useRef<HTMLUListElement>(null)
   const id = useId()
-  const [edges, setEdges] = useState({ previous: false, next: false, fade: 0 })
-  const edgeMask = `linear-gradient(to right, ${EDGE_FADE_STOPS.map(
-    ({ loss, inset }) =>
-      `rgba(0, 0, 0, ${1 - loss * edges.fade * EDGE_FADE_STRENGTH}) calc(100% - ${inset}px)`
-  ).join(', ')})`
+  const [edges, setEdges] = useState({ previous: false, next: false })
   const [selection, setSelection] = useState<AccountCardSelection | null>(null)
   const faces = useRef(new Map<string, HTMLDivElement>())
   const openDetails = (account: AccountResponse) => {
@@ -65,15 +53,9 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
       const next = {
         previous: element.scrollLeft > 1,
         next: remaining > 1,
-        fade: smootherstep(Math.min(1, remaining / EDGE_FADE_WIDTH)),
       }
       setEdges((current) => {
-        if (
-          current.previous === next.previous &&
-          current.next === next.next &&
-          current.fade === next.fade
-        )
-          return current
+        if (current.previous === next.previous && current.next === next.next) return current
         return next
       })
     }
@@ -140,11 +122,7 @@ export function MostUsedCardsCarousel({ accounts }: { accounts: AccountResponse[
             aria-label="Most used cards"
             // biome-ignore lint/a11y/noNoninteractiveTabindex: Focusable horizontal scrollport supports keyboard scrolling without changing card link behavior.
             tabIndex={0}
-            className="scrollbar-hide -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-smooth px-1 pb-3 pt-4 motion-reduce:scroll-auto"
-            style={{
-              maskImage: edgeMask,
-              WebkitMaskImage: edgeMask,
-            }}
+            className="horizontal-scroll-fade-mask scrollbar-hide -mx-1 flex snap-x snap-mandatory gap-4 overflow-x-auto overscroll-x-contain scroll-smooth scroll-px-1 px-1 pb-3 pt-4 [--edge-fade-distance:4rem] motion-reduce:scroll-auto"
             onKeyDown={(event) => {
               if (event.target !== event.currentTarget) return
               if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {

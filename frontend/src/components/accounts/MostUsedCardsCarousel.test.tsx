@@ -106,6 +106,8 @@ describe('Most used cards carousel', () => {
       expect(card.children).toHaveLength(1)
       expect(screen.getAllByRole('listitem')).toHaveLength(2)
       const list = screen.getByRole('list', { name: 'Most used cards' })
+      expect(list).toHaveClass('horizontal-scroll-fade-mask', 'scroll-px-1')
+      expect(list.style.maskImage).toBe('')
       const scrollBy = vi.fn()
       const scrollTo = vi.fn()
       Object.defineProperty(list, 'scrollBy', { value: scrollBy, configurable: true })
@@ -130,7 +132,9 @@ describe('Most used cards carousel', () => {
   })
 
   it('does not invent cards when there are none or usage has not loaded', () => {
-    const { container, rerender } = render(<MostUsedCardsCarousel accounts={[]} />)
+    const { container, rerender } = render(<MostUsedCardsCarousel accounts={[]} />, {
+      wrapper: MemoryRouter,
+    })
     expect(container).toBeEmptyDOMElement()
     rerender(<MostUsedCardsCarousel accounts={[account('not loaded', null)]} />)
     expect(container).toBeEmptyDOMElement()
