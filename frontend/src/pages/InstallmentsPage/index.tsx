@@ -1,9 +1,5 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
-import { MoneyParts } from '@/components/common/MoneyParts'
 import {
-  FREQUENCY_LABEL,
-  FREQUENCY_ORDER,
-  InstallmentCards,
   InstallmentConfirmationSheet,
   InstallmentCreateForm,
   InstallmentDetailDialog,
@@ -11,22 +7,22 @@ import {
   type InstallmentPreviewData,
   type InstallmentPreviewInput,
   InstallmentStatRail,
+  InstallmentsTable,
   daysUntil,
-  getFrequency,
   useCreateInstallment,
   useInstallments,
   usePreviewInstallment,
   useUpdateInstallment,
 } from '@/components/installments'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
-import { summarizeConvertedMoney } from '@/components/subscriptions'
 import { Button } from '@/components/ui/Button'
-import { Card } from '@/components/ui/Card'
 import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
+import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
+import { VestryCard } from '@/components/ui/VestryCard'
 import { VestryFilterPill } from '@/components/ui/VestryFilterPill'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
+import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
 import { EmptyFilterIllustration } from '@/components/ui/empty-filter-illustration'
-import { Separator } from '@/components/ui/separator'
+import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from '@/components/ui/overviewCardSurface'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
@@ -38,7 +34,7 @@ import type {
   InstallmentResponse,
   InstallmentUpdateRequest,
 } from '@/shared/api/generated/model'
-import { CreditCardIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
+import { Alert02Icon, CreditCardIcon, PlusSignIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router'
@@ -63,18 +59,11 @@ function extractArray<T>(payload: unknown): T[] {
   return []
 }
 
-interface InstallmentGroup {
-  frequency: (typeof FREQUENCY_ORDER)[number] | 'inactive'
-  label: string
-  items: InstallmentResponse[]
-  isClosed: boolean
-}
-
-function groupInstallments(
+function filterInstallments(
   plans: InstallmentResponse[],
   filter: FilterMode,
   todayDate: Date
-): InstallmentGroup[] {
+): InstallmentResponse[] {
   const today = todayDate.getTime()
 
   const filtered = plans.filter((plan) => {
@@ -95,48 +84,7 @@ function groupInstallments(
     return daysUntil(a.next_due_date, todayDate) - daysUntil(b.next_due_date, todayDate)
   }
 
-  const buckets = new Map<string, InstallmentResponse[]>()
-  const closed: InstallmentResponse[] = []
-
-  for (const plan of filtered) {
-    const status = plan.status ?? 'active'
-    if (status !== 'active') {
-      closed.push(plan)
-      continue
-    }
-    const key = getFrequency(plan)
-    if (!buckets.has(key)) buckets.set(key, [])
-    buckets.get(key)?.push(plan)
-  }
-
-  const groups: InstallmentGroup[] = []
-
-  for (const freq of FREQUENCY_ORDER) {
-    const items = buckets.get(freq) ?? []
-    if (items.length === 0) continue
-    const sorted = [...items].sort(sortByDue)
-    groups.push({
-      frequency: freq,
-      label: FREQUENCY_LABEL[freq] ?? freq,
-      items: sorted,
-      isClosed: false,
-    })
-  }
-
-  if (closed.length > 0 && filter !== 'active' && filter !== 'due-soon') {
-    groups.push({
-      frequency: 'inactive',
-      label: closed.every((plan) => plan.status === 'completed')
-        ? 'Completed'
-        : closed.every((plan) => plan.status === 'cancelled')
-          ? 'Cancelled'
-          : 'Completed and cancelled',
-      items: [...closed].sort(sortByDue),
-      isClosed: true,
-    })
-  }
-
-  return groups
+  return filtered.sort(sortByDue)
 }
 
 export function InstallmentsPage() {
@@ -199,8 +147,8 @@ export function InstallmentsPage() {
     })
   }, [data])
 
-  const groups = useMemo(
-    () => groupInstallments(installments, filter, today),
+  const visibleInstallments = useMemo(
+    () => filterInstallments(installments, filter, today),
     [installments, filter, today]
   )
   const filterCounts = useMemo(
@@ -208,10 +156,7 @@ export function InstallmentsPage() {
       Object.fromEntries(
         FILTERS.map((option) => [
           option.value,
-          groupInstallments(installments, option.value, today).reduce(
-            (total, group) => total + group.items.length,
-            0
-          ),
+          filterInstallments(installments, option.value, today).length,
         ])
       ) as Record<FilterMode, number>,
     [installments, today]
@@ -289,20 +234,8 @@ export function InstallmentsPage() {
     : undefined
 
   const headerActions = (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={openCreate}
-      className="h-7 gap-1.5 rounded-[8px] border-zinc-200 bg-white px-2.5 text-[12px] font-medium tracking-[-0.01em] text-zinc-700 shadow-none hover:bg-zinc-50 hover:text-zinc-700"
-    >
-      <HugeiconsIcon
-        icon={PlusSignIcon}
-        size={14}
-        strokeWidth={1.8}
-        className="shrink-0 text-zinc-500"
-        aria-hidden
-      />
+    <Button type="button" size="sm" tone="green" onClick={openCreate}>
+      <HugeiconsIcon icon={PlusSignIcon} size={14} strokeWidth={1.8} aria-hidden />
       Create installment
     </Button>
   )
@@ -313,17 +246,27 @@ export function InstallmentsPage() {
 
       <div className="min-h-0 flex-1 overflow-y-auto">
         <main
-          className="vestry-page-container flex min-h-full w-full flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
+          className="vestry-page-container mx-auto flex min-h-full w-full max-w-[1600px] flex-col gap-8 overflow-x-hidden p-4 select-none [&_input]:select-text [&_textarea]:select-text"
           aria-label="Installments"
         >
           {/* ───────────── Banners ───────────── */}
           {(actionError || isError) && (
-            <Alert variant="destructive" className="border-rose-200 bg-rose-50 text-rose-700">
-              <AlertTitle>Request failed</AlertTitle>
-              <AlertDescription>
-                {actionError ?? 'Failed to load installments. Please refresh and retry.'}
-              </AlertDescription>
-            </Alert>
+            <VestryStatusPill
+              role="alert"
+              tone="warning"
+              className="h-auto min-h-6 w-fit max-w-full self-start"
+              icon={
+                <HugeiconsIcon
+                  icon={Alert02Icon}
+                  size={14}
+                  strokeWidth={1.7}
+                  className="shrink-0"
+                  aria-hidden
+                />
+              }
+            >
+              {actionError ?? 'Failed to load installments. Please refresh and retry.'}
+            </VestryStatusPill>
           )}
 
           {!pageLoading && !isError && isEmpty ? (
@@ -381,12 +324,11 @@ export function InstallmentsPage() {
                 />
               )}
 
-              <Separator className="bg-zinc-200/70" decorative />
-
               {/* ───────────── Standing plans (Cards list) ───────────── */}
-              <div className="flex min-h-0 flex-1 flex-col gap-6">
+              <section className="flex min-h-0 flex-1 flex-col">
+                <OverviewSectionTitle>Installments</OverviewSectionTitle>
                 <fieldset
-                  className="m-0 flex flex-wrap gap-2 border-0 p-0"
+                  className="m-0 mb-3 flex flex-wrap gap-2 border-0 px-2 py-0"
                   aria-label="Filter installments"
                 >
                   {FILTERS.map((option) => {
@@ -405,21 +347,12 @@ export function InstallmentsPage() {
                 </fieldset>
 
                 {pageLoading ? (
-                  <div className="grid grid-cols-1 gap-4 lg:grid-cols-2 xl:grid-cols-3">
-                    {[1, 2, 3, 4, 5, 6].map((index) => (
-                      <Card key={index} className="flex flex-col gap-4 p-6 shadow-none">
-                        <Skeleton className="h-5 w-32 rounded-md bg-zinc-100" />
-                        <div className="flex items-center gap-3">
-                          <Skeleton className="h-12 w-12 rounded-md bg-zinc-100" />
-                          <div className="flex flex-col gap-2">
-                            <Skeleton className="h-4 w-24 bg-zinc-100" />
-                            <Skeleton className="h-3 w-16 bg-zinc-100" />
-                          </div>
-                        </div>
-                      </Card>
+                  <VestryCard padding="md" className={OVERVIEW_OUTER_CARD_SHADOW_CLASS}>
+                    {[1, 2, 3, 4].map((index) => (
+                      <Skeleton key={index} className="my-4 h-6 w-full" />
                     ))}
-                  </div>
-                ) : groups.length === 0 ? (
+                  </VestryCard>
+                ) : visibleInstallments.length === 0 ? (
                   <output className="flex flex-1 flex-col items-center justify-center gap-4 pb-[18vh] text-center">
                     <EmptyFilterIllustration />
                     <p className="text-[13px] tracking-[-0.01em] text-zinc-500">
@@ -427,53 +360,16 @@ export function InstallmentsPage() {
                     </p>
                   </output>
                 ) : (
-                  <div className="flex flex-col gap-10">
-                    {groups.map((group) => {
-                      const groupSubtotal = summarizeConvertedMoney(
-                        group.items,
-                        reportingCurrency,
-                        fxRates,
-                        (plan) => plan.regular_payment_amount,
-                        (plan) => plan.currency
-                      )
-
-                      return (
-                        <section key={group.frequency} aria-label={`${group.label} installments`}>
-                          <header className="mb-4 flex items-baseline justify-between gap-4 border-b border-zinc-200/70 pb-2">
-                            <div className="flex items-baseline gap-3">
-                              <h2 className="text-sm font-medium text-zinc-900">{group.label}</h2>
-                              <span className="text-xs text-muted-foreground/70">
-                                {group.items.length} {group.items.length === 1 ? 'plan' : 'plans'}
-                              </span>
-                            </div>
-                            {!group.isClosed && groupSubtotal.convertedCount > 0 && (
-                              <p className="text-xs text-muted-foreground">
-                                <MoneyParts
-                                  amount={groupSubtotal.amount}
-                                  currency={groupSubtotal.targetCurrency}
-                                  options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
-                                />
-                                {groupSubtotal.convertedCount < groupSubtotal.totalCount
-                                  ? '+'
-                                  : null}
-                              </p>
-                            )}
-                          </header>
-
-                          <InstallmentCards
-                            installments={group.items}
-                            accountNameById={accountNameById}
-                            onOpenDetails={(installment) => {
-                              setActionError(null)
-                              setDetailId(installment.id)
-                            }}
-                          />
-                        </section>
-                      )
-                    })}
-                  </div>
+                  <InstallmentsTable
+                    installments={visibleInstallments}
+                    accountNameById={accountNameById}
+                    onOpenDetails={(plan) => {
+                      setActionError(null)
+                      setDetailId(plan.id)
+                    }}
+                  />
                 )}
-              </div>
+              </section>
             </>
           )}
         </main>

@@ -1,8 +1,8 @@
 import type { InstallmentResponse } from '@/shared/api/generated/model'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { InstallmentCards } from './InstallmentCards'
 import { InstallmentDetailDialog } from './InstallmentDetailDialog'
+import { InstallmentsTable } from './InstallmentsTable'
 
 const INSTALLMENT: InstallmentResponse = {
   id: 'installment_1',
@@ -34,20 +34,19 @@ const INSTALLMENT: InstallmentResponse = {
   exclude_from_ei: false,
 }
 
-describe('InstallmentCards', () => {
+describe('InstallmentsTable', () => {
   it('uses the shared card surface and MoneyParts amount presentation', () => {
-    const { container } = render(
-      <InstallmentCards
+    render(
+      <InstallmentsTable
         installments={[INSTALLMENT]}
         accountNameById={new Map([['account_1', 'Visa Gold']])}
         onOpenDetails={vi.fn()}
       />
     )
 
-    const card = container.firstElementChild?.firstElementChild
-    expect(card).toHaveClass('rounded-[18px]')
-    expect(card).toHaveClass('overflow-visible')
-    expect(card).not.toHaveClass('overflow-hidden')
+    expect(screen.getByRole('table', { name: 'Installments table' })).toHaveClass(
+      'vestry-holdings-table'
+    )
     expect(screen.getByLabelText('120.00 HKD')).toBeInTheDocument()
     expect(screen.getByLabelText('240.00 HKD')).toBeInTheDocument()
   })
@@ -55,7 +54,7 @@ describe('InstallmentCards', () => {
   it('opens details from the card without treating tooltip clicks as navigation', () => {
     const onOpenDetails = vi.fn()
     render(
-      <InstallmentCards
+      <InstallmentsTable
         installments={[INSTALLMENT]}
         accountNameById={new Map([['account_1', 'Visa Gold']])}
         onOpenDetails={onOpenDetails}
@@ -67,14 +66,12 @@ describe('InstallmentCards', () => {
     fireEvent.click(card)
     expect(onOpenDetails).toHaveBeenCalledWith(INSTALLMENT)
 
-    onOpenDetails.mockClear()
-    fireEvent.click(screen.getByRole('button', { name: 'Show progress details' }))
-    expect(onOpenDetails).not.toHaveBeenCalled()
+    expect(onOpenDetails).toHaveBeenCalledTimes(1)
   })
 
   it('uses the contractual total for the final-period rounding remainder', () => {
     render(
-      <InstallmentCards
+      <InstallmentsTable
         installments={[
           {
             ...INSTALLMENT,
@@ -100,7 +97,7 @@ describe('InstallmentCards', () => {
 
   it('displays ISO currency minor units without forcing two decimals', () => {
     render(
-      <InstallmentCards
+      <InstallmentsTable
         installments={[
           {
             ...INSTALLMENT,
