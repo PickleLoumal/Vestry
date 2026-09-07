@@ -144,7 +144,7 @@ describe('buildExpenseKpiBlock', () => {
 
     render(<ExpenseKpiToolbarPanel block={block} todaySpent={100} todayCurrency="HKD" />)
 
-    expect(screen.getByText('Budget used')).toBeInTheDocument()
+    expect(screen.queryByText('Budget used')).not.toBeInTheDocument()
     expect(screen.queryByText('Savings rate')).not.toBeInTheDocument()
     expect(screen.getByText('Reserved')).toBeInTheDocument()
     expect(screen.getByText('6.7%').parentElement).toHaveClass('text-emerald-600')
