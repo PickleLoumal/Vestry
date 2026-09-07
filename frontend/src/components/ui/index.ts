@@ -1,6 +1,7 @@
 export { Card, CardHeader, CardContent, CardTitle, CardDescription, CardFooter } from './Card'
 export { Button } from './Button'
 export { Spinner } from './spinner'
+export { OrbitCarousel, type OrbitCarouselProps } from './OrbitCarousel'
 export { Combobox } from './Combobox'
 export { Input } from './Input'
 export { Select } from './Select'

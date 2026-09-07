@@ -1,6 +1,7 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
+  SubscriptionBrandMark,
   SubscriptionCalendarView,
   SubscriptionForm,
   SubscriptionStatRail,
@@ -11,6 +12,7 @@ import {
 } from '@/components/subscriptions'
 import { useAccountsForType } from '@/components/transactions/api'
 import { Button } from '@/components/ui/Button'
+import { OrbitCarousel } from '@/components/ui/OrbitCarousel'
 import { OVERVIEW_KPI_GRID_CLASS_NAME, OverviewKpiCard } from '@/components/ui/OverviewKpiCard'
 import { OverviewSectionTitle } from '@/components/ui/OverviewSectionTitle'
 import { VestryCard } from '@/components/ui/VestryCard'
@@ -105,6 +107,10 @@ export function SubscriptionsPage() {
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
 
   const subscriptions = useMemo(() => data?.items ?? [], [data])
+  const activeSubscriptions = useMemo(
+    () => subscriptions.filter((subscription) => subscription.active),
+    [subscriptions]
+  )
   const fxRates = layoutContext?.marketData?.fx_rates
 
   const accountsById = useMemo(() => {
@@ -274,6 +280,39 @@ export function SubscriptionsPage() {
                   baseCurrency={reportingCurrency}
                   fxRates={fxRates}
                 />
+              )}
+
+              {!pageLoading && !isError && activeSubscriptions.length > 0 && (
+                <OrbitCarousel
+                  className="mx-auto max-w-[720px]"
+                  label="Active subscription icons"
+                  pauseOnHover
+                  controlsPlacement="overlay"
+                  itemWidth={48}
+                  itemHeight={48}
+                  radiusX={Math.max(110, activeSubscriptions.length * 9)}
+                  radiusY={18}
+                  viewBoxHeight={156}
+                  duration={Math.max(6.4, activeSubscriptions.length * 0.8)}
+                  blur={5}
+                  itemStyle={{ background: 'transparent' }}
+                  pauseLabel="Pause animation"
+                  playLabel="Play animation"
+                >
+                  {activeSubscriptions.map((subscription) => (
+                    <span key={subscription.id} className="block size-full">
+                      <SubscriptionBrandMark
+                        name={subscription.name}
+                        sourceUrl={subscription.source_url}
+                        iconSource={subscription.icon_source}
+                        iconUrl={subscription.icon_url}
+                        size="lg"
+                        className="size-full"
+                      />
+                      <span className="sr-only">{subscription.name}</span>
+                    </span>
+                  ))}
+                </OrbitCarousel>
               )}
 
               {/* Billing calendar */}
