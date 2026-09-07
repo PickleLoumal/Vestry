@@ -464,7 +464,6 @@ function SidebarAccountMenu({
           ) : null}
         </Link>
       ) : null}
-      <VestrySelectionMenuSeparator />
       <button
         type="button"
         className={accountMenuItemClass}
@@ -489,7 +488,6 @@ function SidebarAccountMenu({
         <HugeiconsIcon icon={BookOpen02Icon} size={15} strokeWidth={1.6} aria-hidden />
         Docs
       </button>
-      <VestrySelectionMenuSeparator />
       <button
         type="button"
         className={accountMenuItemClass}
