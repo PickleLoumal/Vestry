@@ -146,7 +146,13 @@ def test_portable_backup_encryption_round_trips_and_rejects_wrong_password(
         backups._decrypt_file(encrypted, restored, "this password is wrong")
 
 
-def test_snapshot_rejects_files_not_covered_by_the_manifest(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "untracked_name",
+    ["untracked.txt", "files/uploads/manifest.json", "files/automations/manifest.json"],
+)
+def test_snapshot_rejects_files_not_covered_by_the_manifest(
+    tmp_path: Path, untracked_name: str
+) -> None:
     payload = tmp_path / "payload"
     database_root = payload / "databases"
     database_root.mkdir(parents=True)
@@ -155,7 +161,9 @@ def test_snapshot_rejects_files_not_covered_by_the_manifest(tmp_path: Path) -> N
         dump = database_root / f"{database}.dump"
         dump.write_bytes(b"verified dump")
         files[dump.relative_to(payload).as_posix()] = backups._sha256(dump)
-    (payload / "untracked.txt").write_text("not authenticated", encoding="utf-8")
+    untracked = payload / untracked_name
+    untracked.parent.mkdir(parents=True, exist_ok=True)
+    untracked.write_text("not authenticated", encoding="utf-8")
     (payload / "manifest.json").write_text(
         json.dumps(
             {
@@ -176,6 +184,40 @@ def test_snapshot_rejects_files_not_covered_by_the_manifest(tmp_path: Path) -> N
 
     with pytest.raises(backups.DesktopBackupError, match="do not match"):
         backups.verify_snapshot(snapshot)
+
+
+def test_snapshot_hashes_nested_manifest_and_rejects_corruption(tmp_path: Path) -> None:
+    runtime = _fake_postgres_runtime(tmp_path)
+    home = tmp_path / "home"
+    nested_manifest = home / "automations" / "task" / "manifest.json"
+    nested_manifest.parent.mkdir(parents=True)
+    nested_manifest.write_text('{"enabled": false}', encoding="utf-8")
+    snapshot = backups.create_snapshot(
+        home, runtime, reason="test", app_version="1.2.3"
+    )
+    manifest = backups.verify_snapshot(snapshot, runtime=runtime)
+    relative_name = "files/automations/task/manifest.json"
+    assert manifest["files"][relative_name] == backups._sha256(nested_manifest)
+
+    payload = tmp_path / "payload"
+    backups._extract_snapshot(snapshot, payload)
+    restored_home = tmp_path / "restored"
+    restored_home.mkdir()
+    backups._restore_portable_paths(restored_home, payload)
+    assert (restored_home / "automations/task/manifest.json").read_bytes() == (
+        nested_manifest.read_bytes()
+    )
+
+    (payload / relative_name).write_text('{"enabled": true}', encoding="utf-8")
+    corrupted = tmp_path / f"corrupted{backups.LOCAL_BACKUP_SUFFIX}"
+    with tarfile.open(corrupted, "w") as archive:
+        for candidate in payload.rglob("*"):
+            archive.add(
+                candidate, arcname=candidate.relative_to(payload), recursive=False
+            )
+
+    with pytest.raises(backups.DesktopBackupError, match="integrity check failed"):
+        backups.verify_snapshot(corrupted)
 
 
 def test_restore_rejects_backup_created_by_newer_application(tmp_path: Path) -> None:
