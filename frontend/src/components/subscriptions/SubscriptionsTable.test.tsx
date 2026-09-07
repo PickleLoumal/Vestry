@@ -40,7 +40,6 @@ describe('SubscriptionsTable', () => {
 
     render(
       <SubscriptionsTable
-        label="Monthly"
         subscriptions={[SUBSCRIPTION]}
         accountsById={new Map([[ACCOUNT.id, ACCOUNT]])}
         baseCurrency="HKD"
@@ -52,6 +51,14 @@ describe('SubscriptionsTable', () => {
     expect(screen.queryByRole('columnheader', { name: 'Actions' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('20 USD')).toBeInTheDocument()
     expect(screen.getByLabelText('156 HKD')).toBeInTheDocument()
+    expect(screen.getByRole('table', { name: 'Subscriptions table' })).toHaveClass(
+      'vestry-holdings-table'
+    )
+    expect(screen.getByText('Monthly')).toHaveClass('vestry-holdings-account')
+    expect(screen.getByLabelText('20 USD').parentElement).toHaveClass(
+      'vestry-holdings-account',
+      'order-2'
+    )
     expect(screen.getByText('Corporate card')).toBeInTheDocument()
     expect(screen.getByText('•••• 4242')).toBeInTheDocument()
     expect(screen.getByText('in 7 d')).toBeInTheDocument()
@@ -61,5 +68,32 @@ describe('SubscriptionsTable', () => {
 
     fireEvent.click(screen.getByText('Figma'))
     expect(onEdit).toHaveBeenCalledWith(SUBSCRIPTION)
+  })
+
+  it('keeps different frequencies in one table and preserves missing FX and paused states', () => {
+    const onEdit = vi.fn()
+    const yearly = buildSubscriptionFixture({
+      id: 'yearly',
+      name: 'Yearly plan',
+      active: false,
+      schedule: { ...SUBSCRIPTION.schedule, frequency: 'yearly' },
+    })
+    render(
+      <SubscriptionsTable
+        subscriptions={[SUBSCRIPTION, yearly]}
+        accountsById={new Map()}
+        baseCurrency="HKD"
+        onEdit={onEdit}
+      />
+    )
+    expect(screen.getAllByRole('table')).toHaveLength(1)
+    expect(screen.getAllByRole('row')).toHaveLength(3)
+    expect(screen.getByText('Yearly')).toBeInTheDocument()
+    expect(screen.getByLabelText('Paused')).toBeInTheDocument()
+    expect(screen.queryByText('Paused')).not.toBeInTheDocument()
+    expect(screen.getByText('FX pending')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Monthly|Yearly$/ })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Yearly').closest('tr')!)
+    expect(onEdit).toHaveBeenCalledWith(yearly)
   })
 })

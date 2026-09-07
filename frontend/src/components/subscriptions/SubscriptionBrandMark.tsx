@@ -5,13 +5,15 @@ import {
   lookupSubscriptionAppStoreArtworkCached,
 } from './api'
 import {
+  type SubscriptionIconPresentation,
   getSubscriptionAppStoreSourceUrl,
   getSubscriptionBrandIconUrl,
   isCuratedNativeAppIconUrl,
   resolveSubscriptionIconPresentation,
-  type SubscriptionIconPresentation,
 } from './brandIcons'
 import { getBrandTone, getMonogram } from './utils'
+import '@/components/ui/button-surface.css'
+import './subscription-brand.css'
 
 interface SubscriptionBrandMarkProps {
   name: string
@@ -29,8 +31,8 @@ const SIZE_MAP = {
   lg: { box: 'size-10 text-[11px]', iconPad: 'p-1.5' },
 } as const
 
-/** One radius for every mark (native artwork, logo tile, monogram). */
-const MARK_RADIUS = 'rounded-lg'
+/** Preserve the 24px list icon's 8px corner proportion at every size. */
+const MARK_RADIUS = 'rounded-[33.333%]'
 
 function resolveEffectivePresentation(iconUrl: string | null): SubscriptionIconPresentation {
   // Presentation follows the asset on screen. Full-square assets fill the
@@ -64,8 +66,7 @@ export function SubscriptionBrandMark({
     sourceUrl,
     iconSource,
   })
-  const prefersAppStoreArtwork =
-    declaredPresentation === 'native-app-icon' || Boolean(appStoreUrl)
+  const prefersAppStoreArtwork = declaredPresentation === 'native-app-icon' || Boolean(appStoreUrl)
   const fallbackIconUrl = useMemo(
     () => getSubscriptionBrandIconUrl(name, sourceUrl),
     [name, sourceUrl]
@@ -114,6 +115,7 @@ export function SubscriptionBrandMark({
         'tracking-[0.04em] transition-opacity duration-200',
         dims.box,
         dimmed && 'opacity-50',
+        'vestry-fluid-label subscription-glass-brand',
         className,
         // Re-assert the unified mask after `className` so per-callsite size
         // overrides cannot swap in a different radius.
@@ -121,7 +123,11 @@ export function SubscriptionBrandMark({
         MARK_RADIUS
       )}
       style={{
-        backgroundColor: shouldShowIcon ? 'transparent' : tone.bg,
+        backgroundColor: shouldShowIcon
+          ? !isNative
+            ? 'rgb(244 247 249 / 85%)'
+            : 'transparent'
+          : tone.bg,
         color: tone.ink,
       }}
     >
@@ -133,9 +139,7 @@ export function SubscriptionBrandMark({
           decoding="async"
           className={cn(
             'size-full',
-            isNative
-              ? 'object-cover'
-              : cn('object-contain', dims.iconPad)
+            isNative ? 'object-cover' : cn('object-contain', dims.iconPad)
           )}
           onError={() => setFailedIconUrl(iconUrl)}
         />

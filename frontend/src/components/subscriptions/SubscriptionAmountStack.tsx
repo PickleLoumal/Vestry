@@ -1,4 +1,6 @@
 import { MoneyParts } from '@/components/common/MoneyParts'
+import { cn } from '@/lib/utils'
+import '@/components/ui/holdings-table.css'
 import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
 import { convertMoneyAmount, normalizeCurrencyCode } from './currency'
 
@@ -55,17 +57,28 @@ export function SubscriptionAmountStack({
   subscription,
   baseCurrency,
   fxRates,
+  presentation = 'inline',
 }: {
   subscription: Pick<SubscriptionResponse, 'amount' | 'currency'>
   baseCurrency: string
   fxRates: MarketQuote[] | undefined
+  presentation?: 'inline' | 'tag'
 }) {
   const amount = resolveSubscriptionAmountDisplay(subscription, baseCurrency, fxRates)
 
   return (
-    <span className="flex shrink-0 items-baseline justify-end gap-1.5 text-right tabular-nums">
+    <span
+      className={cn(
+        'flex shrink-0 items-baseline justify-end gap-1.5 text-right tabular-nums',
+        presentation === 'tag' && 'vestry-type-normal text-foreground [--holdings-unit:1px]'
+      )}
+    >
       {amount.showOriginal ? (
-        <span className="text-[10px] text-zinc-400">
+        <span
+          className={
+            presentation === 'tag' ? 'order-2 vestry-holdings-account' : 'text-[10px] text-zinc-400'
+          }
+        >
           <MoneyParts
             amount={amount.originalAmount}
             currency={amount.originalCurrency}
@@ -73,7 +86,9 @@ export function SubscriptionAmountStack({
           />
         </span>
       ) : null}
-      <span className="text-[12px] text-foreground">
+      <span
+        className={presentation === 'tag' ? 'vestry-holdings-total' : 'text-[12px] text-foreground'}
+      >
         {amount.mainAmount === null ? (
           'FX pending'
         ) : (

@@ -1,0 +1,96 @@
+.subscription-calendar-day {
+  isolation: isolate;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 240ms ease-out,
+    background-color 200ms ease-out;
+}
+
+.subscription-calendar-day[data-selected-single="true"] {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 7px rgb(59 74 99 / 7%);
+  background-color: rgb(255 255 255 / 70%);
+}
+
+/* Fill the tile's rounded surface without clipping the lifted artwork. */
+.subscription-calendar-day::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 0% 78%, rgb(207 221 211 / 24%), transparent 52%),
+    radial-gradient(ellipse at 100% 82%, rgb(210 204 229 / 22%), transparent 54%),
+    radial-gradient(ellipse at 50% 100%, rgb(199 222 237 / 30%), transparent 70%);
+  opacity: 0;
+  transition: opacity 240ms ease-out;
+}
+
+/* Internal bottom light is independent of the removed reflective outer rim. */
+.subscription-calendar-day::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+      ellipse 80% 20% at 50% 100%,
+      rgb(255 255 255 / 85%) 0%,
+      rgb(247 251 253 / 55%) 40%,
+      transparent 100%
+    ),
+    radial-gradient(
+      ellipse 115% 48% at 50% 100%,
+      rgb(183 216 232 / 46%) 0%,
+      rgb(207 229 239 / 28%) 45%,
+      rgb(226 240 247 / 10%) 75%,
+      transparent 100%
+    );
+  opacity: 0;
+  transition: opacity 240ms ease-out;
+}
+
+.subscription-calendar-brand {
+  transform-origin: 50% 90%;
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), filter 240ms ease-out;
+}
+
+.subscription-calendar-day [data-day-overflow] {
+  background-color: #f4f4f5;
+  color: var(--color-zinc-600);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 18px;
+  letter-spacing: normal;
+}
+
+.subscription-calendar-day[data-selected-single="true"]::before,
+.subscription-calendar-day[data-selected-single="true"]::after {
+  opacity: 1;
+}
+
+.subscription-calendar-day[data-selected-single="true"] .subscription-calendar-brand {
+  transform: translateY(-3px);
+  filter: drop-shadow(0 2px 2px rgb(59 74 99 / 7%));
+}
+
+.subscription-calendar-day[data-selected-single="true"]
+  [data-calendar-icons="2"]
+  .subscription-calendar-brand:first-child {
+  transform: translate(-1.5px, -3px) rotate(-7deg);
+}
+
+.subscription-calendar-day[data-selected-single="true"]
+  [data-calendar-icons="2"]
+  .subscription-calendar-brand:nth-child(2) {
+  transform: translate(1.5px, -3px) rotate(7deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .subscription-calendar-day,
+  .subscription-calendar-day::before,
+  .subscription-calendar-day::after,
+  .subscription-calendar-brand {
+    transition: none;
+  }
+}

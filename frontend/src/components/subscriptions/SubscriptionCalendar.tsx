@@ -1,0 +1,138 @@
+import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
+import {
+  Calendar,
+  CalendarDayButton,
+  calendarEnlargedClassName,
+  calendarEnlargedClassNames,
+} from '@/components/ui/calendar'
+import type { SubscriptionResponse } from '@/shared/api/generated/model'
+import { type ComponentProps, type ReactNode, useCallback, useMemo } from 'react'
+import type { MonthCaptionProps } from 'react-day-picker'
+import { SubscriptionBrandMark } from './SubscriptionBrandMark'
+import { dateKeysToLocalDates, toCalendarDateKey } from './subscriptionCalendarUtils'
+import './subscription-calendar.css'
+
+/** Shared date tiles and navigation; each workspace owns its occurrence data and selection. */
+export function SubscriptionCalendar({
+  month,
+  onMonthChange,
+  selected,
+  onSelect,
+  today,
+  subscriptionsByDate,
+  meta,
+}: {
+  month: Date
+  onMonthChange: (month: Date) => void
+  selected?: Date
+  onSelect: (date: Date) => void
+  today: Date
+  subscriptionsByDate: ReadonlyMap<string, readonly SubscriptionResponse[]>
+  meta?: ReactNode
+}) {
+  const currentMonth = useMemo(() => new Date(today.getFullYear(), today.getMonth(), 1), [today])
+  const marked = useMemo(
+    () => dateKeysToLocalDates(subscriptionsByDate.keys()),
+    [subscriptionsByDate]
+  )
+  const MonthCaption = useCallback(
+    (props: MonthCaptionProps) => (
+      <VestryCalendarMonthHeader
+        {...props}
+        labelClassName="vestry-type-normal font-sans text-[14px] font-normal"
+        currentMonth={currentMonth}
+        meta={meta}
+        onReturnToCurrentMonth={() => {
+          onMonthChange(currentMonth)
+          onSelect(today)
+        }}
+      />
+    ),
+    [currentMonth, meta, onMonthChange, onSelect, today]
+  )
+  const DayButton = useCallback(
+    (props: ComponentProps<typeof CalendarDayButton>) => {
+      const subscriptions = subscriptionsByDate.get(toCalendarDateKey(props.day.date)) ?? []
+      return (
+        <CalendarDayButton
+          {...props}
+          appearance="tile"
+          className="subscription-calendar-day"
+          tileFooter={
+            <span
+              data-calendar-icons={Math.min(subscriptions.length, 2)}
+              className="relative flex items-center justify-center -space-x-1"
+            >
+              {subscriptions.slice(0, 2).map((sub, index) => (
+                <SubscriptionBrandMark
+                  key={`${sub.id}-${index}`}
+                  name={sub.name}
+                  sourceUrl={sub.source_url}
+                  iconSource={sub.icon_source}
+                  iconUrl={sub.icon_url}
+                  size="sm"
+                  className="subscription-calendar-brand size-5"
+                />
+              ))}
+              {subscriptions.length > 2 ? (
+                <span
+                  data-day-overflow
+                  className="vestry-fluid-label absolute -bottom-1 -right-1 px-1"
+                >
+                  +{subscriptions.length - 2}
+                </span>
+              ) : null}
+            </span>
+          }
+        />
+      )
+    },
+    [subscriptionsByDate]
+  )
+  return (
+    <Calendar
+      mode="single"
+      month={month}
+      onMonthChange={onMonthChange}
+      selected={selected}
+      onSelect={(date) => {
+        if (date) {
+          if (date.getFullYear() !== month.getFullYear() || date.getMonth() !== month.getMonth()) {
+            onMonthChange(new Date(date.getFullYear(), date.getMonth(), 1))
+          }
+          onSelect(date)
+        }
+      }}
+      today={today}
+      weekStartsOn={1}
+      showOutsideDays
+      modifiers={{ marked }}
+      labels={{
+        labelDayButton: (date, modifiers) => {
+          const count = subscriptionsByDate.get(toCalendarDateKey(date))?.length ?? 0
+          const label = new Intl.DateTimeFormat('en-HK', {
+            weekday: 'long',
+            day: 'numeric',
+            month: 'short',
+          }).format(date)
+          return [
+            label,
+            count ? `${count} ${count === 1 ? 'charge' : 'charges'}` : 'no charges',
+            modifiers.today && 'today',
+            modifiers.selected && 'selected',
+          ]
+            .filter(Boolean)
+            .join(', ')
+        },
+      }}
+      components={{ Nav: () => <></>, MonthCaption, DayButton }}
+      className={`vestry-type-normal ${calendarEnlargedClassName}`}
+      classNames={{
+        ...calendarEnlargedClassNames,
+        weekdays: 'flex pb-2',
+        week: 'mt-2 flex w-full gap-1.5',
+        day: 'relative flex-1 h-[68px] min-w-0 p-0',
+      }}
+    />
+  )
+}

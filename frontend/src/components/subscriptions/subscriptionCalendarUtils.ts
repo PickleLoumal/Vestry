@@ -23,7 +23,7 @@ export function buildSubscriptionDueDateMap(
   monthDate: Date
 ) {
   const byDate = new Map<string, Map<string, SubscriptionResponse>>()
-  if (!Array.isArray(occurrences)) return byDate
+  if (!Array.isArray(occurrences)) return new Map<string, SubscriptionResponse[]>()
 
   const addSubscriptionDate = (dateKey: string, item: SubscriptionResponse) => {
     const dueDate = parseLocalDate(dateKey)

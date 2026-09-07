@@ -1,0 +1,29 @@
+/* Shared artwork surface; calendar selection motion stays in the calendar. */
+.subscription-glass-brand {
+  border-radius: 33.333%;
+  isolation: isolate;
+}
+
+.subscription-glass-brand::before {
+  z-index: 1;
+  /* Reflect light over the artwork without adding a dark outer frame. */
+  mix-blend-mode: screen;
+  opacity: 0.6;
+}
+
+.subscription-glass-brand::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    182.51deg,
+    rgb(255 255 255 / 10%) 0%,
+    rgb(255 255 255 / 3%) 27.09%,
+    transparent 58.59%,
+    rgb(255 255 255 / 4%) 100%
+  );
+  mix-blend-mode: screen;
+}

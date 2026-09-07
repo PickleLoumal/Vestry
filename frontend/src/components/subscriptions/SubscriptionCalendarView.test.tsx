@@ -118,7 +118,12 @@ describe('SubscriptionCalendarView', () => {
     )
 
     expect(screen.getByRole('button', { name: /24 May, 2 charges/ })).toBeInTheDocument()
-    expect(screen.getByLabelText('Automatic posting enabled')).toBeInTheDocument()
+    const day = screen.getByRole('button', { name: /24 May, 2 charges/ })
+    expect(day).toHaveAttribute('data-day-tile')
+    expect(day.querySelector('[data-day-marker]')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Edit Netflix subscription' })).toHaveTextContent(
+      '24th, May'
+    )
     expect(screen.queryByText('Paid')).not.toBeInTheDocument()
     expect(screen.queryByText('Pending')).not.toBeInTheDocument()
     expect(screen.queryByText('Auto-post')).not.toBeInTheDocument()
@@ -126,6 +131,17 @@ describe('SubscriptionCalendarView', () => {
     expect(screen.queryByText('Paused service')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit Netflix subscription' }))
     expect(onEdit).toHaveBeenCalledWith(netflix)
+    fireEvent.click(screen.getByRole('button', { name: /25 May, no charges/ }))
+    expect(screen.getByRole('button', { name: /25 May, no charges, selected/ })).toHaveAttribute(
+      'data-selected-single',
+      'true'
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Edit Netflix subscription' })
+    ).not.toBeInTheDocument()
+    expect(screen.getByText('No bills on this date')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /24 May, 2 charges/ }))
+    expect(screen.getByRole('button', { name: 'Edit Netflix subscription' })).toBeInTheDocument()
   })
 
   it('converts occurrence totals while preserving each subscription currency', () => {
@@ -151,7 +167,8 @@ describe('SubscriptionCalendarView', () => {
       />
     )
 
-    expect(screen.getAllByLabelText('311.92 HKD').length).toBeGreaterThan(0)
+    expect(screen.queryByText('Selected total')).not.toBeInTheDocument()
+    expect(screen.queryByText('Charges')).not.toBeInTheDocument()
     expect(screen.getByLabelText('20 USD')).toBeInTheDocument()
     expect(screen.getByLabelText('156 HKD')).toBeInTheDocument()
     expect(screen.getByLabelText('19.99 USD')).toBeInTheDocument()

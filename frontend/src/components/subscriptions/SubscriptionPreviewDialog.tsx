@@ -94,7 +94,7 @@ export function SubscriptionPreviewDialog({
             iconUrl={subscription.icon_url}
             size="lg"
             dimmed={!subscription.active}
-            className="size-12 rounded-2xl"
+            className="size-12"
           />
 
           <div className="mt-14">

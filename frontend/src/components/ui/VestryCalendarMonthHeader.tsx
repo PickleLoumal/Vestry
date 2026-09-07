@@ -9,8 +9,9 @@ export function VestryCalendarMonthHeader({
   currentMonth,
   onReturnToCurrentMonth,
   meta,
+  labelClassName,
   calendarMonth: displayedMonth,
-  displayIndex: _displayIndex,
+  displayIndex: DisplayIndex,
   className,
   ...props
 }: MonthCaptionProps & {
@@ -20,6 +21,7 @@ export function VestryCalendarMonthHeader({
   onReturnToCurrentMonth?: () => void
   /** Optional trailing meta before month nav (e.g. month total). */
   meta?: ReactNode
+  labelClassName?: string
 }) {
   const { previousMonth, nextMonth, goToMonth } = useDayPicker()
   const displayedDate = displayedMonth.date
@@ -34,7 +36,7 @@ export function VestryCalendarMonthHeader({
       {...props}
       className={cn(className, 'flex w-full items-center justify-between gap-3 pl-1')}
     >
-      <span className="select-none text-[12px] font-medium text-zinc-800">
+      <span className={cn('select-none text-[12px] font-medium text-zinc-800', labelClassName)}>
         {displayedDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
       </span>
       <div className="ml-auto flex shrink-0 items-center gap-2">
