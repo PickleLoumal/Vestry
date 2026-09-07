@@ -32,10 +32,10 @@ function paymentGroup(status = 'pending'): ProposalGroupView {
             card_last4: '4242',
             mode: 'full',
             payment_kind: 'exact',
-            payment_amount: 900,
+            payment_amount: '900.00',
             payment_currency: 'HKD',
             funding_account: 'HSBC current',
-            funding_amount: 810,
+            funding_amount: '810.00',
             funding_currency: 'CNY',
             payment_date: '2026-06-10',
             due_date: '2026-06-12',
@@ -51,6 +51,32 @@ function paymentGroup(status = 'pending'): ProposalGroupView {
 
 describe('ToolPermissionCard.creditCardPayment', () => {
   beforeEach(setupToolPermissionCardMocks)
+
+  it('still displays numeric amounts from older proposal snapshots', () => {
+    const group = paymentGroup()
+    Object.assign(group.items[0].current_revision.details, {
+      payment_amount: 3387.39,
+      funding_amount: 3387.39,
+      funding_currency: 'HKD',
+    })
+    render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct={false} />)
+    expect(screen.getAllByLabelText('3,387.39 HKD')).toHaveLength(2)
+  })
+
+  it.each([null, '', ' ', 'invalid', 'Infinity', true])(
+    'does not invent an amount for %s',
+    (value) => {
+      const group = paymentGroup()
+      Object.assign(group.items[0].current_revision.details, {
+        payment_amount: value,
+        funding_amount: value,
+      })
+      render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct={false} />)
+      expect(screen.queryByLabelText('0 HKD')).not.toBeInTheDocument()
+      expect(screen.queryByLabelText('0 CNY')).not.toBeInTheDocument()
+      expect(screen.getByText('—')).toBeInTheDocument()
+    }
+  )
 
   it('shows every captured financial term before approval', async () => {
     const approve = vi.fn()
