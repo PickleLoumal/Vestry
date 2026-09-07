@@ -10,6 +10,7 @@ import {
   VestrySelectionMenuOption,
   VestrySelectionMenuSeparator,
 } from '@/components/ui/vestry-selection-menu'
+import { SiriWelcomeDialog } from '@/components/welcome/SiriWelcomeDialog'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useCategories } from '@/features/categories/hooks'
@@ -1164,6 +1165,9 @@ function DesktopSidebarPeek({
   )
 }
 
+// Temporary presentation switch; keep the original announcement available for rollback.
+const USE_SIRI_WELCOME = true
+
 export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps) {
   const { me } = useUserAuth()
   const userId = me?.id ?? ''
@@ -1731,7 +1735,16 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
         fxRatesLoading={marketLoading}
         onOpenChange={setCreateTransactionOpen}
       />
-      {showFirstEntryWelcome ? (
+      {USE_SIRI_WELCOME ? (
+        <SiriWelcomeDialog
+          backdrop="app"
+          buttonStyle="transparent"
+          open={showFirstEntryWelcome}
+          onOpenChange={(open) => {
+            if (!open && showFirstEntryWelcome) handleFirstEntryWelcomeDismissed()
+          }}
+        />
+      ) : showFirstEntryWelcome ? (
         <div
           data-first-entry-welcome-modal
           className="electron-no-drag fixed inset-0 z-[500] bg-black/20 backdrop-blur-[6px]"

@@ -11,7 +11,7 @@ const vestryBenefits = [
     sourceTitle: 'Keep coding with Codex',
     title: 'All your finances in one place',
     detail:
-      'Bring every part of your financial life together, from everyday money management to long-term planning, in one clear and connected workspace.',
+      'From everyday money management to long-term planning, in one clear and connected workspace.',
   },
   {
     sourceTitle: 'Work beyond code',
@@ -68,7 +68,18 @@ function applyVestryCopy() {
   const primaryAction = [...preview.querySelectorAll('button')].find(
     (button) => button.textContent?.trim() === 'Get started'
   )
-  primaryAction?.classList.add('vestry-welcome-action')
+  if (primaryAction) {
+    primaryAction.classList.remove(
+      'bg-token-foreground',
+      'enabled:hover:bg-token-foreground/80',
+      'data-[state=open]:bg-token-foreground/80',
+      'text-token-dropdown-background',
+      'border-token-border',
+      'border'
+    )
+    primaryAction.classList.add('vestry-welcome-action', 'vestry-action-button')
+    primaryAction.dataset.actionTone = 'dark'
+  }
   list.dataset.vestryCopyApplied = 'true'
   window.parent.postMessage({ source: MESSAGE_SOURCE, type: 'ready' }, window.origin)
   return true

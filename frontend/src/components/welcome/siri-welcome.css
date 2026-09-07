@@ -1,0 +1,222 @@
+.siri-welcome-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 500;
+  background: rgb(35 43 55 / 12%);
+  /* Keep the backdrop sharp so the pane can refract actual page detail. */
+}
+.siri-welcome-overlay[data-backdrop="app"] {
+  background: rgb(0 0 0 / 52%);
+}
+.siri-welcome {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  z-index: 501;
+  transform: translate(-50%, -50%);
+  width: min(520px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  border: 0;
+  border-radius: 38px;
+  background: transparent;
+  color: #f5f5f7;
+  box-shadow: 0 3px 8px rgb(0 0 0 / 6%);
+  outline: none;
+}
+.siri-welcome__content {
+  position: relative;
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-radius: inherit;
+}
+.siri-welcome__filters {
+  position: absolute;
+  pointer-events: none;
+}
+.siri-welcome__glass {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  /* Clear fallback before the SVG lens is ready; never substitute frosted blur. */
+  /* Sample a smoothstep opacity curve: no abrupt change of slope near the bottom.
+     Keep one cool-black tint; transparency reveals the backdrop instead of adding white. */
+  /* Hold the dark tint through 55%, then smoothly fade to glass at 95%. */
+  background: linear-gradient(
+    180deg,
+    rgb(16 22 32 / 98.00%) 0%,
+    rgb(16 22 32 / 98.00%) 40%,
+    rgb(16 22 32 / 98.00%) 55%,
+    rgb(16 22 32 / 93.79%) 60%,
+    rgb(16 22 32 / 82.69%) 65%,
+    rgb(16 22 32 / 66.99%) 70%,
+    rgb(16 22 32 / 49.00%) 75%,
+    rgb(16 22 32 / 31.01%) 80%,
+    rgb(16 22 32 / 15.31%) 85%,
+    rgb(16 22 32 / 4.21%) 90%,
+    rgb(16 22 32 / 0.00%) 95%,
+    rgb(16 22 32 / 0.00%) 100%
+  );
+}
+.siri-welcome__art {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  mask-image: linear-gradient(
+    180deg,
+    rgb(0 0 0 / 100.00%) 0%,
+    rgb(0 0 0 / 86.00%) 20%,
+    rgb(0 0 0 / 71.42%) 30%,
+    rgb(0 0 0 / 63.10%) 35%,
+    rgb(0 0 0 / 54.41%) 40%,
+    rgb(0 0 0 / 45.59%) 45%,
+    rgb(0 0 0 / 36.90%) 50%,
+    rgb(0 0 0 / 28.58%) 55%,
+    rgb(0 0 0 / 20.86%) 60%,
+    rgb(0 0 0 / 14.00%) 65%,
+    rgb(0 0 0 / 8.24%) 70%,
+    rgb(0 0 0 / 3.83%) 75%,
+    rgb(0 0 0 / 1.00%) 80%,
+    rgb(0 0 0 / 0.00%) 85%,
+    rgb(0 0 0 / 0.00%) 100%
+  );
+}
+.siri-welcome__hero-space {
+  aspect-ratio: 1104 / 490;
+}
+.siri-welcome .ws-hero {
+  position: relative;
+  width: 100%;
+  overflow: hidden;
+  background: #0d0d0d;
+}
+.siri-welcome .ws-hero canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+}
+.siri-welcome .ws-hero__fallback {
+  position: absolute;
+  top: 0;
+  margin-top: 26.9%;
+  left: 50%;
+  width: 78.3%;
+  height: auto;
+  transform: translate(-50%, -50%);
+  transition: opacity 80ms linear;
+}
+.siri-welcome .ws-hero__fallback img {
+  display: block;
+  width: 100%;
+}
+.siri-welcome__close {
+  position: absolute;
+  top: 22px;
+  right: 22px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid #ffffff40;
+  border-radius: 50%;
+  background: #ffffff16;
+  color: #eeeae3;
+  backdrop-filter: blur(12px);
+  cursor: pointer;
+}
+.siri-welcome__close:focus-visible {
+  outline: 2px solid #7598dd;
+  outline-offset: 3px;
+}
+.siri-welcome__body {
+  position: relative;
+  padding: 24px 32px 30px;
+  background: transparent;
+}
+.siri-welcome__benefits {
+  display: grid;
+  gap: 23px;
+  margin-top: 24px;
+}
+.siri-welcome__benefit {
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr);
+  column-gap: 15px;
+  row-gap: 6px;
+}
+.siri-welcome__benefit > div {
+  display: contents;
+}
+.siri-welcome__benefit > svg {
+  grid-column: 1;
+  grid-row: 1;
+  align-self: center;
+}
+.siri-welcome__benefit h3 {
+  grid-column: 2;
+  grid-row: 1;
+  margin: 0;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+.siri-welcome__benefit p {
+  grid-column: 2;
+  grid-row: 2;
+}
+.siri-welcome__benefit p {
+  margin: 0;
+  color: rgb(236 238 241 / 75%);
+  font-size: 14px;
+  line-height: 1.6;
+}
+.siri-welcome .siri-welcome__action {
+  width: 100%;
+  height: 42px;
+  margin-top: 70px;
+  border-radius: 999px;
+}
+.siri-welcome__action[data-welcome-button="current"] {
+  --action-fill: #242e3e7a;
+  backdrop-filter: blur(18px);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .siri-welcome[data-state="open"] {
+    animation: siri-welcome-enter 350ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .siri-welcome-overlay[data-state="open"] {
+    animation: siri-welcome-fade 250ms ease;
+  }
+  @keyframes siri-welcome-enter {
+    from {
+      opacity: 0;
+      transform: translate(-50%, calc(-50% + 12px)) scale(0.97);
+    }
+    to {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+  }
+  @keyframes siri-welcome-fade {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+}
+@media (max-width: 420px) {
+  .siri-welcome {
+    border-radius: 32px;
+  }
+  .siri-welcome__body {
+    padding: 22px 22px 24px;
+  }
+}

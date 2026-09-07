@@ -1,3 +1,4 @@
+import buttonSurfaceCss from '@/components/ui/button-surface.css?inline'
 import { Knowledge02Icon, MoneyReceiveFlow01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -26,6 +27,15 @@ export function ChatGPTMigrationAnnouncement({
   const [benefitIconTargets, setBenefitIconTargets] = useState<Array<HTMLElement | null>>([])
   const syncBenefitIconTargets = useCallback(() => {
     const frameDocument = frameRef.current?.contentDocument
+    if (frameDocument) {
+      let style = frameDocument.querySelector<HTMLStyleElement>('[data-vestry-button-surface]')
+      if (!style) {
+        style = frameDocument.createElement('style')
+        style.dataset.vestryButtonSurface = 'true'
+        frameDocument.head.appendChild(style)
+      }
+      style.textContent = buttonSurfaceCss
+    }
     setBenefitIconTargets(
       [0, 1].map(
         (index) =>
@@ -38,7 +48,7 @@ export function ChatGPTMigrationAnnouncement({
   const src = useMemo(() => {
     const parameters = new URLSearchParams({
       reduceMotion: String(reduceMotion),
-      revision: 'vestry-welcome-6',
+      revision: 'vestry-welcome-15',
     })
     return `${RENDERER_URL}?${parameters}`
   }, [reduceMotion])

@@ -4,6 +4,9 @@ import { MemoryRouter, Outlet, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { AppLayout } from './AppLayout'
 
+vi.mock('@/components/welcome/LeviathanHero', () => ({ WebGLHero: () => null }))
+vi.mock('@/components/welcome/LiquidGlassSurface', () => ({ LiquidGlassSurface: () => null }))
+
 vi.mock('@/contexts/UserAuthContext', () => ({
   useUserAuth: () => ({
     me: {
@@ -99,6 +102,7 @@ describe('AppLayout chat session navigation', () => {
   })
 
   it('uses the clicked session as an explicit deep link from a product page', () => {
+    window.localStorage.setItem('vestry_first_entry_welcome_v1:user-1', '1')
     render(
       <MemoryRouter initialEntries={['/subscriptions']}>
         <Routes>
@@ -133,6 +137,7 @@ describe('AppLayout chat session navigation', () => {
   })
 
   it('keeps chat controls in the Chats header and collapses the chat list', () => {
+    window.localStorage.setItem('vestry_first_entry_welcome_v1:user-1', '1')
     render(
       <MemoryRouter initialEntries={['/subscriptions']}>
         <Routes>
@@ -197,6 +202,7 @@ describe('AppLayout chat session navigation', () => {
   })
 
   it('exposes budgeting and categories as primary Core Ledger destinations', () => {
+    window.localStorage.setItem('vestry_first_entry_welcome_v1:user-1', '1')
     render(
       <MemoryRouter initialEntries={['/subscriptions']}>
         <Routes>
@@ -222,20 +228,14 @@ describe('AppLayout chat session navigation', () => {
       </MemoryRouter>
     )
 
-    const welcome = screen.getByTitle('Welcome to Vestry') as HTMLIFrameElement
-    expect(welcome.parentElement).toHaveClass('bg-black/20', 'backdrop-blur-[6px]')
-    fireEvent(
-      window,
-      new MessageEvent('message', {
-        source: welcome.contentWindow,
-        data: {
-          source: 'vestry-codex-migration-announcement',
-          type: 'dismissed',
-        },
-      })
+    expect(screen.getByRole('dialog', { name: 'Welcome to Vestry' })).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Get started' })).toHaveAttribute(
+      'data-welcome-button',
+      'transparent'
     )
+    fireEvent.click(screen.getByRole('button', { name: 'Get started' }))
 
-    expect(screen.queryByTitle('Welcome to Vestry')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBe('1')
 
     firstRender.unmount()
@@ -249,6 +249,6 @@ describe('AppLayout chat session navigation', () => {
       </MemoryRouter>
     )
 
-    expect(screen.queryByTitle('Welcome to Vestry')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })
