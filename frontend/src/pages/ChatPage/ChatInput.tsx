@@ -6,7 +6,7 @@ import {
   SchoolTieIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { type DragEvent, memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import type {
@@ -23,6 +23,7 @@ import { ChatInputQueue } from './ChatInputQueue'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
 import { ContextWindowIndicator } from './ContextWindowIndicator'
 import { FinancialMissionPlanChip } from './FinancialMissionPlanChip'
+import { ImagePreviewDialog } from './ImagePreviewDialog'
 import { chatModelReasoningEffort } from './chatModelSelection'
 import { ChatComposer, type ChatComposerPlaceholderVariant } from './mentions/ChatComposer'
 import { type ChatMention, chatMentionsEqual } from './mentions/types'
@@ -253,6 +254,7 @@ export const ChatInput = memo(function ChatInput({
   const [input, setComposerInput] = useState(externalInput)
   const [mentions, setComposerMentions] = useState(externalMentions)
   const [images, setImages] = useState<ChatImageAttachment[]>([])
+  const [previewImageId, setPreviewImageId] = useState<string | null>(null)
   const [mentionMenuOpenKey, setMentionMenuOpenKey] = useState(0)
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
   const [isDragActive, setIsDragActive] = useState(false)
@@ -286,6 +288,7 @@ export const ChatInput = memo(function ChatInput({
       setComposerInput('')
       setComposerMentions(EMPTY_MENTIONS)
       setImages([])
+      setPreviewImageId(null)
       setInput('')
       setMentions(EMPTY_MENTIONS)
       handleSend(payload)
@@ -345,50 +348,67 @@ export const ChatInput = memo(function ChatInput({
     [addImages]
   )
 
-  const isFileDrag = (event: DragEvent) =>
-    Array.from(event.dataTransfer.types ?? []).includes('Files') ||
-    Array.from(event.dataTransfer.items ?? []).some((item) => item.kind === 'file')
-
-  const handleDragOver = (event: DragEvent) => {
-    if (!isFileDrag(event)) return
-    event.preventDefault()
-    event.stopPropagation()
-    event.dataTransfer.dropEffect = 'copy'
-    setIsDragActive(true)
-  }
-
-  const handleDrop = (event: DragEvent) => {
-    if (!isFileDrag(event)) return
-    event.preventDefault()
-    event.stopPropagation()
-    setIsDragActive(false)
-    const items = Array.from(event.dataTransfer.items ?? []).filter((item) => item.kind === 'file')
-    const files = Array.from(event.dataTransfer.files ?? [])
-    const dropped = files.length
-      ? files
-      : items.flatMap((item) => {
-          const file = item.getAsFile()
-          return file ? [file] : []
-        })
-    const accepted = dropped.filter(
-      (_file, index) => !items[index]?.webkitGetAsEntry?.()?.isDirectory
-    )
-    if (accepted.length !== dropped.length)
-      toast.error('Folders cannot be attached. Choose image files instead.')
-    void addFiles(accepted)
-  }
-
   useEffect(() => {
+    const isFileDrag = (event: DragEvent) =>
+      Array.from(event.dataTransfer?.types ?? []).includes('Files') ||
+      Array.from(event.dataTransfer?.items ?? []).some((item) => item.kind === 'file')
+
+    const handleDragOver = (event: DragEvent) => {
+      if (!isFileDrag(event) || !event.dataTransfer) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.dataTransfer.dropEffect = 'copy'
+      setIsDragActive(true)
+    }
+
+    const handleDrop = (event: DragEvent) => {
+      setIsDragActive(false)
+      if (!isFileDrag(event) || !event.dataTransfer) return
+      event.preventDefault()
+      event.stopPropagation()
+      const items = Array.from(event.dataTransfer.items ?? []).filter(
+        (item) => item.kind === 'file'
+      )
+      const files = Array.from(event.dataTransfer.files ?? [])
+      const dropped = files.length
+        ? files
+        : items.flatMap((item) => {
+            const file = item.getAsFile()
+            return file ? [file] : []
+          })
+      const accepted = dropped.filter(
+        (_file, index) => !items[index]?.webkitGetAsEntry?.()?.isDirectory
+      )
+      if (accepted.length !== dropped.length)
+        toast.error('Folders cannot be attached. Choose image files instead.')
+      void addFiles(accepted)
+    }
+
     const reset = () => setIsDragActive(false)
+    const handleDragLeave = (event: DragEvent) => {
+      // Moving between composer, transcript and sidebar is still inside the window.
+      if (
+        event.relatedTarget instanceof Node &&
+        document.documentElement.contains(event.relatedTarget)
+      )
+        return
+      reset()
+    }
+    window.addEventListener('dragenter', handleDragOver, true)
+    window.addEventListener('dragover', handleDragOver, true)
+    window.addEventListener('dragleave', handleDragLeave, true)
+    window.addEventListener('drop', handleDrop, true)
     window.addEventListener('dragend', reset)
-    window.addEventListener('drop', reset)
     window.addEventListener('blur', reset)
     return () => {
+      window.removeEventListener('dragenter', handleDragOver, true)
+      window.removeEventListener('dragover', handleDragOver, true)
+      window.removeEventListener('dragleave', handleDragLeave, true)
+      window.removeEventListener('drop', handleDrop, true)
       window.removeEventListener('dragend', reset)
-      window.removeEventListener('drop', reset)
       window.removeEventListener('blur', reset)
     }
-  }, [])
+  }, [addFiles])
 
   const handleAddFiles = useCallback(() => {
     const pickDesktopImages = window.vestryDesktop?.pickChatImages
@@ -414,6 +434,7 @@ export const ChatInput = memo(function ChatInput({
   }, [addFiles, addImages])
 
   const removeImage = useCallback((id: string) => {
+    setPreviewImageId((current) => (current === id ? null : current))
     setImages((current) => {
       const next = current.filter((image) => image.id !== id)
       payloadRef.current = { ...payloadRef.current, images: next }
@@ -458,17 +479,6 @@ export const ChatInput = memo(function ChatInput({
         ) : null}
         <div
           data-chat-input-mode="default"
-          onDragEnterCapture={handleDragOver}
-          onDragOverCapture={handleDragOver}
-          onDragLeaveCapture={(event) => {
-            if (
-              event.relatedTarget instanceof Node &&
-              event.currentTarget.contains(event.relatedTarget)
-            )
-              return
-            setIsDragActive(false)
-          }}
-          onDropCapture={handleDrop}
           className="vestry-chat-composer-surface relative flex flex-col rounded-[20px] border transition-[border-color,box-shadow] duration-200 ease-out"
         >
           {isDragActive ? (
@@ -495,13 +505,26 @@ export const ChatInput = memo(function ChatInput({
                         key={image.id}
                         className="relative inline-flex size-20 shrink-0 cursor-default overflow-visible rounded-[10px] border border-[rgba(24,24,27,0.12)] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                       >
-                        <span className="absolute inset-0 overflow-hidden rounded-[10px]">
-                          <img
-                            src={image.url}
-                            alt={image.name}
-                            className="size-full object-cover"
-                          />
-                        </span>
+                        <ImagePreviewDialog
+                          src={image.url}
+                          alt={image.name}
+                          filename={image.name}
+                          open={previewImageId === image.id}
+                          onOpenChange={(open) => setPreviewImageId(open ? image.id : null)}
+                          triggerContent={
+                            <button
+                              type="button"
+                              aria-label={`Preview ${image.name}`}
+                              className="absolute inset-0 cursor-pointer overflow-hidden rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                            >
+                              <img
+                                src={image.url}
+                                alt={image.name}
+                                className="size-full object-cover"
+                              />
+                            </button>
+                          }
+                        />
                         <button
                           type="button"
                           aria-label={`Remove ${image.name}`}

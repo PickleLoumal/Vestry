@@ -73,19 +73,19 @@ describe('ChatInput', () => {
     expect(await screen.findByRole('listbox', { name: 'Mention' })).toBeInTheDocument()
   })
 
-  it('shows a drop target across child boundaries and sends the dropped image', async () => {
+  it('shows the composer drop target when files enter anywhere in the window and attaches once', async () => {
     const props = renderChatInput({ input: '' })
     const button = screen.getByRole('button', { name: 'Add files or mentions' })
     const shell = button.closest('[data-chat-input-mode]') as HTMLElement
     const file = new File(['image'], 'receipt.png', { type: 'image/png' })
     const dataTransfer = { types: ['Files'], files: [file], items: [], dropEffect: 'none' }
-    fireEvent.dragEnter(shell, { dataTransfer })
+    fireEvent.dragEnter(document.body, { dataTransfer })
     expect(screen.getByRole('status')).toHaveTextContent('Drop to attach')
     const leave = createEvent.dragLeave(shell, { dataTransfer })
-    Object.defineProperty(leave, 'relatedTarget', { value: button })
+    Object.defineProperty(leave, 'relatedTarget', { value: document.body })
     fireEvent(shell, leave)
     expect(screen.getByRole('status')).toBeInTheDocument()
-    fireEvent.drop(button, { dataTransfer })
+    fireEvent.drop(document.body, { dataTransfer })
     expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
     expect(await screen.findByRole('img', { name: 'receipt.png' })).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
@@ -101,17 +101,56 @@ describe('ChatInput', () => {
     )
   })
 
-  it('ignores text drags and clears the drop overlay when leaving the composer', () => {
+  it('ignores text drags and clears the drop overlay only when leaving the window or cancelling', () => {
     renderChatInput()
     const shell = screen
       .getByRole('button', { name: 'Add files or mentions' })
       .closest('[data-chat-input-mode]') as HTMLElement
-    fireEvent.dragEnter(shell, { dataTransfer: { types: ['text/plain'], items: [] } })
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ['text/plain'], items: [] } })
     expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
-    fireEvent.dragEnter(shell, { dataTransfer: { types: ['Files'], items: [] } })
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'], items: [] } })
     expect(screen.getByText('Drop to attach')).toBeInTheDocument()
-    fireEvent.dragLeave(shell, { relatedTarget: document.body })
+    const leaveComposer = createEvent.dragLeave(shell)
+    Object.defineProperty(leaveComposer, 'relatedTarget', { value: document.body })
+    fireEvent(shell, leaveComposer)
+    expect(screen.getByText('Drop to attach')).toBeInTheDocument()
+    fireEvent.dragLeave(document.body)
     expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+    fireEvent.dragEnter(document.body, { dataTransfer: { types: ['Files'], items: [] } })
+    fireEvent.dragEnd(window)
+    expect(screen.queryByText('Drop to attach')).not.toBeInTheDocument()
+  })
+
+  it('previews an unsent attachment without sending or removing it, and keeps remove separate', async () => {
+    const props = renderChatInput({ input: 'Keep my draft' })
+    const user = userEvent.setup()
+    const file = new File(['image'], 'preview.png', { type: 'image/png' })
+    fireEvent.drop(document.body, {
+      dataTransfer: { types: ['Files'], files: [file], items: [] },
+    })
+    const trigger = await screen.findByRole('button', { name: 'Preview preview.png' })
+    await user.click(trigger)
+    const dialog = await screen.findByRole('dialog', { name: 'Image preview' })
+    expect(within(dialog).getByRole('img', { name: 'preview.png' })).toHaveAttribute(
+      'src',
+      expect.stringContaining('data:image/png;base64,')
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Close image preview' }))
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Image preview' })).not.toBeInTheDocument()
+    )
+    expect(screen.getByRole('textbox')).toHaveTextContent('Keep my draft')
+    expect(props.handleSend).not.toHaveBeenCalled()
+    trigger.focus()
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('dialog', { name: 'Image preview' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Image preview' })).not.toBeInTheDocument()
+    )
+    await user.click(screen.getByRole('button', { name: 'Remove preview.png' }))
+    expect(screen.queryByRole('button', { name: 'Preview preview.png' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Image preview' })).not.toBeInTheDocument()
   })
 
   it('places the caret at the end when external text is applied', async () => {
