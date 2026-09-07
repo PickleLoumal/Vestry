@@ -654,7 +654,7 @@ function ExpertAutomationCard({
           )}
 
           <div className="mt-auto flex min-w-0 items-center gap-2 pt-4">
-            <span className="min-w-0 flex-1 truncate text-[12px] text-zinc-500">
+            <span className="vestry-fluid-label relative mr-auto min-w-0 truncate px-2.5 py-1 text-[12px] text-zinc-600">
               {item.automation.name}
             </span>
             <span className="shrink-0 text-[11px] text-zinc-400">
