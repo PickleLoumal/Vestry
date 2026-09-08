@@ -54,6 +54,6 @@ def mount_spa(app: FastAPI, static_root: Path) -> None:
 
 
 def _looks_like_asset(path: str) -> bool:
-    """Missing hashed assets should 404, not silently return index.html."""
+    """File requests, including iframe HTML, must not boot the main SPA."""
     last_segment = path.rsplit("/", 1)[-1]
-    return "." in last_segment and not last_segment.endswith(".html")
+    return "." in last_segment

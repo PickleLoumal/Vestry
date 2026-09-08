@@ -437,6 +437,37 @@ class TestSpaMount:
         assert response.status_code == 200
         assert "console.log" in response.text
 
+    def test_iframe_navigation_serves_its_html_document(
+        self, tmp_path: Path, spa_app: FastAPI
+    ) -> None:
+        welcome = tmp_path / "codex-migration" / "renderer.html"
+        welcome.parent.mkdir()
+        welcome.write_text('<html><div id="preview">Welcome</div></html>')
+
+        response = TestClient(spa_app).get(
+            "/codex-migration/renderer.html?revision=vestry-welcome-15",
+            headers={
+                "accept": (
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+                ),
+                "sec-fetch-dest": "iframe",
+            },
+        )
+
+        assert response.status_code == 200
+        assert response.headers["content-type"].startswith("text/html")
+        assert response.text == welcome.read_text()
+
+    def test_missing_iframe_document_404s_instead_of_booting_the_spa(
+        self, spa_app: FastAPI
+    ) -> None:
+        response = TestClient(spa_app).get(
+            "/codex-migration/missing.html",
+            headers={"accept": "text/html", "sec-fetch-dest": "iframe"},
+        )
+
+        assert response.status_code == 404
+
     def test_missing_asset_404s(self, spa_app: FastAPI) -> None:
         client = TestClient(spa_app)
         assert client.get("/assets/missing-hash.js").status_code == 404
