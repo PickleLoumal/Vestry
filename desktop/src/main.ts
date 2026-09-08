@@ -45,7 +45,7 @@ import {
   normalizeTelemetryPreferences,
   scrubSentryEvent,
 } from './sentry-scrub'
-import { SidecarManager, findAvailableLoopbackPort } from './sidecar'
+import { SidecarManager, resolvePackagedApiPort } from './sidecar'
 import type { DesktopUpdateState, DesktopUpdateStatus } from './update-status'
 import { setupAutoUpdater } from './updater'
 
@@ -990,7 +990,10 @@ async function boot(): Promise<void> {
     ? path.resolve(isolatedDataHome)
     : path.join(app.getPath('appData'), app.isPackaged ? 'Vestry' : 'Vestry-Dev')
   desktopStartupToken = ensureDesktopStartupToken(dataHome)
-  const preferredApiPort = app.isPackaged ? await findAvailableLoopbackPort() : undefined
+  const backendLogFile = path.join(app.getPath('logs'), 'vestry-backend.log')
+  const preferredApiPort = app.isPackaged
+    ? await resolvePackagedApiPort(dataHome, backendLogFile)
+    : undefined
   sidecar = new SidecarManager(
     runtimePaths,
     dataHome,
@@ -1003,7 +1006,7 @@ async function boot(): Promise<void> {
       },
       onLog: () => {},
     },
-    path.join(app.getPath('logs'), 'vestry-backend.log'),
+    backendLogFile,
     preferredApiPort,
     !app.isPackaged
   )
@@ -1048,39 +1051,39 @@ async function boot(): Promise<void> {
       })
   }
 
-  try {
-    // Dev/tsup restarts Electron often; attach to a healthy API when present
-    // so Vite's proxy never sees a cold-boot ECONNREFUSED window.
-    await sidecar.ensureReady(sidecarEnvironment())
-    const status = await sidecar.waitUntilReady()
-    if (!status.apiPort) throw new Error('Backend reported ready without an API port')
-    const backendUrl = `http://127.0.0.1:${status.apiPort}/`
-    await waitForHealth(`${backendUrl}ready`)
+  // Dev/tsup restarts Electron often; attach to a healthy API when present
+  // so Vite's proxy never sees a cold-boot ECONNREFUSED window.
+  await sidecar.ensureReady(sidecarEnvironment())
+  const status = await sidecar.waitUntilReady()
+  if (!status.apiPort) throw new Error('Backend reported ready without an API port')
+  const backendUrl = `http://127.0.0.1:${status.apiPort}/`
+  await waitForHealth(`${backendUrl}ready`)
 
-    const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? '/quant')
-    pendingNavigationPath = null
-    if (!appUrl) throw new Error('No renderer URL is available')
-    const devRendererOrigin = originOf(getDevRendererUrl() ?? '')
-    if (devRendererOrigin) await waitForHealth(`${devRendererOrigin}/`)
-    await installDesktopStartupCookies(status.apiPort)
-    const win = getLiveMainWindow()
-    if (win) await win.loadURL(appUrl)
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    if (readTelemetryPreferences().crashReports) {
-      Sentry.captureException(error, { tags: { stage: 'desktop_boot' } })
-    }
-    console.error(`[vestry] desktop boot failed: ${message}`)
-    // showErrorBox is a synchronous native modal; on a headless CI runner
-    // nobody can dismiss it and the process hangs until the job times out.
-    if (!process.env.CI) {
-      dialog.showErrorBox(
-        'Vestry failed to start',
-        `${message}\n\nLog file: ${path.join(app.getPath('logs'), 'vestry-backend.log')}`
-      )
-    }
-    app.quit()
+  const appUrl = getAppUrl(status.apiPort, pendingNavigationPath ?? '/quant')
+  pendingNavigationPath = null
+  if (!appUrl) throw new Error('No renderer URL is available')
+  const devRendererOrigin = originOf(getDevRendererUrl() ?? '')
+  if (devRendererOrigin) await waitForHealth(`${devRendererOrigin}/`)
+  await installDesktopStartupCookies(status.apiPort)
+  const win = getLiveMainWindow()
+  if (win) await win.loadURL(appUrl)
+}
+
+function handleDesktopBootFailure(error: unknown): void {
+  const message = error instanceof Error ? error.message : String(error)
+  if (readTelemetryPreferences().crashReports) {
+    Sentry.captureException(error, { tags: { stage: 'desktop_boot' } })
   }
+  console.error(`[vestry] desktop boot failed: ${message}`)
+  // showErrorBox is a synchronous native modal; on a headless CI runner
+  // nobody can dismiss it and the process hangs until the job times out.
+  if (!process.env.CI) {
+    dialog.showErrorBox(
+      'Vestry failed to start',
+      `${message}\n\nLog file: ${path.join(app.getPath('logs'), 'vestry-backend.log')}`
+    )
+  }
+  app.quit()
 }
 
 async function waitForHealth(healthUrl: string, timeoutMs = 60_000): Promise<void> {
@@ -1097,14 +1100,7 @@ async function waitForHealth(healthUrl: string, timeoutMs = 60_000): Promise<voi
   throw new Error('Backend health check timed out')
 }
 
-app.whenReady().then(() =>
-  boot().catch((error: unknown) => {
-    // boot() handles its own failures; this guards anything thrown before its
-    // try block so a startup bug can never strand a windowless zombie again.
-    console.error(`[vestry] fatal startup error: ${String(error)}`)
-    app.exit(1)
-  })
-)
+app.whenReady().then(() => boot().catch(handleDesktopBootFailure))
 
 app.on('activate', () => {
   if (BrowserWindow.getAllWindows().length === 0) focusOrCreateMainWindow()

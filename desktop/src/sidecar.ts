@@ -158,7 +158,7 @@ export class SidecarManager {
       process.env.VESTRY_DESKTOP_API_PORT,
       DEFAULT_API_PORT
     ),
-    private readonly allowSidecarReplacement = true
+    private readonly allowAttachToExisting = true
   ) {}
 
   getStatus(): SidecarStatus {
@@ -199,11 +199,15 @@ export class SidecarManager {
     let probe = await probeSidecar(healthUrl)
     const expectedBuildId = secretsEnv.VESTRY_DESKTOP_BUILD_ID ?? null
     const expectedApiRouteHash = this.expectedApiRouteHash()
-    if (isCompatibleSidecar(probe, expectedBuildId, expectedApiRouteHash)) {
+    if (
+      this.allowAttachToExisting &&
+      isCompatibleSidecar(probe, expectedBuildId, expectedApiRouteHash)
+    ) {
       this.attach(apiPort)
       return
     }
     if (
+      this.allowAttachToExisting &&
       probe.isVestry &&
       probe.protocol === DESKTOP_SIDECAR_PROTOCOL &&
       (!expectedBuildId || probe.buildId === expectedBuildId) &&
@@ -232,7 +236,6 @@ export class SidecarManager {
     const managedSidecarProcessPresent = managedSidecarPids.length > 0
     const managedSidecarListener =
       preferredPortOccupied &&
-      !probe.isVestry &&
       (await hasOnlyManagedSidecarListeners(apiPort, this.dataHome))
     if (probe.reachable || preferredPortOccupied || managedSidecarProcessPresent) {
       if (
@@ -242,8 +245,10 @@ export class SidecarManager {
       ) {
         throw new Error(`Port ${apiPort} is occupied by a non-Vestry service`)
       }
-      if (!this.allowSidecarReplacement) {
-        throw new Error(`Port ${apiPort} is occupied by another Vestry process`)
+      if (!this.allowAttachToExisting && preferredPortOccupied && !managedSidecarListener) {
+        throw new Error(
+          `Port ${apiPort} is occupied by another process; Vestry's saved address must remain unchanged`
+        )
       }
       this.appendLog(
         `--- sidecar replace ${new Date().toISOString()} port=${apiPort}` +
@@ -667,6 +672,57 @@ export function findAvailableLoopbackPort(): Promise<number> {
       })
     })
   })
+}
+
+/**
+ * The packaged renderer uses the sidecar's HTTP origin for all browser storage.
+ * Allocate that address once per data home, not once per process or app version.
+ * SidecarManager owns collision handling; changing ports is not recovery.
+ */
+export async function resolvePackagedApiPort(dataHome: string, logFile: string): Promise<number> {
+  const destination = path.join(dataHome, 'renderer-origin.json')
+  try {
+    const saved = JSON.parse(fs.readFileSync(destination, 'utf8')) as { apiPort?: unknown }
+    if (!validRendererPort(saved?.apiPort)) throw new Error('Invalid saved renderer port')
+    return saved.apiPort
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  }
+
+  // One-time migration for releases that selected a fresh port each launch.
+  // Reusing the last successful address keeps Chromium's existing storage
+  // intact, including actor-scoped flags, drafts, and IndexedDB databases.
+  const apiPort = (await lastSuccessfulRendererPort(logFile)) ?? (await findAvailableLoopbackPort())
+  fs.mkdirSync(dataHome, { recursive: true, mode: 0o700 })
+  const temporary = `${destination}.tmp`
+  fs.writeFileSync(temporary, JSON.stringify({ apiPort }), { mode: 0o600 })
+  fs.renameSync(temporary, destination)
+  return apiPort
+}
+
+function validRendererPort(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value > 1023 && value <= 65535
+}
+
+async function lastSuccessfulRendererPort(logFile: string): Promise<number | null> {
+  let lastPort: number | null = null
+  const input = fs.createReadStream(logFile)
+  const lines = readline.createInterface({ input, crlfDelay: Infinity })
+  try {
+    for await (const line of lines) {
+      const match = /^VESTRY_DESKTOP_READY port=(\d+)(?:\s|$)/.exec(line)
+      const port = match ? Number(match[1]) : null
+      // Older dev and packaged shells can share Electron's log directory.
+      // The Vite development API address is not a packaged renderer origin.
+      if (validRendererPort(port) && port !== DEFAULT_API_PORT) lastPort = port
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+  } finally {
+    lines.close()
+    input.destroy()
+  }
+  return lastPort
 }
 
 async function probeSidecar(healthUrl: string): Promise<SidecarHealthProbe> {
