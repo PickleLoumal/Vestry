@@ -130,3 +130,28 @@ def test_web_search_is_custom_and_native_registry_no_longer_owns_it() -> None:
     assert observations[0].source == "web"
     assert observations[0].url == "https://example.com/norway"
     assert observations[0].locator == "sources.0.title"
+
+
+def test_source_retains_each_distinct_cited_excerpt():
+    payload = _provider_payload()
+    payload["content"].append(
+        {
+            "type": "text",
+            "text": "A second provider summary.",
+            "citations": [
+                {
+                    "url": "https://example.com/norway",
+                    "cited_text": "A second source excerpt.",
+                },
+                {
+                    "url": "https://example.com/norway",
+                    "cited_text": "A second source excerpt.",
+                },
+            ],
+        }
+    )
+    result = parse_deepseek_web_search_response(payload, max_results=10)
+    snippet = result["sources"][0]["snippet"]
+    assert snippet.count("A second source excerpt.") == 1
+    original = parse_deepseek_web_search_response(_provider_payload(), max_results=10)
+    assert original["sources"][0]["snippet"] in snippet

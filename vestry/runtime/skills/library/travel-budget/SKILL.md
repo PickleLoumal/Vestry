@@ -1,7 +1,7 @@
 ---
 name: travel-budget
 display_name: Travel budget & affordability
-version: "8"
+version: "9"
 priority: 80
 enabled_by_default: true
 description: "Provides travel financial advice using user-supplied destination cost assumptions, trip budget scenarios, affordability checks, FX, runway impact, recovery planning, and inline evidence attribution. Use when the user asks about travel planning, vacation affordability, destination budgets, safe trip budgets, travel debt, post-trip recovery, or trip-related income/cashflow assumptions."
@@ -37,10 +37,9 @@ place as home / visiting family and the question is only about normal categories
 such as social spending or local transport, exit this protocol and use the
 ordinary budget plan/execution tools.
 
-You may answer in the user’s language (e.g. Chinese); **tool-backed claims**
-still follow the always-loaded Evidence authoring contract: write exact
-canonical display values with their scenario scope, and use only exact
-current-turn citation aliases for qualitative or comparative support.
+Answer in the user's language. Quantities and factual claims follow the
+always-loaded Evidence authoring contract. Keep each scenario's scope beside
+its claims.
 
 ---
 
@@ -168,17 +167,13 @@ When the user asks for a **single recommended budget figure** (e.g. "给我一�
    Convert with `market_fx_rates` only when currencies differ.
 3. **Invoke searchable `quant_simulate_spending`** — first `tool_search` with `exact: "quant_simulate_spending"`, then `use_tool` with the returned versioned `tool_ref`. Its `arguments` must supply the candidate's exact numeric amount as `expense_amount` and exact currency code as `expense_currency` — for the user's original budget and each destination `minimum` / `economy` / `comfortable` candidate that will be compared. Each invocation yields distinct evidence for `Proposed Spend` (the candidate itself), `Emergency Coverage (Post-Spend)`, `Net-Burn Runway (Post-Spend)`, `Recovery Months To Restore Spend`, `Concentration Ratio`, and its risk assessment. **Each candidate produces its own evidence items and current-turn refs.** Never reuse a ref from another candidate merely because the displayed value looks similar. Never pass bare `quant_simulate_spending` as `use_tool.tool_ref`.
 4. **Pick the recommended number** as the smallest destination-realistic scenario that also fits the user's tolerated financial band. Default: `Emergency Coverage (Post-Spend) ≥ 3 months`, `Net-Burn Runway (Post-Spend)` is not rapidly depleting, and `recommendation` is not "紧急" / "高风险". If the user's stated budget is below the destination `minimum`, say it is not enough before discussing affordability. If all realistic candidates land in `High risk`, recommend delay or a cheaper destination.
-5. **Render the recommendation** with the exact `Proposed Spend` canonical
-   display value returned by the chosen simulation call, with the chosen
-   scenario identified in the same line. Do **not** restate, round, or
-   recompute it. Cite additional evidence when the recommendation's reasoning
-   is not fully expressed by the visible values.
-6. **When listing alternative candidates as a comparison**, you **MUST** use
-   each candidate's matching canonical display values for proposed spend,
-   post-spend emergency coverage, and net-burn runway, with the candidate
-   scope in the same row. Use exact current-turn citation aliases for a
-   comparative verdict that depends jointly on several scenario outputs.
-   Never write an unscoped duration figure.
+5. **Render the recommendation** from the chosen simulation's `Proposed Spend`
+   evidence, keeping its scenario on the same line and following the Evidence
+   authoring contract. Do not round or recompute the result.
+6. **When listing alternative candidates as a comparison**, use each
+   candidate's own evidence for proposed spend, post-spend emergency coverage,
+   and net-burn runway. Keep candidate scope in the same row and cite all
+   premises of a comparative verdict. Never write an unscoped duration figure.
 
 **Honesty rule:** A "safe budget ceiling" is **only** valid if it is the
 canonical `Proposed Spend` evidence value from a `quant_simulate_spending` call

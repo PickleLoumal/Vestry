@@ -1,4 +1,4 @@
-"""Cross-layer proof for visible-number-first evidence publication.
+"""Cross-layer proof for explicitly attributed evidence publication.
 
 The fast test runs a registered production tool through ModelToolLoop,
 AnswerVerifier, and VestryLoop. The integration test adds SessionActor and the
@@ -39,6 +39,7 @@ from vestry.ledger.repositories.ledger import LedgerReportingContext
 from vestry.orchestrator.prompts.system import build_unified_system_prompt
 from vestry.orchestrator.tool_pool import ToolPoolRequest
 from vestry.orchestrator.tools import create_all_tools
+from vestry.runtime.chat_protocol import protocol_record_notification
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_ATTRIBUTION_FRONTIER,
     ITEM_KIND_EMITTED_EVENT,
@@ -101,9 +102,10 @@ DISPLAY_VALUES = {
 
 
 def _freeze_fixture_business_date(monkeypatch: pytest.MonkeyPatch) -> None:
-    def resolver() -> date:
+    def resolver(**_kwargs: object) -> date:
         return FIXTURE_BUSINESS_DATE
 
+    monkeypatch.setattr("vestry.runtime.loop.context.ledger_business_date", resolver)
     monkeypatch.setattr(
         "vestry.orchestrator.tools.handlers.financial.ledger_business_date",
         resolver,
@@ -177,6 +179,32 @@ class _ScriptedResponsesClient:
     async def create(self, **kwargs: Any) -> AsyncGenerator[Any, None]:
         self.create_calls.append(kwargs)
         events = self._streams.pop(0)
+        if len(self.create_calls) == 2:
+            cells = []
+
+            def collect(value):
+                if isinstance(value, dict):
+                    if "value_marker" in value:
+                        cells.append(value)
+                    for item in value.values():
+                        collect(item)
+                elif isinstance(value, list):
+                    for item in value:
+                        collect(item)
+
+            for item in kwargs["input"]:
+                if item.get("type") == "function_call_output":
+                    collect(json.loads(item["output"]))
+            draft = FINAL_TEXT
+            for value in DISPLAY_VALUES:
+                matching = [
+                    cell
+                    for cell in cells
+                    if cell.get("value", cell.get("display_value")) == value
+                ]
+                assert matching, f"Tool projection did not expose {value}"
+                draft = draft.replace(value, matching[0]["value_marker"])
+            events[0] = ResponseTextDelta(text=draft)
 
         async def _stream() -> AsyncGenerator[Any, None]:
             for event in events:
@@ -419,9 +447,7 @@ def _assert_pipeline_outcome(
         "tool_name",
     }
     assert model_output["claim_constraints"]
-    assert {
-        entry["display_value"] for entry in model_output["evidence"]
-    } == DISPLAY_VALUES
+    assert {entry["value"] for entry in model_output["evidence"]} == DISPLAY_VALUES
 
     verification = next(
         event for event in outcome.events if isinstance(event, VerificationEvent)
@@ -728,22 +754,26 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
         while not subscriber.queue.empty():
             delivered_messages.append(subscriber.queue.get_nowait())
         delivered_answer = next(
-            message["data"]
+            message["data"]["params"]
             for message in delivered_messages
-            if message.get("type") == "event"
-            and message.get("data", {}).get("event") == "answer_document"
+            if message.get("type") == "protocol_record"
+            and message.get("data", {}).get("method") == "vestry/answer/document"
         )
         replayed_answer = next(
-            record.event
+            notification["params"]
             for record in await actor.fetch_replay(
                 after_seq=0,
                 user_id=USER_ID,
             )
-            if record.event.get("event") == "answer_document"
+            if (notification := protocol_record_notification(record)) is not None
+            and notification.get("method") == "vestry/answer/document"
         )
         assert persisted_answer == canonical_answer
-        assert delivered_answer == canonical_answer
-        assert replayed_answer == canonical_answer
+        canonical_params = {
+            key: value for key, value in canonical_answer.items() if key != "event"
+        }
+        assert delivered_answer == canonical_params
+        assert replayed_answer == canonical_params
         assert persisted_answer["document"]["plain_text"] == FINAL_TEXT
         assert (
             persisted_answer["attribution"]["graph_hash"]

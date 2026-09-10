@@ -60,7 +60,7 @@ def parse_deepseek_web_search_response(
         raise DeepSeekWebSearchError("DeepSeek web search returned no content blocks")
 
     result_blocks: list[Mapping[str, Any]] = []
-    snippets_by_url: dict[str, str] = {}
+    snippets_by_url: dict[str, list[str]] = {}
     answer_parts: list[str] = []
     for block in content:
         if not isinstance(block, Mapping):
@@ -87,8 +87,10 @@ def parse_deepseek_web_search_response(
                         continue
                     url = _text(citation.get("url"))
                     cited_text = _text(citation.get("cited_text"))
-                    if url and cited_text and url not in snippets_by_url:
-                        snippets_by_url[url] = cited_text
+                    if url and cited_text:
+                        snippets = snippets_by_url.setdefault(url, [])
+                        if cited_text not in snippets:
+                            snippets.append(cited_text)
 
     if not result_blocks:
         raise DeepSeekWebSearchError(
@@ -109,7 +111,7 @@ def parse_deepseek_web_search_response(
                 "url": url,
                 "published_at": _text(item.get("page_age")),
                 "source": _source_name(url),
-                "snippet": snippets_by_url.get(url),
+                "snippet": "\n\n".join(snippets_by_url.get(url, ())) or None,
             }
         )
 

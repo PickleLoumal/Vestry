@@ -1,7 +1,8 @@
-"""One-time hard-cut for the canonical ResponsesLoopState v10 contract."""
+"""Versioned migrations for canonical provider-loop state."""
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -132,9 +133,144 @@ async def migrate_responses_loop_state_v11(memory: MemoryService) -> bool:
     )
 
 
+_V12_MIGRATION_NAME = "20260910-responses-loop-state-v12-evidence-working-set"
+
+
+def _upgrade_evidence_working_set(payload: dict) -> dict:
+    """Rename delivery bookkeeping without losing a resumable frontier."""
+    from vestry.runtime.loop_state import ResponsesLoopState
+
+    state = dict(payload["loop_state"])
+    if state.get("schema_version") != 11:
+        raise ValueError("Evidence working-set migration requires v11 state")
+    state["schema_version"] = 12
+    state["visible_evidence_ids"] = sorted(
+        set(state.pop("catalog_seen_evidence_ids"))
+        | set(state.pop("catalog_delivered_risk_evidence_ids"))
+    )
+    validated = ResponsesLoopState.model_validate(state)
+    return {**payload, "loop_state": validated.to_payload()}
+
+
+async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
+    """Upgrade live states atomically; preserve leases, decisions and tool outputs.
+
+    Both local and hosted stores run this through MemoryService initialization.
+    Python computes the existing canonical JSON hash, avoiding a different SQL
+    numeric/string serializer invalidating otherwise resumable checkpoints.
+    """
+    from vestry.runtime.durable_intent import stable_payload_sha256
+
+    async with memory._connection() as conn, conn.transaction():
+        await conn.execute("SET LOCAL lock_timeout = '10s'")
+        await conn.execute(
+            "SELECT set_config('statement_timeout', $1, true)",
+            f"{MIGRATION_STATEMENT_TIMEOUT_SECONDS}s",
+        )
+        await conn.execute(
+            "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
+            "vestry:responses-loop-state-v12:evidence-working-set",
+        )
+        if await conn.fetchval(
+            "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name = $1)",
+            _V12_MIGRATION_NAME,
+        ):
+            return False
+        # A migration is a startup operation. Table locks fence old writers
+        # until all rows and constraints agree; no run is retired or replayed.
+        await conn.execute(
+            "LOCK TABLE rag_intent_checkpoints, rag_tool_continuations "
+            "IN ACCESS EXCLUSIVE MODE"
+        )
+        for table in ("rag_intent_checkpoints", "rag_tool_continuations"):
+            for version in (11, 12):
+                await conn.execute(
+                    f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS "
+                    f"{table}_loop_state_v{version}_live"
+                )
+        for table, column, key, statuses in (
+            ("rag_intent_checkpoints", "checkpoint", "run_id", "'active', 'claimed'"),
+            (
+                "rag_tool_continuations",
+                "snapshot",
+                "call_id",
+                "'pending', 'resolved', 'claimed'",
+            ),
+        ):
+            rows = await conn.fetch(
+                f"SELECT * FROM {table} WHERE status IN ({statuses}) "
+                f"AND {column} #> '{{loop_state,schema_version}}' = '11'::jsonb"
+            )
+            for row in rows:
+                payload = row[column]
+                if isinstance(payload, str):
+                    payload = json.loads(payload)
+                if column == "checkpoint" and row[
+                    "checkpoint_hash"
+                ] != stable_payload_sha256(payload):
+                    raise ValueError("Cannot migrate a corrupt intent checkpoint")
+                upgraded = _upgrade_evidence_working_set(payload)
+                serialized = json.dumps(
+                    upgraded, ensure_ascii=False, separators=(",", ":")
+                )
+                if column == "checkpoint":
+                    await conn.execute(
+                        f"UPDATE {table} SET checkpoint = $4::jsonb, "
+                        "checkpoint_hash = $5 "
+                        f"WHERE user_id = $1 AND session_id = $2 AND {key} = $3",
+                        row["user_id"],
+                        row["session_id"],
+                        row[key],
+                        serialized,
+                        stable_payload_sha256(upgraded),
+                    )
+                else:
+                    await conn.execute(
+                        f"UPDATE {table} SET snapshot = $4::jsonb "
+                        f"WHERE user_id = $1 AND session_id = $2 AND {key} = $3",
+                        row["user_id"],
+                        row["session_id"],
+                        row[key],
+                        serialized,
+                    )
+            state_check = f"""(
+                jsonb_typeof({column}->'loop_state') = 'object'
+                AND {column} #> '{{loop_state,schema_version}}' = '12'::jsonb
+                AND jsonb_typeof(
+                    {column} #> '{{loop_state,force_final_synthesis}}'
+                ) = 'boolean'
+                AND jsonb_typeof(
+                    {column} #> '{{loop_state,visible_evidence_ids}}'
+                ) = 'array'
+                AND NOT ({column}->'loop_state' ?| ARRAY[
+                    'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids',
+                    'emitted_source_urls', 'onboarding_text_only_closeout'
+                ])
+            ) IS TRUE"""
+            admitted = (
+                f""" OR (
+                frontier_index = 0 AND {column}->>'phase' = 'admitted'
+                AND {column}->'frontier_index' = '0'::jsonb
+                AND (NOT ({column} ? 'loop_state')
+                     OR {column}->'loop_state' = 'null'::jsonb)
+            ) IS TRUE"""
+                if column == "checkpoint"
+                else ""
+            )
+            await conn.execute(
+                f"ALTER TABLE {table} ADD CONSTRAINT {table}_loop_state_v12_live "
+                f"CHECK (status NOT IN ({statuses}) OR ({state_check}{admitted}))"
+            )
+        await conn.execute(
+            "INSERT INTO chat_schema_migrations (name) VALUES ($1)", _V12_MIGRATION_NAME
+        )
+        return True
+
+
 __all__ = [
     "migrate_responses_loop_state_v10",
     "migrate_responses_loop_state_v11",
+    "migrate_responses_loop_state_v12",
     "responses_loop_state_hardcut_sql",
     "responses_loop_state_v11_hardcut_sql",
 ]

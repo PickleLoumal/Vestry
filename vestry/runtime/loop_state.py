@@ -12,7 +12,7 @@ from pydantic import Field, field_validator
 
 from vestry.runtime.contracts import RuntimeModel
 
-LOOP_STATE_SCHEMA_VERSION = 11
+LOOP_STATE_SCHEMA_VERSION = 12
 LOOP_USAGE_KEYS = (
     "input_tokens",
     "cached_input_tokens",
@@ -31,7 +31,7 @@ class CompactionPrefill(RuntimeModel):
 class ResponsesLoopState(RuntimeModel):
     """The only accepted persisted provider-loop state schema."""
 
-    schema_version: Literal[11]
+    schema_version: Literal[12]
     accumulated_usage: dict[str, int]
     executed_tool_call_count: int = Field(ge=0)
     turn_index: int = Field(ge=0)
@@ -46,14 +46,12 @@ class ResponsesLoopState(RuntimeModel):
     response_items: tuple[dict[str, Any], ...]
     last_frontier_fingerprint: str | None
     repeated_frontier_count: int = Field(ge=0)
-    catalog_seen_evidence_ids: tuple[str, ...]
-    catalog_delivered_risk_evidence_ids: tuple[str, ...]
+    visible_evidence_ids: tuple[str, ...]
 
     @field_validator(
         "compaction_initial_input",
         "response_items",
-        "catalog_seen_evidence_ids",
-        "catalog_delivered_risk_evidence_ids",
+        "visible_evidence_ids",
         mode="before",
     )
     @classmethod
@@ -89,8 +87,7 @@ class ResponsesLoopState(RuntimeModel):
             "response_items": (),
             "last_frontier_fingerprint": None,
             "repeated_frontier_count": 0,
-            "catalog_seen_evidence_ids": (),
-            "catalog_delivered_risk_evidence_ids": (),
+            "visible_evidence_ids": (),
         }
         payload.update(changes)
         return cls.model_validate(payload)

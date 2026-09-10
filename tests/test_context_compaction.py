@@ -27,7 +27,6 @@ from vestry.runtime.loop.compaction import (
     prepare_compaction_input,
 )
 from vestry.runtime.loop.context_assembly import ContextBudget
-from vestry.runtime.loop.evidence_catalog import runtime_evidence_update_message
 from vestry.runtime.loop_state import ResponsesLoopState
 from vestry.runtime.providers.contracts import ProviderModelInfo
 from vestry.runtime.transcript_items import (
@@ -136,7 +135,9 @@ def test_build_compacted_history_retains_real_users_and_drops_runtime_context() 
                 "role": "user",
                 "content": "Which merchants drove my spending over the last 90 days?",
             },
-            runtime_evidence_update_message("Evidence catalog."),
+            contextual_user_message(
+                source="runtime_evidence_update", content="Evidence catalog."
+            ),
             contextual_user_message(
                 source="runtime_progress_closeout",
                 content="Deliver the answer now.",

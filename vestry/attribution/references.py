@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -15,6 +16,121 @@ from vestry.attribution.contracts import (
 )
 
 MODEL_EVIDENCE_REFERENCE_RE = re.compile(r"^v[1-9][0-9]*$")
+MODEL_EVIDENCE_MARKER_RE = re.compile(
+    r"\[(?P<kind>value|cite):(?P<refs>v[1-9][0-9]*(?:\s*,\s*v[1-9][0-9]*)*)\]"
+)
+_REFERENCE_FIELDS = frozenset(
+    {"ref", "refs", "model_ref", "formula_ref", "evidence_ref"}
+)
+
+
+def model_references_in(value: Any, *, field: str = "") -> frozenset[str]:
+    """Read declared projection refs and authored markers, including JSON outputs."""
+
+    if isinstance(value, Mapping):
+        return frozenset().union(
+            *(model_references_in(item, field=key) for key, item in value.items())
+        )
+    if isinstance(value, (list, tuple)):
+        return frozenset().union(
+            *(model_references_in(item, field=field) for item in value)
+        )
+    if not isinstance(value, str):
+        return frozenset()
+    if field in _REFERENCE_FIELDS and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(value):
+        return frozenset({value})
+    if value.lstrip().startswith(("{", "[")):
+        try:
+            decoded = json.loads(value)
+        except ValueError:
+            pass
+        else:
+            return model_references_in(decoded)
+    return frozenset(
+        reference.strip()
+        for match in MODEL_EVIDENCE_MARKER_RE.finditer(value)
+        for reference in match.group("refs").split(",")
+    )
+
+
+def rebind_model_references(
+    value: Any, references: Mapping[str, str], *, field: str = ""
+) -> Any:
+    """Reproject run-local refs using an explicit canonical identity mapping.
+
+    Unknown refs fail closed so a historical v1 can never silently select the
+    current run's unrelated v1. Ordinary prose and numbers are unchanged.
+    """
+
+    if isinstance(value, Mapping):
+        return {
+            key: rebind_model_references(item, references, field=key)
+            for key, item in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [
+            rebind_model_references(item, references, field=field) for item in value
+        ]
+    if not isinstance(value, str):
+        return value
+    if field in _REFERENCE_FIELDS and MODEL_EVIDENCE_REFERENCE_RE.fullmatch(value):
+        return references[value]
+    if value.lstrip().startswith(("{", "[")):
+        try:
+            decoded = json.loads(value)
+        except ValueError:
+            pass
+        else:
+            return json.dumps(
+                rebind_model_references(decoded, references), ensure_ascii=False
+            )
+    return MODEL_EVIDENCE_MARKER_RE.sub(
+        lambda match: "["
+        + match.group("kind")
+        + ":"
+        + ",".join(references[ref.strip()] for ref in match.group("refs").split(","))
+        + "]",
+        value,
+    )
+
+
+def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, str]:
+    """One authoring interface for a canonical value or source observation.
+
+    A citation selects evidence; a value marker additionally renders a typed
+    quantity. Tool views must not invent their own eligibility rules for refs.
+    """
+
+    if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference) is None:
+        raise ValueError("Evidence projection requires a current model reference")
+    cell = {
+        "ref": reference,
+        "value": str(item.get("display_value") or ""),
+        "citation_marker": f"[cite:{reference}]",
+    }
+    quantity = item.get("quantity")
+    if isinstance(quantity, Mapping):
+        cell.update(formula_ref=reference, value_marker=f"[value:{reference}]")
+        # Selection and calculation must see the same producer-owned identity.
+        # In particular a period total is not a monthly rate, and 20% resolves
+        # to 20, not .2. Do not make the model infer either from display text.
+        for source, target in (
+            ("decimal_value", "formula_value"),
+            ("dimension", "dimension"),
+            ("canonical_unit", "unit"),
+            ("per_unit", "per_unit"),
+            ("measure", "measure"),
+            ("temporal_scope", "temporal_scope"),
+            ("entity_scope", "entity_scope"),
+            ("semantic_role", "semantic_role"),
+        ):
+            value = quantity.get(source)
+            if value is not None:
+                cell[target] = str(value)
+        metadata = item.get("metadata")
+        if isinstance(metadata, Mapping) and metadata.get("ledger_id"):
+            cell["ledger_id"] = str(metadata["ledger_id"])
+    return cell
 
 
 @dataclass(frozen=True, slots=True)
@@ -277,9 +393,13 @@ class ModelEvidenceReferenceIndex:
 
 __all__ = [
     "AUTHORING_RECORD_METADATA_KEY",
+    "MODEL_EVIDENCE_MARKER_RE",
     "MODEL_EVIDENCE_REFERENCE_RE",
     "EvidenceRecord",
     "EvidenceRecordField",
     "EvidenceRecordIndex",
     "ModelEvidenceReferenceIndex",
+    "model_evidence_cell",
+    "model_references_in",
+    "rebind_model_references",
 ]

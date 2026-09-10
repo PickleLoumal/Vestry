@@ -7440,7 +7440,7 @@
       },
       "results": {
         "fetch_tool_name": "tool_result_fetch",
-        "model_view": "full",
+        "model_view": "evidence_only",
         "never_persist": true,
         "persist_above_chars": null,
         "reference_kind": "json_ref"

@@ -79,6 +79,21 @@ dependencies, or Generation-time proof identity. A later Attributed tool run
 may expose a synthesis alias for that same evidence, but the alias is only a
 model-facing handle and does not create a new evidence record or proof.
 
+Tool projections share one evidence cell contract: `ref`, `value`, and
+`citation_marker`, plus `value_marker` and `formula_ref` for typed quantities.
+This applies to full, analysis, evidence-only, and producer-specific views.
+There is no per-tool duplicate catalog message. The initial/compacted catalog
+projects only the selected working set; `ResponsesLoopState` v12 persists its
+`visible_evidence_ids` for permission resume and compaction. The startup
+migration preserves live v11 leases, approvals, tool outputs and checkpoint
+hashes while removing the two old catalog-delivery bookkeeping fields.
+
+Canonical answer documents restore their bindings for follow-ups. Retained tool
+outputs and formula arguments are rebound using their origin frontier; a
+compaction capsule keeps its selected evidence even if its prose omits markers.
+A provisional summary from an interrupted run without a committed frontier
+cannot replace valid source history.
+
 ## Quantity formula
 
 A Quantity formula combines exact evidence values while preserving each input's
@@ -105,8 +120,10 @@ inferred from adjacent metrics.
 ## Model evidence reference
 
 A Model evidence reference is the short, run-local `vN` identity projected to a
-model for selecting canonical evidence. It is never persisted and never shown
-to the user. Every producer-backed quantitative value in an authored answer
+model for selecting canonical evidence. It may appear in a persisted provider
+rollout, but it is never a durable evidence identity or shown to the user.
+History must rebind every such reference through its origin frontier and the
+immutable evidence ID before exposing it in a later run. Every producer-backed quantitative value in an authored answer
 uses a Model evidence reference; the server resolves it to the immutable
 evidence handle and renders the canonical display value during streaming and
 final publication. Opaque evidence aliases remain a compatibility input for
@@ -129,16 +146,11 @@ separately anchored claims remains valid and creates two distinct mentions.
 
 Deterministic quantity binding is the finalization step that resolves a Model
 evidence reference to one canonical evidence value marker. Reference resolution
-is the primary identity path; provider-written visible quantities are a legacy
-recovery path only. The two paths are mutually exclusive for a model draft: if
-the draft uses any value reference, unreferenced visible quantities remain
-unbound and claim-locally flagged; only a marker-free compatibility draft may
-enter recovery. Recovery requires canonical quantity identity, an explicit
-matching unit, and one unique evidence candidate. Evidence carrying an entity,
-category, or account scope additionally requires that exact scope for its first
-recovery. Later copies may reuse an established binding unless they name a
-conflicting known scope. Ambiguous, mismatched, or untyped values remain
-unbound with an explicit claim-local verification flag. Compilation,
+is the only live identity path, whether or not the draft contains markers.
+Provider-written quantities remain visible and unbound with claim-local flags;
+the runtime never guesses a binding from an equal number. Narrative source
+citations select evidence but remain semantically unverified on the hot path.
+Compilation,
 verification, and evidence-graph defects never retract a non-blank answer:
 affected claims are delivered as unverifiable or unsupported with zero
 confidence, and a system-wide verifier outage is surfaced as an explicit

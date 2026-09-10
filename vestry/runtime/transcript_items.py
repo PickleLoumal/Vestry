@@ -428,6 +428,8 @@ def _inline_markdown(
     evidence_values: Mapping[str, str],
     *,
     table_cell: bool = False,
+    evidence_references: Mapping[str, str] | None = None,
+    citation_references: Mapping[str, tuple[str, ...]] | None = None,
 ) -> str:
     parts: list[str] = []
     for inline in inlines:
@@ -455,6 +457,10 @@ def _inline_markdown(
         elif isinstance(inline, HardBreakInline):
             parts.append("<br>" if table_cell else "  \n")
         elif isinstance(inline, EvidenceValueInline):
+            reference = (evidence_references or {}).get(inline.evidence_id)
+            if reference is not None:
+                parts.append(_marked_markdown(f"[value:{reference}]", inline.marks))
+                continue
             value = evidence_values.get(inline.evidence_id, inline.evidence_id)
             if "code" in inline.marks:
                 rendered = _inline_code_markdown(value, table_cell=table_cell)
@@ -464,8 +470,9 @@ def _inline_markdown(
                 marks = inline.marks
             parts.append(_marked_markdown(rendered, marks))
         elif isinstance(inline, TerminalCitationInline):
-            # Terminal citations are runtime presentation, not model-authored text.
-            continue
+            references = (citation_references or {}).get(inline.citation_group_id)
+            if references:
+                parts.append(f"[cite:{','.join(references)}]")
     return "".join(parts)
 
 
@@ -480,16 +487,35 @@ def _indent_markdown(value: str, prefix: str, continuation: str) -> str:
 def _blocks_markdown(
     blocks: tuple[AnswerBlock, ...],
     evidence_values: Mapping[str, str],
+    *,
+    evidence_references: Mapping[str, str] | None = None,
+    citation_references: Mapping[str, tuple[str, ...]] | None = None,
 ) -> str:
+    def render_inlines(
+        inlines: tuple[InlineNode, ...], *, table_cell: bool = False
+    ) -> str:
+        return _inline_markdown(
+            inlines,
+            evidence_values,
+            table_cell=table_cell,
+            evidence_references=evidence_references,
+            citation_references=citation_references,
+        )
+
+    def render_blocks(children: tuple[AnswerBlock, ...]) -> str:
+        return _blocks_markdown(
+            children,
+            evidence_values,
+            evidence_references=evidence_references,
+            citation_references=citation_references,
+        )
+
     rendered_blocks: list[str] = []
     for block in blocks:
         if isinstance(block, ParagraphBlock):
-            rendered = _inline_markdown(block.inlines, evidence_values)
+            rendered = render_inlines(block.inlines)
         elif isinstance(block, HeadingBlock):
-            rendered = (
-                f"{'#' * block.level} "
-                f"{_inline_markdown(block.inlines, evidence_values)}"
-            )
+            rendered = f"{'#' * block.level} {render_inlines(block.inlines)}"
         elif isinstance(block, CodeBlock):
             rendered = _code_block_markdown(block.value, block.language)
         elif isinstance(block, MathBlock):
@@ -497,7 +523,7 @@ def _blocks_markdown(
         elif isinstance(block, ThematicBreakBlock):
             rendered = "---"
         elif isinstance(block, NoticeBlock):
-            text = _inline_markdown(block.inlines, evidence_values)
+            text = render_inlines(block.inlines)
             rendered = _indent_markdown(text, "> ", "> ")
         elif isinstance(block, TableBlock):
             width = max(
@@ -508,7 +534,7 @@ def _blocks_markdown(
                 rendered = ""
             else:
                 header = [
-                    _inline_markdown(cell.inlines, evidence_values, table_cell=True)
+                    render_inlines(cell.inlines, table_cell=True)
                     for cell in block.header
                 ]
                 header.extend("" for _ in range(width - len(header)))
@@ -518,8 +544,7 @@ def _blocks_markdown(
                 ]
                 for row in block.rows:
                     cells = [
-                        _inline_markdown(cell.inlines, evidence_values, table_cell=True)
-                        for cell in row
+                        render_inlines(cell.inlines, table_cell=True) for cell in row
                     ]
                     cells.extend("" for _ in range(width - len(cells)))
                     lines.append(f"| {' | '.join(cells)} |")
@@ -528,13 +553,13 @@ def _blocks_markdown(
             items: list[str] = []
             start = block.start or 1
             for index, item in enumerate(block.items):
-                body = _blocks_markdown(item.blocks, evidence_values)
+                body = render_blocks(item.blocks)
                 prefix = f"{start + index}. " if block.ordered else "- "
                 items.append(_indent_markdown(body, prefix, " " * len(prefix)))
             rendered = "\n".join(items)
         elif isinstance(block, BlockquoteBlock):
             rendered = _indent_markdown(
-                _blocks_markdown(block.blocks, evidence_values),
+                render_blocks(block.blocks),
                 "> ",
                 "> ",
             )
@@ -550,19 +575,41 @@ def _blocks_markdown(
 def model_visible_answer_text(
     document: AnswerDocument,
     attribution: AttributionGraphSnapshot,
+    *,
+    evidence_references: Mapping[str, str] | None = None,
 ) -> str:
     """Serialize the canonical answer tree into provider-visible Markdown.
 
     ``plain_text`` is intentionally not the primary projection: it discards
     tables, lists, headings, links, and code structure. Future turns receive the
-    same semantic document the user saw, while runtime-only terminal citations
-    remain outside model history.
+    same semantic document the user saw. Durable rollout text uses display
+    values; a later provider projection supplies current-run references to
+    restore the document's existing bindings without changing stored text.
     """
 
     evidence_values = {
         item.evidence_id: item.display_value for item in attribution.evidence
     }
-    markdown = _blocks_markdown(document.blocks, evidence_values).strip()
+    edges = {edge.edge_id: edge for edge in attribution.edges}
+    citation_references = {
+        group.citation_group_id: tuple(
+            dict.fromkeys(
+                reference
+                for edge_id in group.edge_ids
+                if (edge := edges.get(edge_id)) is not None
+                for binding in edge.bindings
+                if (reference := (evidence_references or {}).get(binding.evidence_id))
+                is not None
+            )
+        )
+        for group in attribution.citation_groups
+    }
+    markdown = _blocks_markdown(
+        document.blocks,
+        evidence_values,
+        evidence_references=evidence_references,
+        citation_references=citation_references,
+    ).strip()
     refs = _structured_answer_refs(document.blocks)
     structured_result = ""
     if refs:

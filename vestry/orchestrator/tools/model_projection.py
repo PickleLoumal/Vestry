@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Iterable
 from typing import Any
 
+from vestry.attribution.references import model_evidence_cell
+
 _MAX_EXECUTION_CATEGORIES = 64
 _MAX_EXECUTION_TAGS = 24
 _MAX_DIAGNOSTIC_CATEGORIES = 24
@@ -26,16 +28,7 @@ def _cell(entry: dict[str, Any]) -> dict[str, str] | None:
     value = str(handle.get("display_value") or item.get("display_value") or "").strip()
     if not reference or not value:
         return None
-    cell = {
-        "ref": reference,
-        "value": value,
-    }
-    if isinstance(item.get("quantity"), dict):
-        cell["formula_ref"] = reference
-        cell["value_marker"] = f"[value:{reference}]"
-    elif isinstance(item.get("literal"), dict):
-        cell["citation_marker"] = f"[cite:{reference}]"
-    return cell
+    return model_evidence_cell(reference, item)
 
 
 def _item(entry: dict[str, Any]) -> dict[str, Any]:
@@ -56,7 +49,13 @@ def _metadata(entry: dict[str, Any]) -> dict[str, Any]:
 def _measure(entry: dict[str, Any]) -> str:
     quantity = _quantity(entry)
     metadata = _metadata(entry)
-    measure = str(metadata.get("metric_type") or quantity.get("measure") or "").strip()
+    semantic_key = quantity.get("semantic_key") or {}
+    measure = str(
+        metadata.get("metric_type")
+        or semantic_key.get("metric_id")
+        or quantity.get("measure")
+        or ""
+    ).strip()
     if measure:
         return measure
     locator = str(_item(entry).get("locator") or "").rstrip("/")
@@ -153,17 +152,11 @@ def _authoring_record_index(
         if record["_required_field_ids"] != normalized_required_field_ids:
             invalid_record_keys.add(record_key)
         field = {
+            **model_evidence_cell(field_reference, item),
             "field_id": field_id,
             "label": field_label,
-            "ref": field_reference,
-            "value": value,
             "_order": field_order,
         }
-        if item.get("quantity") is not None:
-            field["formula_ref"] = field_reference
-            field["value_marker"] = f"[value:{field_reference}]"
-        elif item.get("literal") is not None:
-            field["citation_marker"] = f"[cite:{field_reference}]"
         record["fields"].append(field)
     for record_key, record in tuple(records.items()):
         fields = record["fields"]
@@ -1239,9 +1232,8 @@ def project_formula_for_model(output: Any) -> Any:
             continue
         evidence.append(
             {
-                "ref": cell["ref"],
+                **cell,
                 "label": str(item.get("label") or "").strip(),
-                "value": cell["value"],
                 "field": str(item.get("locator") or "").strip(),
             }
         )
@@ -1260,6 +1252,9 @@ def project_formula_for_model(output: Any) -> Any:
                         "error_code",
                         "error",
                         "invalid_inputs",
+                        "actual_identity",
+                        "expected_identity",
+                        "available_corrections",
                     )
                     if result.get(key) not in (None, "", [])
                 }
@@ -1302,14 +1297,14 @@ def project_formula_for_model(output: Any) -> Any:
     )
     if status == "failed" and retryable is False:
         recovery_usage = (
-            "This failure is non-retryable for the supplied evidence. Do not retry "
-            "this calculation; use different evidence or state that the calculation "
-            "is unavailable."
+            "This tool is unavailable for this turn. Do not call it again; "
+            "use another available source of calculation evidence or state that "
+            "the calculation is unavailable."
         )
-    elif status == "failed" and retryable is True:
+    elif (status == "failed" and retryable is True) or status == "partial":
         recovery_usage = (
-            "On failure, read errors before retrying; repair only the identified schema, "
-            "reference, or unit issue, and then retry once."
+            "Use successful results. For failed rows, use diagnostics to repair "
+            "expressions or obtain missing evidence. Do not repeat unchanged calls."
         )
     elif status == "failed":
         recovery_usage = (

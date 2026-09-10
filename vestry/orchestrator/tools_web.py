@@ -116,6 +116,7 @@ def make_web_search_tool_def(client: WebSearchClient) -> ToolDef:
             output_schema=WebSearchResult.model_json_schema(),
             validate_output=_validate_web_search_result,
             never_persist=True,
+            model_view="evidence_only",
         ),
         display=ToolDisplaySpec(
             user_facing_name="Web Search",
