@@ -1,13 +1,16 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date
+
+import pytest
 
 from vestry.ledger.subscription_recurrence import (
     SubscriptionPauseInterval,
     SubscriptionScheduleRevision,
-    SubscriptionScheduleRule,
     project_occurrences,
     project_schedule,
+    replace_schedule_revisions,
 )
 
 
@@ -19,10 +22,11 @@ def _revision(
 ) -> SubscriptionScheduleRevision:
     return SubscriptionScheduleRevision(
         revision_id=revision_id,
+        subscription_date=effective_from,
         effective_from=effective_from,
         effective_until=effective_until,
         timezone="Asia/Shanghai",
-        rule=SubscriptionScheduleRule(frequency="monthly"),
+        frequency="monthly",
     )
 
 
@@ -49,7 +53,7 @@ def test_schedule_change_replaces_future_occurrence_without_rewriting_history() 
     projection = project_schedule(
         subscription_id="codex",
         revisions=revisions,
-        posted_occurrence_keys=paid,
+        posted_due_dates={date.fromisoformat(key.rsplit(":", 1)[1]) for key in paid},
         as_of=date(2026, 8, 19),
     )
 
@@ -61,10 +65,11 @@ def test_schedule_change_replaces_future_occurrence_without_rewriting_history() 
 def test_calendar_rule_clamps_day_31_to_each_month_end() -> None:
     day_31 = SubscriptionScheduleRevision(
         revision_id="day-31",
+        subscription_date=date(2026, 1, 31),
         effective_from=date(2026, 1, 31),
         effective_until=None,
         timezone="Asia/Shanghai",
-        rule=SubscriptionScheduleRule(frequency="monthly"),
+        frequency="monthly",
     )
 
     assert [
@@ -104,7 +109,6 @@ def test_pause_interval_suppresses_occurrences_without_catch_up() -> None:
     )
 
     assert [item.due_date for item in occurrences] == [
-        date(2026, 1, 3),
         date(2026, 5, 3),
     ]
 
@@ -112,13 +116,11 @@ def test_pause_interval_suppresses_occurrences_without_catch_up() -> None:
 def test_yearly_leap_day_keeps_original_rule_intent() -> None:
     revision = SubscriptionScheduleRevision(
         revision_id="leap",
+        subscription_date=date(2024, 2, 29),
         effective_from=date(2024, 2, 29),
         effective_until=None,
         timezone="Asia/Shanghai",
-        rule=SubscriptionScheduleRule(
-            frequency="yearly",
-            month_of_year=2,
-        ),
+        frequency="yearly",
     )
 
     assert [
@@ -136,3 +138,106 @@ def test_yearly_leap_day_keeps_original_rule_intent() -> None:
         date(2027, 2, 28),
         date(2028, 2, 29),
     ]
+
+
+@pytest.mark.parametrize("frequency", ["monthly", "weekly", "quarterly", "yearly"])
+@pytest.mark.parametrize("start_day", [8, 9, 10])
+def test_first_due_is_the_selected_start_for_every_frequency(frequency, start_day):
+    start = date(2026, 9, start_day)
+    rule = SubscriptionScheduleRevision(
+        revision_id="new",
+        subscription_date=start,
+        effective_from=start,
+        effective_until=None,
+        timezone="Asia/Hong_Kong",
+        frequency=frequency,
+    )
+    projection = project_schedule(
+        subscription_id="sub",
+        revisions=(rule,),
+        posted_due_dates=set(),
+        as_of=date(2026, 9, 9),
+    )
+    assert projection.next_due.due_date == start
+
+
+def test_same_day_replacement_keeps_paid_date_from_becoming_payable_again():
+    start = date(2026, 9, 9)
+    old = _revision("paid", effective_from=start, effective_until=None)
+    new = _revision("new", effective_from=start, effective_until=None)
+    revisions = replace_schedule_revisions((old,), new)
+    projection = project_schedule(
+        subscription_id="sub",
+        revisions=revisions,
+        posted_due_dates={start},
+        as_of=start,
+    )
+    assert projection.outstanding == ()
+    assert projection.next_due.due_date == date(2026, 10, 9)
+    assert revisions[0].revision_id == "paid"
+
+
+def test_retroactive_restart_replaces_future_rules_without_a_date_gate():
+    first = _revision("today", effective_from=date(2026, 9, 9), effective_until=None)
+    requested = _revision(
+        "yesterday", effective_from=date(2026, 9, 8), effective_until=None
+    )
+    projection = project_schedule(
+        subscription_id="sub",
+        revisions=replace_schedule_revisions((first,), requested),
+        posted_due_dates=set(),
+        as_of=date(2026, 9, 9),
+    )
+    assert projection.next_due.due_date == date(2026, 9, 8)
+
+
+@pytest.mark.parametrize(
+    "frequency,anchor,expected",
+    [
+        ("weekly", date(2026, 9, 9), [date(2026, 9, 9), date(2026, 9, 16)]),
+        (
+            "quarterly",
+            date(2025, 11, 30),
+            [date(2025, 11, 30), date(2026, 2, 28), date(2026, 5, 30)],
+        ),
+        (
+            "yearly",
+            date(2024, 2, 29),
+            [date(2024, 2, 29), date(2025, 2, 28), date(2026, 2, 28)],
+        ),
+    ],
+)
+def test_every_occurrence_uses_only_subscription_date_and_frequency(
+    frequency, anchor, expected
+):
+    revision = replace(
+        _revision("one", effective_from=anchor, effective_until=None),
+        frequency=frequency,
+    )
+    actual = project_occurrences(
+        subscription_id="sub", revisions=(revision,), start=anchor, end=expected[-1]
+    )
+    assert [item.due_date for item in actual] == expected
+
+
+def test_cutover_boundary_prevents_backfill_without_changing_subscription_date():
+    revision = replace(
+        _revision("one", effective_from=date(2026, 3, 20), effective_until=None),
+        effective_from=date(2026, 9, 9),
+    )
+    fixed = project_schedule(
+        subscription_id="sub",
+        revisions=(revision,),
+        posted_due_dates={date(2026, 9, 1)},
+        as_of=date(2026, 9, 9),
+    )
+    assert fixed.outstanding == ()
+    assert fixed.next_due.due_date == date(2026, 9, 20)
+    # Ablation: interpreting the anchor as the activation boundary revives March debt.
+    ablated = project_schedule(
+        subscription_id="sub",
+        revisions=(replace(revision, effective_from=revision.subscription_date),),
+        posted_due_dates={date(2026, 9, 1)},
+        as_of=date(2026, 9, 9),
+    )
+    assert ablated.outstanding[0].due_date == date(2026, 3, 20)

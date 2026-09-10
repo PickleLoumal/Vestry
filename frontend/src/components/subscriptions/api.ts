@@ -4,7 +4,6 @@ import type {
   SubscriptionCreateRequest,
   SubscriptionListResponse,
   SubscriptionOccurrenceResponse,
-  SubscriptionPauseRequest,
   SubscriptionResponse,
   SubscriptionUpdateRequest,
 } from '@/shared/api/generated/model'
@@ -179,6 +178,11 @@ export function useUpdateSubscription() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
     },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        return queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
+      }
+    },
   })
 }
 
@@ -195,31 +199,6 @@ export function useDeleteSubscription() {
       ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-    },
-  })
-}
-
-export function useSubscriptionLifecycle() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({
-      id,
-      action,
-      ...request
-    }: SubscriptionPauseRequest & {
-      id: string
-      action: 'pause' | 'resume'
-    }) =>
-      customFetch<SubscriptionResponse>(`/subscriptions/${id}/${action}`, {
-        method: 'POST',
-        body: request,
-      }),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: subscriptionKeys.all }),
-    onError: (error) => {
-      if (error instanceof ApiError && error.status === 409) {
-        return queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
-      }
     },
   })
 }

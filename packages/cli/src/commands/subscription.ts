@@ -4,59 +4,32 @@ import type { components } from "../api/schema";
 import { confirmOrFail } from "../output";
 import { createApiFromArgv, handleError, output, requireValue, resolveLedgerId } from "./runtime";
 
-type Schedule =
-  | components["schemas"]["WeeklyScheduleInput"]
-  | components["schemas"]["MonthlyScheduleInput"]
-  | components["schemas"]["QuarterlyScheduleInput"]
-  | components["schemas"]["YearlyScheduleInput"];
+type Schedule = components["schemas"]["SubscriptionScheduleInput"];
 
 const VALID_FREQUENCIES = new Set(["weekly", "monthly", "quarterly", "yearly"]);
 
-function requiredDate(value: unknown, option: string): string {
+function requiredOption(value: unknown, option: string): string {
   return requireValue(value as string | undefined, `Missing required option: --${option}`);
 }
 
-function buildSchedule(argv: Record<string, unknown>, frequencyOption = "frequency"): Schedule {
-  const rawFrequency = requiredDate(argv[frequencyOption], frequencyOption);
+function buildSchedule(argv: Record<string, unknown>): Schedule {
+  const rawFrequency = requiredOption(argv.frequency, "frequency");
   const frequency = rawFrequency.trim().toLowerCase();
   if (!VALID_FREQUENCIES.has(frequency)) {
     throw new Error("Frequency must be one of: weekly, monthly, quarterly, yearly.");
   }
-  const base = {
-    effective_from: requiredDate(argv.effectiveFrom, "effective-from"),
-    timezone: requiredDate(argv.timezone, "timezone")
+  return {
+    frequency: frequency as Schedule["frequency"],
+    subscription_date: requiredOption(argv.subscriptionDate ?? argv.asOf, "as-of"),
+    timezone: requiredOption(argv.timezone, "timezone")
   };
-  if (frequency === "weekly") {
-    const weekday = Number(argv.weekday);
-    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) {
-      throw new Error("--weekday must be an integer from 0 to 6.");
-    }
-    return { ...base, frequency: "weekly", weekday };
-  }
-  if (frequency === "monthly") return { ...base, frequency: "monthly" };
-  if (frequency === "quarterly") {
-    const quarterPhaseMonth = Number(argv.quarterPhaseMonth);
-    if (!Number.isInteger(quarterPhaseMonth) || quarterPhaseMonth < 1 || quarterPhaseMonth > 3) {
-      throw new Error("--quarter-phase-month must be an integer from 1 to 3.");
-    }
-    return { ...base, frequency: "quarterly", quarter_phase_month: quarterPhaseMonth };
-  }
-  const monthOfYear = Number(argv.monthOfYear);
-  if (!Number.isInteger(monthOfYear) || monthOfYear < 1 || monthOfYear > 12) {
-    throw new Error("--month-of-year must be an integer from 1 to 12.");
-  }
-  return { ...base, frequency: "yearly", month_of_year: monthOfYear };
 }
 
 function scheduleOptions(cmd: Argv): Argv {
   return cmd
     .option("frequency", { type: "string" })
-    .option("schedule-frequency", { type: "string" })
-    .option("effective-from", { type: "string", describe: "YYYY-MM-DD" })
-    .option("timezone", { type: "string", describe: "IANA timezone" })
-    .option("weekday", { type: "number" })
-    .option("month-of-year", { type: "number" })
-    .option("quarter-phase-month", { type: "number" });
+    .option("subscription-date", { type: "string", describe: "YYYY-MM-DD" })
+    .option("timezone", { type: "string", describe: "IANA timezone" });
 }
 
 export function registerSubscriptionCommands(yargs: Argv): Argv {
@@ -64,11 +37,12 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
     "sub <action> [resourceId]",
     "Manage subscriptions",
     (command) => scheduleOptions(command
-      .positional("action", { choices: ["list", "create", "update", "pause", "resume", "delete"] as const })
+      .positional("action", { choices: ["list", "create", "update", "delete"] as const })
       .positional("resourceId", { type: "string", describe: "Subscription ID" })
       .option("id", { type: "string", describe: "Subscription ID" })
       .option("ledger-id", { type: "string", describe: "Ledger ID" })
       .option("active-only", { type: "boolean", default: true })
+      .option("active", { type: "boolean", describe: "Resume with --active; pause with --no-active" })
       .option("name", { type: "string" })
       .option("amount", { type: "number" })
       .option("currency", { type: "string" })
@@ -84,7 +58,7 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
       const action = String(argv.action);
       try {
         await resolveLedgerId(api, argv.ledgerId as string | undefined);
-        const asOf = requiredDate(argv.asOf, "as-of");
+        const asOf = requiredOption(argv.asOf, "as-of");
         if (action === "list") {
           output(argv, await api.get("/subscriptions", { query: { as_of: asOf, active_only: argv.activeOnly } }));
           return;
@@ -111,18 +85,20 @@ export function registerSubscriptionCommands(yargs: Argv): Argv {
         if (!Number.isInteger(expectedVersion) || expectedVersion < 1) throw new Error("--expected-version must be a positive integer.");
         if (action === "update") {
           const patch = Object.fromEntries(Object.entries({ name: argv.name, amount: argv.amount, currency: argv.currency, category_id: argv.categoryId, account_id: argv.accountId, tags: argv.tags, auto_post: argv.autoPost }).filter(([, value]) => value !== undefined));
-          const hasSchedule = argv.scheduleFrequency !== undefined;
-          if (Object.keys(patch).length === 0 && !hasSchedule) throw new Error("No update fields provided.");
-          const schedule_change = hasSchedule ? buildSchedule(argv as Record<string, unknown>, "scheduleFrequency") : undefined;
-          output(argv, await api.patch("/subscriptions/{subscription_id}", { path: { subscription_id: subscriptionId }, body: { expected_version: expectedVersion, as_of: asOf, patch: Object.keys(patch).length ? patch : undefined, schedule_change } }));
-          return;
-        }
-        if (action === "pause") {
-          output(argv, await api.post("/subscriptions/{subscription_id}/pause", { path: { subscription_id: subscriptionId }, body: { expected_version: expectedVersion, effective_on: asOf } }));
-          return;
-        }
-        if (action === "resume") {
-          output(argv, await api.post("/subscriptions/{subscription_id}/resume", { path: { subscription_id: subscriptionId }, body: { expected_version: expectedVersion, effective_on: asOf } }));
+          const hasSchedule = [argv.frequency, argv.subscriptionDate, argv.timezone].some((value) => value !== undefined);
+          if (Object.keys(patch).length === 0 && !hasSchedule && argv.active === undefined) throw new Error("No update fields provided.");
+          let schedule_change: Schedule | undefined;
+          if (hasSchedule) {
+            const current = await api.get("/subscriptions/{subscription_id}", { path: { subscription_id: subscriptionId }, query: { as_of: asOf } }) as components["schemas"]["SubscriptionResponse"];
+            const saved = current.schedule_revisions.find((revision) => revision.effective_until === null)!;
+            schedule_change = buildSchedule({
+              ...argv,
+              frequency: argv.frequency ?? saved.frequency,
+              subscriptionDate: argv.subscriptionDate ?? (argv.active === true ? asOf : saved.subscription_date),
+              timezone: argv.timezone ?? saved.timezone
+            });
+          }
+          output(argv, await api.patch("/subscriptions/{subscription_id}", { path: { subscription_id: subscriptionId }, body: { expected_version: expectedVersion, as_of: asOf, patch: Object.keys(patch).length ? patch : undefined, schedule_change, active: argv.active } }));
           return;
         }
         await confirmOrFail(`Delete subscription ${subscriptionId}`, argv.yes as boolean);

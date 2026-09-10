@@ -15751,9 +15751,7 @@ export const listSubscriptionsSubscriptionsGetResponse = zod.object({
         effective_from: zod.string(),
         effective_until: zod.union([zod.string(), zod.null()]),
         timezone: zod.string(),
-        weekday: zod.union([zod.number(), zod.null()]).optional(),
-        month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-        quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+        subscription_date: zod.string(),
       }),
       schedule_revisions: zod.array(
         zod.object({
@@ -15762,9 +15760,7 @@ export const listSubscriptionsSubscriptionsGetResponse = zod.object({
           effective_from: zod.string(),
           effective_until: zod.union([zod.string(), zod.null()]),
           timezone: zod.string(),
-          weekday: zod.union([zod.number(), zod.null()]).optional(),
-          month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-          quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+          subscription_date: zod.string(),
         })
       ),
       next_due_date: zod.union([zod.string(), zod.null()]),
@@ -15817,19 +15813,6 @@ export const createSubscriptionSubscriptionsPostBodyCurrencyMax = 3
 
 export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMax = 64
 
-export const createSubscriptionSubscriptionsPostBodyScheduleWeekdayMin = 0
-export const createSubscriptionSubscriptionsPostBodyScheduleWeekdayMax = 6
-
-export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxOne = 64
-
-export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxTwo = 64
-
-export const createSubscriptionSubscriptionsPostBodyScheduleQuarterPhaseMonthMax = 3
-
-export const createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxThree = 64
-
-export const createSubscriptionSubscriptionsPostBodyScheduleMonthOfYearMax = 12
-
 export const createSubscriptionSubscriptionsPostBodyAutoPostDefault = false
 
 export const createSubscriptionSubscriptionsPostBody = zod.object({
@@ -15845,54 +15828,16 @@ export const createSubscriptionSubscriptionsPostBody = zod.object({
     .string()
     .min(createSubscriptionSubscriptionsPostBodyCurrencyMin)
     .max(createSubscriptionSubscriptionsPostBodyCurrencyMax),
-  as_of: zod.string().date(),
-  schedule: zod.union([
-    zod.object({
-      effective_from: zod.string().date(),
-      timezone: zod.string().min(1).max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMax),
-      frequency: zod.literal('weekly'),
-      weekday: zod
-        .number()
-        .min(createSubscriptionSubscriptionsPostBodyScheduleWeekdayMin)
-        .max(createSubscriptionSubscriptionsPostBodyScheduleWeekdayMax),
-    }),
-    zod.object({
-      effective_from: zod.string().date(),
-      timezone: zod
-        .string()
-        .min(1)
-        .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxOne),
-      frequency: zod.literal('monthly'),
-    }),
-    zod.object({
-      effective_from: zod.string().date(),
-      timezone: zod
-        .string()
-        .min(1)
-        .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxTwo),
-      frequency: zod.literal('quarterly'),
-      quarter_phase_month: zod
-        .number()
-        .min(1)
-        .max(createSubscriptionSubscriptionsPostBodyScheduleQuarterPhaseMonthMax),
-    }),
-    zod.object({
-      effective_from: zod.string().date(),
-      timezone: zod
-        .string()
-        .min(1)
-        .max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMaxThree),
-      frequency: zod.literal('yearly'),
-      month_of_year: zod
-        .number()
-        .min(1)
-        .max(createSubscriptionSubscriptionsPostBodyScheduleMonthOfYearMax),
-    }),
-  ]),
+  schedule: zod.object({
+    frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+    subscription_date: zod.string().date().optional(),
+    timezone: zod.string().min(1).max(createSubscriptionSubscriptionsPostBodyScheduleTimezoneMax),
+  }),
   category_id: zod.union([zod.string(), zod.null()]).optional(),
   account_id: zod.string(),
   tags: zod.array(zod.string()).optional(),
   auto_post: zod.boolean().optional(),
+  as_of: zod.string().date(),
 })
 
 export const createSubscriptionSubscriptionsPostResponse = zod.object({
@@ -15910,9 +15855,7 @@ export const createSubscriptionSubscriptionsPostResponse = zod.object({
     effective_from: zod.string(),
     effective_until: zod.union([zod.string(), zod.null()]),
     timezone: zod.string(),
-    weekday: zod.union([zod.number(), zod.null()]).optional(),
-    month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-    quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+    subscription_date: zod.string(),
   }),
   schedule_revisions: zod.array(
     zod.object({
@@ -15921,9 +15864,7 @@ export const createSubscriptionSubscriptionsPostResponse = zod.object({
       effective_from: zod.string(),
       effective_until: zod.union([zod.string(), zod.null()]),
       timezone: zod.string(),
-      weekday: zod.union([zod.number(), zod.null()]).optional(),
-      month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-      quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+      subscription_date: zod.string(),
     })
   ),
   next_due_date: zod.union([zod.string(), zod.null()]),
@@ -15977,8 +15918,6 @@ export const listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse = zo
       occurrence_key: zod.string(),
       schedule_revision_id: zod.string(),
       due_date: zod.string(),
-      status: zod.enum(['posted', 'overdue', 'due', 'upcoming']),
-      transaction_id: zod.union([zod.string(), zod.null()]),
       amount: zod.number(),
       currency: zod.string(),
       account_id: zod.string(),
@@ -16122,22 +16061,7 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyPatchCurrency
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMax = 64
 
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeWeekdayMin = 0
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeWeekdayMax = 6
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxOne = 64
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxTwo = 64
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeQuarterPhaseMonthMax = 3
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxThree = 64
-
-export const updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeMonthOfYearMax = 12
-
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object({
-  expected_version: zod.number().min(1),
-  as_of: zod.string().date(),
   patch: zod
     .union([
       zod.object({
@@ -16178,65 +16102,20 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchBody = zod.object
     .optional(),
   schedule_change: zod
     .union([
-      zod.union([
-        zod.object({
-          effective_from: zod.string().date(),
-          timezone: zod
-            .string()
-            .min(1)
-            .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMax),
-          frequency: zod.literal('weekly'),
-          weekday: zod
-            .number()
-            .min(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeWeekdayMin)
-            .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeWeekdayMax),
-        }),
-        zod.object({
-          effective_from: zod.string().date(),
-          timezone: zod
-            .string()
-            .min(1)
-            .max(
-              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxOne
-            ),
-          frequency: zod.literal('monthly'),
-        }),
-        zod.object({
-          effective_from: zod.string().date(),
-          timezone: zod
-            .string()
-            .min(1)
-            .max(
-              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxTwo
-            ),
-          frequency: zod.literal('quarterly'),
-          quarter_phase_month: zod
-            .number()
-            .min(1)
-            .max(
-              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeQuarterPhaseMonthMax
-            ),
-        }),
-        zod.object({
-          effective_from: zod.string().date(),
-          timezone: zod
-            .string()
-            .min(1)
-            .max(
-              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMaxThree
-            ),
-          frequency: zod.literal('yearly'),
-          month_of_year: zod
-            .number()
-            .min(1)
-            .max(
-              updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeMonthOfYearMax
-            ),
-        }),
-      ]),
+      zod.object({
+        frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
+        subscription_date: zod.string().date().optional(),
+        timezone: zod
+          .string()
+          .min(1)
+          .max(updateSubscriptionSubscriptionsSubscriptionIdPatchBodyScheduleChangeTimezoneMax),
+      }),
       zod.null(),
     ])
     .optional(),
+  active: zod.union([zod.boolean(), zod.null()]).optional(),
+  expected_version: zod.number().min(1),
+  as_of: zod.string().date(),
 })
 
 export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod.object({
@@ -16254,9 +16133,7 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod.ob
     effective_from: zod.string(),
     effective_until: zod.union([zod.string(), zod.null()]),
     timezone: zod.string(),
-    weekday: zod.union([zod.number(), zod.null()]).optional(),
-    month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-    quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+    subscription_date: zod.string(),
   }),
   schedule_revisions: zod.array(
     zod.object({
@@ -16265,9 +16142,7 @@ export const updateSubscriptionSubscriptionsSubscriptionIdPatchResponse = zod.ob
       effective_from: zod.string(),
       effective_until: zod.union([zod.string(), zod.null()]),
       timezone: zod.string(),
-      weekday: zod.union([zod.number(), zod.null()]).optional(),
-      month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-      quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
+      subscription_date: zod.string(),
     })
   ),
   next_due_date: zod.union([zod.string(), zod.null()]),
@@ -16315,154 +16190,6 @@ export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteHeader = zod.obj
 export const deleteSubscriptionSubscriptionsSubscriptionIdDeleteResponse = zod.object({
   success: zod.boolean(),
   message: zod.string(),
-})
-
-/**
- * @summary Pause Subscription
- */
-export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostParams = zod.object({
-  subscription_id: zod.string(),
-})
-
-export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostBody = zod.object({
-  expected_version: zod.number().min(1),
-  effective_on: zod.string().date(),
-})
-
-export const pauseSubscriptionSubscriptionsSubscriptionIdPausePostResponse = zod.object({
-  id: zod.string(),
-  name: zod.string(),
-  source_url: zod.union([zod.string(), zod.null()]).optional(),
-  icon_source: zod.union([zod.string(), zod.null()]).optional(),
-  icon_key: zod.union([zod.string(), zod.null()]).optional(),
-  icon_url: zod.union([zod.string(), zod.null()]).optional(),
-  amount: zod.number(),
-  currency: zod.string(),
-  schedule: zod.object({
-    revision_id: zod.string(),
-    frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-    effective_from: zod.string(),
-    effective_until: zod.union([zod.string(), zod.null()]),
-    timezone: zod.string(),
-    weekday: zod.union([zod.number(), zod.null()]).optional(),
-    month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-    quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
-  }),
-  schedule_revisions: zod.array(
-    zod.object({
-      revision_id: zod.string(),
-      frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-      effective_from: zod.string(),
-      effective_until: zod.union([zod.string(), zod.null()]),
-      timezone: zod.string(),
-      weekday: zod.union([zod.number(), zod.null()]).optional(),
-      month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-      quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
-    })
-  ),
-  next_due_date: zod.union([zod.string(), zod.null()]),
-  next_due_occurrence_key: zod.union([zod.string(), zod.null()]),
-  outstanding_occurrence_keys: zod.array(zod.string()),
-  posted_occurrence_keys: zod.array(zod.string()),
-  occurrence_bindings: zod.array(
-    zod.object({
-      occurrence_key: zod.string(),
-      transaction_id: zod.string(),
-    })
-  ),
-  pause_intervals: zod.array(
-    zod.object({
-      paused_from: zod.string(),
-      resumed_on: zod.union([zod.string(), zod.null()]),
-    })
-  ),
-  as_of: zod.string(),
-  version: zod.number(),
-  created_at: zod.string(),
-  updated_at: zod.string(),
-  category_id: zod.union([zod.string(), zod.null()]).optional(),
-  account_id: zod.string(),
-  tags: zod.array(zod.string()),
-  auto_post: zod.boolean(),
-  active: zod.boolean(),
-})
-
-/**
- * @summary Resume Subscription
- */
-export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostParams = zod.object({
-  subscription_id: zod.string(),
-})
-
-export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostHeader = zod.object({
-  authorization: zod.union([zod.string(), zod.null()]).optional(),
-})
-
-export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostBody = zod.object({
-  expected_version: zod.number().min(1),
-  effective_on: zod.string().date(),
-})
-
-export const resumeSubscriptionSubscriptionsSubscriptionIdResumePostResponse = zod.object({
-  id: zod.string(),
-  name: zod.string(),
-  source_url: zod.union([zod.string(), zod.null()]).optional(),
-  icon_source: zod.union([zod.string(), zod.null()]).optional(),
-  icon_key: zod.union([zod.string(), zod.null()]).optional(),
-  icon_url: zod.union([zod.string(), zod.null()]).optional(),
-  amount: zod.number(),
-  currency: zod.string(),
-  schedule: zod.object({
-    revision_id: zod.string(),
-    frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-    effective_from: zod.string(),
-    effective_until: zod.union([zod.string(), zod.null()]),
-    timezone: zod.string(),
-    weekday: zod.union([zod.number(), zod.null()]).optional(),
-    month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-    quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
-  }),
-  schedule_revisions: zod.array(
-    zod.object({
-      revision_id: zod.string(),
-      frequency: zod.enum(['weekly', 'monthly', 'quarterly', 'yearly']),
-      effective_from: zod.string(),
-      effective_until: zod.union([zod.string(), zod.null()]),
-      timezone: zod.string(),
-      weekday: zod.union([zod.number(), zod.null()]).optional(),
-      month_of_year: zod.union([zod.number(), zod.null()]).optional(),
-      quarter_phase_month: zod.union([zod.number(), zod.null()]).optional(),
-    })
-  ),
-  next_due_date: zod.union([zod.string(), zod.null()]),
-  next_due_occurrence_key: zod.union([zod.string(), zod.null()]),
-  outstanding_occurrence_keys: zod.array(zod.string()),
-  posted_occurrence_keys: zod.array(zod.string()),
-  occurrence_bindings: zod.array(
-    zod.object({
-      occurrence_key: zod.string(),
-      transaction_id: zod.string(),
-    })
-  ),
-  pause_intervals: zod.array(
-    zod.object({
-      paused_from: zod.string(),
-      resumed_on: zod.union([zod.string(), zod.null()]),
-    })
-  ),
-  as_of: zod.string(),
-  version: zod.number(),
-  created_at: zod.string(),
-  updated_at: zod.string(),
-  category_id: zod.union([zod.string(), zod.null()]).optional(),
-  account_id: zod.string(),
-  tags: zod.array(zod.string()),
-  auto_post: zod.boolean(),
-  active: zod.boolean(),
 })
 
 /**

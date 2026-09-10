@@ -3,82 +3,22 @@
 from __future__ import annotations
 
 import calendar
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from datetime import date, timedelta
-from typing import Any, Literal
+from typing import Literal
 
 ScheduleFrequency = Literal["weekly", "monthly", "quarterly", "yearly"]
 
 
 @dataclass(frozen=True, slots=True)
-class SubscriptionScheduleRule:
-    frequency: ScheduleFrequency
-    weekday: int | None = None
-    month_of_year: int | None = None
-    quarter_phase_month: int | None = None
-
-    def __post_init__(self) -> None:
-        if self.frequency == "weekly":
-            if self.weekday is None or not 0 <= self.weekday <= 6:
-                raise ValueError("weekly schedule requires weekday from 0 to 6")
-            if any(
-                value is not None
-                for value in (
-                    self.month_of_year,
-                    self.quarter_phase_month,
-                )
-            ):
-                raise ValueError("weekly schedule cannot contain calendar month fields")
-            return
-
-        if self.frequency == "monthly":
-            if self.month_of_year is not None or self.quarter_phase_month is not None:
-                raise ValueError("monthly schedule cannot contain a month phase")
-        elif self.frequency == "quarterly":
-            if (
-                self.quarter_phase_month is None
-                or not 1 <= self.quarter_phase_month <= 3
-            ):
-                raise ValueError("quarterly schedule requires phase month from 1 to 3")
-            if self.month_of_year is not None:
-                raise ValueError("quarterly schedule cannot contain month_of_year")
-        elif self.frequency == "yearly":
-            if self.month_of_year is None or not 1 <= self.month_of_year <= 12:
-                raise ValueError("yearly schedule requires month_of_year from 1 to 12")
-            if self.quarter_phase_month is not None:
-                raise ValueError("yearly schedule cannot contain quarter_phase_month")
-
-    @classmethod
-    def from_mapping(cls, value: Mapping[str, Any]) -> SubscriptionScheduleRule:
-        frequency = str(value.get("frequency") or "").strip().lower()
-        if frequency not in {"weekly", "monthly", "quarterly", "yearly"}:
-            raise ValueError("frequency must be weekly, monthly, quarterly, or yearly")
-        return cls(
-            frequency=frequency,  # type: ignore[arg-type]
-            weekday=_optional_int(value.get("weekday")),
-            month_of_year=_optional_int(value.get("month_of_year")),
-            quarter_phase_month=_optional_int(value.get("quarter_phase_month")),
-        )
-
-    def to_dict(self) -> dict[str, Any]:
-        payload: dict[str, Any] = {"frequency": self.frequency}
-        if self.weekday is not None:
-            payload["weekday"] = self.weekday
-        if self.month_of_year is not None:
-            payload["month_of_year"] = self.month_of_year
-        if self.quarter_phase_month is not None:
-            payload["quarter_phase_month"] = self.quarter_phase_month
-        return payload
-
-
-@dataclass(frozen=True, slots=True)
 class SubscriptionScheduleRevision:
     revision_id: str
+    subscription_date: date
     effective_from: date
     effective_until: date | None
     timezone: str
-    rule: SubscriptionScheduleRule
+    frequency: ScheduleFrequency
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +51,23 @@ def occurrence_key(
     )
 
 
+def replace_schedule_revisions(
+    revisions: Sequence[SubscriptionScheduleRevision],
+    replacement: SubscriptionScheduleRevision,
+) -> tuple[SubscriptionScheduleRevision, ...]:
+    """Replace the billing timeline while retaining every posted revision identity."""
+    start = replacement.effective_from
+    return (
+        *(
+            replace(item, effective_until=max(item.effective_from, start))
+            if item.effective_until is None or item.effective_until > start
+            else item
+            for item in revisions
+        ),
+        replacement,
+    )
+
+
 def project_occurrences(
     *,
     subscription_id: str,
@@ -119,6 +76,10 @@ def project_occurrences(
     end: date,
     pauses: Sequence[SubscriptionPauseInterval] = (),
 ) -> tuple[SubscriptionOccurrence, ...]:
+    # Resume retires every earlier unposted date, including dates before the pause.
+    start = max(
+        [start] + [item.resumed_on for item in pauses if item.resumed_on is not None]
+    )
     if end < start:
         return ()
     ordered = _validated_revisions(revisions)
@@ -134,9 +95,7 @@ def project_occurrences(
         if revision_end < revision_start:
             continue
         current = next_occurrence_on_or_after(
-            revision.rule,
-            revision_start,
-            anchor_date=revision.effective_from,
+            revision.frequency, revision_start, anchor_date=revision.subscription_date
         )
         while current <= revision_end:
             if not _is_paused(current, pauses):
@@ -152,9 +111,9 @@ def project_occurrences(
                     )
                 )
             current = advance_occurrence(
-                revision.rule,
+                revision.frequency,
                 current,
-                anchor_date=revision.effective_from,
+                anchor_date=revision.subscription_date,
             )
     return tuple(sorted(occurrences, key=lambda item: item.due_date))
 
@@ -163,7 +122,7 @@ def project_schedule(
     *,
     subscription_id: str,
     revisions: Sequence[SubscriptionScheduleRevision],
-    posted_occurrence_keys: set[str],
+    posted_due_dates: set[date],
     as_of: date,
     pauses: Sequence[SubscriptionPauseInterval] = (),
 ) -> SubscriptionScheduleProjection:
@@ -179,7 +138,7 @@ def project_schedule(
     outstanding = tuple(
         occurrence
         for occurrence in through_today
-        if occurrence.occurrence_key not in posted_occurrence_keys
+        if occurrence.due_date not in posted_due_dates and not _is_paused(as_of, pauses)
     )
     if outstanding:
         return SubscriptionScheduleProjection(
@@ -198,7 +157,7 @@ def project_schedule(
         pauses=pauses,
     )
     for occurrence in future:
-        if occurrence.occurrence_key not in posted_occurrence_keys:
+        if occurrence.due_date not in posted_due_dates:
             return SubscriptionScheduleProjection(
                 as_of=as_of,
                 next_due=occurrence,
@@ -208,53 +167,37 @@ def project_schedule(
 
 
 def next_occurrence_on_or_after(
-    rule: SubscriptionScheduleRule,
+    frequency: ScheduleFrequency,
     start: date,
     *,
     anchor_date: date,
 ) -> date:
-    if rule.frequency == "weekly":
-        assert rule.weekday is not None
-        return start + timedelta(days=(rule.weekday - start.weekday()) % 7)
-
-    if rule.frequency == "yearly":
-        assert rule.month_of_year is not None
-        candidate = _calendar_date(anchor_date, start.year, rule.month_of_year)
-        return (
-            candidate
-            if candidate >= start
-            else _calendar_date(anchor_date, start.year + 1, rule.month_of_year)
-        )
-
-    step = 3 if rule.frequency == "quarterly" else 1
-    for offset in range(15):
-        month_index = start.year * 12 + start.month - 1 + offset
-        year, zero_month = divmod(month_index, 12)
-        month = zero_month + 1
-        if rule.frequency == "quarterly":
-            assert rule.quarter_phase_month is not None
-            if (month - rule.quarter_phase_month) % step != 0:
-                continue
-        candidate = _calendar_date(anchor_date, year, month)
-        if candidate >= start:
-            return candidate
-    raise RuntimeError("unable to compute subscription occurrence")
+    start = max(start, anchor_date)
+    if frequency == "weekly":
+        weeks = (start - anchor_date).days // 7
+        candidate = anchor_date + timedelta(weeks=weeks)
+        return candidate if candidate >= start else candidate + timedelta(weeks=1)
+    months = {"monthly": 1, "quarterly": 3, "yearly": 12}[frequency]
+    elapsed = (start.year - anchor_date.year) * 12 + start.month - anchor_date.month
+    offset = (elapsed // months) * months
+    month_index = anchor_date.year * 12 + anchor_date.month - 1 + offset
+    year, zero_month = divmod(month_index, 12)
+    candidate = _calendar_date(anchor_date, year, zero_month + 1)
+    if candidate >= start:
+        return candidate
+    year, zero_month = divmod(month_index + months, 12)
+    return _calendar_date(anchor_date, year, zero_month + 1)
 
 
 def advance_occurrence(
-    rule: SubscriptionScheduleRule,
+    frequency: ScheduleFrequency,
     current: date,
     *,
     anchor_date: date,
 ) -> date:
-    if rule.frequency == "weekly":
-        return current + timedelta(days=7)
-    months = (
-        1 if rule.frequency == "monthly" else 3 if rule.frequency == "quarterly" else 12
+    return next_occurrence_on_or_after(
+        frequency, current + timedelta(days=1), anchor_date=anchor_date
     )
-    month_index = current.year * 12 + current.month - 1 + months
-    year, zero_month = divmod(month_index, 12)
-    return _calendar_date(anchor_date, year, zero_month + 1)
 
 
 def _calendar_date(anchor_date: date, year: int, month: int) -> date:
@@ -268,15 +211,21 @@ def _validated_revisions(
 ) -> tuple[SubscriptionScheduleRevision, ...]:
     if not revisions:
         raise ValueError("subscription requires at least one schedule revision")
-    ordered = tuple(sorted(revisions, key=lambda item: item.effective_from))
+    # Empty windows retain old posted identities but generate no new charges.
+    ordered = tuple(
+        sorted(
+            (item for item in revisions if item.effective_until != item.effective_from),
+            key=lambda item: item.effective_from,
+        )
+    )
     open_revisions = 0
     for index, revision in enumerate(ordered):
         if revision.effective_until is None:
             open_revisions += 1
             if index != len(ordered) - 1:
                 raise ValueError("only the latest schedule revision may be open")
-        elif revision.effective_until <= revision.effective_from:
-            raise ValueError("schedule revision effective window is empty")
+        elif revision.effective_until < revision.effective_from:
+            raise ValueError("schedule revision effective window is reversed")
         if index > 0 and ordered[index - 1].effective_until != revision.effective_from:
             raise ValueError("schedule revisions must form one continuous timeline")
     if open_revisions != 1:
@@ -293,16 +242,3 @@ def _is_paused(
         and (interval.resumed_on is None or occurrence_date < interval.resumed_on)
         for interval in pauses
     )
-
-
-def _optional_int(value: Any) -> int | None:
-    if value is None:
-        return None
-    return int(value)
-
-
-def _optional_str(value: Any) -> str | None:
-    if value is None:
-        return None
-    normalized = str(value).strip()
-    return normalized or None

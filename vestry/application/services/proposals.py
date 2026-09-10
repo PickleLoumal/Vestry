@@ -300,7 +300,9 @@ class ProposalService:
         revision = doc.require_current_revision(item)
         executor = self._executors.get(item.action_type)
         if executor is None:
-            raise KeyError(f"No executor registered for action {item.action_type!r}")
+            raise ValueError(
+                "This proposal uses an unsupported action. Prepare a new proposal."
+            )
         execution_context = ProposalExecutionContext(
             group_id=doc.group_id,
             item_id=item.item_id,
@@ -455,9 +457,9 @@ class ProposalService:
                         )
                     for item in pending_items:
                         if self._executors.get(item.action_type) is None:
-                            raise KeyError(
-                                "No executor registered for action "
-                                f"{item.action_type!r}"
+                            raise ValueError(
+                                "This proposal uses an unsupported action. "
+                                "Prepare a new proposal."
                             )
                         await self._prepare_executable_revision(
                             doc=doc,
@@ -590,9 +592,9 @@ class ProposalService:
                         raise ValueError(f"Item {item_id} is not pending")
 
                     if self._executors.get(item.action_type) is None:
-                        raise KeyError(
-                            "No executor registered for action "
-                            f"{item.action_type!r}"
+                        raise ValueError(
+                            "This proposal uses an unsupported action. "
+                            "Prepare a new proposal."
                         )
 
                     item, revision = await self._prepare_executable_revision(

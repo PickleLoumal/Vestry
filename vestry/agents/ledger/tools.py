@@ -17,6 +17,7 @@ from typing import Any
 
 import structlog
 from pydantic import ValidationError
+from pydantic_core import to_jsonable_python
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.credit_card_payment import (
@@ -63,8 +64,8 @@ from vestry.application.services.proposals import (
 from vestry.application.services.proposals_store import InMemoryProposalStore
 from vestry.application.services.reconciliation import AccountReconciliationService
 from vestry.application.services.subscription_icons import resolve_subscription_icon
-from vestry.application.services.subscription_schedule_contract import (
-    subscription_schedule_tool_schema,
+from vestry.application.services.subscription_tool_contract import (
+    SubscriptionProposalArguments,
 )
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.config import settings
@@ -79,7 +80,10 @@ from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.proposal_store import PostgresProposalStore
-from vestry.ledger.repositories.subscription import LedgerSubscriptionRepository
+from vestry.ledger.repositories.subscription import (
+    LedgerSubscriptionRepository,
+    normalize_subscription_money,
+)
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
 from vestry.ledger.services.credit_card_statements import (
     classify_payment,
@@ -106,7 +110,6 @@ from vestry.presentation.schemas.goals import (
 )
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionCreateRequest,
-    SubscriptionMetadataPatch,
     SubscriptionUpdateRequest,
 )
 
@@ -867,7 +870,6 @@ SUBSCRIPTION_CREATE_EDITABLE_FIELDS: tuple[str, ...] = (
     "as_of",
     "schedule",
 )
-SUBSCRIPTION_SOURCE_URL_MAX_LENGTH = 2000
 SUBSCRIPTION_MIN_TOKEN_MATCH_LENGTH = 4
 SUBSCRIPTION_MIN_FUZZY_MATCH_LENGTH = 6
 # CJK / non-latin scripts pack meaning into far fewer characters than latin, so the
@@ -883,7 +885,7 @@ PROPOSAL_EDITABLE_FIELDS: dict[str, tuple[str, ...]] = {
     "create_transaction": TRANSACTION_EDITABLE_FIELDS,
     "save_budget_plan": ("scope",),
     "create_subscription": SUBSCRIPTION_CREATE_EDITABLE_FIELDS,
-    "update_subscription": ("patch", "schedule_change"),
+    "update_subscription": ("patch", "schedule_change", "active"),
     "create_installment": (
         "name",
         "amount_basis",
@@ -1179,7 +1181,7 @@ async def _subscription_revision_content(
         details={
             "name": str(payload.get("name") or ""),
             "currency": str(payload.get("currency") or ""),
-            "schedule": _subscription_json_safe_value(payload.get("schedule")),
+            "schedule": to_jsonable_python(payload.get("schedule")),
             "as_of": str(payload.get("as_of") or ""),
             "account_id": str(payload.get("account_id") or ""),
             "category_id": str(payload.get("category_id") or ""),
@@ -1189,50 +1191,65 @@ async def _subscription_revision_content(
     )
 
 
+async def _subscription_update_details(
+    payload: dict[str, Any],
+    previous_details: dict[str, Any],
+) -> dict[str, Any]:
+    """Creation and edits render the same canonical target-state projection."""
+    current = dict(previous_details.get("current_subscription") or {})
+    after = dict(payload.get("patch") or {})
+    if "amount" in after or "currency" in after:
+        normalize_subscription_money(
+            after.get("amount", current.get("amount")),
+            after.get("currency", current.get("currency")),
+        )
+    if payload.get("active") is not None or payload.get("schedule_change") is not None:
+        after = await LedgerSubscriptionRepository().preview_update(
+            str(payload["subscription_id"]),
+            expected_version=int(payload["expected_version"]),
+            as_of=date.fromisoformat(str(payload["as_of"])),
+            patch=after,
+            schedule_change=payload.get("schedule_change"),
+            active=payload.get("active"),
+        )
+    before = {key: current.get(key) for key in after}
+    if "account_id" in after or "category_id" in after:
+        repo = LedgerTransactionRepository()
+        if "account_id" in after:
+            accounts = await repo.get_all_accounts()
+            before["account_display"] = _account_display_name(
+                str(before.get("account_id") or ""), accounts
+            )
+            after["account_display"] = _account_display_name(
+                str(after.get("account_id") or ""), accounts
+            )
+        if "category_id" in after:
+            categories = await repo.get_categories()
+            before["category_display"] = _category_display_name(
+                str(before.get("category_id") or ""), categories
+            )
+            after["category_display"] = _category_display_name(
+                str(after.get("category_id") or ""), categories
+            )
+    return {
+        "subscription_id": str(payload["subscription_id"]),
+        "current_subscription": current,
+        "before": to_jsonable_python(before),
+        "after": to_jsonable_python(after),
+        "as_of": str(payload["as_of"]),
+    }
+
+
 async def _subscription_update_revision_content(
     payload: dict[str, Any],
     previous_revision,
 ) -> ProposalRevisionContent:
-    previous_details = dict(getattr(previous_revision, "details", {}) or {})
-    current = (
-        dict(previous_details.get("current_subscription") or {})
-        if isinstance(previous_details.get("current_subscription"), dict)
-        else {}
-    )
-    previous_before = (
-        dict(previous_details.get("before") or {})
-        if isinstance(previous_details.get("before"), dict)
-        else {}
-    )
-    patch = dict(payload.get("patch") or {})
-    changed_keys = tuple(patch.keys())
-    before = {
-        key: _subscription_json_safe_value(previous_before.get(key, current.get(key)))
-        for key in changed_keys
-    }
-    after = {key: _subscription_json_safe_value(patch.get(key)) for key in changed_keys}
-    subscription_id = str(payload.get("subscription_id") or "").strip()
-    details = dict(previous_details)
-    details.update(
-        {
-            "subscription_id": subscription_id,
-            "current_subscription": _subscription_json_safe_value(current),
-            "before": before,
-            "after": after,
-            "schedule_change": _subscription_json_safe_value(
-                payload.get("schedule_change")
-            ),
-            "as_of": str(payload.get("as_of") or ""),
-            "expected_version": payload.get("expected_version"),
-        }
-    )
     return ProposalRevisionContent(
-        summary=str(
-            previous_revision.summary or f"Update subscription {subscription_id}"
-        ).strip()
-        or f"Update subscription {subscription_id}",
-        details=details,
-        impact_snapshot=dict(getattr(previous_revision, "impact_snapshot", {}) or {}),
+        summary=previous_revision.summary,
+        details=await _subscription_update_details(
+            payload, dict(previous_revision.details)
+        ),
+        impact_snapshot=dict(previous_revision.impact_snapshot),
     )
 
 
@@ -1697,38 +1714,14 @@ async def _normalize_budget_plan_payload(payload: dict[str, Any]) -> dict[str, A
 
 
 async def _normalize_subscription_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    if not str(payload.get("name") or "").strip():
-        raise ValueError("name is required")
-    if float(payload.get("amount", 0)) <= 0:
-        raise ValueError("amount must be positive")
-    if not str(payload.get("account_id") or "").strip():
-        raise ValueError("account_id is required")
-    await _assert_account_exists(str(payload.get("account_id") or ""))
-    if not str(payload.get("category_id") or "").strip():
-        raise ValueError("category_id is required")
-    await _assert_category_exists(
-        str(payload["category_id"]),
-        expected_type="expense",
-    )
-    if not isinstance(payload.get("schedule"), dict):
-        raise ValueError("schedule is required")
-    if not payload.get("as_of"):
-        raise ValueError("as_of is required")
-    if "tags" not in payload:
-        raise ValueError("tags is required")
-    if not isinstance(payload.get("tags"), list):
-        raise ValueError("tags must be an array")
-    if "auto_post" not in payload:
-        raise ValueError("auto_post is required")
-    normalized = dict(payload)
-    if not str(normalized.get("currency") or "").strip():
-        normalized["currency"] = await _account_currency(normalized.get("account_id"))
-    if "source_url" in normalized:
-        normalized["source_url"] = _normalize_subscription_source_url(
-            normalized["source_url"]
-        )
-    request = SubscriptionCreateRequest.model_validate(normalized)
-    return _subscription_json_safe_value(request.model_dump(mode="python"))
+    request = SubscriptionCreateRequest.model_validate(payload)
+    normalize_subscription_money(request.amount, request.currency)
+    await _assert_account_exists(request.account_id)
+    if request.category_id is not None:
+        await _assert_category_exists(request.category_id, expected_type="expense")
+    normalized = request.model_dump(mode="python")
+    normalized["tags"] = normalize_transaction_tags_for_write(request.tags)
+    return to_jsonable_python(normalized)
 
 
 async def _normalize_update_subscription_payload(
@@ -1743,39 +1736,22 @@ async def _normalize_update_subscription_payload(
             "as_of": payload.get("as_of"),
             "patch": payload.get("patch"),
             "schedule_change": payload.get("schedule_change"),
+            "active": payload.get("active"),
         }
     )
     patch = request.patch.model_dump(exclude_unset=True) if request.patch else None
     if patch:
         await _validate_subscription_update_patch_references(patch)
-    return _subscription_json_safe_value(
-        {
-            "subscription_id": subscription_id,
-            **request.model_dump(mode="python", exclude_none=True),
-        }
-    )
-
-
-def _normalize_subscription_source_url(value: Any) -> str | None:
-    if value is not None and not isinstance(value, str):
-        raise ValueError("source_url must be a string or null")
-    source_url = value.strip() if isinstance(value, str) else None
-    if not source_url:
-        return None
-    if len(source_url) > SUBSCRIPTION_SOURCE_URL_MAX_LENGTH:
-        raise ValueError("source_url must be at most 2000 characters")
-    return source_url
-
-
-def _validate_subscription_update_patch(raw_patch: Any) -> dict[str, Any]:
-    if not isinstance(raw_patch, dict):
-        raise ValueError("patch is required")
-    patch = SubscriptionMetadataPatch.model_validate(raw_patch).model_dump(
-        exclude_unset=True
-    )
-    if not patch:
-        raise ValueError("patch must be non-empty")
-    return patch
+        if "tags" in patch:
+            patch["tags"] = normalize_transaction_tags_for_write(patch["tags"])
+    command = {
+        key: value
+        for key, value in request.model_dump(mode="python", exclude={"patch"}).items()
+        if value is not None
+    }
+    if patch:
+        command["patch"] = patch
+    return to_jsonable_python({"subscription_id": subscription_id, **command})
 
 
 def _subscription_metadata_value_changed(
@@ -1809,20 +1785,6 @@ def _subscription_changed_metadata_patch(
         for key, value in patch.items()
         if _subscription_metadata_value_changed(key, current.get(key), value)
     }
-
-
-def _subscription_json_safe_value(value: Any) -> Any:
-    if isinstance(value, Decimal):
-        return float(value)
-    if isinstance(value, date):
-        return value.isoformat()
-    if isinstance(value, list):
-        return [_subscription_json_safe_value(item) for item in value]
-    if isinstance(value, dict):
-        return {
-            str(key): _subscription_json_safe_value(item) for key, item in value.items()
-        }
-    return value
 
 
 def _normalized_subscription_search_text(value: Any) -> str:
@@ -2483,19 +2445,10 @@ def create_default_proposal_service() -> ProposalService:
             as_of=date.fromisoformat(str(payload["as_of"])),
         )
 
-    async def _subscription_update_patch(payload: dict[str, Any]) -> dict[str, Any]:
-        if payload.get("patch") is None:
-            return {}
-        patch = _validate_subscription_update_patch(payload.get("patch"))
-        await _validate_subscription_update_patch_references(patch)
-        if "amount" in patch:
-            patch["amount"] = Decimal(str(patch["amount"]))
-        return patch
-
     async def _update_subscription(payload: dict[str, Any]) -> dict[str, Any]:
         subscription_id = str(payload["subscription_id"])
         repo = LedgerSubscriptionRepository()
-        patch = await _subscription_update_patch(payload)
+        patch = dict(payload.get("patch") or {})
         as_of = date.fromisoformat(str(payload["as_of"]))
         if "name" in patch or "source_url" in patch:
             existing = await repo.get_by_id(subscription_id, as_of=as_of)
@@ -2521,35 +2474,12 @@ def create_default_proposal_service() -> ProposalService:
             expected_version=int(payload["expected_version"]),
             as_of=as_of,
             patch=patch,
+            active=payload.get("active"),
             schedule_change=(
                 dict(payload["schedule_change"])
                 if payload.get("schedule_change") is not None
                 else None
             ),
-        )
-        if result is None:
-            raise ValueError("Subscription not found")
-        return result
-
-    async def _pause_subscription(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerSubscriptionRepository()
-        subscription_id = str(payload["subscription_id"])
-        result = await repo.pause(
-            subscription_id,
-            expected_version=int(payload["expected_version"]),
-            as_of=date.fromisoformat(str(payload["as_of"])),
-        )
-        if result is None:
-            raise ValueError("Subscription not found")
-        return result
-
-    async def _resume_subscription(payload: dict[str, Any]) -> dict[str, Any]:
-        repo = LedgerSubscriptionRepository()
-        subscription_id = str(payload["subscription_id"])
-        result = await repo.resume(
-            subscription_id,
-            expected_version=int(payload["expected_version"]),
-            as_of=date.fromisoformat(str(payload["as_of"])),
         )
         if result is None:
             raise ValueError("Subscription not found")
@@ -2753,8 +2683,6 @@ def create_default_proposal_service() -> ProposalService:
             "save_budget_plan": _save_budget_plan,
             "create_subscription": _create_subscription,
             "update_subscription": _update_subscription,
-            "pause_subscription": _pause_subscription,
-            "resume_subscription": _resume_subscription,
             "delete_subscription": _delete_subscription,
             "create_installment": _create_installment,
             "create_goal": _create_goal,
@@ -3408,7 +3336,7 @@ def create_ledger_proposal_tools(
                     },
                     "active_only": {
                         "type": "boolean",
-                        "default": True,
+                        "default": False,
                         "description": "When true, return only active subscriptions.",
                     },
                 },
@@ -3419,92 +3347,16 @@ def create_ledger_proposal_tools(
         _function_tool(
             name="propose_subscription_change",
             description=(
-                "Prepare subscription create/update/pause/resume/delete proposals that require "
-                "explicit user approval before execution. Every call requires the explicit ledger "
-                "business date in as_of. A schedule update replaces future recurrence from "
-                "schedule_change.effective_from without rewriting prior occurrences; when the user "
-                "changes today's billing rule, use as_of as effective_from. next_due_date is always "
-                "derived from the versioned schedule and occurrence bindings and is never writable."
+                "Prepare approval-gated subscription changes. Use one item per subscription: "
+                "update combines metadata patch, schedule_change, and active (true to resume, "
+                "false to pause) into one card and one atomic write. For resume starting today, "
+                "use active=true and schedule_change.subscription_date=as_of in the SAME update. "
+                "Use the user's explicit start date (past or future), otherwise as_of. "
+                "Resume skips earlier unposted dates and preserves all posted charges. "
+                "The first charge is due on the chosen start date. Read subscription_search "
+                "first; next_due_date is derived, never writable."
             ),
-            parameters={
-                "type": "object",
-                "properties": {
-                    "as_of": {
-                        "type": "string",
-                        "description": "Explicit ledger business date for every proposed change (YYYY-MM-DD).",
-                    },
-                    "changes": {
-                        "type": "array",
-                        "minItems": 1,
-                        "maxItems": 10,
-                        "items": {
-                            "type": "object",
-                            "properties": {
-                                "action": {
-                                    "type": "string",
-                                    "enum": [
-                                        "create",
-                                        "update",
-                                        "pause",
-                                        "resume",
-                                        "delete",
-                                    ],
-                                },
-                                "subscription_id": {"type": "string"},
-                                "patch": {
-                                    "type": "object",
-                                    "properties": {
-                                        "name": {"type": "string"},
-                                        "source_url": {
-                                            "type": ["string", "null"],
-                                        },
-                                        "amount": {"type": "number"},
-                                        "currency": {"type": "string"},
-                                        "category_id": {
-                                            "type": ["string", "null"],
-                                            "description": (
-                                                "Canonical parent or child expense category id."
-                                            ),
-                                        },
-                                        "account_id": {"type": "string"},
-                                        "tags": {
-                                            "type": "array",
-                                            "items": {"type": "string"},
-                                        },
-                                        "auto_post": {"type": "boolean"},
-                                    },
-                                    "additionalProperties": False,
-                                },
-                                "name": {"type": "string"},
-                                "amount": {"type": "number"},
-                                "currency": {"type": "string"},
-                                "schedule": subscription_schedule_tool_schema(),
-                                "schedule_change": subscription_schedule_tool_schema(),
-                                "source_url": {
-                                    "type": "string",
-                                    "maxLength": SUBSCRIPTION_SOURCE_URL_MAX_LENGTH,
-                                },
-                                "category_id": {
-                                    "type": "string",
-                                    "description": (
-                                        "Canonical parent or child expense category id."
-                                    ),
-                                },
-                                "account_id": {"type": "string"},
-                                "tags": {
-                                    "type": "array",
-                                    "items": {"type": "string"},
-                                },
-                                "auto_post": {"type": "boolean"},
-                            },
-                            "required": ["action"],
-                            "additionalProperties": False,
-                        },
-                    },
-                },
-                "required": ["as_of", "changes"],
-                "additionalProperties": False,
-            },
+            parameters=SubscriptionProposalArguments.model_json_schema(),
         ),
         _function_tool(
             name="propose_installment",
@@ -4271,14 +4123,11 @@ def create_ledger_proposal_tools(
         _ = session_id, actor
         # Normalization (casefold, scheme/host stripping) happens inside the matcher.
         query = str(arguments.get("query") or "").strip()
-        active_only = bool(arguments.get("active_only", True))
+        active_only = bool(arguments.get("active_only", False))
         as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
         rows = await LedgerSubscriptionRepository().list(
             as_of=as_of, active_only=active_only
         )
-        if active_only:
-            # Defense-in-depth: do not trust the repo to honour active_only.
-            rows = [row for row in rows if row.get("active", True) is not False]
         if query:
             rows = [
                 row
@@ -4311,10 +4160,7 @@ def create_ledger_proposal_tools(
                 "version",
                 "as_of",
             )
-            return {
-                key: _subscription_json_safe_value(row.get(key))
-                for key in summary_fields
-            }
+            return {key: to_jsonable_python(row.get(key)) for key in summary_fields}
 
         async def _existing_subscription_details(
             *,
@@ -4366,30 +4212,7 @@ def create_ledger_proposal_tools(
                 "subscription_id": subscription_id,
                 "current_subscription": current_summary,
             }
-            if action == "update":
-                changed_keys = tuple(patch_dict.keys())
-                details["before"] = _augment(
-                    {
-                        key: _subscription_json_safe_value(current.get(key))
-                        for key in changed_keys
-                    }
-                )
-                merged = {**current, **patch_dict}
-                details["after"] = _augment(
-                    {
-                        key: _subscription_json_safe_value(merged.get(key))
-                        for key in changed_keys
-                    }
-                )
-            elif action in {"pause", "resume"}:
-                target_active = action == "resume"
-                details["before"] = (
-                    {"active": _subscription_json_safe_value(current.get("active"))}
-                    if "active" in current
-                    else {}
-                )
-                details["after"] = {"active": target_active}
-            elif action == "delete":
+            if action == "delete":
                 details["before"] = current_summary
                 details["after"] = {"deleted": True}
                 details["guardrail"] = (
@@ -4398,49 +4221,24 @@ def create_ledger_proposal_tools(
                 )
             return details, patch_dict if action == "update" else None
 
-        action = str(change.get("action") or "").strip()
-        if action not in {"create", "update", "pause", "resume", "delete"}:
-            raise ValueError(
-                "action must be one of create, update, pause, resume, delete"
-            )
+        action = change["action"]
         if action != "create":
-            subscription_id = str(change.get("subscription_id") or "").strip()
-            if not subscription_id:
-                raise ValueError("subscription_id is required")
-            if (
-                action == "update"
-                and not isinstance(change.get("patch"), dict)
-                and not isinstance(change.get("schedule_change"), dict)
-            ):
-                raise ValueError("patch or schedule_change is required")
+            subscription_id = change["subscription_id"]
             normalized_patch = None
             if action == "update" and isinstance(change.get("patch"), dict):
-                normalized_patch = _validate_subscription_update_patch(
-                    change.get("patch")
-                )
+                normalized_patch = dict(change["patch"])
                 (
                     normalized_patch,
                     _patch_accounts,
                     _patch_categories,
                 ) = await _resolve_subscription_references(normalized_patch)
-                await _validate_subscription_update_patch_references(normalized_patch)
             payload = {
                 key: value
                 for key, value in change.items()
-                if key in {"subscription_id", "patch", "schedule_change"}
+                if key in {"subscription_id", "patch", "schedule_change", "active"}
             }
             if normalized_patch is not None:
                 payload["patch"] = normalized_patch
-            # Fail fast on a subscription NAME (a known model failure mode)
-            # before the get_by_id lookup, which coerces the id to a UUID and
-            # would otherwise raise the cryptic "badly formed hexadecimal UUID
-            # string". (Update patch-reference checks above may already touch the
-            # DB, so this is not the first DB access — only the first id coercion.)
-            if not _is_uuid_reference(subscription_id):
-                raise ValueError(
-                    "subscription_id must be a subscription UUID from "
-                    "subscription_search, not a name"
-                )
             summary = f"{action.title()} subscription {subscription_id}"
             details, changed_patch = await _existing_subscription_details(
                 action=action,
@@ -4454,8 +4252,10 @@ def create_ledger_proposal_tools(
                     payload["patch"] = changed_patch
                 else:
                     payload.pop("patch", None)
-                if "patch" not in payload and not isinstance(
-                    payload.get("schedule_change"), dict
+                if (
+                    "patch" not in payload
+                    and payload.get("active") is None
+                    and not isinstance(payload.get("schedule_change"), dict)
                 ):
                     raise ValueError("subscription update contains no changes")
             payload.update(
@@ -4466,23 +4266,7 @@ def create_ledger_proposal_tools(
             )
             if action == "update":
                 payload = await _normalize_update_subscription_payload(payload)
-                if payload.get("schedule_change") is not None:
-                    preview = (
-                        await LedgerSubscriptionRepository().preview_schedule_change(
-                            subscription_id,
-                            expected_version=int(payload["expected_version"]),
-                            as_of=as_of,
-                            schedule_change=dict(payload["schedule_change"]),
-                        )
-                    )
-                    details["before_schedule"] = details["current_subscription"].get(
-                        "schedule"
-                    )
-                    details["after_schedule"] = preview["schedule"]
-                    details["before_next_due_date"] = details[
-                        "current_subscription"
-                    ].get("next_due_date")
-                    details["after_next_due_date"] = preview["next_due_date"]
+                details = await _subscription_update_details(payload, details)
             return {
                 "action_type": f"{action}_subscription",
                 "payload": payload,
@@ -4515,7 +4299,7 @@ def create_ledger_proposal_tools(
             "details": {
                 "name": str(normalized.get("name") or ""),
                 "currency": str(normalized.get("currency") or ""),
-                "schedule": _subscription_json_safe_value(normalized.get("schedule")),
+                "schedule": to_jsonable_python(normalized.get("schedule")),
                 "as_of": normalized.get("as_of"),
                 "account_id": account_id,
                 "account_display": _account_display_name(account_id, accounts),
@@ -4535,16 +4319,19 @@ def create_ledger_proposal_tools(
             session_id=session_id or _current_runtime_context().session_id,
             actor=actor or _current_runtime_context().actor,
         )
-        raw_changes = arguments.get("changes")
-        as_of = date.fromisoformat(str(arguments.get("as_of") or ""))
-        if not isinstance(raw_changes, list) or not raw_changes:
-            raise ValueError("changes must be a non-empty array")
-        if len(raw_changes) > 10:
-            raise ValueError("changes must contain at most 10 items")
+        try:
+            validated = SubscriptionProposalArguments.model_validate(arguments)
+        except ValidationError as exc:
+            raise ToolInputContractError(
+                "propose_subscription_change", cause=exc
+            ) from exc
+        raw_changes = [
+            change.model_dump(mode="json", exclude_unset=True)
+            for change in validated.changes
+        ]
+        as_of = validated.as_of
         entries: list[dict[str, Any]] = []
         for change in raw_changes:
-            if not isinstance(change, dict):
-                raise ValueError("each subscription change must be an object")
             entries.append(
                 await _validate_and_build_subscription_change_entry(change, as_of=as_of)
             )

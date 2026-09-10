@@ -177,7 +177,11 @@ export function OverviewSidebar({
     new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0),
     timezone
   )
-  const { data: occurrenceData } = useSubscriptionOccurrences(monthStart, monthEnd, asOf)
+  const { data: occurrenceData, isError: occurrencesFailed } = useSubscriptionOccurrences(
+    monthStart,
+    monthEnd,
+    asOf
+  )
   const { data: accountsData } = useAccountsForType('expense')
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const fxRates = layoutContext?.marketData?.fx_rates
@@ -236,6 +240,11 @@ export function OverviewSidebar({
             >
               {isEmpty ? <p className="sr-only">No active subscriptions.</p> : null}
               <div ref={calendarRootRef} className={layoutClasses.calendar}>
+                {occurrencesFailed ? (
+                  <p role="alert" className="pb-3 text-sm text-muted-foreground">
+                    Unable to load billing dates. Please refresh and retry.
+                  </p>
+                ) : null}
                 <UpcomingPaymentsCalendar
                   items={subscriptionItems}
                   occurrences={occurrenceData ?? []}
@@ -257,6 +266,9 @@ export function OverviewSidebar({
                         key={`${paymentDate}:${s.id}`}
                         subscription={s}
                         paymentDate={paymentDate}
+                        occurrence={occurrenceData?.find(
+                          (item) => item.subscription_id === s.id && item.due_date === paymentDate
+                        )}
                         baseCurrency={baseCurrency}
                         fxRates={fxRates}
                         onSelect={setPreviewing}

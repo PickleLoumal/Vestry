@@ -231,38 +231,23 @@ def test_subscription_tools_register_search_and_change_contract() -> None:
     required = set(parameters["required"])
     changes = properties["changes"]
     change_item = changes["items"]
-    change_properties = change_item["properties"]
-    change_required = set(change_item["required"])
-
-    assert changes["type"] == "array"
+    definitions = parameters["$defs"]
+    variants = [
+        definitions[branch["$ref"].split("/")[-1]] for branch in change_item["oneOf"]
+    ]
+    by_action = {
+        variant["properties"]["action"]["const"]: variant for variant in variants
+    }
+    assert set(by_action) == {"create", "update", "delete"}
     assert changes["minItems"] == 1
     assert changes["maxItems"] == 10
-    assert change_properties["action"]["enum"] == [
-        "create",
-        "update",
-        "pause",
-        "resume",
-        "delete",
-    ]
-    assert "changes" in required
-    assert "as_of" in required
-    assert "action" in change_required
-    assert "schedule" in change_properties
-    assert "schedule_change" in change_properties
-    assert change_properties["source_url"] == {
-        "type": "string",
-        "maxLength": 2000,
-    }
-    assert change_properties["patch"]["properties"]["category_id"]["type"] == [
-        "string",
-        "null",
-    ]
-    assert "quarterly" in str(change_properties["schedule"])
-    assert "next_billing_date" not in change_properties
-    assert "default" not in change_properties["currency"]
-    assert "default" not in change_properties["tags"]
-    assert "default" not in change_properties["auto_post"]
-    assert "active" not in change_properties
+    assert {"changes", "as_of"} <= required
+    assert {"active", "patch", "schedule_change"} <= set(
+        by_action["update"]["properties"]
+    )
+    assert set(by_action["delete"]["properties"]) == {"action", "subscription_id"}
+    assert {"tags", "category_id", "auto_post"} <= set(by_action["create"]["required"])
+    assert all(variant["additionalProperties"] is False for variant in variants)
     assert "schedule" in ledger_tools.PROPOSAL_EDITABLE_FIELDS["create_subscription"]
     assert (
         "next_billing_date"
@@ -748,7 +733,7 @@ async def test_subscription_search_matches_source_url_case_insensitively(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
-            assert active_only is True
+            assert active_only is False
             return [
                 {
                     "id": "sub_netflix",
@@ -795,7 +780,7 @@ async def test_subscription_search_matches_source_url_fuzzily(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
-            assert active_only is True
+            assert active_only is False
             return [
                 {
                     "id": "sub_netflix",
@@ -842,7 +827,7 @@ async def test_subscription_search_matches_name_fuzzily(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
-            assert active_only is True
+            assert active_only is False
             return [
                 {
                     "id": "sub_netflix",
@@ -905,7 +890,7 @@ async def test_subscription_search_matches_cjk_names(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
-            assert active_only is True
+            assert active_only is False
             return [
                 {
                     "id": "sub_netflix",
@@ -971,7 +956,7 @@ async def test_subscription_change_update_rejects_empty_category_id(
         ProposalService(store=InMemoryProposalStore(), executors={})
     )
 
-    with pytest.raises(ValueError, match="category_id cannot be blank"):
+    with pytest.raises(ledger_tools.ToolInputContractError) as rejected:
         await handlers["propose_subscription_change"](
             {
                 "as_of": "2026-08-02",
@@ -986,6 +971,13 @@ async def test_subscription_change_update_rejects_empty_category_id(
             session_id="sess-1",
             actor="dev-token",
         )
+    assert rejected.value.cause.errors()[0]["loc"] == (
+        "changes",
+        0,
+        "update",
+        "patch",
+        "category_id",
+    )
 
 
 @pytest.mark.asyncio
@@ -1002,7 +994,7 @@ async def test_subscription_search_rejects_short_weak_queries(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
-            assert active_only is True
+            assert active_only is False
             return [
                 {
                     "id": "sub_netflix",
@@ -1061,7 +1053,7 @@ async def test_subscription_search_matches_stronger_product_name_query(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
-            assert active_only is True
+            assert active_only is False
             return [
                 {
                     "id": "sub_openai",
@@ -1153,7 +1145,7 @@ async def test_subscription_search_can_include_paused_rows(
 
 
 @pytest.mark.asyncio
-async def test_subscription_search_default_excludes_paused_rows(
+async def test_subscription_search_default_includes_paused_rows(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
@@ -1197,14 +1189,19 @@ async def test_subscription_search_default_excludes_paused_rows(
         actor="dev-token",
     )
 
-    assert calls == [True]
-    assert result["count"] == 1
-    assert [row["id"] for row in result["subscriptions"]] == ["sub_active"]
+    assert calls == [False]
+    assert result["count"] == 2
+    assert {row["id"] for row in result["subscriptions"]} == {
+        "sub_active",
+        "sub_paused",
+    }
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("category_id", [None, "11111111-2222-3333-4444-555555555555"])
 async def test_propose_subscription_change_create_uses_typed_schedule_contract(
     monkeypatch: pytest.MonkeyPatch,
+    category_id: str | None,
 ) -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
@@ -1252,11 +1249,11 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
                     "currency": "HKD",
                     "schedule": {
                         "frequency": "monthly",
-                        "effective_from": "2026-08-20",
+                        "subscription_date": "2026-08-20",
                         "timezone": "Asia/Hong_Kong",
                     },
                     "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
-                    "category_id": "11111111-2222-3333-4444-555555555555",
+                    "category_id": category_id,
                     "tags": [],
                     "auto_post": False,
                 }
@@ -1271,6 +1268,8 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
     assert "day_of_month" not in revision["payload"]["schedule"]
     assert "billing_anchor_date" not in str(revision)
     assert "active" not in revision["payload"]
+    assert revision["payload"]["category_id"] == category_id
+    assert revision["payload"]["schedule"]["subscription_date"] == "2026-08-20"
 
 
 @pytest.mark.asyncio
@@ -2794,7 +2793,7 @@ async def test_propose_subscription_change_create_details_include_display_names(
                     "currency": "HKD",
                     "schedule": {
                         "frequency": "monthly",
-                        "effective_from": "2026-08-29",
+                        "subscription_date": "2026-08-29",
                         "timezone": "Asia/Hong_Kong",
                     },
                     "account_id": "信用卡",
@@ -2841,7 +2840,7 @@ async def test_propose_subscription_change_update_details_include_display_names(
                 "currency": "HKD",
                 "schedule": {
                     "frequency": "monthly",
-                    "effective_from": "2026-05-29",
+                    "subscription_date": "2026-05-29",
                     "timezone": "Asia/Hong_Kong",
                 },
                 "account_id": old_account,
@@ -2964,7 +2963,7 @@ async def test_propose_subscription_change_create_details_resolve_uuid_inputs(
                     "currency": "HKD",
                     "schedule": {
                         "frequency": "monthly",
-                        "effective_from": "2026-08-29",
+                        "subscription_date": "2026-08-29",
                         "timezone": "Asia/Hong_Kong",
                     },
                     "account_id": account_uuid,

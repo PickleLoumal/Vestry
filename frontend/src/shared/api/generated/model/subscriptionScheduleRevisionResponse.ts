@@ -7,9 +7,6 @@
  */
 import type { SubscriptionScheduleRevisionResponseFrequency } from './subscriptionScheduleRevisionResponseFrequency'
 import type { SubscriptionScheduleRevisionResponseEffectiveUntil } from './subscriptionScheduleRevisionResponseEffectiveUntil'
-import type { SubscriptionScheduleRevisionResponseWeekday } from './subscriptionScheduleRevisionResponseWeekday'
-import type { SubscriptionScheduleRevisionResponseMonthOfYear } from './subscriptionScheduleRevisionResponseMonthOfYear'
-import type { SubscriptionScheduleRevisionResponseQuarterPhaseMonth } from './subscriptionScheduleRevisionResponseQuarterPhaseMonth'
 
 export interface SubscriptionScheduleRevisionResponse {
   revision_id: string
@@ -17,7 +14,5 @@ export interface SubscriptionScheduleRevisionResponse {
   effective_from: string
   effective_until: SubscriptionScheduleRevisionResponseEffectiveUntil
   timezone: string
-  weekday?: SubscriptionScheduleRevisionResponseWeekday
-  month_of_year?: SubscriptionScheduleRevisionResponseMonthOfYear
-  quarter_phase_month?: SubscriptionScheduleRevisionResponseQuarterPhaseMonth
+  subscription_date: string
 }

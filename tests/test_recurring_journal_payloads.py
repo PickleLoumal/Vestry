@@ -25,7 +25,7 @@ def test_subscription_payload_uses_journal_source_and_external_ref() -> None:
         settled_amount=Decimal("156"),
         executed_fx_rate=Decimal("7.8"),
         fx_rate_source="fx_table",
-        tags=["subscription", "auto_post"],
+        tags=[],
     )
 
     assert payload["tags"] == []
@@ -42,7 +42,7 @@ def test_subscription_payload_uses_journal_source_and_external_ref() -> None:
     assert "category_name" not in payload
 
 
-def test_subscription_payload_preserves_user_business_tag_after_strip() -> None:
+def test_subscription_payload_preserves_canonical_business_and_user_tags() -> None:
     payload = build_subscription_charge_payload(
         subscription_id="sub-1",
         occurrence_key="subscription:sub-1:2026-03-17",
@@ -56,9 +56,9 @@ def test_subscription_payload_preserves_user_business_tag_after_strip() -> None:
         settled_amount=Decimal("156"),
         executed_fx_rate=Decimal("7.8"),
         fx_rate_source="fx_table",
-        tags=["subscription", "auto_post", "固定支出"],
+        tags=["Fixed Expenses", "Work tools"],
     )
-    assert payload["tags"] == ["Fixed Expenses"]
+    assert payload["tags"] == ["Fixed Expenses", "Work tools"]
 
 
 def test_installment_payload_keeps_payment_number_and_fee() -> None:
@@ -78,7 +78,7 @@ def test_installment_payload_keeps_payment_number_and_fee() -> None:
         fx_fee_amount=Decimal("15"),
         fx_fee_currency="HKD",
         fx_rate_source="fx_table",
-        tags=["installment"],
+        tags=[],
     )
 
     assert payload["tags"] == []

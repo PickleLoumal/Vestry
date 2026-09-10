@@ -4,28 +4,25 @@ from __future__ import annotations
 
 from datetime import date
 from decimal import Decimal
-from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from vestry.application.services.subscription_schedule_contract import (
-    FrequencyType,
     SubscriptionScheduleInput,
 )
 from vestry.ledger.currencies import normalize_currency_code
+from vestry.ledger.subscription_recurrence import ScheduleFrequency
 
 
 class SubscriptionScheduleRevisionResponse(BaseModel):
     model_config = ConfigDict(strict=True)
 
     revision_id: str
-    frequency: FrequencyType
+    frequency: ScheduleFrequency
     effective_from: str
     effective_until: str | None
     timezone: str
-    weekday: int | None = None
-    month_of_year: int | None = None
-    quarter_phase_month: int | None = None
+    subscription_date: str
 
 
 class SubscriptionMetadataPatch(BaseModel):
@@ -77,14 +74,13 @@ class SubscriptionMetadataPatch(BaseModel):
         return normalized
 
 
-class SubscriptionCreateRequest(BaseModel):
+class SubscriptionCreateFields(BaseModel):
     model_config = ConfigDict(strict=False, extra="forbid")
 
     name: str = Field(min_length=1, max_length=255)
     source_url: str | None = Field(default=None, max_length=2000)
     amount: Decimal = Field(gt=0)
     currency: str = Field(min_length=3, max_length=3)
-    as_of: date
     schedule: SubscriptionScheduleInput
     category_id: str | None = None
     account_id: str
@@ -111,27 +107,28 @@ class SubscriptionCreateRequest(BaseModel):
         return normalized or None
 
 
-class SubscriptionUpdateRequest(BaseModel):
+class SubscriptionCreateRequest(SubscriptionCreateFields):
+    as_of: date
+
+
+class SubscriptionUpdateFields(BaseModel):
     model_config = ConfigDict(strict=False, extra="forbid")
 
-    expected_version: int = Field(ge=1)
-    as_of: date
     patch: SubscriptionMetadataPatch | None = None
     schedule_change: SubscriptionScheduleInput | None = None
+    active: bool | None = Field(default=None, strict=True)
 
     @model_validator(mode="after")
     def require_change(self):
         patch = self.patch.model_dump(exclude_unset=True) if self.patch else {}
-        if not patch and self.schedule_change is None:
-            raise ValueError("patch or schedule_change is required")
+        if not patch and self.schedule_change is None and self.active is None:
+            raise ValueError("patch, schedule_change, or active is required")
         return self
 
 
-class SubscriptionPauseRequest(BaseModel):
-    model_config = ConfigDict(strict=False, extra="forbid")
-
+class SubscriptionUpdateRequest(SubscriptionUpdateFields):
     expected_version: int = Field(ge=1)
-    effective_on: date
+    as_of: date
 
 
 class SubscriptionOccurrenceBindingResponse(BaseModel):
@@ -194,8 +191,6 @@ class SubscriptionOccurrenceResponse(BaseModel):
     occurrence_key: str
     schedule_revision_id: str
     due_date: str
-    status: Literal["posted", "overdue", "due", "upcoming"]
-    transaction_id: str | None
     amount: float
     currency: str
     account_id: str

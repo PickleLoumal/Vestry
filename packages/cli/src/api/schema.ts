@@ -1895,40 +1895,6 @@ export interface paths {
         patch: operations["update_subscription_subscriptions__subscription_id__patch"];
         trace?: never;
     };
-    "/subscriptions/{subscription_id}/pause": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Pause Subscription */
-        post: operations["pause_subscription_subscriptions__subscription_id__pause_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/subscriptions/{subscription_id}/resume": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Resume Subscription */
-        post: operations["resume_subscription_subscriptions__subscription_id__resume_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/installments": {
         parameters: {
             query?: never;
@@ -11690,21 +11656,6 @@ export interface components {
             /** Simulated Paths */
             simulated_paths: unknown[];
         };
-        /** MonthlyScheduleInput */
-        MonthlyScheduleInput: {
-            /**
-             * Effective From
-             * Format: date
-             */
-            effective_from: string;
-            /** Timezone */
-            timezone: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            frequency: "monthly";
-        };
         /**
          * MonthlySnapshot
          * @description Monthly net worth snapshot for trend visualization.
@@ -12604,23 +12555,6 @@ export interface components {
             /** Canonical Unit */
             canonical_unit: string;
         };
-        /** QuarterlyScheduleInput */
-        QuarterlyScheduleInput: {
-            /**
-             * Effective From
-             * Format: date
-             */
-            effective_from: string;
-            /** Timezone */
-            timezone: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            frequency: "quarterly";
-            /** Quarter Phase Month */
-            quarter_phase_month: number;
-        };
         /** RebalancingResult */
         RebalancingResult: {
             /** Targets */
@@ -13440,13 +13374,7 @@ export interface components {
             amount: number | string;
             /** Currency */
             currency: string;
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
-            /** Schedule */
-            schedule: components["schemas"]["WeeklyScheduleInput"] | components["schemas"]["MonthlyScheduleInput"] | components["schemas"]["QuarterlyScheduleInput"] | components["schemas"]["YearlyScheduleInput"];
+            schedule: components["schemas"]["SubscriptionScheduleInput"];
             /** Category Id */
             category_id?: string | null;
             /** Account Id */
@@ -13458,6 +13386,11 @@ export interface components {
              * @default false
              */
             auto_post: boolean;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
         };
         /** SubscriptionDeleteResponse */
         SubscriptionDeleteResponse: {
@@ -13524,13 +13457,6 @@ export interface components {
             schedule_revision_id: string;
             /** Due Date */
             due_date: string;
-            /**
-             * Status
-             * @enum {string}
-             */
-            status: "posted" | "overdue" | "due" | "upcoming";
-            /** Transaction Id */
-            transaction_id: string | null;
             /** Amount */
             amount: number;
             /** Currency */
@@ -13549,16 +13475,6 @@ export interface components {
             /** Resumed On */
             resumed_on: string | null;
         };
-        /** SubscriptionPauseRequest */
-        SubscriptionPauseRequest: {
-            /** Expected Version */
-            expected_version: number;
-            /**
-             * Effective On
-             * Format: date
-             */
-            effective_on: string;
-        };
         /** SubscriptionRecurringReviewDetails */
         SubscriptionRecurringReviewDetails: {
             /** Name */
@@ -13567,8 +13483,7 @@ export interface components {
             currency?: string | null;
             /** Amount */
             amount?: string | null;
-            /** Schedule */
-            schedule?: (components["schemas"]["WeeklyScheduleInput"] | components["schemas"]["MonthlyScheduleInput"] | components["schemas"]["QuarterlyScheduleInput"] | components["schemas"]["YearlyScheduleInput"]) | null;
+            schedule?: components["schemas"]["SubscriptionScheduleInput"] | null;
         };
         /** SubscriptionResponse */
         SubscriptionResponse: {
@@ -13622,6 +13537,21 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /** SubscriptionScheduleInput */
+        SubscriptionScheduleInput: {
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "quarterly" | "yearly";
+            /**
+             * Subscription Date
+             * Format: date
+             */
+            subscription_date?: string;
+            /** Timezone */
+            timezone: string;
+        };
         /** SubscriptionScheduleRevisionResponse */
         SubscriptionScheduleRevisionResponse: {
             /** Revision Id */
@@ -13637,15 +13567,15 @@ export interface components {
             effective_until: string | null;
             /** Timezone */
             timezone: string;
-            /** Weekday */
-            weekday?: number | null;
-            /** Month Of Year */
-            month_of_year?: number | null;
-            /** Quarter Phase Month */
-            quarter_phase_month?: number | null;
+            /** Subscription Date */
+            subscription_date: string;
         };
         /** SubscriptionUpdateRequest */
         SubscriptionUpdateRequest: {
+            patch?: components["schemas"]["SubscriptionMetadataPatch"] | null;
+            schedule_change?: components["schemas"]["SubscriptionScheduleInput"] | null;
+            /** Active */
+            active?: boolean | null;
             /** Expected Version */
             expected_version: number;
             /**
@@ -13653,9 +13583,6 @@ export interface components {
              * Format: date
              */
             as_of: string;
-            patch?: components["schemas"]["SubscriptionMetadataPatch"] | null;
-            /** Schedule Change */
-            schedule_change?: (components["schemas"]["WeeklyScheduleInput"] | components["schemas"]["MonthlyScheduleInput"] | components["schemas"]["QuarterlyScheduleInput"] | components["schemas"]["YearlyScheduleInput"]) | null;
         };
         /**
          * SupersedeChainResponse
@@ -14547,40 +14474,6 @@ export interface components {
             evaluator_version: string;
             /** Inputs */
             inputs: components["schemas"]["DerivationInputObservation"][];
-        };
-        /** WeeklyScheduleInput */
-        WeeklyScheduleInput: {
-            /**
-             * Effective From
-             * Format: date
-             */
-            effective_from: string;
-            /** Timezone */
-            timezone: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            frequency: "weekly";
-            /** Weekday */
-            weekday: number;
-        };
-        /** YearlyScheduleInput */
-        YearlyScheduleInput: {
-            /**
-             * Effective From
-             * Format: date
-             */
-            effective_from: string;
-            /** Timezone */
-            timezone: string;
-            /**
-             * @description discriminator enum property added by openapi-typescript
-             * @enum {string}
-             */
-            frequency: "yearly";
-            /** Month Of Year */
-            month_of_year: number;
         };
     };
     responses: never;
@@ -18862,84 +18755,6 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["SubscriptionUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SubscriptionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    pause_subscription_subscriptions__subscription_id__pause_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                subscription_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubscriptionPauseRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SubscriptionResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    resume_subscription_subscriptions__subscription_id__resume_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                subscription_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SubscriptionPauseRequest"];
             };
         };
         responses: {

@@ -464,7 +464,7 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
             currency: 'HKD',
             schedule: {
               frequency: 'monthly',
-              effective_from: '2026-05-03',
+              subscription_date: '2026-05-03',
               timezone: 'Asia/Hong_Kong',
             },
             account_id: 'acct_1',
@@ -479,7 +479,7 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
             as_of: '2026-05-01',
             schedule: {
               frequency: 'monthly',
-              effective_from: '2026-05-03',
+              subscription_date: '2026-05-03',
               timezone: 'Asia/Hong_Kong',
             },
             account_id: 'acct_1',
@@ -510,7 +510,7 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
               currency: 'HKD',
               schedule: {
                 frequency: 'monthly',
-                effective_from: '2026-04-15',
+                subscription_date: '2026-04-15',
                 timezone: 'Asia/Hong_Kong',
               },
               next_due_date: '2026-05-15',
@@ -538,13 +538,13 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
         },
       },
       {
-        item_id: 'itm_pause_subscription',
+        item_id: 'itm_update_spotify',
         display_order: 3,
-        action_type: 'pause_subscription',
+        action_type: 'update_subscription',
         status: 'pending',
         execution_result: null,
         current_revision: {
-          revision_id: 'rev_pause_subscription',
+          revision_id: 'rev_update_spotify',
           supersedes_revision_id: null,
           summary: 'Pause subscription sub_spotify',
           details: {
@@ -554,19 +554,19 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
             after: { active: false },
           },
           impact_snapshot: {},
-          payload: { subscription_id: 'sub_spotify' },
+          payload: { subscription_id: 'sub_spotify', expected_version: 1, as_of: '2026-09-09', active: false },
           status: 'pending',
           created_at: '2026-05-01T00:00:00Z',
         },
       },
       {
-        item_id: 'itm_resume_subscription',
+        item_id: 'itm_update_icloud',
         display_order: 4,
-        action_type: 'resume_subscription',
+        action_type: 'update_subscription',
         status: 'pending',
         execution_result: null,
         current_revision: {
-          revision_id: 'rev_resume_subscription',
+          revision_id: 'rev_update_icloud',
           supersedes_revision_id: null,
           summary: 'Resume subscription sub_icloud',
           details: {
@@ -576,7 +576,7 @@ export function buildSubscriptionChangeProposalGroup(): ProposalGroupView {
             after: { active: true },
           },
           impact_snapshot: {},
-          payload: { subscription_id: 'sub_icloud' },
+          payload: { subscription_id: 'sub_icloud', expected_version: 1, as_of: '2026-09-09', active: true },
           status: 'pending',
           created_at: '2026-05-01T00:00:00Z',
         },

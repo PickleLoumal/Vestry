@@ -9,7 +9,7 @@ import {
   getSubscriptionsListUrl,
   subscriptionKeys,
   subscriptionOccurrenceItemsSchema,
-  useSubscriptionLifecycle,
+  useUpdateSubscription,
 } from './api'
 
 vi.mock('@/shared/api/fetcher', async (importOriginal) => ({
@@ -59,14 +59,14 @@ describe('subscription lifecycle', () => {
     const occurrences = subscriptionKeys.occurrences('2026-09-01', '2026-09-30', '2026-09-07')
     client.setQueryData(list, { items: [] })
     client.setQueryData(occurrences, { items: [] })
-    const hook = renderHook(() => useSubscriptionLifecycle(), {
+    const hook = renderHook(() => useUpdateSubscription(), {
       wrapper: ({ children }: { children: ReactNode }) =>
         createElement(QueryClientProvider, { client }, children),
     })
     return { ...hook, client, list, occurrences }
   }
   it.each(['pause', 'resume'] as const)(
-    'posts %s with a version and date, then refreshes every subscription view',
+    'patches %s with a version and date, then refreshes every subscription view',
     async (action) => {
       vi.mocked(customFetch).mockResolvedValue({
         id: 'sub_1',
@@ -77,14 +77,14 @@ describe('subscription lifecycle', () => {
       await act(async () => {
         await result.current.mutateAsync({
           id: 'sub_1',
-          action,
+          active: action === 'resume',
           expected_version: 2,
-          effective_on: '2026-09-07',
+          as_of: '2026-09-07',
         })
       })
-      expect(customFetch).toHaveBeenCalledWith(`/subscriptions/sub_1/${action}`, {
-        method: 'POST',
-        body: { expected_version: 2, effective_on: '2026-09-07' },
+      expect(customFetch).toHaveBeenCalledWith('/subscriptions/sub_1', {
+        method: 'PATCH',
+        body: { expected_version: 2, as_of: '2026-09-07', active: action === 'resume' },
       })
       expect(client.getQueryState(list)?.isInvalidated).toBe(true)
       expect(client.getQueryState(occurrences)?.isInvalidated).toBe(true)
@@ -98,9 +98,9 @@ describe('subscription lifecycle', () => {
       await expect(
         result.current.mutateAsync({
           id: 'sub_1',
-          action: 'pause',
+          active: false,
           expected_version: 2,
-          effective_on: '2026-09-07',
+          as_of: '2026-09-07',
         })
       ).rejects.toThrow('stale version')
     })

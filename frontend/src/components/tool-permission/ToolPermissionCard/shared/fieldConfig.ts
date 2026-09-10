@@ -51,6 +51,7 @@ export const EDITABLE_FIELDS_BY_ACTION: Record<string, readonly ProposalFieldCon
   update_subscription: [
     { key: 'patch', label: 'Metadata changes', kind: 'json' },
     { key: 'schedule_change', label: 'Schedule change', kind: 'json' },
+    { key: 'active', label: 'Active', kind: 'boolean' },
   ],
   create_installment: [
     { key: 'name', label: 'Name', kind: 'text' },

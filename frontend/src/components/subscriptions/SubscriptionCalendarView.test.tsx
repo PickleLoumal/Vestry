@@ -22,6 +22,7 @@ function buildSubscription(overrides: Partial<SubscriptionResponse> = {}): Subsc
   const schedule = {
     revision_id: 'revision_1',
     frequency: 'monthly' as const,
+    subscription_date: '2026-05-24',
     effective_from: '2026-05-24',
     effective_until: null,
     timezone: 'Asia/Hong_Kong',
@@ -63,8 +64,6 @@ function buildOccurrence(
     occurrence_key: `subscription:${subscription.id}:${subscription.schedule.revision_id}:${dueDate}`,
     schedule_revision_id: subscription.schedule.revision_id,
     due_date: dueDate,
-    status: 'due',
-    transaction_id: null,
     amount: subscription.amount,
     currency: subscription.currency,
     account_id: subscription.account_id,
@@ -83,6 +82,23 @@ function setOccurrences(items: SubscriptionOccurrenceResponse[]) {
 describe('SubscriptionCalendarView', () => {
   beforeEach(() => setOccurrences([]))
 
+  it('distinguishes failed date loading from an empty billing day', () => {
+    vi.mocked(useSubscriptionOccurrences).mockReturnValue({
+      data: undefined,
+      isError: true,
+    } as ReturnType<typeof useSubscriptionOccurrences>)
+    render(
+      <SubscriptionCalendarView
+        today={new Date('2026-05-24T00:00:00')}
+        baseCurrency="HKD"
+        onEdit={vi.fn()}
+        subscriptions={[buildSubscription()]}
+      />
+    )
+    expect(screen.getByRole('alert')).toHaveTextContent('Unable to load billing dates')
+    expect(screen.queryByText('No bills on this date')).not.toBeInTheDocument()
+  })
+
   it('renders only canonical occurrence facts and opens the matching subscription', () => {
     const netflix = buildSubscription()
     const icloud = buildSubscription({
@@ -92,10 +108,7 @@ describe('SubscriptionCalendarView', () => {
       auto_post: false,
     })
     const paused = buildSubscription({ id: 'sub_paused', name: 'Paused service', active: false })
-    setOccurrences([
-      buildOccurrence(netflix, { status: 'posted', transaction_id: 'tx_1' }),
-      buildOccurrence(icloud),
-    ])
+    setOccurrences([buildOccurrence(netflix, { amount: 99 }), buildOccurrence(icloud)])
     const onEdit = vi.fn()
     const account: AccountOption = {
       id: 'acct_1',
@@ -131,6 +144,8 @@ describe('SubscriptionCalendarView', () => {
     expect(screen.queryByText('Paused service')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Edit Netflix subscription' }))
     expect(onEdit).toHaveBeenCalledWith(netflix)
+    expect(screen.getByLabelText('99 HKD')).toBeInTheDocument()
+    expect(screen.queryByLabelText('128 HKD')).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: /25 May, no charges/ }))
     expect(screen.getByRole('button', { name: /25 May, no charges, selected/ })).toHaveAttribute(
       'data-selected-single',

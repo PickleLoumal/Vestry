@@ -177,14 +177,8 @@ export interface MonthlyBurnPoint {
   count: number
 }
 
-/**
- * Predicate: any auto-posted subscription charge. Legacy prefix support catches
- * historical rows from before subscription charges used plain names.
- */
 function looksLikeSubscriptionCharge(tx: TransactionResponse): boolean {
-  if (tx.entry_kind === SUBSCRIPTION_CHARGE_ENTRY_KIND) return true
-  if (!tx.description) return false
-  return tx.description.trim().toLowerCase().startsWith('subscription:')
+  return tx.entry_kind === SUBSCRIPTION_CHARGE_ENTRY_KIND
 }
 
 function offsetMonth(monthKey: string, offset: number): string {

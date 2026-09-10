@@ -4,7 +4,7 @@ import { asRecord, formatCellValue, itemPrimarySummary } from '../shared/formatt
 const subscriptionDisplayName = (item: ProposalItemView): string => {
   const details = asRecord(item.current_revision.details)
   const current = asRecord(details.current_subscription)
-  const candidates = [current.name, item.current_revision.payload.name, details.name]
+  const candidates = [subscriptionResultingRaw(item, 'name'), current.name, details.name]
   for (const candidate of candidates) {
     if (typeof candidate === 'string' && candidate.trim().length > 0) {
       return candidate.trim()
@@ -13,20 +13,9 @@ const subscriptionDisplayName = (item: ProposalItemView): string => {
   return itemPrimarySummary(item)
 }
 
-const subscriptionDetailCurrency = (item: ProposalItemView): string => {
-  const details = asRecord(item.current_revision.details)
-  const current = asRecord(details.current_subscription)
-  const after = asRecord(details.after)
-  const before = asRecord(details.before)
-  for (const source of [current, after, before]) {
-    if (typeof source.currency === 'string' && source.currency.trim().length > 0) {
-      return source.currency.trim()
-    }
-  }
-  const payloadCurrency = item.current_revision.payload.currency
-  return typeof payloadCurrency === 'string' && payloadCurrency.trim().length > 0
-    ? payloadCurrency.trim()
-    : ''
+export const subscriptionDetailCurrency = (item: ProposalItemView): string => {
+  const value = subscriptionResultingRaw(item, 'currency')
+  return typeof value === 'string' ? value.trim() : ''
 }
 
 const subscriptionCadenceSuffix = (frequency: unknown): string => {
@@ -45,7 +34,8 @@ const subscriptionCadenceSuffix = (frequency: unknown): string => {
  *
  * Once an item has executed, `execution_result` is the authoritative persisted
  * subscription returned by the ledger. Pending items fall back to the proposed
- * revision snapshot.
+ * revision snapshot. A replacement schedule describes the approved future rule;
+ * the ledger response schedule describes the rule active at its as-of date.
  */
 export const subscriptionResultingRaw = (item: ProposalItemView, key: string): unknown => {
   const executionResult = asRecord(item.execution_result)
@@ -53,7 +43,11 @@ export const subscriptionResultingRaw = (item: ProposalItemView, key: string): u
   const after = asRecord(details.after)
   const current = asRecord(details.current_subscription)
   const payload = asRecord(item.current_revision.payload)
-  for (const source of [executionResult, after, current, payload, details]) {
+  const sources =
+    key === 'schedule'
+      ? [after, executionResult, current, payload, details]
+      : [executionResult, after, current, payload, details]
+  for (const source of sources) {
     if (Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined) {
       return source[key]
     }
@@ -69,18 +63,25 @@ const subscriptionHeroAmount = (
   const after = asRecord(details.after)
   const currency = subscriptionDetailCurrency(item)
   const schedule = asRecord(subscriptionResultingRaw(item, 'schedule'))
-  const detailsSchedule = asRecord(details.after_schedule)
-  const cadence = subscriptionCadenceSuffix(detailsSchedule.frequency ?? schedule.frequency)
-  const fmt = (value: unknown): string | null =>
-    typeof value === 'number'
-      ? `${formatCellValue('amount', value)}${currency ? ` ${currency}` : ''}`
+  const cadence = subscriptionCadenceSuffix(schedule.frequency)
+  const fmt = (value: unknown, unit = currency): string | null =>
+    typeof value === 'number' || typeof value === 'string'
+      ? `${formatCellValue('amount', value)}${unit ? ` ${unit}` : ''}`
       : null
   const resulting = fmt(subscriptionResultingRaw(item, 'amount'))
   const amountChanged =
     item.action_type === 'update_subscription' &&
-    Object.prototype.hasOwnProperty.call(after, 'amount')
+    (Object.prototype.hasOwnProperty.call(after, 'amount') ||
+      Object.prototype.hasOwnProperty.call(after, 'currency'))
+  const current = asRecord(details.current_subscription)
+  const beforeCurrency =
+    typeof before.currency === 'string'
+      ? before.currency
+      : typeof current.currency === 'string'
+        ? current.currency
+        : currency
   return {
-    before: amountChanged ? fmt(before.amount) : null,
+    before: amountChanged ? fmt(before.amount ?? current.amount, beforeCurrency) : null,
     after: resulting,
     cadence,
   }
@@ -89,8 +90,7 @@ const subscriptionHeroAmount = (
 const subscriptionNextDueDate = (
   item: ProposalItemView
 ): { month: string; day: string; weekday: string } | null => {
-  const details = asRecord(item.current_revision.details)
-  const raw = subscriptionResultingRaw(item, 'next_due_date') ?? details.after_next_due_date
+  const raw = subscriptionResultingRaw(item, 'next_due_date')
   if (typeof raw !== 'string' || raw.trim().length === 0) {
     return null
   }

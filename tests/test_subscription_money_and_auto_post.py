@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import pytest
@@ -14,8 +14,62 @@ from vestry.ledger.models import SubscriptionModel
 from vestry.ledger.repositories.subscription import (
     InvalidSubscriptionMoneyError,
     LedgerSubscriptionRepository,
+    StaleSubscriptionVersionError,
     normalize_subscription_money,
 )
+from vestry.ledger.subscription_recurrence import (
+    SubscriptionScheduleRevision,
+    project_schedule,
+)
+
+
+@pytest.mark.asyncio
+async def test_posting_a_charge_invalidates_the_pending_proposal_snapshot() -> None:
+    as_of = date(2026, 9, 9)
+    row = SubscriptionModel(
+        id=uuid4(),
+        name="Railway",
+        amount=Decimal("5"),
+        currency="USD",
+        account_id=uuid4(),
+        tags=[],
+        version=7,
+    )
+    revision = SubscriptionScheduleRevision(
+        revision_id=str(uuid4()),
+        subscription_date=as_of,
+        effective_from=as_of,
+        effective_until=None,
+        timezone="Asia/Hong_Kong",
+        frequency="monthly",
+    )
+    occurrence = project_schedule(
+        subscription_id=str(row.id),
+        revisions=(revision,),
+        posted_due_dates=set(),
+        as_of=as_of,
+    ).next_due
+    transaction_module = SimpleNamespace(
+        create=AsyncMock(return_value={"transaction": {"id": str(uuid4())}})
+    )
+    session = SimpleNamespace(add=Mock(), flush=AsyncMock())
+    result = await LedgerSubscriptionRepository()._post_occurrence(
+        session=session,
+        ledger_id=uuid4(),
+        row=row,
+        account=SimpleNamespace(id=row.account_id, currency="USD"),
+        occurrence=occurrence,
+        transaction_module=transaction_module,
+        fx_service=None,
+        as_of=as_of,
+        revisions=(revision,),
+        pauses=(),
+        posted_dates=set(),
+    )
+    assert result["next_due_date"] == "2026-10-09"
+    with pytest.raises(StaleSubscriptionVersionError):
+        LedgerSubscriptionRepository._assert_version(row, 7)
+    transaction_module.create.assert_awaited_once()
 
 
 class _Rows:

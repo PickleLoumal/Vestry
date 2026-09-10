@@ -919,9 +919,11 @@ export function useChatPageController({
             }
             const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
             if (refreshed) {
-              toast.info('Proposal status updated', {
+              toast.error('Could not approve', {
                 description:
-                  'The server could not complete that action. The card now shows the latest status.',
+                  typeof body.detail === 'string'
+                    ? body.detail
+                    : 'Approval failed. The card has been refreshed; no approval was completed.',
               })
               return
             }
@@ -991,9 +993,11 @@ export function useChatPageController({
             }
             const refreshed = await tryRefreshProposalGroupFromServer(messageId, groupId)
             if (refreshed) {
-              toast.info('Proposal status updated', {
+              toast.error('Could not approve', {
                 description:
-                  'The server could not complete that action. The card now shows the latest status.',
+                  typeof body.detail === 'string'
+                    ? body.detail
+                    : 'Approval failed. The card has been refreshed; no approval was completed.',
               })
               return
             }

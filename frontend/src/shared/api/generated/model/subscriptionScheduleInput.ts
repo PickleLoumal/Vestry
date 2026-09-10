@@ -5,18 +5,14 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { SubscriptionScheduleInputFrequency } from './subscriptionScheduleInputFrequency'
 
-export interface QuarterlyScheduleInput {
-  effective_from: string
+export interface SubscriptionScheduleInput {
+  frequency: SubscriptionScheduleInputFrequency
+  subscription_date?: string
   /**
    * @minLength 1
    * @maxLength 64
    */
   timezone: string
-  frequency: 'quarterly'
-  /**
-   * @minimum 1
-   * @maximum 3
-   */
-  quarter_phase_month: number
 }

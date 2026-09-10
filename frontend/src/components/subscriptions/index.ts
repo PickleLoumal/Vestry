@@ -17,7 +17,6 @@ export { SubscriptionPreviewDialog } from './SubscriptionPreviewDialog'
 export { UpcomingBillsTimeline } from './UpcomingBillsTimeline'
 export {
   useSubscriptions,
-  useSubscriptionLifecycle,
   useSubscriptionOccurrences,
   useCreateSubscription,
   useUpdateSubscription,

@@ -29,7 +29,7 @@ interface CalendarBill {
   subscription: SubscriptionResponse
   dueDate: Date
   dueDateISO: string
-  status: 'overdue' | 'paid' | 'pending'
+  occurrence: SubscriptionOccurrenceResponse
 }
 
 function startOfLocalDay(date: Date): Date {
@@ -80,18 +80,13 @@ function collectBillsForRange(
         subscription,
         dueDate: parseISODate(occurrence.due_date),
         dueDateISO: occurrence.due_date,
-        status:
-          occurrence.status === 'posted'
-            ? 'paid'
-            : occurrence.status === 'overdue'
-              ? 'overdue'
-              : 'pending',
+        occurrence,
       },
     ]
   })
   return bills.sort((a, b) => {
     if (a.dueDateISO !== b.dueDateISO) return a.dueDateISO.localeCompare(b.dueDateISO)
-    return b.subscription.amount - a.subscription.amount
+    return b.occurrence.amount - a.occurrence.amount
   })
 }
 
@@ -114,7 +109,7 @@ export function SubscriptionCalendarView({
 
   const range = useMemo(() => getCalendarRange(visibleMonth), [visibleMonth])
   const asOf = getLocalDateKey(today, timezone)
-  const { data: occurrenceData } = useSubscriptionOccurrences(
+  const { data: occurrenceData, isError: occurrencesFailed } = useSubscriptionOccurrences(
     toISODate(range.start),
     toISODate(range.end),
     asOf
@@ -167,7 +162,11 @@ export function SubscriptionCalendarView({
 
           <div className="flex min-h-[360px] flex-col gap-5 lg:border-l lg:border-zinc-100 lg:pl-8">
             <div className="-mx-3 min-h-0 flex-1 overflow-y-auto px-3">
-              {selectedBills.length === 0 ? (
+              {occurrencesFailed ? (
+                <p role="alert" className="py-6 text-sm text-muted-foreground">
+                  Unable to load billing dates. Please refresh and retry.
+                </p>
+              ) : selectedBills.length === 0 ? (
                 <output className="flex h-full min-h-[240px] flex-col items-center justify-center gap-4 px-6 text-center">
                   <HugeiconsIcon
                     icon={Calendar03Icon}
@@ -181,7 +180,7 @@ export function SubscriptionCalendarView({
                       No bills on this date
                     </p>
                     <p className="text-[13px] tracking-[-0.01em] text-zinc-400">
-                      Pick a marked day in the calendar to inspect upcoming charges.
+                      Pick a marked day in the calendar to inspect charges.
                     </p>
                   </div>
                 </output>
@@ -192,6 +191,7 @@ export function SubscriptionCalendarView({
                       key={`${bill.subscription.id}-${bill.dueDateISO}`}
                       subscription={bill.subscription}
                       paymentDate={bill.dueDateISO}
+                      occurrence={bill.occurrence}
                       baseCurrency={baseCurrency}
                       fxRates={fxRates}
                       onSelect={onEdit}

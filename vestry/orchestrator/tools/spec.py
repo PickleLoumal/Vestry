@@ -2755,7 +2755,7 @@ def _proposal_tool_def(
                 "propose_goal_funds_transfer": "2",
                 "propose_goal_archive": "2",
                 "propose_installment": "2",
-                "propose_subscription_change": "3",
+                "propose_subscription_change": "5",
                 "propose_transaction": "2",
                 "propose_transactions": "2",
             }.get(name, "1"),

@@ -1,4 +1,8 @@
-import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import type {
+  MarketQuote,
+  SubscriptionOccurrenceResponse,
+  SubscriptionResponse,
+} from '@/shared/api/generated/model'
 import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { SubscriptionAmountStack } from './SubscriptionAmountStack'
@@ -24,6 +28,7 @@ export function subscriptionPaymentDateLabel(dateKey: string): string {
 export function SubscriptionPaymentRow({
   subscription: s,
   paymentDate,
+  occurrence,
   baseCurrency,
   fxRates,
   onSelect,
@@ -33,6 +38,7 @@ export function SubscriptionPaymentRow({
 }: {
   subscription: SubscriptionResponse
   paymentDate: string
+  occurrence?: SubscriptionOccurrenceResponse
   baseCurrency: string
   fxRates?: MarketQuote[]
   onSelect: (subscription: SubscriptionResponse) => void
@@ -75,7 +81,7 @@ export function SubscriptionPaymentRow({
           <div className="ms-auto shrink-0 text-muted-foreground">
             <SubscriptionAmountStack
               presentation={amountPresentation}
-              subscription={s}
+              subscription={occurrence ?? s}
               baseCurrency={baseCurrency}
               fxRates={fxRates}
             />

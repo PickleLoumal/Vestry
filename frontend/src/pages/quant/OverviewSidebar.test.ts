@@ -31,7 +31,6 @@ describe('resolveSubscriptionAmountDisplay', () => {
       originalAmount: 17,
       originalCurrency: 'USD',
       showOriginal: true,
-      isFxPending: false,
     })
   })
 
@@ -42,20 +41,18 @@ describe('resolveSubscriptionAmountDisplay', () => {
       mainAmount: 88,
       mainCurrency: 'HKD',
       showOriginal: false,
-      isFxPending: false,
     })
   })
 
-  it('marks missing foreign exchange rates as pending without inventing a base amount', () => {
+  it('uses offline reference rates while live FX is unavailable', () => {
     expect(
       resolveSubscriptionAmountDisplay({ amount: 20, currency: 'EUR' }, 'HKD', FX_RATES)
     ).toMatchObject({
-      mainAmount: null,
+      mainAmount: 182.136,
       mainCurrency: 'HKD',
       originalAmount: 20,
       originalCurrency: 'EUR',
       showOriginal: true,
-      isFxPending: true,
     })
   })
 })
@@ -81,7 +78,7 @@ describe('overview subscription payment dates', () => {
   })
 
   it('uses canonical occurrence facts for calendar buckets and selected-day rows', () => {
-    const paidSubscription = buildSubscriptionFixture({
+    const overdueSubscription = buildSubscriptionFixture({
       id: 'sub_readwise',
       name: 'Readwise',
       amount: 6.5,
@@ -95,16 +92,14 @@ describe('overview subscription payment dates', () => {
     })
     const occurrences: SubscriptionOccurrenceResponse[] = [
       {
-        subscription_id: paidSubscription.id,
-        subscription_name: paidSubscription.name,
+        subscription_id: overdueSubscription.id,
+        subscription_name: overdueSubscription.name,
         occurrence_key: 'subscription:sub_readwise:revision_1:2026-07-08',
         schedule_revision_id: 'revision_1',
         due_date: '2026-07-08',
-        status: 'posted',
-        transaction_id: 'tx_readwise',
-        amount: paidSubscription.amount,
-        currency: paidSubscription.currency,
-        account_id: paidSubscription.account_id,
+        amount: overdueSubscription.amount,
+        currency: overdueSubscription.currency,
+        account_id: overdueSubscription.account_id,
         category_id: null,
         tags: [],
       },
@@ -114,8 +109,6 @@ describe('overview subscription payment dates', () => {
         occurrence_key: 'subscription:sub_youtube:revision_1:2026-07-12',
         schedule_revision_id: 'revision_1',
         due_date: '2026-07-12',
-        status: 'upcoming',
-        transaction_id: null,
         amount: futureSubscription.amount,
         currency: futureSubscription.currency,
         account_id: futureSubscription.account_id,
@@ -125,7 +118,7 @@ describe('overview subscription payment dates', () => {
     ]
 
     const dueDateMap = buildDueDateMap(
-      [paidSubscription, futureSubscription],
+      [overdueSubscription, futureSubscription],
       occurrences,
       new Date(2026, 6, 1)
     )
@@ -133,9 +126,11 @@ describe('overview subscription payment dates', () => {
     expect(dueDateMap.get('2026-07-08')?.map((item) => item.name)).toEqual(['Readwise'])
     expect(dueDateMap.get('2026-07-12')?.map((item) => item.name)).toEqual(['YouTube'])
     expect(
-      subscriptionsForDate([paidSubscription, futureSubscription], occurrences, '2026-07-08').map(
-        (item) => item.name
-      )
+      subscriptionsForDate(
+        [overdueSubscription, futureSubscription],
+        occurrences,
+        '2026-07-08'
+      ).map((item) => item.name)
     ).toEqual(['Readwise'])
   })
 })

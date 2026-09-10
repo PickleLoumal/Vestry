@@ -4402,14 +4402,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "3",
+        "contract_version": "5",
         "exposure": "searchable",
         "namespace": "ledger",
         "permission_class": "write",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:86c05e83e705b403f9e6bfdbd66a23bd5ed0ca421dbbf04984e4ea4721274b0e",
-        "tool_ref": "propose_subscription_change@3"
+        "schema_digest": "sha256:98661154d0fe0c83a48e4e552f179e51122b94bfa5fd313cede731250078d5bc",
+        "tool_ref": "propose_subscription_change@5"
       },
       "display": {
         "activity_surface": "work",
@@ -4441,353 +4441,322 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Prepare subscription create/update/pause/resume/delete proposals that require explicit user approval before execution. Every call requires the explicit ledger business date in as_of. A schedule update replaces future recurrence from schedule_change.effective_from without rewriting prior occurrences; when the user changes today's billing rule, use as_of as effective_from. next_due_date is always derived from the versioned schedule and occurrence bindings and is never writable.",
+        "description": "Prepare approval-gated subscription changes. Use one item per subscription: update combines metadata patch, schedule_change, and active (true to resume, false to pause) into one card and one atomic write. For resume starting today, use active=true and schedule_change.subscription_date=as_of in the SAME update. Use the user's explicit start date (past or future), otherwise as_of. Resume skips earlier unposted dates and preserves all posted charges. The first charge is due on the chosen start date. Read subscription_search first; next_due_date is derived, never writable.",
         "name": "propose_subscription_change",
         "parameters": {
+          "$defs": {
+            "SubscriptionCreateChange": {
+              "additionalProperties": false,
+              "properties": {
+                "account_id": {
+                  "title": "Account Id",
+                  "type": "string"
+                },
+                "action": {
+                  "const": "create",
+                  "title": "Action",
+                  "type": "string"
+                },
+                "amount": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                      "type": "string"
+                    }
+                  ],
+                  "title": "Amount"
+                },
+                "auto_post": {
+                  "title": "Auto Post",
+                  "type": "boolean"
+                },
+                "category_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Category Id"
+                },
+                "currency": {
+                  "maxLength": 3,
+                  "minLength": 3,
+                  "title": "Currency",
+                  "type": "string"
+                },
+                "name": {
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "title": "Name",
+                  "type": "string"
+                },
+                "schedule": {
+                  "$ref": "#/$defs/SubscriptionScheduleInput"
+                },
+                "source_url": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Source Url"
+                },
+                "tags": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Tags",
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name",
+                "amount",
+                "currency",
+                "schedule",
+                "category_id",
+                "account_id",
+                "tags",
+                "auto_post",
+                "action"
+              ],
+              "title": "SubscriptionCreateChange",
+              "type": "object"
+            },
+            "SubscriptionDeleteChange": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "delete",
+                  "title": "Action",
+                  "type": "string"
+                },
+                "subscription_id": {
+                  "format": "uuid",
+                  "title": "Subscription Id",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "subscription_id"
+              ],
+              "title": "SubscriptionDeleteChange",
+              "type": "object"
+            },
+            "SubscriptionMetadataPatch": {
+              "additionalProperties": false,
+              "properties": {
+                "account_id": {
+                  "default": null,
+                  "title": "Account Id",
+                  "type": "string"
+                },
+                "amount": {
+                  "anyOf": [
+                    {
+                      "exclusiveMinimum": 0.0,
+                      "type": "number"
+                    },
+                    {
+                      "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Amount"
+                },
+                "auto_post": {
+                  "default": null,
+                  "title": "Auto Post",
+                  "type": "boolean"
+                },
+                "category_id": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Category Id"
+                },
+                "currency": {
+                  "default": null,
+                  "maxLength": 3,
+                  "minLength": 3,
+                  "title": "Currency",
+                  "type": "string"
+                },
+                "name": {
+                  "default": null,
+                  "maxLength": 255,
+                  "minLength": 1,
+                  "title": "Name",
+                  "type": "string"
+                },
+                "source_url": {
+                  "anyOf": [
+                    {
+                      "maxLength": 2000,
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Source Url"
+                },
+                "tags": {
+                  "default": null,
+                  "items": {
+                    "type": "string"
+                  },
+                  "title": "Tags",
+                  "type": "array"
+                }
+              },
+              "title": "SubscriptionMetadataPatch",
+              "type": "object"
+            },
+            "SubscriptionScheduleInput": {
+              "additionalProperties": false,
+              "properties": {
+                "frequency": {
+                  "enum": [
+                    "weekly",
+                    "monthly",
+                    "quarterly",
+                    "yearly"
+                  ],
+                  "title": "Frequency",
+                  "type": "string"
+                },
+                "subscription_date": {
+                  "format": "date",
+                  "title": "Subscription Date",
+                  "type": "string"
+                },
+                "timezone": {
+                  "maxLength": 64,
+                  "minLength": 1,
+                  "title": "Timezone",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "frequency",
+                "timezone"
+              ],
+              "title": "SubscriptionScheduleInput",
+              "type": "object"
+            },
+            "SubscriptionUpdateChange": {
+              "additionalProperties": false,
+              "properties": {
+                "action": {
+                  "const": "update",
+                  "title": "Action",
+                  "type": "string"
+                },
+                "active": {
+                  "anyOf": [
+                    {
+                      "type": "boolean"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null,
+                  "title": "Active"
+                },
+                "patch": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/SubscriptionMetadataPatch"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "schedule_change": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/SubscriptionScheduleInput"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "default": null
+                },
+                "subscription_id": {
+                  "format": "uuid",
+                  "title": "Subscription Id",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "action",
+                "subscription_id"
+              ],
+              "title": "SubscriptionUpdateChange",
+              "type": "object"
+            }
+          },
           "additionalProperties": false,
           "properties": {
             "as_of": {
-              "description": "Explicit ledger business date for every proposed change (YYYY-MM-DD).",
+              "format": "date",
+              "title": "As Of",
               "type": "string"
             },
             "changes": {
               "items": {
-                "additionalProperties": false,
-                "properties": {
-                  "account_id": {
-                    "type": "string"
+                "discriminator": {
+                  "mapping": {
+                    "create": "#/$defs/SubscriptionCreateChange",
+                    "delete": "#/$defs/SubscriptionDeleteChange",
+                    "update": "#/$defs/SubscriptionUpdateChange"
                   },
-                  "action": {
-                    "enum": [
-                      "create",
-                      "update",
-                      "pause",
-                      "resume",
-                      "delete"
-                    ],
-                    "type": "string"
-                  },
-                  "amount": {
-                    "type": "number"
-                  },
-                  "auto_post": {
-                    "type": "boolean"
-                  },
-                  "category_id": {
-                    "description": "Canonical parent or child expense category id.",
-                    "type": "string"
-                  },
-                  "currency": {
-                    "type": "string"
-                  },
-                  "name": {
-                    "type": "string"
-                  },
-                  "patch": {
-                    "additionalProperties": false,
-                    "properties": {
-                      "account_id": {
-                        "type": "string"
-                      },
-                      "amount": {
-                        "type": "number"
-                      },
-                      "auto_post": {
-                        "type": "boolean"
-                      },
-                      "category_id": {
-                        "description": "Canonical parent or child expense category id.",
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "currency": {
-                        "type": "string"
-                      },
-                      "name": {
-                        "type": "string"
-                      },
-                      "source_url": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
-                      },
-                      "tags": {
-                        "items": {
-                          "type": "string"
-                        },
-                        "type": "array"
-                      }
-                    },
-                    "type": "object"
-                  },
-                  "schedule": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "effective_from": {
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                            "type": "string"
-                          },
-                          "frequency": {
-                            "enum": [
-                              "weekly"
-                            ],
-                            "type": "string"
-                          },
-                          "timezone": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "weekday": {
-                            "maximum": 6,
-                            "minimum": 0,
-                            "type": "integer"
-                          }
-                        },
-                        "required": [
-                          "frequency",
-                          "effective_from",
-                          "timezone",
-                          "weekday"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "effective_from": {
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                            "type": "string"
-                          },
-                          "frequency": {
-                            "enum": [
-                              "monthly"
-                            ],
-                            "type": "string"
-                          },
-                          "timezone": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "frequency",
-                          "effective_from",
-                          "timezone"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "effective_from": {
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                            "type": "string"
-                          },
-                          "frequency": {
-                            "enum": [
-                              "quarterly"
-                            ],
-                            "type": "string"
-                          },
-                          "quarter_phase_month": {
-                            "maximum": 3,
-                            "minimum": 1,
-                            "type": "integer"
-                          },
-                          "timezone": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "frequency",
-                          "effective_from",
-                          "timezone",
-                          "quarter_phase_month"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "effective_from": {
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                            "type": "string"
-                          },
-                          "frequency": {
-                            "enum": [
-                              "yearly"
-                            ],
-                            "type": "string"
-                          },
-                          "month_of_year": {
-                            "maximum": 12,
-                            "minimum": 1,
-                            "type": "integer"
-                          },
-                          "timezone": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "frequency",
-                          "effective_from",
-                          "timezone",
-                          "month_of_year"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "schedule_change": {
-                    "oneOf": [
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "effective_from": {
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                            "type": "string"
-                          },
-                          "frequency": {
-                            "enum": [
-                              "weekly"
-                            ],
-                            "type": "string"
-                          },
-                          "timezone": {
-                            "minLength": 1,
-                            "type": "string"
-                          },
-                          "weekday": {
-                            "maximum": 6,
-                            "minimum": 0,
-                            "type": "integer"
-                          }
-                        },
-                        "required": [
-                          "frequency",
-                          "effective_from",
-                          "timezone",
-                          "weekday"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "effective_from": {
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                            "type": "string"
-                          },
-                          "frequency": {
-                            "enum": [
-                              "monthly"
-                            ],
-                            "type": "string"
-                          },
-                          "timezone": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "frequency",
-                          "effective_from",
-                          "timezone"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "effective_from": {
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                            "type": "string"
-                          },
-                          "frequency": {
-                            "enum": [
-                              "quarterly"
-                            ],
-                            "type": "string"
-                          },
-                          "quarter_phase_month": {
-                            "maximum": 3,
-                            "minimum": 1,
-                            "type": "integer"
-                          },
-                          "timezone": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "frequency",
-                          "effective_from",
-                          "timezone",
-                          "quarter_phase_month"
-                        ],
-                        "type": "object"
-                      },
-                      {
-                        "additionalProperties": false,
-                        "properties": {
-                          "effective_from": {
-                            "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
-                            "type": "string"
-                          },
-                          "frequency": {
-                            "enum": [
-                              "yearly"
-                            ],
-                            "type": "string"
-                          },
-                          "month_of_year": {
-                            "maximum": 12,
-                            "minimum": 1,
-                            "type": "integer"
-                          },
-                          "timezone": {
-                            "minLength": 1,
-                            "type": "string"
-                          }
-                        },
-                        "required": [
-                          "frequency",
-                          "effective_from",
-                          "timezone",
-                          "month_of_year"
-                        ],
-                        "type": "object"
-                      }
-                    ]
-                  },
-                  "source_url": {
-                    "maxLength": 2000,
-                    "type": "string"
-                  },
-                  "subscription_id": {
-                    "type": "string"
-                  },
-                  "tags": {
-                    "items": {
-                      "type": "string"
-                    },
-                    "type": "array"
-                  }
+                  "propertyName": "action"
                 },
-                "required": [
-                  "action"
-                ],
-                "type": "object"
+                "oneOf": [
+                  {
+                    "$ref": "#/$defs/SubscriptionCreateChange"
+                  },
+                  {
+                    "$ref": "#/$defs/SubscriptionUpdateChange"
+                  },
+                  {
+                    "$ref": "#/$defs/SubscriptionDeleteChange"
+                  }
+                ]
               },
               "maxItems": 10,
               "minItems": 1,
+              "title": "Changes",
               "type": "array"
             }
           },
@@ -4795,6 +4764,7 @@
             "as_of",
             "changes"
           ],
+          "title": "SubscriptionProposalArguments",
           "type": "object"
         },
         "strict": false,
@@ -6495,7 +6465,7 @@
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:173b7ba08a113582c53955b370cb2ce616589ee7f425d73f796017ce1cb40f92",
+        "schema_digest": "sha256:740d13e2c34d71d09b364eaa1c3c1c1f131c0933e83cc82a2f758b55e544eb74",
         "tool_ref": "subscription_search@1"
       },
       "display": {
@@ -6534,7 +6504,7 @@
           "additionalProperties": false,
           "properties": {
             "active_only": {
-              "default": true,
+              "default": false,
               "description": "When true, return only active subscriptions.",
               "type": "boolean"
             },
