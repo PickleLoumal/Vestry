@@ -17,7 +17,9 @@ export function RootFatalErrorScreen({ onReload }: { onReload?: () => void }) {
 
   return (
     <main
-      className="relative grid min-h-dvh place-items-center overflow-hidden bg-[#FBFBFC] px-6 py-12 font-sans text-zinc-950 antialiased"
+      className="electron-no-drag relative grid min-h-dvh place-items-center overflow-hidden bg-[#FBFBFC] px-6 py-12 font-sans text-zinc-950 antialiased"
+      // Recovery must remain interactive even if the failed tree left a modal's body lock behind.
+      style={{ pointerEvents: 'auto' }}
       data-testid="root-fatal-error"
     >
       <section className="relative flex w-full max-w-[320px] flex-col items-center text-center">

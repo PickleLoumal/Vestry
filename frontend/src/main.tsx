@@ -7,6 +7,11 @@ import '@fontsource/instrument-serif/400.css'
 import './index.css'
 
 function reportRendererFailure(error: unknown, errorCode: string) {
+  // Keep the original failure inspectable even when crash reporting is disabled or unavailable.
+  console.error(
+    `[Vestry:${errorCode}]`,
+    error instanceof Error ? (error.stack ?? error.message) : error
+  )
   if (import.meta.env.VITE_VESTRY_DEPLOY_TARGET === 'public_site') return
 
   void import('./lib/telemetry')
