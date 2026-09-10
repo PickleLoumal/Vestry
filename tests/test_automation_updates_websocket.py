@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from uuid import UUID
 
-from fastapi import FastAPI
+import pytest
+from fastapi import FastAPI, WebSocket
 from fastapi.testclient import TestClient
 
 from vestry.automation.service import AutomationService
@@ -14,6 +16,7 @@ from vestry.automation.triggers import schedule_trigger
 from vestry.automation.updates import (
     AutomationProjectionChanged,
     AutomationUpdateBus,
+    AutomationUpdateTransportError,
 )
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.presentation.routers import automations as automations_router
@@ -142,6 +145,63 @@ class _ScriptedUpdateBus:
             )
         await asyncio.sleep(min(timeout, 0.01))
         return None
+
+
+@pytest.mark.parametrize("failure_phase", ["subscribe", "receive"])
+@pytest.mark.parametrize("close_error", [None, OSError, RuntimeError])
+async def test_transport_failure_closes_socket_for_reconnect(
+    monkeypatch, failure_phase: str, close_error: type[Exception] | None
+) -> None:
+    class FailingUpdateBus:
+        @asynccontextmanager
+        async def subscribe(self, *, user_id: str) -> AsyncIterator[object]:
+            assert user_id == USER_ID
+            if failure_phase == "subscribe":
+                raise AutomationUpdateTransportError("Private database failure")
+            yield object()
+
+        async def receive(self, _subscription: object, *, timeout: float):
+            assert timeout > 0
+            raise AutomationUpdateTransportError("Private database failure")
+
+    async def authorize(_websocket, *, access_token):
+        assert access_token is None
+        return True, USER_ID
+
+    monkeypatch.setattr(automations_router, "authorize_ws", authorize)
+    monkeypatch.setattr(automations_router, "ws_origin_allowed", lambda _ws: True)
+    monkeypatch.setattr(
+        automations_router, "get_automation_update_bus", FailingUpdateBus
+    )
+    incoming = iter(
+        [
+            {"type": "websocket.connect"},
+            {
+                "type": "websocket.receive",
+                "text": json.dumps({"type": "automation_updates_subscribe"}),
+            },
+        ]
+    )
+    outgoing = []
+
+    async def receive():
+        return next(incoming)
+
+    async def send(message):
+        outgoing.append(message)
+        if message["type"] == "websocket.close" and close_error is not None:
+            raise close_error("Socket already disconnected")
+
+    websocket = WebSocket(
+        {"type": "websocket", "headers": [], "subprotocols": ["vestry.v2"]},
+        receive=receive,
+        send=send,
+    )
+    await automations_router.automation_updates_ws(websocket)
+
+    assert outgoing[-1]["type"] == "websocket.close"
+    assert outgoing[-1]["code"] == 1011
+    assert "Private database failure" not in json.dumps(outgoing)
 
 
 def test_user_subscription_receives_typed_projection_update(monkeypatch) -> None:

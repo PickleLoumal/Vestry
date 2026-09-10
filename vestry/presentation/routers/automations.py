@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from typing import Annotated, Literal
 from uuid import UUID
 
@@ -131,6 +132,8 @@ async def automation_updates_ws(websocket: WebSocket) -> None:
             user_id=user_id,
             error=str(exc),
         )
+        with suppress(WebSocketDisconnect, RuntimeError):
+            await websocket.close(code=1011)
         return
     except RuntimeError:
         return
