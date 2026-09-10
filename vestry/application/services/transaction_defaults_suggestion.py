@@ -1,18 +1,14 @@
-"""Safe model-assisted defaults for the manual transaction form.
-
-The deterministic bookkeeping matcher supplies history evidence and remains the
-fallback. When that matcher already returns high-confidence account + category
-defaults, the LLM rerank is skipped. Otherwise the model may only select
-canonical account/category IDs and canonical ledger tags; model output never
-becomes an unconstrained ledger write.
-"""
+"""Stream model choices; use history only for fields the model leaves empty."""
 
 from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
+
+from pydantic_core import from_json
 
 from vestry.application.services.bookkeeping_defaults import BookkeepingDefaultsService
 from vestry.application.services.bookkeeping_defaults_contract import (
@@ -28,7 +24,7 @@ from vestry.runtime.model_routing import ModelSlot, open_llm, resolve_binding
 logger = get_logger(__name__)
 
 _CONFIDENCE_ORDER = {"none": 0, "low": 1, "medium": 2, "high": 3}
-_MODEL_ENRICHMENT_TIMEOUT_SECONDS = 3.0
+_MODEL_ENRICHMENT_TIMEOUT_SECONDS = 30.0
 
 
 def _canonical_suggested_tags(raw: object) -> list[str]:
@@ -49,17 +45,7 @@ def _normalized_confidence(value: object, *, has_value: bool) -> str:
     normalized = str(value or "none").strip().lower()
     if normalized not in _CONFIDENCE_ORDER:
         return "none"
-    # A fast semantic pass is useful as a default, not authoritative enough to
-    # silently claim high confidence in a financial write.
-    return "medium" if normalized == "high" else normalized
-
-
-def _retained_confidence(value: object, *, has_value: bool) -> str:
-    """Preserve a deterministic fallback confidence verbatim (no downgrade)."""
-    if not has_value:
-        return "none"
-    normalized = str(value or "none").strip().lower()
-    return normalized if normalized in _CONFIDENCE_ORDER else "none"
+    return normalized
 
 
 def _parse_json_object(raw: str) -> dict[str, Any] | None:
@@ -77,21 +63,6 @@ def _parse_json_object(raw: str) -> dict[str, Any] | None:
     return parsed if isinstance(parsed, dict) else None
 
 
-def _candidate_count_score(
-    candidates: list[dict[str, Any]], candidate_id: str
-) -> tuple[int, float | None]:
-    for candidate in candidates:
-        if str(candidate.get("id") or "") != candidate_id:
-            continue
-        count = candidate.get("count")
-        score = candidate.get("score")
-        return (
-            int(count) if isinstance(count, int) else 0,
-            float(score) if isinstance(score, int | float) else None,
-        )
-    return 0, None
-
-
 def _overall_confidence(account_confidence: str, category_confidence: str) -> str:
     account_rank = _CONFIDENCE_ORDER.get(account_confidence, 0)
     category_rank = _CONFIDENCE_ORDER.get(category_confidence, 0)
@@ -102,17 +73,16 @@ def _overall_confidence(account_confidence: str, category_confidence: str) -> st
     return "none"
 
 
-def _deterministic_has_actionable_suggestion(fallback: dict[str, Any]) -> bool:
+def _has_suggestions(fallback: dict[str, Any]) -> bool:
     """Return local suggestions immediately when the composer can display them."""
-    fields = (
-        (fallback.get("top_account"), fallback.get("top_account_confidence")),
-        (fallback.get("top_category"), fallback.get("top_category_confidence")),
-        (fallback.get("suggested_tags"), fallback.get("tag_confidence")),
-        (fallback.get("suggested_title"), fallback.get("title_confidence")),
-    )
     return any(
-        bool(value) and _CONFIDENCE_ORDER.get(str(confidence), 0) >= 2
-        for value, confidence in fields
+        fallback.get(field)
+        for field in (
+            "top_account",
+            "top_category",
+            "suggested_tags",
+            "suggested_title",
+        )
     )
 
 
@@ -126,7 +96,7 @@ def _latency_bound_provider_options(provider: str) -> dict[str, Any]:
 
 
 class TransactionDefaultsSuggestionService:
-    """Rerank safe ledger defaults through the transaction_defaults model slot."""
+    """Stream model choices before applying historical fallback choices."""
 
     def __init__(
         self,
@@ -140,7 +110,6 @@ class TransactionDefaultsSuggestionService:
             raise ValueError("model_timeout_seconds must be positive")
         self._deterministic = deterministic_service or BookkeepingDefaultsService()
         self._llm = llm
-        self._owns_llm = llm is None
         self._repository = repository or LedgerTransactionRepository()
         self._model_timeout_seconds = model_timeout_seconds
 
@@ -152,7 +121,7 @@ class TransactionDefaultsSuggestionService:
         else:
             rows = await self._repository.get_all_accounts()
 
-        return [
+        accounts = [
             {
                 "id": str(row.get("id")),
                 "name": str(row.get("name") or ""),
@@ -162,6 +131,36 @@ class TransactionDefaultsSuggestionService:
             for row in rows
             if row.get("id") and row.get("name")
         ]
+        # Account choice is a payment habit, not a semantic category. Supply
+        # actual usage so a short description need not identify a bank/card.
+        history = await self._repository.get_all(
+            limit=1000, max_pages=1, as_of=ledger_business_date()
+        )
+        by_id = {account["id"]: account for account in accounts}
+        for account in accounts:
+            account["usage_count"] = 0
+            account["usage_score"] = 0.0
+            account["category_usage"] = {}
+        for index, transaction in enumerate(history):
+            if transaction.transaction_type.value != transaction_type:
+                continue
+            account_id = (
+                transaction.destination_account_id
+                if transaction_type == "income"
+                else transaction.source_account_id
+            )
+            account = by_id.get(str(account_id))
+            if account is None:
+                continue
+            weight = 1.0 / (1.0 + index / 30.0)
+            account["usage_count"] += 1
+            account["usage_score"] += weight
+            category_id = str(transaction.category_id or "")
+            usage = account["category_usage"]
+            usage[category_id] = usage.get(category_id, 0.0) + weight
+        return sorted(
+            accounts, key=lambda account: (-account["usage_score"], account["id"])
+        )
 
     async def _canonical_categories(
         self, transaction_type: str
@@ -193,19 +192,14 @@ class TransactionDefaultsSuggestionService:
         accounts: list[dict[str, Any]],
         categories: list[dict[str, Any]],
         tags: list[str],
-        fallback: dict[str, Any],
     ) -> list[dict[str, str]]:
         system = (
-            "You choose safe defaults for one manual bookkeeping transaction. "
-            "Return one JSON object only. The transaction type is fixed. "
-            "Choose account_id and category_id only from the supplied canonical lists, "
-            "or null when uncertain. Choose at most one tag from allowed_tags. "
-            "Also propose suggested_title: a short line-item title in the user's "
-            "language "
-            "(prefer 2-8 words). Preserve who/occasion context (e.g. 和朋友). "
-            "Strip amounts, currencies, dates/times, account names, and filler verbs. "
-            "If the input is already a clean title, return it unchanged. "
-            "Do not invent IDs, tags, or explanations outside the JSON schema."
+            "Suggest bookkeeping choices. Output only JSON, in schema order. "
+            "Use supplied IDs/tags; choose the best option even if confidence "
+            "is low. Null only if no option applies. Account: prefer an explicit name, "
+            "then category_usage, then usage_score. Pick at most one tag. "
+            "Title: short, same language, preserve who/occasion; remove amounts, "
+            "dates and payment details. No explanation or second review."
         )
         payload = {
             "transaction": {
@@ -216,28 +210,25 @@ class TransactionDefaultsSuggestionService:
             "canonical_accounts": accounts,
             "canonical_categories": categories,
             "allowed_tags": tags,
-            "history_evidence": {
-                "top_accounts": fallback.get("top_accounts", []),
-                "top_categories": fallback.get("top_categories", []),
-                "suggested_tags": fallback.get("suggested_tags", []),
-                "suggested_title": fallback.get("suggested_title"),
-                "recent_matches": fallback.get("recent_matches", []),
-            },
             "response_schema": {
-                "account_id": "canonical account id or null",
-                "category_id": "canonical category id or null",
+                "category_id": "id|null",
+                "category_confidence": "low|medium|high",
+                "account_id": "id|null",
                 "tags": ["zero or one allowed tag"],
                 "suggested_title": "short line-item title or null",
                 "account_confidence": "none | low | medium | high",
-                "category_confidence": "none | low | medium | high",
                 "tag_confidence": "none | low | medium | high",
                 "title_confidence": "none | low | medium | high",
-                "reason": "brief selection rationale",
             },
         }
         return [
             {"role": "system", "content": system},
-            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+            {
+                "role": "user",
+                "content": json.dumps(
+                    payload, ensure_ascii=False, separators=(",", ":")
+                ),
+            },
         ]
 
     @staticmethod
@@ -249,6 +240,7 @@ class TransactionDefaultsSuggestionService:
         categories: list[dict[str, Any]],
         allowed_tags: list[str],
         model_label: str = "Model",
+        allow_fallback: bool = True,
     ) -> dict[str, Any] | None:
         accounts_by_id = {str(item["id"]): item for item in accounts}
         categories_by_id = {str(item["id"]): item for item in categories}
@@ -273,96 +265,66 @@ class TransactionDefaultsSuggestionService:
             return None
 
         result = dict(fallback)
-        fallback_accounts = list(fallback.get("top_accounts") or [])
-        fallback_categories = list(fallback.get("top_categories") or [])
-
-        # The model may upgrade or replace a field, but a null/absent pick must not
-        # erase deterministic ledger-history evidence: keep the fallback
-        # suggestion (and its confidence) so account/category/tag pills still
-        # surface alongside a title-only rerank.
         account = accounts_by_id.get(account_id)
-        if account is not None:
-            count, score = _candidate_count_score(fallback_accounts, account_id)
-            top_account = {
+        category = categories_by_id.get(category_id)
+        inferred_account = (
+            allow_fallback and account is None and not account_id and bool(accounts)
+        )
+        if inferred_account:
+            account = max(
+                accounts,
+                key=lambda item: (
+                    item.get("category_usage", {}).get(category_id, 0),
+                    item.get("usage_score", 0),
+                ),
+            )
+            account_id = account["id"]
+        result["top_account"] = (
+            {
                 "id": account_id,
                 "name": account["name"],
-                "count": count,
-                "score": score,
+                "count": 0,
+                "score": None,
             }
-            result["top_account"] = top_account
-            result["top_accounts"] = [
-                top_account,
-                *[
-                    item
-                    for item in fallback_accounts
-                    if str(item.get("id")) != account_id
-                ][:2],
-            ]
-            account_confidence = _normalized_confidence(
-                raw.get("account_confidence"), has_value=True
-            )
-        else:
-            account_confidence = _retained_confidence(
-                fallback.get("top_account_confidence"),
-                has_value=bool(fallback.get("top_account")),
-            )
-
-        category = categories_by_id.get(category_id)
-        if category is not None:
-            count, score = _candidate_count_score(fallback_categories, category_id)
-            top_category = {
+            if account
+            else None
+        )
+        result["top_category"] = (
+            {
                 "id": category_id,
                 "name": category["name"],
                 "path": category["path"],
-                "count": count,
-                "score": score,
+                "count": 0,
+                "score": None,
             }
-            result["top_category"] = top_category
-            result["top_categories"] = [
-                top_category,
-                *[
-                    item
-                    for item in fallback_categories
-                    if str(item.get("id")) != category_id
-                ][:2],
-            ]
-            category_confidence = _normalized_confidence(
-                raw.get("category_confidence"), has_value=True
+            if category
+            else None
+        )
+        result["top_accounts"] = [result["top_account"]] if account else []
+        result["top_categories"] = [result["top_category"]] if category else []
+        result["suggested_tags"] = tags
+        for field, raw_field, has_value in (
+            ("top_account_confidence", "account_confidence", bool(account)),
+            ("top_category_confidence", "category_confidence", bool(category)),
+            ("tag_confidence", "tag_confidence", bool(tags)),
+        ):
+            result[field] = _normalized_confidence(
+                raw.get(raw_field), has_value=has_value
             )
-        else:
-            category_confidence = _retained_confidence(
-                fallback.get("top_category_confidence"),
-                has_value=bool(fallback.get("top_category")),
-            )
-
-        if tags:
-            result["suggested_tags"] = tags
-            tag_confidence = _normalized_confidence(
-                raw.get("tag_confidence"), has_value=True
-            )
-        else:
-            tag_confidence = _retained_confidence(
-                fallback.get("tag_confidence"),
-                has_value=bool(fallback.get("suggested_tags")),
-            )
-
-        result["top_account_confidence"] = account_confidence
-        result["top_category_confidence"] = category_confidence
-        result["tag_confidence"] = tag_confidence
+        if inferred_account:
+            result["top_account_confidence"] = "low"
         result["confidence"] = _overall_confidence(
-            account_confidence, category_confidence
+            result["top_account_confidence"], result["top_category_confidence"]
         )
         raw_title = raw.get("suggested_title")
-        suggested_title = str(raw_title).strip()[:80] if raw_title is not None else ""
-        query_signal = str(fallback.get("description_signal") or "").strip()
-        if suggested_title and suggested_title.casefold() != query_signal.casefold():
-            result["suggested_title"] = suggested_title
-            result["title_confidence"] = _normalized_confidence(
-                raw.get("title_confidence"), has_value=True
-            )
-        elif not result.get("suggested_title"):
-            result["suggested_title"] = None
-            result["title_confidence"] = "none"
+        title = str(raw_title).strip()[:80] if raw_title is not None else ""
+        query = str(fallback.get("description_signal") or "").strip()
+        result["suggested_title"] = (
+            title if title.casefold() != query.casefold() else None
+        )
+        result["title_confidence"] = _normalized_confidence(
+            raw.get("title_confidence"), has_value=bool(result["suggested_title"])
+        )
         result["top_account_score"] = (
             result["top_account"].get("score") if result["top_account"] else None
         )
@@ -395,12 +357,13 @@ class TransactionDefaultsSuggestionService:
         query: str,
         amount: Decimal | str | float | int | None = None,
         transaction_type: str,
+        on_update: Callable[[dict[str, Any]], None] | None = None,
     ) -> dict[str, Any]:
         normalized_type = (transaction_type or "").strip().lower()
         if normalized_type not in {"expense", "income", "transfer"}:
             raise ValueError("transaction_type must be expense, income, or transfer")
 
-        fallback = validate_bookkeeping_defaults_result(
+        fallback = dict(
             await self._deterministic.suggest(
                 query=query,
                 amount=amount,
@@ -415,14 +378,6 @@ class TransactionDefaultsSuggestionService:
             fallback["tag_confidence"] = "none"
         fallback = validate_bookkeeping_defaults_result(fallback)
         if normalized_type == "transfer":
-            return fallback
-        if _deterministic_has_actionable_suggestion(fallback):
-            logger.debug(
-                "transaction_defaults_skip_llm",
-                reason="deterministic_actionable",
-                match_strategy=fallback.get("match_strategy"),
-                confidence=fallback.get("confidence"),
-            )
             return fallback
 
         if self._llm is None:
@@ -454,25 +409,50 @@ class TransactionDefaultsSuggestionService:
                 allowed_tags = list(CANONICAL_LEDGER_TAGS)
                 from vestry.infrastructure.ai_usage import ai_usage_scope
 
-                with ai_usage_scope(scenario="transaction_suggestions"):
-                    content = await llm.chat(
-                        messages=self._prompt(
-                            query=query,
-                            amount=amount,
-                            transaction_type=normalized_type,
-                            accounts=accounts,
-                            categories=categories,
-                            tags=allowed_tags,
-                            fallback=fallback,
-                        ),
-                        max_tokens=1024,
-                        temperature=0.0,
-                        json_mode=True,
-                        model=binding.model,
-                        provider_options=_latency_bound_provider_options(
-                            binding.provider
-                        ),
+                def publish(raw: dict[str, Any]) -> None:
+                    if on_update is None:
+                        return
+                    result = self._validated_result(
+                        raw=raw,
+                        fallback=fallback,
+                        accounts=accounts,
+                        categories=categories,
+                        allowed_tags=allowed_tags,
+                        model_label=binding.label,
+                        allow_fallback=False,
                     )
+                    if result is not None:
+                        on_update(validate_bookkeeping_defaults_result(result))
+
+                call_options = {
+                    "messages": self._prompt(
+                        query=query,
+                        amount=amount,
+                        transaction_type=normalized_type,
+                        accounts=accounts,
+                        categories=categories,
+                        tags=allowed_tags,
+                    ),
+                    "max_tokens": 4096,
+                    "temperature": 0.0,
+                    "model": binding.model,
+                    "provider_options": _latency_bound_provider_options(
+                        binding.provider
+                    ),
+                }
+                with ai_usage_scope(scenario="transaction_suggestions"):
+                    if on_update is None:
+                        content = await llm.chat(**call_options, json_mode=True)
+                    else:
+                        content = ""
+                        async for delta in llm.chat_stream(**call_options):
+                            content += delta
+                            try:
+                                partial = from_json(content, allow_partial=True)
+                            except ValueError:
+                                continue
+                            if isinstance(partial, dict):
+                                publish(partial)
                 raw = _parse_json_object(content)
                 if raw is None:
                     return fallback
@@ -488,7 +468,7 @@ class TransactionDefaultsSuggestionService:
                     or fallback
                 )
                 return validate_bookkeeping_defaults_result(selected)
-        except TimeoutError:
+        except TimeoutError as exc:
             logger.warning(
                 "transaction_defaults_model_timeout",
                 transaction_type=normalized_type,
@@ -496,7 +476,11 @@ class TransactionDefaultsSuggestionService:
                 model=binding.model,
                 timeout_seconds=self._model_timeout_seconds,
             )
-            return fallback
+            if _has_suggestions(fallback):
+                return fallback
+            raise TimeoutError(
+                "Transaction suggestions timed out. Please retry."
+            ) from exc
         except Exception as exc:
             logger.warning(
                 "transaction_defaults_model_fallback",
@@ -505,7 +489,9 @@ class TransactionDefaultsSuggestionService:
                 provider=binding.provider,
                 model=binding.model,
             )
-            return fallback
+            if _has_suggestions(fallback):
+                return fallback
+            raise RuntimeError("Transaction suggestions could not be loaded.") from exc
         finally:
             if owns_llm:
                 await llm.close()

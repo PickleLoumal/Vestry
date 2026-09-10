@@ -521,22 +521,58 @@ export function useBookkeepingSuggestions({
   type: TransactionType
   enabled?: boolean
 }) {
+  const queryClient = useQueryClient()
+  const queryKey = [...transactionKeys.all, 'suggest-defaults', query, amount, type] as const
   return useQuery({
-    queryKey: [...transactionKeys.all, 'suggest-defaults', query, amount, type] as const,
-    enabled: enabled && query.trim().length >= 2 && amount != null && amount > 0,
-    queryFn: async ({ signal }) =>
-      customFetch<TransactionDefaultsSuggestionResponse>(
-        '/transactions/suggest-defaults',
+    queryKey,
+    enabled: enabled && type !== 'transfer' && query.trim().length > 0,
+    queryFn: async ({ signal }) => {
+      const response = await customFetch<Response>(
+        '/transactions/suggest-defaults?stream=true',
         {
           method: 'POST',
-          body: {
-            query: query.trim(),
-            amount,
-            transaction_type: type,
-          },
+          responseType: 'response',
+          body: { query: query.trim(), amount, transaction_type: type },
         },
         signal
-      ),
+      )
+      if (!response.body) throw new Error('Suggestion stream unavailable')
+      const reader = response.body.getReader()
+      const decoder = new TextDecoder()
+      let buffer = ''
+      let result: TransactionDefaultsSuggestionResponse | undefined
+      let complete = false
+      const consume = (line: string) => {
+        if (!line.trim()) return
+        const event = JSON.parse(line)
+        if (event.type === 'error') throw new Error(event.message)
+        if (event.type === 'suggestion' || event.type === 'complete') {
+          signal.throwIfAborted()
+          result = event.data
+          queryClient.setQueryData(queryKey, result)
+          complete ||= event.type === 'complete'
+        }
+      }
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          buffer += decoder.decode(value, { stream: !done })
+          let boundary = buffer.indexOf('\n')
+          while (boundary !== -1) {
+            consume(buffer.slice(0, boundary))
+            buffer = buffer.slice(boundary + 1)
+            boundary = buffer.indexOf('\n')
+          }
+          if (done) break
+        }
+        consume(buffer)
+        if (!complete || !result) throw new Error('Suggestion stream interrupted')
+        return result
+      } finally {
+        await reader.cancel()
+        reader.releaseLock()
+      }
+    },
     retry: false,
     staleTime: 60_000,
   })

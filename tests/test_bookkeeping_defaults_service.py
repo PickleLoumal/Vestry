@@ -129,7 +129,7 @@ async def test_suggest_prefers_hsbc_for_mcdonalds_and_amount(
 
 
 @pytest.mark.asyncio
-async def test_suggest_falls_back_to_amount_for_generic_meal_wording(
+async def test_suggest_does_not_infer_a_category_from_amount_alone(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.application.services.bookkeeping_defaults as bd_mod
@@ -177,11 +177,9 @@ async def test_suggest_falls_back_to_amount_for_generic_meal_wording(
         transaction_type="expense",
         as_of=date(2026, 3, 31),
     )
-    assert out["top_account"] is not None
-    assert out["top_account"]["id"] == hsbc_id
-    assert out["top_category"] is not None
-    assert out["top_category"]["id"] == cat_id
-    assert out["match_count"] == 1
+    assert out["top_account"] is None
+    assert out["top_category"] is None
+    assert out["match_count"] == 0
 
 
 @pytest.mark.asyncio
@@ -427,7 +425,7 @@ async def test_suggest_applies_new_matcher_to_income_rows(
 
 
 @pytest.mark.asyncio
-async def test_suggest_downgrades_amount_only_fallback_when_keywords_do_not_match(
+async def test_suggest_does_not_replace_description_with_same_amount_history(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import vestry.application.services.bookkeeping_defaults as bd_mod
@@ -440,7 +438,7 @@ async def test_suggest_downgrades_amount_only_fallback_when_keywords_do_not_matc
     txs = [
         _tx(
             tid="1",
-            description="巴士200",
+            description="购物",
             amount="200",
             source_id=hsbc_id,
             source_name="汇丰One(3197)",
@@ -450,7 +448,7 @@ async def test_suggest_downgrades_amount_only_fallback_when_keywords_do_not_matc
         ),
         _tx(
             tid="2",
-            description="地铁200",
+            description="生活用品",
             amount="200",
             source_id=hsbc_id,
             source_name="汇丰One(3197)",
@@ -470,21 +468,14 @@ async def test_suggest_downgrades_amount_only_fallback_when_keywords_do_not_matc
     )
 
     out = await BookkeepingDefaultsService().suggest(
-        query="代写定金200",
+        query="地铁",
         amount=200,
         transaction_type="expense",
         as_of=date(2026, 3, 31),
     )
-    assert out["top_account"] is not None
-    assert out["top_account"]["id"] == hsbc_id
-    assert out["top_category"] is not None
-    assert out["top_category"]["id"] == transport_id
-    assert out["match_basis"] == "amount_only_fallback"
-    assert out["confidence"] == "low"
-    assert out["top_account_confidence"] == "low"
-    assert out["top_category_confidence"] == "low"
-    assert "same-amount history" in out["summary"]
-    assert "Ask the user to confirm" in out["summary"]
+    assert out["top_account"] is None
+    assert out["top_category"] is None
+    assert out["match_basis"] == "none"
 
 
 @pytest.mark.asyncio

@@ -61,6 +61,7 @@ export class ValidationError extends Error {
  */
 interface FetcherOptions<TBody = unknown> extends Omit<RequestInit, 'body'> {
   body?: TBody
+  responseType?: 'json' | 'response'
   /**
    * Optional Zod schema for runtime response validation.
    * When provided, the response will be validated using z.parse().
@@ -95,7 +96,7 @@ export async function customFetch<TResponse>(
   options: FetcherOptions = {},
   signal?: AbortSignal
 ): Promise<TResponse> {
-  const { body, headers: customHeaders, zodSchema, ...restOptions } = options
+  const { body, headers: customHeaders, zodSchema, responseType, ...restOptions } = options
 
   const baseUrl = getApiBaseUrl()
 
@@ -172,6 +173,7 @@ export async function customFetch<TResponse>(
   }
 
   // Parse response
+  if (responseType === 'response') return response as TResponse
   // Handle empty responses (204 No Content)
   if (response.status === 204) {
     return undefined as TResponse

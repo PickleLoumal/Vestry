@@ -557,7 +557,7 @@ class BookkeepingDefaultsService:
                     "tag_similarity" if match_strategy == "none" else match_strategy
                 )
 
-        if not candidates and amount_dec is not None:
+        if not candidates and not has_desc_signal and amount_dec is not None:
             candidates = _amount_only_candidates(scored_all)
             if candidates:
                 candidate_source = (
@@ -568,9 +568,7 @@ class BookkeepingDefaultsService:
                     )
                     else "recent_rows"
                 )
-                match_strategy = (
-                    "amount_only_fallback" if has_desc_signal else "amount_only"
-                )
+                match_strategy = "amount_only"
 
         profile = _category_profile_suggestion(expanded, query_terms=query_terms)
         candidates.sort(key=lambda item: item.score * item.recency_weight, reverse=True)
@@ -732,9 +730,6 @@ class BookkeepingDefaultsService:
             total_weight=max(total_weight, 0.0001),
             field_score=top_category_score,
         )
-        if match_strategy == "amount_only_fallback":
-            acc_conf = _cap_confidence(acc_conf, "low")
-            cat_conf = _cap_confidence(cat_conf, "low")
         if profile_only and acc_conf == "none":
             cat_conf = _cap_confidence(cat_conf, "medium")
         confidence = _overall_confidence(acc_conf, cat_conf)

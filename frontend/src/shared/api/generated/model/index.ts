@@ -1762,3 +1762,4 @@ export * from './yearlyScheduleInput'
 export * from './installmentTermsRequest'
 
 export * from './installmentTermsRequestFrequency'
+export * from './suggestTransactionDefaultsTransactionsSuggestDefaultsPostParams'

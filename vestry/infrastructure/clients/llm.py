@@ -258,6 +258,7 @@ class AsyncLLMClient:
         max_tokens: int = 4096,
         temperature: float = 0.2,
         model: str | None = None,
+        provider_options: dict[str, Any] | None = None,
     ) -> AsyncGenerator[str, None]:
         self._require_enabled()
 
@@ -272,9 +273,9 @@ class AsyncLLMClient:
                     temperature=temperature,
                     stream=True,
                     extra_body=(
-                        {"provider_options": self._provider_options}
+                        {"provider_options": provider_options or self._provider_options}
                         if self._provider in {"glm", "deepseek", "qwen"}
-                        and self._provider_options
+                        and (provider_options or self._provider_options)
                         else None
                     ),
                 )

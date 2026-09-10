@@ -16105,7 +16105,9 @@ export interface operations {
     };
     suggest_transaction_defaults_transactions_suggest_defaults_post: {
         parameters: {
-            query?: never;
+            query?: {
+                stream?: boolean;
+            };
             header?: {
                 authorization?: string | null;
             };

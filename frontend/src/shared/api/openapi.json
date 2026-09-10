@@ -3897,6 +3897,16 @@
         "operationId": "suggest_transaction_defaults_transactions_suggest_defaults_post",
         "parameters": [
           {
+            "name": "stream",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "default": false,
+              "title": "Stream"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,

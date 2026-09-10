@@ -2746,6 +2746,12 @@ export const parseTransactionTransactionsParsePostResponse = zod
  * Suggest validated defaults through the transaction_defaults model slot.
  * @summary Suggest Transaction Defaults
  */
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostQueryStreamDefault = false
+
+export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostQueryParams = zod.object({
+  stream: zod.boolean().optional(),
+})
+
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPostHeader = zod.object({
   authorization: zod.union([zod.string(), zod.null()]).optional(),
 })
