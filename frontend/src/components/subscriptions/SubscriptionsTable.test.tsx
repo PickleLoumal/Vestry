@@ -70,7 +70,7 @@ describe('SubscriptionsTable', () => {
     expect(onEdit).toHaveBeenCalledWith(SUBSCRIPTION)
   })
 
-  it('keeps different frequencies in one table and preserves missing FX and paused states', () => {
+  it('keeps different frequencies in one table and uses offline FX and preserves paused states', () => {
     const onEdit = vi.fn()
     const yearly = buildSubscriptionFixture({
       id: 'yearly',
@@ -78,7 +78,7 @@ describe('SubscriptionsTable', () => {
       active: false,
       schedule: { ...SUBSCRIPTION.schedule, frequency: 'yearly' },
     })
-    render(
+    const { rerender } = render(
       <SubscriptionsTable
         subscriptions={[SUBSCRIPTION, yearly]}
         accountsById={new Map()}
@@ -91,9 +91,21 @@ describe('SubscriptionsTable', () => {
     expect(screen.getByText('Yearly')).toBeInTheDocument()
     expect(screen.getByLabelText('Paused')).toBeInTheDocument()
     expect(screen.queryByText('Paused')).not.toBeInTheDocument()
-    expect(screen.getByText('FX pending')).toBeInTheDocument()
+    expect(screen.queryByText('FX pending')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('156.82 HKD')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Monthly|Yearly$/ })).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('Yearly').closest('tr')!)
     expect(onEdit).toHaveBeenCalledWith(yearly)
+    rerender(
+      <SubscriptionsTable
+        subscriptions={[SUBSCRIPTION, yearly]}
+        accountsById={new Map()}
+        baseCurrency="HKD"
+        fxRates={FX_RATES}
+        onEdit={onEdit}
+      />
+    )
+    expect(screen.getByLabelText('156 HKD')).toBeInTheDocument()
+    expect(screen.queryByLabelText('156.82 HKD')).not.toBeInTheDocument()
   })
 })

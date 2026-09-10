@@ -2,17 +2,16 @@ import { MoneyParts } from '@/components/common/MoneyParts'
 import { cn } from '@/lib/utils'
 import '@/components/ui/holdings-table.css'
 import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
-import { convertMoneyAmount, normalizeCurrencyCode } from './currency'
+import { convertDisplayMoneyAmount, normalizeCurrencyCode } from './currency'
 
 const PAYMENT_MONEY_OPTIONS = { minimumFractionDigits: 0, maximumFractionDigits: 2 } as const
 
 export interface SubscriptionAmountDisplay {
-  mainAmount: number | null
+  mainAmount: number
   mainCurrency: string
   originalAmount: number
   originalCurrency: string
   showOriginal: boolean
-  isFxPending: boolean
 }
 
 export function resolveSubscriptionAmountDisplay(
@@ -32,11 +31,10 @@ export function resolveSubscriptionAmountDisplay(
       originalAmount: subscription.amount,
       originalCurrency,
       showOriginal: false,
-      isFxPending: false,
     }
   }
 
-  const convertedAmount = convertMoneyAmount(
+  const convertedAmount = convertDisplayMoneyAmount(
     subscription.amount,
     originalCurrency,
     mainCurrency,
@@ -44,12 +42,11 @@ export function resolveSubscriptionAmountDisplay(
   )
 
   return {
-    mainAmount: convertedAmount,
-    mainCurrency,
+    mainAmount: convertedAmount ?? subscription.amount,
+    mainCurrency: convertedAmount === null ? originalCurrency : mainCurrency,
     originalAmount: subscription.amount,
     originalCurrency,
-    showOriginal: true,
-    isFxPending: convertedAmount === null,
+    showOriginal: convertedAmount !== null,
   }
 }
 
@@ -89,15 +86,11 @@ export function SubscriptionAmountStack({
       <span
         className={presentation === 'tag' ? 'vestry-holdings-total' : 'text-[12px] text-foreground'}
       >
-        {amount.mainAmount === null ? (
-          'FX pending'
-        ) : (
-          <MoneyParts
-            amount={amount.mainAmount}
-            currency={amount.mainCurrency}
-            options={PAYMENT_MONEY_OPTIONS}
-          />
-        )}
+        <MoneyParts
+          amount={amount.mainAmount}
+          currency={amount.mainCurrency}
+          options={PAYMENT_MONEY_OPTIONS}
+        />
       </span>
     </span>
   )
