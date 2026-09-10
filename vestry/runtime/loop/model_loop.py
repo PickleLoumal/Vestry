@@ -809,9 +809,28 @@ def _parse_tool_arguments(arguments: str) -> dict[str, Any]:
     if not arguments.strip():
         return {}
 
-    parsed = json.loads(arguments)
+    try:
+        parsed = json.loads(arguments)
+    except json.JSONDecodeError as exc:
+        raise ToolInvocationResolutionError(
+            "invalid_arguments_json",
+            "Tool arguments are not valid JSON "
+            f"at line {exc.lineno}, column {exc.colno}: {exc.msg}. "
+            "Send one complete JSON object with the corrected arguments.",
+            details={
+                "validation_path": "$",
+                "line": exc.lineno,
+                "column": exc.colno,
+                "position": exc.pos,
+            },
+        ) from exc
     if not isinstance(parsed, dict):
-        raise ValueError("Function tool arguments must decode to a JSON object")
+        raise ToolInvocationResolutionError(
+            "invalid_arguments_envelope",
+            "Function tool arguments must decode to a JSON object. "
+            "Send the corrected arguments as an object.",
+            details={"validation_path": "$"},
+        )
     return parsed
 
 
@@ -1085,8 +1104,9 @@ class ModelToolLoop:
         index: int,
         provider_turn: int,
     ) -> BufferedToolCall:
-        wire_arguments = _parse_tool_arguments(item.arguments)
+        wire_arguments: dict[str, Any] = {}
         try:
+            wire_arguments = _parse_tool_arguments(item.arguments)
             effective_call = resolve_effective_tool_call(
                 call_id=item.call_id,
                 wire_tool_name=item.tool_name,
@@ -1117,9 +1137,19 @@ class ModelToolLoop:
                 *,
                 call_id: str,
                 error: ToolInvocationResolutionError = exc,
-            ) -> dict[str, Any]:
+            ) -> ToolOutcome:
                 del call_id
-                return error.to_output()
+                # Resolution never entered the actual tool handler. Preserve
+                # that fact for writes as well as reads, and let the provider
+                # correct its call through the existing bounded tool cycle.
+                return ToolOutcome.input_rejected(
+                    tool_name=target_name,
+                    summary=str(error),
+                    details={
+                        "retryable": True,
+                        "recovery": {"code": error.code, **error.details},
+                    },
+                )
 
             item_scope = (
                 metadata.get("run_id")
