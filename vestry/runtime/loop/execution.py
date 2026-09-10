@@ -1666,9 +1666,6 @@ class AgentTurnExecutor:
                 if tool_registry.request.automation_id is not None
                 else None
             ),
-            requires_tool_free_finalization_for_unphased_text=(
-                context.provider.capabilities.requires_tool_free_finalization_for_unphased_text
-            ),
         )
         publish_work_activity(
             "preparing_verification",
@@ -3124,9 +3121,6 @@ class AgentTurnExecutor:
         chunks: list[str] = []
         async for event in ModelToolLoop(
             client=context.provider.client,
-            requires_tool_free_finalization_for_unphased_text=(
-                context.provider.capabilities.requires_tool_free_finalization_for_unphased_text
-            ),
         ).run(
             model=provider_model or context.provider.model,
             input=input_items,

@@ -635,8 +635,8 @@ _ERROR_FINISH_REASONS = frozenset(
     }
 )
 _TERMINAL_CONTROL_PREFIXES = (
-    "<|dsml|tool_calls>",
-    "<||dsml||tool_calls>",
+    "<|dsml|",
+    "<||dsml||",
 )
 
 
@@ -956,7 +956,6 @@ class ModelToolLoop:
         initial_visible_evidence_ids: Collection[str] = (),
         provider_retry_policy: ProviderRetryPolicy | None = None,
         progress_policy: LoopProgressPolicy | None = None,
-        requires_tool_free_finalization_for_unphased_text: bool = False,
     ) -> None:
         self._client = client
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
@@ -974,9 +973,6 @@ class ModelToolLoop:
         self._initial_visible_evidence_ids = frozenset(initial_visible_evidence_ids)
         self._provider_retry_policy = provider_retry_policy or ProviderRetryPolicy()
         self._progress_policy = progress_policy or LoopProgressPolicy()
-        self._requires_tool_free_finalization_for_unphased_text = (
-            requires_tool_free_finalization_for_unphased_text
-        )
         self._tool_scheduler = ToolSchedulerV2(
             tool_runtime_state=self._tool_runtime_state,
             tool_result_store=self._tool_result_store,
@@ -1878,10 +1874,6 @@ class ModelToolLoop:
                     )
 
             unphased_stream_is_final = not execution_allowed
-            unphased_terminal_is_final = not (
-                execution_allowed
-                and self._requires_tool_free_finalization_for_unphased_text
-            )
             advertised_tool_types = _advertised_wire_tool_types(
                 self._execution_snapshot
             )
@@ -3063,10 +3055,24 @@ class ModelToolLoop:
             else:
                 for state in assistant_items.values():
                     if (
-                        state.phase is None
-                        and state.text.strip()
-                        and unphased_terminal_is_final
+                        terminal_control_integrity_enabled
+                        and state.phase != "commentary"
+                        and any(
+                            prefix
+                            in unicodedata.normalize("NFKC", state.text).casefold()
+                            for prefix in _TERMINAL_CONTROL_PREFIXES
+                        )
                     ):
+                        # Tool-enabled unphased text is buffered until terminal.
+                        # Validate the complete candidate, including control
+                        # artifacts after an otherwise ordinary prose prefix.
+                        for event in _assistant_preview_retractions(
+                            {state.item_id: state}
+                        ):
+                            yield event
+                        state.retracted = True
+                        continue
+                    if state.phase is None and state.text.strip():
                         error = _register_final_candidate(
                             state,
                             text=state.text,

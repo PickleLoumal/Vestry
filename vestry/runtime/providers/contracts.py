@@ -41,7 +41,6 @@ class ProviderCapabilities:
     supports_non_streaming: bool
     supports_tool_resumption: bool
     supports_web_search_call_replay: bool = False
-    requires_tool_free_finalization_for_unphased_text: bool = False
 
 
 @dataclass(frozen=True, slots=True)
