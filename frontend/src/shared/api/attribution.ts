@@ -3,6 +3,8 @@ import { bytesToHex } from '@noble/hashes/utils'
 import { z } from 'zod'
 import type { CanonicalLiteral as GeneratedCanonicalLiteral } from './generated/model/canonicalLiteral'
 import type { CanonicalQuantity as GeneratedCanonicalQuantity } from './generated/model/canonicalQuantity'
+import { CanonicalQuantityDimension } from './generated/model/canonicalQuantityDimension'
+import { CanonicalQuantitySemanticRole } from './generated/model/canonicalQuantitySemanticRole'
 import type { EvidenceItem as GeneratedEvidenceItem } from './generated/model/evidenceItem'
 import type { LiteralSemanticKey as GeneratedLiteralSemanticKey } from './generated/model/literalSemanticKey'
 import type { QuantityPresentationTransform as GeneratedQuantityPresentationTransform } from './generated/model/quantityPresentationTransform'
@@ -88,16 +90,7 @@ export const CanonicalLiteralSchema = z
 
 const CanonicalQuantityShape = {
   decimal_value: DecimalString,
-  dimension: z.enum([
-    'currency',
-    'duration',
-    'percentage',
-    'ratio',
-    'rate',
-    'count',
-    'scalar',
-    'shares',
-  ]),
+  dimension: z.nativeEnum(CanonicalQuantityDimension),
   canonical_unit: Id,
   currency: z
     .string()
@@ -113,10 +106,7 @@ const CanonicalQuantityShape = {
   aggregation: OptionalNullableId,
   scenario_id: OptionalNullableId,
   semantic_key: QuantitySemanticKeySchema.nullable().optional().default(null),
-  semantic_role: z
-    .enum(['observation', 'goal_threshold', 'policy_threshold', 'formula_constant'])
-    .optional()
-    .default('observation'),
+  semantic_role: z.nativeEnum(CanonicalQuantitySemanticRole).optional().default('observation'),
 } satisfies Record<keyof GeneratedCanonicalQuantity, z.ZodTypeAny>
 
 export const CanonicalQuantitySchema = z

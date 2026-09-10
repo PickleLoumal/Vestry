@@ -7649,6 +7649,7 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
       query_scope: zod
         .object({
           ledger_id: zod.string().min(1),
+          entity_scope: zod.string(),
           month: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeMonthRegExp),
           as_of: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeAsOfRegExp),
           timezone: zod.string().min(1),
@@ -7768,6 +7769,7 @@ export const getBudgetPlanBudgetsPlanGetResponse = zod.union([
       query_scope: zod
         .object({
           ledger_id: zod.string().min(1),
+          entity_scope: zod.string(),
           month: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeMonthRegExpOne),
           as_of: zod.string().regex(getBudgetPlanBudgetsPlanGetResponseQueryScopeAsOfRegExpOne),
           timezone: zod.string().min(1),
@@ -7889,6 +7891,7 @@ export const saveBudgetPlanBudgetsPlanPutResponse = zod
     query_scope: zod
       .object({
         ledger_id: zod.string().min(1),
+        entity_scope: zod.string(),
         month: zod.string().regex(saveBudgetPlanBudgetsPlanPutResponseQueryScopeMonthRegExp),
         as_of: zod.string().regex(saveBudgetPlanBudgetsPlanPutResponseQueryScopeAsOfRegExp),
         timezone: zod.string().min(1),
@@ -8063,6 +8066,7 @@ export const getBudgetHistoryBudgetsPlanHistoryGetResponse = zod
     query_scope: zod
       .object({
         ledger_id: zod.string().min(1),
+        entity_scope: zod.string(),
         start_month: zod
           .string()
           .regex(getBudgetHistoryBudgetsPlanHistoryGetResponseQueryScopeStartMonthRegExp),
@@ -15969,6 +15973,15 @@ export const readSubscriptionsSummarySubscriptionsReadSummaryGetResponse = zod.o
   count: zod.number(),
   active_only: zod.boolean(),
   as_of: zod.string(),
+  query_scope: zod.object({
+    ledger_id: zod.string().min(1),
+    entity_scope: zod.string(),
+    as_of: zod.string(),
+    timezone: zod.string(),
+    active_only: zod.boolean(),
+    scope_fingerprint: zod.string(),
+  }),
+  scope_fingerprint: zod.string(),
   duplicate_groups: zod.array(
     zod.object({
       group_id: zod.string(),

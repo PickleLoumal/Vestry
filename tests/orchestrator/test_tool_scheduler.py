@@ -122,9 +122,9 @@ async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> No
         assert call_id == "call_formula_1"
         return {
             "error": True,
-            "error_code": "formula_batch_failed",
+            "error_code": "tool_output_contract_invalid",
             "retryable": False,
-            "summary": "The formula inputs have incompatible identities.",
+            "summary": "The tool output contract is unavailable.",
         }
 
     state = ToolRuntimeState()
@@ -157,7 +157,7 @@ async def test_scheduler_blocks_tool_after_nonretryable_reported_failure() -> No
 
     assert calls == 1
     assert state.nonretryable_failure_for("quant_eval_formula") == (
-        "formula_batch_failed"
+        "tool_output_contract_invalid"
     )
     first_result = next(
         event for event in first.events if isinstance(event, SchedulerToolResult)

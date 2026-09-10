@@ -970,6 +970,16 @@ class LedgerReadService:
         active_only: bool = True,
         as_of: date,
     ) -> dict[str, Any]:
+        ledger_id = await self._account_repo.resolved_ledger_id()
+        query_scope = scope_payload_with_fingerprint(
+            {
+                "ledger_id": ledger_id,
+                "entity_scope": f"ledger:{ledger_id}",
+                "as_of": as_of.isoformat(),
+                "timezone": get_actor_timezone() or DEFAULT_LEDGER_TIMEZONE,
+                "active_only": active_only,
+            }
+        )
         rows = await self._subscription_repo.list(
             as_of=as_of,
             active_only=active_only,
@@ -1000,6 +1010,8 @@ class LedgerReadService:
             counts[key] += 1
         return {
             "subscriptions": rows,
+            "query_scope": query_scope,
+            "scope_fingerprint": query_scope["scope_fingerprint"],
             "count": len(rows),
             "active_only": active_only,
             "as_of": as_of.isoformat(),

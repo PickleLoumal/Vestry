@@ -14,6 +14,7 @@ const BUDGET_PLAN: BudgetPlanResponse = {
   issues: [],
   query_scope: {
     ledger_id: 'ledger-test',
+    entity_scope: 'ledger:ledger-test',
     month: '2026-01',
     as_of: '2026-01-02',
     timezone: 'Asia/Hong_Kong',

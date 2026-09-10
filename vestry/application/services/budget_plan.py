@@ -19,6 +19,7 @@ class BudgetPlanQueryScope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     ledger_id: str = Field(min_length=1)
+    entity_scope: str
     month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     as_of: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
     timezone: str = Field(min_length=1)
@@ -36,6 +37,8 @@ class BudgetPlanQueryScope(BaseModel):
 
     @model_validator(mode="after")
     def validate_canonical_scope(self) -> BudgetPlanQueryScope:
+        if self.entity_scope != f"ledger:{self.ledger_id}":
+            raise ValueError("budget query scope must identify its ledger")
         date.fromisoformat(self.as_of)
         if normalize_timezone_name(self.timezone) != self.timezone:
             raise ValueError("budget query scope timezone is not canonical")
@@ -275,6 +278,7 @@ class BudgetHistoryQueryScope(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
     ledger_id: str = Field(min_length=1)
+    entity_scope: str
     start_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     end_month: str = Field(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
     as_of: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
@@ -288,6 +292,8 @@ class BudgetHistoryQueryScope(BaseModel):
 
     @model_validator(mode="after")
     def validate_canonical_scope(self) -> BudgetHistoryQueryScope:
+        if self.entity_scope != f"ledger:{self.ledger_id}":
+            raise ValueError("budget history scope must identify its ledger")
         date.fromisoformat(self.as_of)
         if self.start_month > self.end_month:
             raise ValueError("budget history query scope range is inverted")

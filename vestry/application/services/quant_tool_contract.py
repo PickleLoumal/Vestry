@@ -500,12 +500,10 @@ class QuantFormulaResult(_StrictQuantModel):
     unit: str | None = None
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     per_unit: str | None = None
+    measure: str | None = None
     scope_relation: str | None = None
     derived_scope: dict[str, Any] | None = None
     inputs: list[QuantFormulaInput] = Field(default_factory=list)
-    expected: str | None = None
-    rel_error: str | None = None
-    match: bool | None = None
     error_code: str | None = None
     error: str | None = None
     invalid_inputs: list[str] = Field(default_factory=list)

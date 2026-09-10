@@ -1233,7 +1233,11 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "remaining÷days, percent-of-total, multi-transaction sums). Every financial "
             "input must be passed in extra_context as "
             '{ "evidence_ref": "vN" } using that value\'s current-turn ref. The runtime '
-            "resolves the exact canonical value; do not repeat display values or put "
+            "resolves formula_value exactly. Percent inputs are percent-scale: 20% is 20; "
+            "divide by a ratio_to_percentage conversion before applying it as a ratio. "
+            "An absent per_unit means a total, not a monthly rate; normalize totals "
+            "with a typed calendar horizon before combining them with rates. "
+            "Do not repeat display values or put "
             "unit/currency on input objects — set unit and "
             "currency on the formula row. The calculator never reads the ledger itself. "
             "Semantic constants must use a replayable typed provenance. "
@@ -1244,14 +1248,14 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "Inputs, scopes, and declared outputs are dimension-checked; "
             "an invalid formula returns a local formula error and publishes no evidence, while "
             "other formulas in the same batch can still succeed. Use this instead of "
-            "mental math whenever the user needs a specific computed figure. Optional "
-            "per-formula expected values enable sanity / regression comparison against a "
-            "reference number—not user goals. Discovering or loading this tool only exposes "
+            "mental math whenever the user needs a specific computed figure. "
+            "Discovering or loading this tool only exposes "
             "its schema; it does not execute a calculation. A calculation succeeded only "
             "when this tool call returns status success/partial with an evidence ref. On "
-            "status=failed, read error and retryable. Retry once only when retryable=true; "
-            "when retryable=false, stop calling the tool and explain the incompatible "
-            "inputs without inventing the sum in prose."
+            "failure, use row diagnostics to correct expressions or obtain missing evidence; "
+            "do not repeat unchanged calls. Successful siblings remain usable. "
+            "When retryable=false the tool is unavailable for this turn; do not call it "
+            "again or invent the result in prose."
             " The tool name, evidence refs, formula variables, and evaluator details are "
             "private authoring metadata and must never appear in the final answer; explain "
             "a useful method only in domain language."
@@ -1274,13 +1278,6 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                 "description": (
                                     "Expression using + - * / parentheses and named variables "
                                     "from context (e.g. liquid_assets / net_worth)."
-                                ),
-                            },
-                            "expected": {
-                                "type": "number",
-                                "description": (
-                                    "Optional reference value; if set, response includes relative "
-                                    "error and match flag (tolerance ~2%). Omit for normal use."
                                 ),
                             },
                             "unit": {
@@ -1353,36 +1350,65 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                 "type": "object",
                                 "properties": {
                                     "value": {"type": "number"},
-                                    "dimension": {
-                                        "type": "string",
-                                        "enum": ["day", "month", "scalar"],
-                                    },
+                                    "dimension": {"type": "string", "enum": ["day"]},
                                     "provenance": {
                                         "type": "string",
-                                        "enum": [
-                                            "analysis_horizon",
-                                            "unit_conversion",
-                                        ],
+                                        "enum": ["analysis_horizon"],
                                     },
-                                    "start_date": {
-                                        "type": "string",
-                                        "description": (
-                                            "ISO start date for analysis_horizon."
-                                        ),
-                                    },
-                                    "end_date": {
-                                        "type": "string",
-                                        "description": (
-                                            "ISO end date for analysis_horizon."
-                                        ),
-                                    },
+                                    "start_date": {"type": "string"},
+                                    "end_date": {"type": "string"},
                                     "day_count": {
                                         "type": "string",
                                         "enum": ["inclusive", "exclusive_start"],
                                     },
+                                },
+                                "required": [
+                                    "value",
+                                    "dimension",
+                                    "provenance",
+                                    "start_date",
+                                    "end_date",
+                                    "day_count",
+                                ],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "value": {"type": "number"},
+                                    "dimension": {"type": "string", "enum": ["month"]},
+                                    "provenance": {
+                                        "type": "string",
+                                        "enum": ["analysis_horizon"],
+                                    },
+                                    "start_date": {"type": "string"},
+                                    "end_date": {"type": "string"},
                                     "month_count": {
                                         "type": "string",
                                         "enum": ["complete_calendar_months"],
+                                    },
+                                },
+                                "required": [
+                                    "value",
+                                    "dimension",
+                                    "provenance",
+                                    "start_date",
+                                    "end_date",
+                                    "month_count",
+                                ],
+                                "additionalProperties": False,
+                            },
+                            {
+                                "type": "object",
+                                "properties": {
+                                    "value": {"type": "number"},
+                                    "dimension": {
+                                        "type": "string",
+                                        "enum": ["scalar", "month"],
+                                    },
+                                    "provenance": {
+                                        "type": "string",
+                                        "enum": ["unit_conversion"],
                                     },
                                     "conversion": {
                                         "type": "string",
@@ -1393,7 +1419,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                         ],
                                     },
                                 },
-                                "required": ["value", "provenance"],
+                                "required": ["value", "provenance", "conversion"],
                                 "additionalProperties": False,
                             },
                         ],
@@ -2394,7 +2420,7 @@ def _custom_tool_def(
                 "valuation_prepay_vs_invest": "2",
                 "market_macro_indicators": "2",
                 "scoring_burn_stats": "2",
-                "quant_eval_formula": "3",
+                "quant_eval_formula": "4",
                 "quant_get_expenses": "2",
                 "goal_health_series_read": "2",
             }.get(name, "1"),

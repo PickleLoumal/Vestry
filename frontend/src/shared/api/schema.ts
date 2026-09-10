@@ -4974,6 +4974,8 @@ export interface components {
         BudgetHistoryQueryScope: {
             /** Ledger Id */
             ledger_id: string;
+            /** Entity Scope */
+            entity_scope: string;
             /** Start Month */
             start_month: string;
             /** End Month */
@@ -5233,6 +5235,8 @@ export interface components {
         BudgetPlanQueryScope: {
             /** Ledger Id */
             ledger_id: string;
+            /** Entity Scope */
+            entity_scope: string;
             /** Month */
             month: string;
             /** As Of */
@@ -5542,7 +5546,7 @@ export interface components {
              * @default observation
              * @enum {string}
              */
-            semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant";
+            semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant" | "conversion_factor";
         };
         /**
          * CashFlowItem
@@ -7919,7 +7923,7 @@ export interface components {
              * @default observation
              * @enum {string}
              */
-            semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant";
+            semantic_role: "observation" | "goal_threshold" | "policy_threshold" | "formula_constant" | "conversion_factor";
             /** Allowed Display Quantums */
             allowed_display_quantums?: string[];
             derivation?: components["schemas"]["VerifiableDerivationObservation"] | null;
@@ -11374,6 +11378,21 @@ export interface components {
             /** Active */
             active: boolean;
         };
+        /** LedgerSubscriptionQueryScope */
+        LedgerSubscriptionQueryScope: {
+            /** Ledger Id */
+            ledger_id: string;
+            /** Entity Scope */
+            entity_scope: string;
+            /** As Of */
+            as_of: string;
+            /** Timezone */
+            timezone: string;
+            /** Active Only */
+            active_only: boolean;
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
+        };
         /** LedgerSubscriptionReadItem */
         LedgerSubscriptionReadItem: {
             /** Account Id */
@@ -11459,6 +11478,9 @@ export interface components {
             active_only: boolean;
             /** As Of */
             as_of: string;
+            query_scope: components["schemas"]["LedgerSubscriptionQueryScope"];
+            /** Scope Fingerprint */
+            scope_fingerprint: string;
             /** Duplicate Groups */
             duplicate_groups: components["schemas"]["LedgerSubscriptionDuplicateGroup"][];
             /** Frequency Currency Totals */

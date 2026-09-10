@@ -101,6 +101,7 @@ def formula_quantity_identity_error_details(
     input_signatures: Sequence[QuantitySignature],
     expected_signature: QuantitySignature,
     error: ValueError,
+    inferred_signature: QuantitySignature | None = None,
 ) -> dict[str, Any]:
     """Expose stable identities and correction classes for formula repair."""
 
@@ -109,7 +110,11 @@ def formula_quantity_identity_error_details(
         for name, signature in zip(input_names, input_signatures, strict=True)
     ]
     message = str(error)
-    if (
+    if "percentage scale" in message:
+        corrections = [
+            "divide_percent_scale_input_by_ratio_to_percentage_conversion_before_applying_as_ratio"
+        ]
+    elif (
         "additive operands have different identities" in message
         and len(input_signatures) >= 2
         and len({signature[3] for signature in input_signatures}) > 1
@@ -122,7 +127,14 @@ def formula_quantity_identity_error_details(
     else:
         corrections = ["normalize_formula_operands_to_compatible_quantity_identities"]
     return {
-        "actual_identity": {"operands": operands},
+        "actual_identity": {
+            "operands": operands,
+            **(
+                {"result": quantity_signature_payload(inferred_signature)}
+                if inferred_signature
+                else {}
+            ),
+        },
         "expected_identity": quantity_signature_payload(expected_signature),
         "available_corrections": corrections,
     }
@@ -193,12 +205,15 @@ def infer_formula_quantity_signature(
             tuple[str, str, str | None], list[tuple[QuantitySignature, int]]
         ] = {}
         duration_examples: dict[str, list[tuple[QuantitySignature, int]]] = {}
+        percentage_power = 0
 
         def add_power(mapping: dict[object, int], key: object, amount: int) -> None:
             mapping[key] = mapping.get(key, 0) + amount
 
         for signature, direction in factors:
             dimension, unit, currency, per_unit, _measure = signature
+            if dimension == "percentage" or _measure == "ratio_to_percentage":
+                percentage_power += direction
             if dimension in DIMENSIONLESS_QUANTITY_DIMENSIONS:
                 continue
             if dimension == "duration":
@@ -234,6 +249,11 @@ def infer_formula_quantity_signature(
         duration_powers = {
             unit: power for unit, power in duration_powers.items() if power
         }
+        if percentage_power and (base_powers or duration_powers):
+            raise ValueError(
+                "percentage scale must be converted to a ratio before applying "
+                "it to a dimensional quantity"
+            )
 
         has_multiplicative_remainder = any(
             power > 1 for power in (*base_powers.values(), *duration_powers.values())
@@ -251,6 +271,8 @@ def infer_formula_quantity_signature(
 
         if not base_powers:
             if not duration_powers:
+                if percentage_power == 1:
+                    return ("percentage", "percent", None, None, None)
                 return SCALAR_QUANTITY_SIGNATURE
             if len(duration_powers) != 1:
                 invalid()

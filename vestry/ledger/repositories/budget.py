@@ -215,6 +215,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
 
             query_scope = {
                 "ledger_id": str(ledger_id),
+                "entity_scope": f"ledger:{ledger_id}",
                 "start_month": start_month.isoformat()[:7],
                 "end_month": end_month.isoformat()[:7],
                 "as_of": as_of_date.isoformat(),
@@ -1130,6 +1131,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
     ) -> dict[str, Any]:
         scope = {
             "ledger_id": str(ledger_id),
+            "entity_scope": f"ledger:{ledger_id}",
             "month": month,
             "as_of": as_of_date.isoformat(),
             "timezone": resolve_ledger_timezone().key,

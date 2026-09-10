@@ -58,9 +58,16 @@ QuantitySemanticRole = Literal[
     "goal_threshold",
     "policy_threshold",
     "formula_constant",
+    "conversion_factor",
 ]
 QUANTITY_SEMANTIC_ROLES: frozenset[QuantitySemanticRole] = frozenset(
-    {"observation", "goal_threshold", "policy_threshold", "formula_constant"}
+    {
+        "observation",
+        "goal_threshold",
+        "policy_threshold",
+        "formula_constant",
+        "conversion_factor",
+    }
 )
 CanonicalLiteralDatatype = Literal[
     "string",

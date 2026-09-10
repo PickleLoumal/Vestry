@@ -1753,3 +1753,4 @@ export * from './suggestTransactionDefaultsTransactionsSuggestDefaultsPostParams
 export * from './subscriptionScheduleInput'
 export * from './subscriptionScheduleInputFrequency'
 export * from './subscriptionUpdateRequestActive'
+export * from './ledgerSubscriptionQueryScope'

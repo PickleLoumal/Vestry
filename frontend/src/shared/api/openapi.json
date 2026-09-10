@@ -21868,6 +21868,10 @@
             "minLength": 1,
             "title": "Ledger Id"
           },
+          "entity_scope": {
+            "type": "string",
+            "title": "Entity Scope"
+          },
           "start_month": {
             "type": "string",
             "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
@@ -21921,6 +21925,7 @@
         "type": "object",
         "required": [
           "ledger_id",
+          "entity_scope",
           "start_month",
           "end_month",
           "as_of",
@@ -22569,6 +22574,10 @@
             "minLength": 1,
             "title": "Ledger Id"
           },
+          "entity_scope": {
+            "type": "string",
+            "title": "Entity Scope"
+          },
           "month": {
             "type": "string",
             "pattern": "^\\d{4}-(0[1-9]|1[0-2])$",
@@ -22626,6 +22635,7 @@
         "type": "object",
         "required": [
           "ledger_id",
+          "entity_scope",
           "month",
           "as_of",
           "timezone",
@@ -23319,7 +23329,8 @@
               "observation",
               "goal_threshold",
               "policy_threshold",
-              "formula_constant"
+              "formula_constant",
+              "conversion_factor"
             ],
             "title": "Semantic Role",
             "default": "observation"
@@ -30406,8 +30417,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -30550,7 +30561,8 @@
               "observation",
               "goal_threshold",
               "policy_threshold",
-              "formula_constant"
+              "formula_constant",
+              "conversion_factor"
             ],
             "title": "Semantic Role",
             "default": "observation"
@@ -40335,6 +40347,13 @@
             "type": "string",
             "title": "As Of"
           },
+          "query_scope": {
+            "$ref": "#/components/schemas/LedgerSubscriptionQueryScope"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          },
           "duplicate_groups": {
             "items": {
               "$ref": "#/components/schemas/LedgerSubscriptionDuplicateGroup"
@@ -40357,6 +40376,8 @@
           "count",
           "active_only",
           "as_of",
+          "query_scope",
+          "scope_fingerprint",
           "duplicate_groups"
         ],
         "title": "LedgerSubscriptionsReadResponse"
@@ -48758,6 +48779,46 @@
           "timezone"
         ],
         "title": "SubscriptionScheduleInput"
+      },
+      "LedgerSubscriptionQueryScope": {
+        "properties": {
+          "ledger_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ledger Id"
+          },
+          "entity_scope": {
+            "type": "string",
+            "title": "Entity Scope"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "active_only": {
+            "type": "boolean",
+            "title": "Active Only"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ledger_id",
+          "entity_scope",
+          "as_of",
+          "timezone",
+          "active_only",
+          "scope_fingerprint"
+        ],
+        "title": "LedgerSubscriptionQueryScope"
       }
     }
   }

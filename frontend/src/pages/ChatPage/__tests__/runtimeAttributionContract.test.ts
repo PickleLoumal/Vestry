@@ -64,6 +64,21 @@ describe('typed answer runtime contract', () => {
     ).toBe(false)
   })
 
+  it('accepts every canonical role published by the backend, including FX factors', () => {
+    for (const role of openApiContract.components.schemas.CanonicalQuantity.properties.semantic_role
+      .enum) {
+      const quantity = CanonicalQuantitySchema.parse({
+        decimal_value: '7.80',
+        dimension: 'currency',
+        canonical_unit: 'HKD',
+        currency: 'HKD',
+        per_unit: 'USD',
+        semantic_role: role,
+      })
+      expect(quantity.semantic_role).toBe(role)
+    }
+  })
+
   it('accepts final events serialized by the backend with exclude_none', () => {
     const answer = attributedAnswerFixture('Hi!', {
       runId: 'run-hi',

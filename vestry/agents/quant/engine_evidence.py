@@ -1426,6 +1426,9 @@ def extract_fx_rate_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "currency": target_currency,
                 "per_unit": source_currency,
                 "measure": "fx_rate",
+                "semantic_role": "conversion_factor"
+                if directional_pair
+                else "observation",
                 "scope": "external_market",
                 "locator": f"rates.{pair}",
                 "group": "fx_rates",
@@ -1793,6 +1796,7 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                                     "start_date",
                                     "end_date",
                                     "day_count",
+                                    "month_count",
                                     "conversion",
                                 )
                                 if raw_input.get(key) not in (None, "")
@@ -1842,6 +1846,7 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                 "unit": unit,
                 "currency": currency if unit == "currency" else None,
                 "per_unit": per_unit,
+                "measure": entry.get("measure"),
                 "scope": "derived",
                 "locator": f"results.{i}.computed",
                 "calculation_method": expression,
