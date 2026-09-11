@@ -7,11 +7,13 @@
  */
 import type { SubscriptionUpdateRequestPatch } from './subscriptionUpdateRequestPatch'
 import type { SubscriptionUpdateRequestScheduleChange } from './subscriptionUpdateRequestScheduleChange'
+import type { SubscriptionUpdateRequestActive } from './subscriptionUpdateRequestActive'
 
 export interface SubscriptionUpdateRequest {
+  patch?: SubscriptionUpdateRequestPatch
+  schedule_change?: SubscriptionUpdateRequestScheduleChange
+  active?: SubscriptionUpdateRequestActive
   /** @minimum 1 */
   expected_version: number
   as_of: string
-  patch?: SubscriptionUpdateRequestPatch
-  schedule_change?: SubscriptionUpdateRequestScheduleChange
 }

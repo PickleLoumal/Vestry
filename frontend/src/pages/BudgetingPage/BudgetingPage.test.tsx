@@ -94,6 +94,7 @@ const PLAN_PAYLOAD = {
   issues: [],
   query_scope: {
     ledger_id: 'ledger-test',
+    entity_scope: 'ledger:ledger-test',
     month: '2026-04',
     as_of: '2026-04-02',
     timezone: 'Asia/Hong_Kong',

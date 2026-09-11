@@ -15,4 +15,5 @@ export const EvidenceObservationSemanticRole = {
   goal_threshold: 'goal_threshold',
   policy_threshold: 'policy_threshold',
   formula_constant: 'formula_constant',
+  conversion_factor: 'conversion_factor',
 } as const

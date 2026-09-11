@@ -695,7 +695,10 @@ def test_subscription_projection_groups_alias_with_cadence() -> None:
 
 
 @pytest.mark.asyncio
-async def test_subscription_annualization_passes_snapshot_verification() -> None:
+@pytest.mark.parametrize("calendar_horizon", [False, True])
+async def test_subscription_annualization_passes_snapshot_verification(
+    calendar_horizon: bool,
+) -> None:
     class Repo:
         async def resolved_ledger_id(self) -> str:
             return "ledger-subscription"
@@ -734,6 +737,17 @@ async def test_subscription_annualization_passes_snapshot_verification() -> None
             }
         ],
     }
+
+    scope = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-subscription",
+            "entity_scope": "ledger:ledger-subscription",
+            "as_of": source["as_of"],
+            "timezone": "Asia/Hong_Kong",
+            "active_only": True,
+        }
+    )
+    source.update(query_scope=scope, scope_fingerprint=scope["scope_fingerprint"])
 
     async def subscriptions_handler(_arguments: dict[str, object]) -> dict:
         return source
@@ -793,8 +807,19 @@ async def test_subscription_annualization_passes_snapshot_verification() -> None
                     "months_per_year": {
                         "value": 12,
                         "dimension": "month",
-                        "provenance": "unit_conversion",
-                        "conversion": "months_per_year",
+                        **(
+                            {
+                                "provenance": "analysis_horizon",
+                                "start_date": "2026-01-01",
+                                "end_date": "2026-12-31",
+                                "month_count": "complete_calendar_months",
+                            }
+                            if calendar_horizon
+                            else {
+                                "provenance": "unit_conversion",
+                                "conversion": "months_per_year",
+                            }
+                        ),
                     },
                 },
             },

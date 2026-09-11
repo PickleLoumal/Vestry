@@ -359,7 +359,7 @@ export const DEMO_SUBSCRIPTION_GROUP: ProposalGroupView = {
           currency: 'HKD',
           schedule: {
             frequency: 'monthly',
-            effective_from: '2026-06-15',
+            subscription_date: '2026-06-15',
             timezone: 'Asia/Hong_Kong',
           },
           account_id: 'demo-acct-one',
@@ -377,7 +377,7 @@ export const DEMO_SUBSCRIPTION_GROUP: ProposalGroupView = {
           as_of: '2026-06-09',
           schedule: {
             frequency: 'monthly',
-            effective_from: '2026-06-15',
+            subscription_date: '2026-06-15',
             timezone: 'Asia/Hong_Kong',
           },
           account_id: 'demo-acct-one',
@@ -701,7 +701,7 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
             currency: 'HKD',
             schedule: {
               frequency: 'monthly',
-              effective_from: '2026-06-15',
+              subscription_date: '2026-06-15',
               timezone: 'Asia/Hong_Kong',
             },
             next_due_date: '2026-06-15',
@@ -725,7 +725,7 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
     {
       item_id: 'demo-item-sub-pause',
       display_order: 2,
-      action_type: 'pause_subscription',
+      action_type: 'update_subscription',
       status: 'pending',
       execution_result: null,
       current_revision: {
@@ -739,7 +739,7 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
           after: { active: false },
         },
         impact_snapshot: {},
-        payload: { subscription_id: 'demo-sub-gym' },
+        payload: { subscription_id: 'demo-sub-gym', expected_version: 1, as_of: '2026-09-09', active: false },
         status: 'pending',
         created_at: '2026-06-09T18:40:00Z',
       },
@@ -747,7 +747,7 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
     {
       item_id: 'demo-item-sub-resume',
       display_order: 3,
-      action_type: 'resume_subscription',
+      action_type: 'update_subscription',
       status: 'pending',
       execution_result: null,
       current_revision: {
@@ -761,7 +761,7 @@ export const DEMO_SUBSCRIPTION_LIFECYCLE_GROUP: ProposalGroupView = {
           after: { active: true },
         },
         impact_snapshot: {},
-        payload: { subscription_id: 'demo-sub-icloud' },
+        payload: { subscription_id: 'demo-sub-icloud', expected_version: 1, as_of: '2026-09-09', active: true },
         status: 'pending',
         created_at: '2026-06-09T18:40:00Z',
       },

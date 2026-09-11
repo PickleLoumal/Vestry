@@ -6,8 +6,6 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface SubscriptionPauseRequest {
-  /** @minimum 1 */
-  expected_version: number
-  effective_on: string
+export type SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams = {
+  stream?: boolean
 }

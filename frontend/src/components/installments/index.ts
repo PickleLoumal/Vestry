@@ -2,7 +2,7 @@ export { InstallmentCreateForm } from './InstallmentCreateForm'
 export { InstallmentConfirmationSheet } from './InstallmentConfirmationSheet'
 export { InstallmentBrandMark } from './InstallmentBrandMark'
 export { InstallmentStatRail } from './InstallmentStatRail'
-export { InstallmentCards } from './InstallmentCards'
+export { InstallmentsTable } from './InstallmentsTable'
 export { InstallmentEditDialog } from './InstallmentEditDialog'
 export { InstallmentDetailDialog } from './InstallmentDetailDialog'
 export {

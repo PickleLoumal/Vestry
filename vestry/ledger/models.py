@@ -1412,19 +1412,14 @@ class SubscriptionModel(Base):
 class SubscriptionScheduleRevisionModel(Base):
     __tablename__ = "subscription_schedule_revisions"
     __table_args__ = (
+        Index("uq_subscription_schedule_open_revision", "subscription_id",
+              unique=True, postgresql_where=text("effective_until IS NULL")),
         CheckConstraint(
-            "effective_until IS NULL OR effective_until > effective_from",
+            "effective_until IS NULL OR effective_until >= effective_from",
             name="ck_subscription_schedule_revision_window",
         ),
         CheckConstraint(
-            "(frequency = 'weekly' AND weekday BETWEEN 0 AND 6 "
-            "AND month_of_year IS NULL AND quarter_phase_month IS NULL) OR "
-            "(frequency = 'monthly' AND weekday IS NULL "
-            "AND month_of_year IS NULL AND quarter_phase_month IS NULL) OR "
-            "(frequency = 'quarterly' AND weekday IS NULL "
-            "AND month_of_year IS NULL AND quarter_phase_month BETWEEN 1 AND 3) OR "
-            "(frequency = 'yearly' AND weekday IS NULL "
-            "AND month_of_year BETWEEN 1 AND 12 AND quarter_phase_month IS NULL)",
+            "frequency IN ('weekly', 'monthly', 'quarterly', 'yearly')",
             name="ck_subscription_schedule_revision_rule_shape",
         ),
     )
@@ -1439,9 +1434,7 @@ class SubscriptionScheduleRevisionModel(Base):
         index=True,
     )
     frequency: Mapped[str] = mapped_column(String(16), nullable=False)
-    weekday: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    month_of_year: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    quarter_phase_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    subscription_date: Mapped[date] = mapped_column(Date, nullable=False)
     effective_from: Mapped[date] = mapped_column(Date, nullable=False)
     effective_until: Mapped[date | None] = mapped_column(Date, nullable=True)
     timezone: Mapped[str] = mapped_column(String(64), nullable=False)
@@ -1496,6 +1489,8 @@ class SubscriptionOccurrenceBindingModel(Base):
 class SubscriptionPauseModel(Base):
     __tablename__ = "subscription_pauses"
     __table_args__ = (
+        Index("uq_subscription_open_pause", "subscription_id",
+              unique=True, postgresql_where=text("resumed_on IS NULL")),
         CheckConstraint(
             "resumed_on IS NULL OR resumed_on >= paused_from",
             name="ck_subscription_pause_window",
@@ -1623,6 +1618,8 @@ class InstallmentModel(Base):
     fee_basis: Mapped[str] = mapped_column(String(24), nullable=False, default="none")
     fee_amount: Mapped[Decimal | None] = mapped_column(Numeric(24, 4), nullable=True)
     contract_version: Mapped[int] = mapped_column(Integer, nullable=False, default=2)
+    edit_revision: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    schedule_snapshot: Mapped[list[dict] | None] = mapped_column(JSONB, nullable=True)
     repair_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
     origin: Mapped[str] = mapped_column(String(32), nullable=False, default="manual")
     origin_metadata: Mapped[dict] = mapped_column(JSONB, nullable=False, default=dict)

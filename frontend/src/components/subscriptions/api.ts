@@ -1,4 +1,4 @@
-import { customFetch } from '@/shared/api/fetcher'
+import { ApiError, customFetch } from '@/shared/api/fetcher'
 import type {
   SubscriptionAppStoreLookupResponse,
   SubscriptionCreateRequest,
@@ -177,6 +177,11 @@ export function useUpdateSubscription() {
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
+    },
+    onError: (error) => {
+      if (error instanceof ApiError && error.status === 409) {
+        return queryClient.invalidateQueries({ queryKey: subscriptionKeys.all })
+      }
     },
   })
 }

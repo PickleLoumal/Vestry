@@ -93,9 +93,6 @@ from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.loop.compaction import estimate_provider_input_budget
 from vestry.runtime.loop.evidence_catalog import (
     evidence_ids_referenced_by_provider_input,
-    handle_required_evidence_ids,
-    project_evidence_catalog,
-    runtime_evidence_update_message,
 )
 from vestry.runtime.loop.models import PendingTurnInputSource
 from vestry.runtime.loop_state import (
@@ -638,8 +635,8 @@ _ERROR_FINISH_REASONS = frozenset(
     }
 )
 _TERMINAL_CONTROL_PREFIXES = (
-    "<|dsml|tool_calls>",
-    "<||dsml||tool_calls>",
+    "<|dsml|",
+    "<||dsml||",
 )
 
 
@@ -812,9 +809,28 @@ def _parse_tool_arguments(arguments: str) -> dict[str, Any]:
     if not arguments.strip():
         return {}
 
-    parsed = json.loads(arguments)
+    try:
+        parsed = json.loads(arguments)
+    except json.JSONDecodeError as exc:
+        raise ToolInvocationResolutionError(
+            "invalid_arguments_json",
+            "Tool arguments are not valid JSON "
+            f"at line {exc.lineno}, column {exc.colno}: {exc.msg}. "
+            "Send one complete JSON object with the corrected arguments.",
+            details={
+                "validation_path": "$",
+                "line": exc.lineno,
+                "column": exc.colno,
+                "position": exc.pos,
+            },
+        ) from exc
     if not isinstance(parsed, dict):
-        raise ValueError("Function tool arguments must decode to a JSON object")
+        raise ToolInvocationResolutionError(
+            "invalid_arguments_envelope",
+            "Function tool arguments must decode to a JSON object. "
+            "Send the corrected arguments as an object.",
+            details={"validation_path": "$"},
+        )
     return parsed
 
 
@@ -956,10 +972,9 @@ class ModelToolLoop:
         scheduler_max_concurrency: int = 4,
         attribution_snapshot_provider: Callable[[], AttributionRunSnapshot]
         | None = None,
-        initial_catalog_evidence_ids: Collection[str] = (),
+        initial_visible_evidence_ids: Collection[str] = (),
         provider_retry_policy: ProviderRetryPolicy | None = None,
         progress_policy: LoopProgressPolicy | None = None,
-        requires_tool_free_finalization_for_unphased_text: bool = False,
     ) -> None:
         self._client = client
         self._execution_snapshot = tool_registry or compile_tool_execution_snapshot(
@@ -974,12 +989,9 @@ class ModelToolLoop:
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
         self._scheduler_max_concurrency = max(1, scheduler_max_concurrency)
         self._attribution_snapshot_provider = attribution_snapshot_provider
-        self._initial_catalog_evidence_ids = frozenset(initial_catalog_evidence_ids)
+        self._initial_visible_evidence_ids = frozenset(initial_visible_evidence_ids)
         self._provider_retry_policy = provider_retry_policy or ProviderRetryPolicy()
         self._progress_policy = progress_policy or LoopProgressPolicy()
-        self._requires_tool_free_finalization_for_unphased_text = (
-            requires_tool_free_finalization_for_unphased_text
-        )
         self._tool_scheduler = ToolSchedulerV2(
             tool_runtime_state=self._tool_runtime_state,
             tool_result_store=self._tool_result_store,
@@ -1092,8 +1104,9 @@ class ModelToolLoop:
         index: int,
         provider_turn: int,
     ) -> BufferedToolCall:
-        wire_arguments = _parse_tool_arguments(item.arguments)
+        wire_arguments: dict[str, Any] = {}
         try:
+            wire_arguments = _parse_tool_arguments(item.arguments)
             effective_call = resolve_effective_tool_call(
                 call_id=item.call_id,
                 wire_tool_name=item.tool_name,
@@ -1124,9 +1137,19 @@ class ModelToolLoop:
                 *,
                 call_id: str,
                 error: ToolInvocationResolutionError = exc,
-            ) -> dict[str, Any]:
+            ) -> ToolOutcome:
                 del call_id
-                return error.to_output()
+                # Resolution never entered the actual tool handler. Preserve
+                # that fact for writes as well as reads, and let the provider
+                # correct its call through the existing bounded tool cycle.
+                return ToolOutcome.input_rejected(
+                    tool_name=target_name,
+                    summary=str(error),
+                    details={
+                        "retryable": True,
+                        "recovery": {"code": error.code, **error.details},
+                    },
+                )
 
             item_scope = (
                 metadata.get("run_id")
@@ -1452,29 +1475,11 @@ class ModelToolLoop:
             if restored_loop_state is not None
             else None
         )
-        if restored_loop_state is not None:
-            catalog_seen_evidence_ids = set(
-                restored_loop_state.catalog_seen_evidence_ids
-            )
-            catalog_delivered_risk_evidence_ids = set(
-                restored_loop_state.catalog_delivered_risk_evidence_ids
-            )
-        elif self._attribution_snapshot_provider is not None:
-            initial_attribution_snapshot = self._attribution_snapshot_provider()
-            available_ids = {
-                item.evidence_id for item in initial_attribution_snapshot.evidence
-            }
-            catalog_seen_evidence_ids = set(
-                self._initial_catalog_evidence_ids.intersection(available_ids)
-            )
-            catalog_delivered_risk_evidence_ids = (
-                catalog_seen_evidence_ids.intersection(
-                    handle_required_evidence_ids(initial_attribution_snapshot)
-                )
-            )
-        else:
-            catalog_seen_evidence_ids = set()
-            catalog_delivered_risk_evidence_ids = set()
+        visible_evidence_ids = set(
+            restored_loop_state.visible_evidence_ids
+            if restored_loop_state is not None
+            else self._initial_visible_evidence_ids
+        )
         rollout_response_items = [
             validate_response_item(item)
             for item in (
@@ -1650,10 +1655,7 @@ class ModelToolLoop:
                 ),
                 last_frontier_fingerprint=last_frontier_fingerprint,
                 repeated_frontier_count=repeated_frontier_count,
-                catalog_seen_evidence_ids=tuple(sorted(catalog_seen_evidence_ids)),
-                catalog_delivered_risk_evidence_ids=tuple(
-                    sorted(catalog_delivered_risk_evidence_ids)
-                ),
+                visible_evidence_ids=tuple(sorted(visible_evidence_ids)),
             )
 
         def _reset_recorded_item_ids() -> None:
@@ -1671,67 +1673,17 @@ class ModelToolLoop:
                 elif isinstance(item, ModelWebSearchCallItem):
                     recorded_web_search_item_ids.add(item.item_id)
 
-        def _append_attribution_catalog_delta(
-            target: list[dict[str, Any]],
-            *,
-            retained: list[dict[str, Any]] | None = None,
-        ) -> None:
-            if self._attribution_snapshot_provider is None:
-                return
-            snapshot = self._attribution_snapshot_provider()
-            current_risk_ids = handle_required_evidence_ids(snapshot)
-            visible_ids = evidence_ids_referenced_by_provider_input(snapshot, target)
-            undelivered_risk_ids = (
-                current_risk_ids.intersection(visible_ids)
-                - catalog_delivered_risk_evidence_ids
-            )
-            unseen_ids = visible_ids - catalog_seen_evidence_ids
-            delta_ids = tuple(
-                item.evidence_id
-                for item in snapshot.evidence
-                if (
-                    item.evidence_id in unseen_ids
-                    or item.evidence_id in undelivered_risk_ids
-                )
-            )
-            if not delta_ids:
-                return
-            projection = project_evidence_catalog(
-                snapshot,
-                evidence_ids=delta_ids,
-            )
-            catalog = projection.text
-            catalog_seen_evidence_ids.update(projection.evidence_ids)
-            catalog_delivered_risk_evidence_ids.update(
-                undelivered_risk_ids.intersection(projection.evidence_ids)
-            )
-            if not catalog:
-                return
-            # Continuation adapters preserve a user context item after tool
-            # outputs; some providers do not accept a mid-conversation system
-            # message. Keep the item explicitly scoped to the original intent.
-            context_item = runtime_evidence_update_message(catalog)
-            target.append(context_item)
-            if retained is not None:
-                retained.append(context_item)
-
-        if restored_loop_state is not None:
-            if isinstance(current_input, list):
-                if not all(isinstance(item, Mapping) for item in current_input):
-                    raise ValueError(
-                        "restored provider input must contain only JSON objects"
+        def _record_visible_evidence(provider_input: Collection[object]) -> None:
+            if self._attribution_snapshot_provider is not None:
+                visible_evidence_ids.update(
+                    evidence_ids_referenced_by_provider_input(
+                        self._attribution_snapshot_provider(), provider_input
                     )
-                resumed_input = [dict(item) for item in current_input]
-            elif isinstance(current_input, Mapping):
-                resumed_input = [dict(current_input)]
-            else:
-                raise ValueError(
-                    "restored provider input must be a JSON object or array"
                 )
-            previous_length = len(resumed_input)
-            _append_attribution_catalog_delta(resumed_input)
-            if len(resumed_input) != previous_length:
-                current_input = resumed_input
+
+        _record_visible_evidence(
+            current_input if isinstance(current_input, list) else [current_input]
+        )
 
         async def _commit_frontier(
             *,
@@ -1749,6 +1701,7 @@ class ModelToolLoop:
             nonlocal compaction_count, compaction_initial_input
             nonlocal compaction_prefill, rollout_response_items
             nonlocal first_compaction_window_id, current_compaction_window_id
+            _record_visible_evidence(next_input)
             previous_response_id: str | None = completed.response_id
             continuation = (
                 dict(completed.continuation_state)
@@ -1845,7 +1798,6 @@ class ModelToolLoop:
             return next_input, previous_response_id, continuation
 
         while True:
-            turn_attribution_context: list[dict[str, Any]] = []
             automation_finalization = self._tool_runtime_state.automation_finalization
             if automation_finalization is not None:
                 if current_previous_response_id is None:
@@ -1952,10 +1904,6 @@ class ModelToolLoop:
                     )
 
             unphased_stream_is_final = not execution_allowed
-            unphased_terminal_is_final = not (
-                execution_allowed
-                and self._requires_tool_free_finalization_for_unphased_text
-            )
             advertised_tool_types = _advertised_wire_tool_types(
                 self._execution_snapshot
             )
@@ -3137,10 +3085,24 @@ class ModelToolLoop:
             else:
                 for state in assistant_items.values():
                     if (
-                        state.phase is None
-                        and state.text.strip()
-                        and unphased_terminal_is_final
+                        terminal_control_integrity_enabled
+                        and state.phase != "commentary"
+                        and any(
+                            prefix
+                            in unicodedata.normalize("NFKC", state.text).casefold()
+                            for prefix in _TERMINAL_CONTROL_PREFIXES
+                        )
                     ):
+                        # Tool-enabled unphased text is buffered until terminal.
+                        # Validate the complete candidate, including control
+                        # artifacts after an otherwise ordinary prose prefix.
+                        for event in _assistant_preview_retractions(
+                            {state.item_id: state}
+                        ):
+                            yield event
+                        state.retracted = True
+                        continue
+                    if state.phase is None and state.text.strip():
                         error = _register_final_candidate(
                             state,
                             text=state.text,
@@ -3418,13 +3380,7 @@ class ModelToolLoop:
                     pending_tool_outputs,
                     calls=buffered_tool_calls,
                 )
-                prepared_output_items.extend(
-                    dict(item) for item in turn_attribution_context
-                )
-                _append_attribution_catalog_delta(
-                    prepared_output_items,
-                    retained=turn_attribution_context,
-                )
+                _record_visible_evidence(prepared_output_items)
                 prepared_outputs = tuple(prepared_output_items)
                 pending_runtime_metadata = dict(turn_runtime_metadata)
                 request = self._execution_snapshot.request
@@ -3771,11 +3727,6 @@ class ModelToolLoop:
                     pending_tool_outputs,
                     calls=buffered_tool_calls,
                 )
-                next_input.extend(dict(item) for item in turn_attribution_context)
-                _append_attribution_catalog_delta(
-                    next_input,
-                    retained=turn_attribution_context,
-                )
                 if terminal_tool_failure:
                     next_input.append(
                         contextual_user_message(
@@ -3828,11 +3779,6 @@ class ModelToolLoop:
 
             if pending_tool_outputs:
                 pending_frontier = [dict(item) for item in pending_tool_outputs]
-                pending_frontier.extend(dict(item) for item in turn_attribution_context)
-                _append_attribution_catalog_delta(
-                    pending_frontier,
-                    retained=turn_attribution_context,
-                )
                 next_turn_index = turn_index + 1
                 pending_frontier.extend(
                     await _drain_pending_turn_input(

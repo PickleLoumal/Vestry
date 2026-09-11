@@ -2,7 +2,7 @@ import type { AccountResponse } from '@/shared/api'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MostUsedCardsCarousel } from './MostUsedCardsCarousel'
 
@@ -118,6 +118,24 @@ describe('Account card drawer', () => {
     await waitFor(() => expect(toggle).toBeEnabled())
     expect(fetchMock).toHaveBeenLastCalledWith('/accounts/visa-id/restore', { method: 'POST' })
   })
+  it('opens the account detail route from the action below the card panel', async () => {
+    render(
+      <MemoryRouter initialEntries={['/accounts']}>
+        <Routes>
+          <Route path="/accounts" element={<AccountCardDialog account={account} />} />
+          <Route path="/accounts/:id" element={<h1>Account detail page</h1>} />
+        </Routes>
+      </MemoryRouter>
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Open card Visa Gold' }))
+    const action = screen.getByRole('button', { name: 'View detail' })
+    expect(action.closest('.account-card-dialog-panel')).toBeNull()
+    expect(action.closest('[role="dialog"]')).not.toBeNull()
+    fireEvent.click(action)
+    expect(await screen.findByRole('heading', { name: 'Account detail page' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
   it('opens from the face, flips and expands real saved details, closes with Escape and restores focus', async () => {
     const user = userEvent.setup()
     render(

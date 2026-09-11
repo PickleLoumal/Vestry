@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date
 from decimal import Decimal
@@ -1369,7 +1370,7 @@ async def test_formula_tool_publishes_structured_failure_without_evidence() -> N
     )
 
     assert payload["results"][0]["ok"] is False
-    assert payload["results"][0]["error_code"] == "formula_partial_scope"
+    assert payload["results"][0]["error_code"] == "formula_scope_mismatch"
     assert payload["batch_status"] == "failed"
     assert payload["error"] is True
     assert payload["error_code"] == "formula_batch_failed"
@@ -2100,6 +2101,7 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
         ]
 
     snapshots = []
+    proof_tasks = {}
 
     async def _capture_snapshot(snapshot):
         from vestry.attribution.source_snapshot import ToolResultProofPersistenceResult
@@ -2119,6 +2121,7 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
         ),
         attribution_run=run,
         source_snapshot_sink=_capture_snapshot,
+        source_snapshot_tasks=proof_tasks,
         snapshot_user_id="user-1",
         snapshot_ledger_id="ledger-1",
     )
@@ -2154,8 +2157,8 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
     assert len(run.freeze().evidence) == 4
     assert "source_content_hash" not in first["evidence"][0]["item"]["metadata"]
     assert len(run.freeze().evidence[0].metadata["source_content_hash"]) == 64
+    await asyncio.gather(*proof_tasks.values())
     assert [snapshot.call_id for snapshot in snapshots] == [
-        "call-7",
         "call-7",
         "call-8",
     ]

@@ -34,6 +34,7 @@ import type {
   TransactionCategoryBreakdownTransactionsCategoryBreakdownGetParams,
   TransactionCreateRequest,
   TransactionCreateResponse,
+  SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams,
   TransactionDefaultsSuggestionRequest,
   TransactionDefaultsSuggestionResponse,
   TransactionDeleteResponse,
@@ -986,20 +987,36 @@ export const useParseTransactionTransactionsParsePost = <
 
   return useMutation(mutationOptions, queryClient)
 }
+
 /**
  * Suggest validated defaults through the transaction_defaults model slot.
  * @summary Suggest Transaction Defaults
  */
-export const getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl = () => {
-  return `/transactions/suggest-defaults`
+export const getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl = (
+  params?: SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/transactions/suggest-defaults?${stringifiedParams}`
+    : `/transactions/suggest-defaults`
 }
 
 export const suggestTransactionDefaultsTransactionsSuggestDefaultsPost = async (
   transactionDefaultsSuggestionRequest: TransactionDefaultsSuggestionRequest,
+  params?: SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams,
   options?: RequestInit
 ): Promise<TransactionDefaultsSuggestionResponse> => {
   return customFetch<TransactionDefaultsSuggestionResponse>(
-    getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl(),
+    getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostUrl(params),
     {
       ...options,
       method: 'POST',
@@ -1016,13 +1033,19 @@ export const getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostMutatio
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
     TError,
-    { data: TransactionDefaultsSuggestionRequest },
+    {
+      data: TransactionDefaultsSuggestionRequest
+      params?: SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams
+    },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
   TError,
-  { data: TransactionDefaultsSuggestionRequest },
+  {
+    data: TransactionDefaultsSuggestionRequest
+    params?: SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams
+  },
   TContext
 > => {
   const mutationKey = ['suggestTransactionDefaultsTransactionsSuggestDefaultsPost']
@@ -1034,11 +1057,14 @@ export const getSuggestTransactionDefaultsTransactionsSuggestDefaultsPostMutatio
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
-    { data: TransactionDefaultsSuggestionRequest }
+    {
+      data: TransactionDefaultsSuggestionRequest
+      params?: SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams
+    }
   > = (props) => {
-    const { data } = props ?? {}
+    const { data, params } = props ?? {}
 
-    return suggestTransactionDefaultsTransactionsSuggestDefaultsPost(data)
+    return suggestTransactionDefaultsTransactionsSuggestDefaultsPost(data, params)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -1063,7 +1089,10 @@ export const useSuggestTransactionDefaultsTransactionsSuggestDefaultsPost = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
       TError,
-      { data: TransactionDefaultsSuggestionRequest },
+      {
+        data: TransactionDefaultsSuggestionRequest
+        params?: SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams
+      },
       TContext
     >
   },
@@ -1071,7 +1100,10 @@ export const useSuggestTransactionDefaultsTransactionsSuggestDefaultsPost = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof suggestTransactionDefaultsTransactionsSuggestDefaultsPost>>,
   TError,
-  { data: TransactionDefaultsSuggestionRequest },
+  {
+    data: TransactionDefaultsSuggestionRequest
+    params?: SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams
+  },
   TContext
 > => {
   const mutationOptions =

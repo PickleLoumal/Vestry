@@ -7,7 +7,7 @@
  */
 import type { SubscriptionCreateRequestSourceUrl } from './subscriptionCreateRequestSourceUrl'
 import type { SubscriptionCreateRequestAmount } from './subscriptionCreateRequestAmount'
-import type { SubscriptionCreateRequestSchedule } from './subscriptionCreateRequestSchedule'
+import type { SubscriptionScheduleInput } from './subscriptionScheduleInput'
 import type { SubscriptionCreateRequestCategoryId } from './subscriptionCreateRequestCategoryId'
 
 export interface SubscriptionCreateRequest {
@@ -23,10 +23,10 @@ export interface SubscriptionCreateRequest {
    * @maxLength 3
    */
   currency: string
-  as_of: string
-  schedule: SubscriptionCreateRequestSchedule
+  schedule: SubscriptionScheduleInput
   category_id?: SubscriptionCreateRequestCategoryId
   account_id: string
   tags?: string[]
   auto_post?: boolean
+  as_of: string
 }

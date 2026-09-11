@@ -88,3 +88,10 @@ export function useUpdateInstallment() {
     },
   })
 }
+
+export function previewInstallmentUpdate(installmentId: string, data: InstallmentUpdateRequest) {
+  return customFetch<InstallmentResponse>(`/installments/${installmentId}/preview`, {
+    method: 'POST',
+    body: data,
+  })
+}

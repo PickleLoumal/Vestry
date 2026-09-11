@@ -4,8 +4,13 @@ import type { ReactNode } from 'react'
 import { MetricCard, type MetricCardProps } from './MetricCard'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
 
-export const OVERVIEW_KPI_GRID_CLASS_NAME =
-  'grid items-start gap-3 [--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] sm:grid-cols-2 xl:grid-cols-4'
+export const OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME =
+  '[--vestry-type-money-line-height:24px] [--vestry-type-money-size:22px] [--vestry-type-money-weight:400]'
+
+export const OVERVIEW_KPI_GRID_CLASS_NAME = cn(
+  'grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-4',
+  OVERVIEW_KPI_TYPOGRAPHY_CLASS_NAME
+)
 
 export function OverviewKpiValueRow({
   value,

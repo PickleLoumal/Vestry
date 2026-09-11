@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LedgerSubscriptionReadItem } from './ledgerSubscriptionReadItem'
+import type { LedgerSubscriptionQueryScope } from './ledgerSubscriptionQueryScope'
 import type { LedgerSubscriptionDuplicateGroup } from './ledgerSubscriptionDuplicateGroup'
 import type { LedgerSubscriptionFrequencyTotal } from './ledgerSubscriptionFrequencyTotal'
 
@@ -14,6 +15,8 @@ export interface LedgerSubscriptionsReadResponse {
   count: number
   active_only: boolean
   as_of: string
+  query_scope: LedgerSubscriptionQueryScope
+  scope_fingerprint: string
   duplicate_groups: LedgerSubscriptionDuplicateGroup[]
   frequency_currency_totals?: LedgerSubscriptionFrequencyTotal[]
 }

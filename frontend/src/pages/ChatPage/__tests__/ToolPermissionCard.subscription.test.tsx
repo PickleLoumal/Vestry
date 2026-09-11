@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
+import { buildSubscriptionDisplayModel } from '@/components/tool-permission/ToolPermissionCard/subscription/displayModel'
 import { ToolPermissionCard } from '../ToolPermissionCard'
 import {
   buildSubscriptionChangeProposalGroup,
@@ -92,7 +93,7 @@ describe('ToolPermissionCard.subscription', () => {
       />
     )
 
-    expect(screen.getAllByRole('button', { name: 'Edit subscription' })).toHaveLength(2)
+    expect(screen.getAllByRole('button', { name: 'Edit subscription' })).toHaveLength(4)
     expect(screen.getByRole('heading', { name: 'Disney+' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Spotify' })).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'iCloud' })).toBeInTheDocument()
@@ -167,11 +168,12 @@ describe('ToolPermissionCard.subscription', () => {
     )
   })
 
-  it('keeps lifecycle changes out of subscription metadata editing', () => {
+  it('edits lifecycle state through the same subscription update', () => {
     const group = buildSubscriptionChangeProposalGroup()
     const updateItem = group.items[1]
     group.items = [updateItem]
 
+    const onEdit = vi.fn()
     render(
       <ToolPermissionCard
         proposalGroup={group}
@@ -179,14 +181,92 @@ describe('ToolPermissionCard.subscription', () => {
         canAct
         onApproveProposalGroup={vi.fn()}
         onRejectProposalGroup={vi.fn()}
-        onEditProposalGroupItem={vi.fn()}
+        onEditProposalGroupItem={onEdit}
       />
     )
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit subscription' }))
 
-    expect(screen.queryByText('Active')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Active' })).not.toBeInTheDocument()
+    expect(screen.getByText('Active')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('checkbox'))
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(onEdit).toHaveBeenCalledWith(42, group.group_id, updateItem.item_id, group.version, {
+      active: false,
+    })
+  })
+
+  it('renders resume and the new start date in one card from the complete preview', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-09-09T04:00:00Z'))
+    try {
+      const group = buildSubscriptionChangeProposalGroup()
+      const item = group.items[1]
+      group.items = [item]
+      item.current_revision.details = {
+        current_subscription: {
+          name: 'railway',
+          amount: 5,
+          currency: 'USD',
+          active: false,
+          next_due_date: '2026-07-29',
+        },
+        before: {
+          active: false,
+          schedule: { frequency: 'monthly', subscription_date: '2026-07-29' },
+          next_due_date: '2026-07-29',
+        },
+        after: {
+          active: true,
+          schedule: { frequency: 'monthly', subscription_date: '2026-09-09' },
+          next_due_date: '2026-09-09',
+        },
+      }
+      render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct />)
+      expect(screen.getAllByRole('heading', { name: 'railway' })).toHaveLength(1)
+      expect(screen.getByText('Paused → Active')).toBeInTheDocument()
+      expect(screen.getByText('Today')).toBeInTheDocument()
+      expect(screen.getByText('Subscription date')).toBeInTheDocument()
+      expect(screen.getByText('2026-09-09')).toBeInTheDocument()
+      expect(screen.queryByText('6 weeks ago')).not.toBeInTheDocument()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps an approved future cadence visible and uses each amount currency', () => {
+    const item = buildSubscriptionChangeProposalGroup().items[1]
+    item.status = 'approved'
+    item.current_revision.details = {
+      current_subscription: { amount: '5', currency: 'USD' },
+      before: { amount: '5', currency: 'USD' },
+      after: {
+        amount: '40',
+        currency: 'HKD',
+        schedule: { frequency: 'yearly', subscription_date: '2026-09-15' },
+      },
+    }
+    item.execution_result = {
+      amount: '40',
+      currency: 'HKD',
+      schedule: { frequency: 'monthly', subscription_date: '2026-07-29' },
+    }
+    expect(buildSubscriptionDisplayModel(item).hero).toEqual({
+      before: '5 USD',
+      after: '40 HKD',
+      cadence: '/year',
+    })
+  })
+
+  it('preserves an explicit null next due instead of resurrecting the old date', () => {
+    const group = buildSubscriptionChangeProposalGroup()
+    const item = group.items[1]
+    group.items = [item]
+    item.current_revision.details = {
+      current_subscription: { name: 'railway', next_due_date: '2026-07-29', active: true },
+      after: { next_due_date: null },
+    }
+    render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct />)
+    expect(screen.queryByText('Next due')).not.toBeInTheDocument()
   })
 
   it('renders subscription account and category as names, not raw UUIDs', () => {

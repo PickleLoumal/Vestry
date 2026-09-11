@@ -151,11 +151,12 @@ from vestry.runtime.loop.context_assembly import (
     MessageTranscriptStore,
 )
 from vestry.runtime.loop.evidence_catalog import (
-    format_evidence_catalog as _format_evidence_catalog,
-)
-from vestry.runtime.loop.evidence_catalog import (
+    evidence_ids_referenced_by_provider_input,
     project_evidence_catalog,
     select_initial_evidence_ids,
+)
+from vestry.runtime.loop.evidence_catalog import (
+    format_evidence_catalog as _format_evidence_catalog,
 )
 from vestry.runtime.loop.model_loop import (
     ModelToolLoop,
@@ -1301,7 +1302,31 @@ class AgentTurnExecutor:
 
         initial_snapshot = attribution_run.freeze()
         initial_evidence_ids = (
-            frozenset() if is_resume else select_initial_evidence_ids(initial_snapshot)
+            frozenset()
+            if is_resume
+            else select_initial_evidence_ids(
+                initial_snapshot,
+                historical_evidence_ids=set(
+                    session_transcript_store.checkpoint_evidence_ids()
+                    if isinstance(
+                        session_transcript_store, CanonicalChatTranscriptStore
+                    )
+                    else ()
+                )
+                | evidence_ids_referenced_by_provider_input(
+                    initial_snapshot,
+                    ContextAssembler(
+                        system_prompt="",
+                        query="",
+                        transcript_store=session_transcript_store,
+                        attribution_snapshot=initial_snapshot,
+                    )
+                    .assemble()
+                    .provider_input()
+                    if not is_direct
+                    else [],
+                ),
+            )
         )
         initial_evidence_projection = project_evidence_catalog(
             initial_snapshot,
@@ -1635,14 +1660,11 @@ class AgentTurnExecutor:
             tool_result_store=self._tool_result_store,
             tool_runtime_state=tool_runtime_state,
             attribution_snapshot_provider=attribution_run.freeze,
-            initial_catalog_evidence_ids=initial_evidence_projection.evidence_ids,
+            initial_visible_evidence_ids=initial_evidence_projection.evidence_ids,
             tool_policy_engine=(
                 AutomationToolPolicyEngine()
                 if tool_registry.request.automation_id is not None
                 else None
-            ),
-            requires_tool_free_finalization_for_unphased_text=(
-                context.provider.capabilities.requires_tool_free_finalization_for_unphased_text
             ),
         )
         publish_work_activity(
@@ -1734,6 +1756,7 @@ class AgentTurnExecutor:
                 system_prompt=system_prompt,
                 query=context.request.query,
                 transcript_store=transcript_store,
+                attribution_snapshot=initial_snapshot,
                 current_user_message=_current_user_provider_message(
                     turn_context,
                     fallback_query=context.request.query,
@@ -2617,7 +2640,7 @@ class AgentTurnExecutor:
         ]
         loop_state = state.loop_state
         evidence_snapshot = attribution_run.freeze()
-        evidence_ids = set(loop_state.catalog_seen_evidence_ids)
+        evidence_ids = set(loop_state.visible_evidence_ids)
         evidence_catalog = _format_evidence_catalog(
             evidence_snapshot,
             evidence_ids=evidence_ids,
@@ -2873,6 +2896,7 @@ class AgentTurnExecutor:
                 system_prompt=system_prompt,
                 query=context.request.query,
                 transcript_store=transcript_store,
+                attribution_snapshot=attribution_snapshot,
                 include_web_search_calls=(
                     context.provider.capabilities.supports_web_search_call_replay
                 ),
@@ -3097,9 +3121,6 @@ class AgentTurnExecutor:
         chunks: list[str] = []
         async for event in ModelToolLoop(
             client=context.provider.client,
-            requires_tool_free_finalization_for_unphased_text=(
-                context.provider.capabilities.requires_tool_free_finalization_for_unphased_text
-            ),
         ).run(
             model=provider_model or context.provider.model,
             input=input_items,
@@ -3369,13 +3390,8 @@ def _compile_answer_for_delivery(
         internal_call_ids=internal_call_ids,
     )
     authoring = authoring_resolver.normalize_draft(draft)
-    compile_draft = (
-        AnswerAttributor.compile_model_draft
-        if authoring.used_model_references
-        else AnswerAttributor.compile_legacy_markdown
-    )
     return (
-        compile_draft(
+        AnswerAttributor.compile_model_draft(
             raw_markdown=authoring.markdown,
             evidence=snapshot,
             visibility=visibility,

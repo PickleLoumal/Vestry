@@ -22,12 +22,14 @@ import {
   useTransform,
 } from 'motion/react'
 import { type MouseEvent, useEffect, useRef, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { AccountArchiveSwitch } from './AccountArchiveSwitch'
 import { AccountCardFace } from './AccountCardFace'
 import { AccountRecentTransactions } from './AccountRecentTransactions'
 import { CardNetworkLogo } from './CardNetworkLogo'
 import { ACCOUNT_CARD_COLORS, useAccountCardColor } from './accountCardColor'
 import { resolveCardNetwork } from './cardNetwork'
+import { PaymentActionButton } from './creditCardPaymentPrimitives'
 import './account-card-dialog.css'
 
 // Recovered from the reference library's AccountDrawerContent.jsx, not approximated
@@ -51,6 +53,7 @@ export function AccountCardDialog({
   selection: AccountCardSelection | null
   onClose: () => void
 }) {
+  const navigate = useNavigate()
   const account = selection?.account
   return (
     <Dialog
@@ -72,7 +75,18 @@ export function AccountCardDialog({
           <DialogDescription className="sr-only">
             View saved card information and manage account archiving in Vestry.
           </DialogDescription>
-          <AccountCardDrawerContent key={account.id} account={account} />
+          <div className="account-card-dialog-panel">
+            <AccountCardDrawerContent key={account.id} account={account} />
+          </div>
+          <div className="mt-3 flex shrink-0">
+            <PaymentActionButton
+              label="View detail"
+              onClick={() => {
+                onClose()
+                navigate(`/accounts/${encodeURIComponent(account.id)}`)
+              }}
+            />
+          </div>
         </VestryLightDialogContent>
       ) : null}
     </Dialog>

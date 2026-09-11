@@ -1440,7 +1440,7 @@ async def test_phase_less_tool_enabled_turn_without_calls_is_terminal_final() ->
 
 
 @pytest.mark.asyncio
-async def test_unphased_deepseek_tool_turn_uses_one_streaming_closeout() -> None:
+async def test_empty_deepseek_tool_turn_uses_one_streaming_closeout() -> None:
     from vestry.orchestrator.tool_contract import (
         NativeToolAdapter,
         ToolDef,
@@ -1498,7 +1498,6 @@ async def test_unphased_deepseek_tool_turn_uses_one_streaming_closeout() -> None
 
             async def _stream() -> AsyncGenerator[object, None]:
                 if provider_turn == 1:
-                    yield ResponseTextDelta(text="Uncommitted draft.")
                     yield ResponseCompleted(
                         response_id="resp-draft",
                         usage={},
@@ -1532,7 +1531,6 @@ async def test_unphased_deepseek_tool_turn_uses_one_streaming_closeout() -> None
     stream = ModelToolLoop(
         client=client,
         tool_registry=tool_snapshot,
-        requires_tool_free_finalization_for_unphased_text=True,
     ).run(
         model="deepseek-v4-pro",
         input=[{"role": "user", "content": "Answer from the evidence."}],
@@ -1621,7 +1619,6 @@ async def test_deepseek_filtered_native_only_snapshot_does_not_trigger_closeout(
         async for event in ModelToolLoop(
             client=client,
             tool_registry=snapshot,
-            requires_tool_free_finalization_for_unphased_text=True,
         ).run(
             model="deepseek-v4-pro",
             input=[{"role": "user", "content": "Answer."}],
@@ -1657,7 +1654,6 @@ async def test_deepseek_closeout_intent_survives_frontier_checkpoint_resume() ->
     first_client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="Uncommitted draft."),
                 ResponseCompleted(
                     response_id="resp-before-crash",
                     usage={},
@@ -1678,7 +1674,6 @@ async def test_deepseek_closeout_intent_survives_frontier_checkpoint_resume() ->
             async for event in ModelToolLoop(
                 client=first_client,
                 tool_registry=_tool_snapshot({"read_data": _unused}),
-                requires_tool_free_finalization_for_unphased_text=True,
             ).run(
                 model="deepseek-v4-pro",
                 input=[{"role": "user", "content": "Answer."}],
@@ -1704,7 +1699,6 @@ async def test_deepseek_closeout_intent_survives_frontier_checkpoint_resume() ->
         async for event in ModelToolLoop(
             client=resumed_client,
             tool_registry=_tool_snapshot({"read_data": _unused}),
-            requires_tool_free_finalization_for_unphased_text=True,
         ).run(
             model="deepseek-v4-pro",
             input=checkpoint.next_input,
@@ -2930,8 +2924,7 @@ async def test_terminal_dsml_control_artifact_recovers_with_one_clean_closeout()
 
 
 @pytest.mark.asyncio
-async def test_deepseek_hotel_budget_frontier_recovers_after_tool_failure_and_dsml_leak(
-) -> None:
+async def test_deepseek_budget_recovers_after_tool_failure_and_dsml_leak() -> None:
     """Replay the production failure order through the current native loop."""
 
     from vestry.runtime.loop.model_loop import (
@@ -3009,7 +3002,6 @@ async def test_deepseek_hotel_budget_frontier_recovers_after_tool_failure_and_ds
                     "quant_get_cashflow": _cashflow,
                 }
             ),
-            requires_tool_free_finalization_for_unphased_text=True,
         ).run(
             model="deepseek-v4-flash-vision-exp",
             input=[

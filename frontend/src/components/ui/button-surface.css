@@ -22,6 +22,142 @@
   --action-fill: #0a0a0a;
   --action-ink: #fff;
 }
+/* Steel material recovered in wealthsimple-component-library/src/library/mint-tags.css.
+ * Adapt the material tokens to the existing two-layer action-button geometry. */
+.vestry-action-button[data-action-tone="steel"] {
+  --action-fill: radial-gradient(ellipse 115% 180% at 100% 0%, #a2b2ba 0%, #80959f 38%, #455c68 80%);
+  --action-ink: #fff;
+  --action-shadow: 0 8px 16px rgb(0 0 0 / 8%);
+  --action-edge: conic-gradient(
+      from 180deg at 50% 50%,
+      rgba(177, 179, 185, 0.97) -4.21deg,
+      rgba(93, 99, 108, 0.94) 9.02deg,
+      rgba(85, 91, 105, 0.92) 21.83deg,
+      rgba(190, 195, 200, 0.85) 41.43deg,
+      #72798a 62.99deg,
+      rgba(169, 171, 179, 0.92) 83.06deg,
+      #a8aeb5 120.42deg,
+      #bfc5cb 149.35deg,
+      #5e646a 185.93deg,
+      rgba(142, 149, 157, 0.99) 218.85deg,
+      #bfc5cb 245.1deg,
+      rgba(126, 134, 146, 0.88) 269.35deg,
+      rgba(87, 93, 107, 0.96) 283.73deg,
+      #6d7580 300.99deg,
+      #b8bcc2 337.05deg,
+      rgba(151, 154, 163, 0.99) 349.31deg,
+      rgba(177, 179, 185, 0.97) 355.79deg,
+      rgba(93, 99, 108, 0.94) 369.02deg
+    ), #b1b8bf;
+  text-shadow: 0 .25px 0 rgb(0 0 0 / 25%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.vestry-action-button[data-action-tone="gold"] {
+  --action-fill: linear-gradient(
+    117.58deg,
+    #e5e3df -2.35%,
+    #e4e3de 11.91%,
+    #edebe6 28.05%,
+    #9f9b91 87.03%,
+    #9d998f 100.15%
+  );
+  --action-ink: rgb(0 0 0 / 60%);
+  --action-shadow: 0 8px 16px rgb(0 0 0 / 8%);
+  --action-edge: conic-gradient(
+    from 183deg at 50% 50%,
+    rgba(187, 186, 182, 0.97) -4.21deg,
+    rgba(108, 104, 93, 0.94) 9.02deg,
+    rgba(107, 102, 89, 0.92) 21.83deg,
+    rgba(221, 219, 213, 0.9) 41.43deg,
+    #8c8674 62.99deg,
+    rgba(172, 169, 160, 0.92) 83.06deg,
+    #cfccc2 120.42deg,
+    #fffefc 149.35deg,
+    #6c6960 185.93deg,
+    rgba(165, 160, 147, 0.99) 218.85deg,
+    #fff 245.1deg,
+    rgba(151, 146, 131, 0.88) 269.35deg,
+    rgba(110, 104, 88, 0.96) 283.73deg,
+    #888476 300.99deg,
+    #f9f9f6 337.05deg,
+    rgba(158, 154, 142, 0.99) 349.31deg,
+    rgba(187, 186, 182, 0.97) 355.79deg,
+    rgba(108, 104, 93, 0.94) 369.02deg
+  );
+  text-shadow: 0 .5px 0 rgb(255 255 255 / 15%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.vestry-action-button[data-action-tone="silver"] {
+  --action-fill: linear-gradient(
+    118.53deg,
+    #dddfe2 17.3%,
+    #e8e9eb 37.34%,
+    #c1c3c7 68.18%,
+    #a0a4aa 84.24%
+  );
+  --action-ink: rgb(0 0 0 / 50%);
+  --action-shadow: 0 8px 16px rgb(0 0 0 / 8%);
+  --action-edge: conic-gradient(
+      from 180deg at 50% 50%,
+      rgba(177, 179, 185, 0.97) -4.21deg,
+      rgba(93, 99, 108, 0.94) 9.02deg,
+      rgba(85, 91, 105, 0.92) 21.83deg,
+      rgba(223, 223, 223, 0.9) 41.43deg,
+      #72798a 62.99deg,
+      rgba(169, 171, 179, 0.92) 83.06deg,
+      #cbcdd2 120.42deg,
+      #fff 149.35deg,
+      #5e646a 185.93deg,
+      rgba(142, 149, 157, 0.99) 218.85deg,
+      #fff 245.1deg,
+      rgba(126, 134, 146, 0.88) 269.35deg,
+      rgba(87, 93, 107, 0.96) 283.73deg,
+      #6d7580 300.99deg,
+      #f1f1f3 337.05deg,
+      rgba(151, 154, 163, 0.99) 349.31deg,
+      rgba(177, 179, 185, 0.97) 355.79deg,
+      rgba(93, 99, 108, 0.94) 369.02deg
+    ), #b1b8bf;
+  text-shadow: 0 .5px 0 rgb(255 255 255 / 15%);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+.vestry-action-button:is(
+    [data-action-tone="steel"],
+    [data-action-tone="gold"],
+    [data-action-tone="silver"]
+  )::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--action-edge);
+  pointer-events: none;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+}
+/* Recovered MintButtons light glass surface; consumer sizing stays unchanged. */
+.vestry-action-button[data-action-tone="light"] {
+  --action-fill: rgba(255, 255, 255, 0.5);
+  --action-ink: #1a1a1a;
+  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.06);
+  --action-edge: linear-gradient(
+    270deg,
+    rgba(0, 0, 0, 0.07) 0%,
+    rgba(0, 0, 0, 0) 24.61%,
+    rgba(0, 0, 0, 0.05) 100%
+  );
+  --action-stroke: linear-gradient(
+    180deg,
+    #fff 0%,
+    rgba(255, 255, 255, 0) 25.12%,
+    rgba(255, 255, 255, 0.7) 102.08%
+  );
+}
 .vestry-action-button[data-action-tone="green"] {
   --action-fill: rgba(53, 121, 65, 0.55);
   --action-ink: #fff;
@@ -37,8 +173,17 @@
 .vestry-action-button[data-action-tone="red"] {
   --action-fill: rgba(226, 43, 24, 0.7);
   --action-ink: #fff;
-  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.08);
   --action-edge: linear-gradient(273.75deg, #de3221 3.96%, #ff9d8c 34.23%, #c42828 98.29%);
+}
+.vestry-action-button[data-action-tone="red"],
+.vestry-glass-surface {
+  --action-shadow: 0px 8px 16px rgba(0, 0, 0, 0.08);
+}
+.vestry-glass-surface {
+  box-shadow: var(--action-shadow);
+}
+.vestry-action-button[data-action-tone="red"],
+.vestry-action-rim {
   --action-stroke: linear-gradient(
     180deg,
     rgba(255, 255, 255, 0.6) 0%,
@@ -58,7 +203,9 @@
     rgba(255, 255, 255, 0.7) 102.08%
   );
 }
+.vestry-glass-surface,
 .vestry-action-button:is(
+    [data-action-tone="light"],
     [data-action-tone="green"],
     [data-action-tone="cream"],
     [data-action-tone="red"]
@@ -66,8 +213,11 @@
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
 }
+.vestry-action-rim::after,
+.vestry-action-rim::before,
 .vestry-action-button::after,
 .vestry-action-button:is(
+    [data-action-tone="light"],
     [data-action-tone="green"],
     [data-action-tone="cream"],
     [data-action-tone="red"]
@@ -84,7 +234,9 @@
   mask-composite: exclude;
   transition: opacity 0.2s ease;
 }
+.vestry-action-rim::before,
 .vestry-action-button:is(
+    [data-action-tone="light"],
     [data-action-tone="green"],
     [data-action-tone="cream"],
     [data-action-tone="red"]
@@ -116,4 +268,32 @@
 
 .vestry-action-label-size::before {
   content: attr(data-button-label);
+}
+
+/* Recovered library demo-tile-title ("Fluid selectors"); consumers own sizing. */
+.vestry-fluid-label {
+  border-radius: 999px;
+  background: linear-gradient(182.51deg, #ffffff0a 27.09%, #5a5a5a0a 58.59%, #0000000a 92.75%);
+  box-shadow: 0 4px 10px #00000008;
+  backdrop-filter: blur(10px) saturate(1.3);
+  -webkit-backdrop-filter: blur(10px) saturate(1.3);
+}
+
+.vestry-fluid-label::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    178.8deg,
+    #ffffff52 10.85%,
+    #14141475 24.36%,
+    #32323275 73.67%,
+    #ffffff75 90.68%
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
 }

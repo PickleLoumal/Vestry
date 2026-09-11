@@ -5147,4 +5147,115 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.91',
+    'Sep 11, 2026',
+    ['Subscriptions', 'Installments', 'Chat', 'Accounts', 'Desktop'],
+    'Plan recurring payments and keep the conversation connected',
+    'Vestry 0.2.91 makes recurring commitments easier to see, adjust and review. Follow subscriptions through a shared billing calendar, compare installment plans in one table, and preview future payment changes before saving. Bookkeeping suggestions arrive as you work, while Chat keeps images, sources and financial calculations connected across follow-up questions. Desktop startup and recovery also become more dependable.',
+    [
+      group('Highlights', [
+        item(
+          'See your recurring payments together',
+          'The subscription workspace and Overview share a billing calendar. Select a date to see its charges, recognize services by their icons, and move between the calendar and a subscription table with account, frequency, status and amount details.'
+        ),
+        item(
+          'Adjust commitments without rewriting paid history',
+          'Pause or resume subscriptions and review changes to their dates, amounts and accounts. For active installment plans, preview how revised terms affect future payments before confirming; payments already recorded keep their original allocation.'
+        ),
+        item(
+          'Keep follow-up answers connected to their evidence',
+          'Continue a financial discussion or revisit a previous answer with its supporting sources and figures preserved. References remain available when the conversation grows longer or resumes after an approval.'
+        ),
+        item(
+          'Get bookkeeping help while you fill in the form',
+          'Account, category, tag and title suggestions appear progressively. You can keep editing while they arrive, and a later suggestion does not overwrite a choice you have already made.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Compare installment plans in one table',
+          'Scan payment frequency, funding account, recorded progress, next payment, paid amount and remaining commitment in one place. Filter or sort the plans and open a row to inspect its details.'
+        ),
+        item(
+          'Preview changes to an active installment plan',
+          'Review changes to the amount, fees, number of installments, cadence and future funding account before saving. Once payments exist, their currency and recorded progress cannot be rewritten through a contract edit.'
+        ),
+        item(
+          'Pause and resume from subscription details',
+          'Open an existing subscription to pause or resume it directly. A successful action updates its status and closes the form, without also saving unrelated field edits that you have not submitted.'
+        ),
+        item(
+          'Drop images anywhere in the Chat window',
+          'While the Chat composer is open, drag supported images over the message area or sidebar as well as the input. The drop hint remains stable as you move around the window and clears when the drag ends.'
+        ),
+        item(
+          'Inspect an image before sending it',
+          'Open a draft attachment thumbnail in the image viewer, then close the viewer and continue writing with the attachment still in place. Previewing, removing and sending remain separate actions.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Subscription changes stay together',
+          'A subscription uses its chosen date and frequency to determine future charges. When a reviewed change includes schedule, account, description or active status, those changes apply together; an outdated edit cannot silently replace a newer one.'
+        ),
+        item(
+          'Active services have a browsable visual overview',
+          'An animated row of service icons sits above the subscription calendar and excludes paused subscriptions. Hover to pause and inspect the collection, then move away to continue the animation.'
+        ),
+        item(
+          'Amounts stay readable while exchange rates load',
+          'Subscription and installment summaries retain a dated reference conversion while a live rate is unavailable, or show the original currency when no conversion exists. Live quotes replace estimates when they arrive; display estimates do not determine accounting entries.'
+        ),
+        item(
+          'Account cards open into steadier details',
+          'Frequently used cards show the signed account balance and reserve space for recent transactions while loading. View detail takes you to the full account page, and horizontal card lists fade naturally at their edges.'
+        ),
+        item(
+          'A more polished welcome and everyday workspace',
+          'The first-entry welcome introduces Vestry with an animated wordmark and a glass-like backdrop. Buttons, account actions, Overview figures and budget details receive more consistent materials, spacing and feedback, with reduced-motion preferences respected where supported.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Welcome content no longer blanks the desktop',
+          'Opening the welcome experience loads the intended content instead of returning the main application inside it. Missing documents fail clearly instead of recursively opening the workspace.'
+        ),
+        item(
+          'Upgrades remember the existing desktop workspace',
+          'The desktop keeps its local application address across upgrades, preventing address changes from making saved browser state appear new and repeatedly showing Get started. Conflicting local services produce a startup error instead of being replaced.'
+        ),
+        item(
+          'Reload remains available after a page failure',
+          'If a page crashes while a dialog was open, the recovery screen still accepts clicks. You can use Reload Vestry to return to the application.'
+        ),
+        item(
+          'Automation updates can reconnect after a failure',
+          'A failed update connection now closes so the normal reconnect flow can restore live Automation updates instead of leaving the view attached to a broken connection.'
+        ),
+        item(
+          'Completed DeepSeek answers finish without an extra rewrite',
+          'Complete answers in Chat and CSV review can finish directly. Empty or malformed responses still use bounded recovery, and provider control text is kept out of the final answer.'
+        ),
+        item(
+          'Recoverable calculation mistakes get a correction attempt',
+          'Malformed tool requests can be corrected within the current response. Financial calculations keep currency, period and percentage meanings consistent, and genuinely incompatible inputs remain explicit failures rather than becoming plausible-looking numbers.'
+        ),
+        item(
+          'Credit-card payment reviews show both amounts',
+          'Payment proposals display valid decimal amounts for both the card balance being repaid and the funding account being charged. Missing or invalid values remain unavailable instead of appearing as zero.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Backup verification covers nested files',
+          'Files named manifest.json inside backed-up folders now receive the same integrity verification as other files, so their contents cannot change unnoticed during backup validation.'
+        ),
+        item(
+          'Safer update checks',
+          'Update information is read with an updated parser that limits excessive processing of specially crafted content.'
+        ),
+      ]),
+    ]
+  ),
 ]

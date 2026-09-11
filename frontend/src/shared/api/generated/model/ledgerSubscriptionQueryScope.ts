@@ -6,12 +6,12 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export interface MonthlyScheduleInput {
-  effective_from: string
-  /**
-   * @minLength 1
-   * @maxLength 64
-   */
+export interface LedgerSubscriptionQueryScope {
+  /** @minLength 1 */
+  ledger_id: string
+  entity_scope: string
+  as_of: string
   timezone: string
-  frequency: 'monthly'
+  active_only: boolean
+  scope_fingerprint: string
 }

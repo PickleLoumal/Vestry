@@ -1,22 +1,22 @@
-import { type FormEvent, useEffect, useState } from 'react'
-
-import { Button } from '@/components/ui/Button'
-import { Input } from '@/components/ui/Input'
-import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
-import { Field, FieldLabel } from '@/components/ui/field'
-import { Switch } from '@/components/ui/switch'
-import { Textarea } from '@/components/ui/textarea'
+import type {
+  AccountResponse,
+  CategoryResponse,
+  InstallmentResponse,
+  InstallmentUpdateRequest,
+} from '@/shared/api/generated/model'
+import { useEffect, useMemo, useState } from 'react'
+import { InstallmentConfirmationSheet } from './InstallmentConfirmationSheet'
+import { InstallmentCreateForm } from './InstallmentCreateForm'
 import {
-  WorkspaceFormDialog,
-  workspaceAccountFormControlClassName,
-  workspaceFormLabelClassName,
-} from '@/components/ui/workspace-form-dialog'
-import type { InstallmentResponse, InstallmentUpdateRequest } from '@/shared/api/generated/model'
-import { Alert02Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
+  type InstallmentPreviewData,
+  type InstallmentPreviewInput,
+  previewInstallmentUpdate,
+} from './api'
 
-type InstallmentEditDialogProps = {
+type Props = {
   installment: InstallmentResponse | null
+  accounts: AccountResponse[]
+  categories: CategoryResponse[]
   open: boolean
   isSubmitting?: boolean
   submitError?: string | null
@@ -24,128 +24,117 @@ type InstallmentEditDialogProps = {
   onSubmit: (data: InstallmentUpdateRequest) => Promise<void> | void
 }
 
-type EditFormState = {
-  name: string
-  autoPost: boolean
-  notes: string
-}
-
-function formFromInstallment(installment: InstallmentResponse | null): EditFormState {
-  return {
-    name: installment?.name ?? '',
-    autoPost: Boolean(installment?.auto_post),
-    notes: installment?.notes ?? '',
-  }
-}
-
 export function InstallmentEditDialog({
   installment,
+  accounts,
+  categories,
   open,
   isSubmitting = false,
   submitError,
   onOpenChange,
   onSubmit,
-}: InstallmentEditDialogProps) {
-  const [form, setForm] = useState<EditFormState>(() => formFromInstallment(installment))
-
+}: Props) {
+  const [draft, setDraft] = useState<InstallmentPreviewInput | null>(null)
+  const [preview, setPreview] = useState<InstallmentPreviewData | null>(null)
+  const [request, setRequest] = useState<InstallmentUpdateRequest | null>(null)
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   useEffect(() => {
-    if (open) {
-      setForm(formFromInstallment(installment))
-    }
-  }, [installment, open])
+    setDraft(null)
+    setPreview(null)
+    setRequest(null)
+    setError(null)
+  }, [open, installment?.id])
 
-  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
+  const initialValue = useMemo<InstallmentPreviewInput | null>(
+    () =>
+      installment
+        ? {
+            name: installment.name,
+            amount_basis: installment.amount_basis as InstallmentPreviewInput['amount_basis'],
+            amount: installment.amount,
+            fee_basis: installment.fee_basis as InstallmentPreviewInput['fee_basis'],
+            fee_amount: installment.fee_amount,
+            currency: installment.currency,
+            frequency: installment.frequency,
+            installments_total: installment.installments_total,
+            installments_paid: installment.installments_paid,
+            start_date: installment.start_date,
+            account_id: installment.account_id,
+            category_id: installment.category_id,
+            source_transaction_id: installment.source_transaction_id,
+            // Creation provenance is immutable; the update endpoint preserves it.
+            origin: 'manual',
+            tags: installment.tags,
+            auto_post: installment.auto_post,
+            exclude_from_budget: installment.exclude_from_budget,
+            exclude_from_ei: installment.exclude_from_ei,
+            notes: installment.notes,
+          }
+        : null,
+    [installment]
+  )
+
+  const handlePreview = async (terms: InstallmentPreviewInput) => {
     if (!installment) return
-
-    const update: InstallmentUpdateRequest = {
-      name: form.name.trim(),
-      auto_post: form.autoPost,
-      notes: form.notes.trim() || null,
+    const data: InstallmentUpdateRequest = {
+      ...(installment.status === 'active'
+        ? { terms }
+        : { name: terms.name, notes: terms.notes, auto_post: terms.auto_post }),
+      expected_revision: installment.edit_revision ?? 0,
+      expected_installments_paid: installment.installments_paid,
     }
-
-    await onSubmit(update)
+    setError(null)
+    setPending(true)
+    try {
+      const result = await previewInstallmentUpdate(installment.id, data)
+      setDraft(terms)
+      setRequest(data)
+      setPreview({
+        summary: {
+          ...result,
+          principal_total: result.principal_total ?? 0,
+          final_payment_amount: result.final_payment_amount ?? 0,
+          first_payment_date: null,
+        },
+        schedule: result.schedule ?? [],
+      })
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Unable to preview changes.')
+    } finally {
+      setPending(false)
+    }
   }
 
   return (
-    <WorkspaceFormDialog
-      open={open}
-      onOpenChange={onOpenChange}
-      title="Edit installment"
-      appearance="account"
-      maxWidthClassName="max-w-[640px]"
-      onSubmit={handleSubmit}
-      dismissDisabled={isSubmitting}
-      footer={
-        <>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            disabled={isSubmitting}
-            onClick={() => onOpenChange(false)}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={isSubmitting} aria-busy={isSubmitting}>
-            {isSubmitting ? 'Saving…' : 'Save changes'}
-          </Button>
-        </>
-      }
-    >
-      {submitError ? (
-        <div role="alert">
-          <VestryStatusPill
-            tone="warning"
-            icon={<HugeiconsIcon icon={Alert02Icon} size={12} strokeWidth={1.7} aria-hidden />}
-          >
-            {submitError}
-          </VestryStatusPill>
-        </div>
-      ) : null}
-
-      <Field className="gap-2">
-        <FieldLabel htmlFor="installment-edit-name" className={workspaceFormLabelClassName}>
-          Plan name
-        </FieldLabel>
-        <Input
-          id="installment-edit-name"
-          value={form.name}
-          onChange={(event) => setForm((current) => ({ ...current, name: event.target.value }))}
-          className={workspaceAccountFormControlClassName}
-          disabled={isSubmitting}
-          required
-        />
-      </Field>
-
-      <Field className="gap-2">
-        <FieldLabel htmlFor="installment-edit-notes" className={workspaceFormLabelClassName}>
-          Notes
-        </FieldLabel>
-        <Textarea
-          id="installment-edit-notes"
-          value={form.notes}
-          onChange={(event) => setForm((current) => ({ ...current, notes: event.target.value }))}
-          rows={4}
-          className="min-h-24 resize-y rounded-[9px] border-zinc-200 bg-white px-2.5 py-2 text-[13px] leading-5 text-zinc-900 shadow-none focus-visible:border-zinc-300 focus-visible:ring-2 focus-visible:ring-zinc-300"
-          disabled={isSubmitting}
-        />
-      </Field>
-
-      <div className="flex items-center justify-between gap-4 py-1">
-        <FieldLabel
-          htmlFor="installment-edit-auto-post"
-          className={workspaceFormLabelClassName}
-        >
-          Automatic posting
-        </FieldLabel>
-        <Switch
-          id="installment-edit-auto-post"
-          checked={form.autoPost}
-          disabled={isSubmitting}
-          onCheckedChange={(checked) => setForm((current) => ({ ...current, autoPost: checked }))}
-        />
-      </div>
-    </WorkspaceFormDialog>
+    <>
+      <InstallmentCreateForm
+        metadataOnly={installment?.status !== 'active'}
+        mode="edit"
+        open={open && !preview}
+        accounts={accounts}
+        categories={categories}
+        initialValue={draft ?? initialValue}
+        isPreviewPending={pending}
+        submitError={error ?? submitError}
+        onClose={() => onOpenChange(false)}
+        onPreview={handlePreview}
+      />
+      <InstallmentConfirmationSheet
+        mode="edit"
+        open={open && Boolean(preview)}
+        preview={preview}
+        draft={draft}
+        accountLabel={accounts.find((account) => account.id === draft?.account_id)?.name}
+        categoryLabel={categories.find((category) => category.id === draft?.category_id)?.name}
+        submitError={submitError}
+        isSubmitting={isSubmitting}
+        onBack={() => setPreview(null)}
+        onConfirm={() => {
+          if (request) void onSubmit(request)
+        }}
+        onOpenChange={onOpenChange}
+      />
+    </>
   )
 }

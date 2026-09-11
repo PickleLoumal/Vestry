@@ -121,11 +121,11 @@ def test_v11_hardcut_retires_v10_and_fences_current_runtime_schema() -> None:
     assert memory.index("migrate_responses_loop_state_v10") < memory.index(
         "migrate_responses_loop_state_v11"
     )
-    for source in (core, memory, bootstrap):
+    for source, version in ((core, 11), (memory, 12), (bootstrap, 12)):
         lowered = source.lower()
-        assert "rag_intent_checkpoints_loop_state_v11_live" in lowered
-        assert "rag_tool_continuations_loop_state_v11_live" in lowered
-        assert "'11'::jsonb" in lowered
+        assert f"rag_intent_checkpoints_loop_state_v{version}_live" in lowered
+        assert f"rag_tool_continuations_loop_state_v{version}_live" in lowered
+        assert f"'{version}'::jsonb" in lowered
         assert "onboarding_text_only_closeout" in lowered
 
 

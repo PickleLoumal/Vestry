@@ -1,9 +1,8 @@
 # Output contract
 
-For every tool-backed quantity shown to the user, copy the evidence cell's canonical
-display value and reference rather than reconstructing, rounding, or reformatting the
-number independently. Proposal command decimals still use the canonical decimal-string
-fields defined below.
+User-facing quantities and factual claims follow the always-loaded Evidence
+authoring contract. Proposal command decimals still use the canonical
+decimal-string fields defined below.
 
 ## Clarification
 

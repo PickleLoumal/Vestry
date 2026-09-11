@@ -145,10 +145,18 @@ export function BalanceReconciliationPanel({
     <>
       <header className="flex h-14 shrink-0 items-center justify-between px-5">
         <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-zinc-500">
-          <span className="inline-flex h-[26px] shrink-0 items-center gap-1.5 rounded-full border-0 bg-white px-2.5 shadow-[0_0_0_1px_rgba(0,0,0,0.055),0_1px_2px_-1px_rgba(0,0,0,0.06),0_2px_4px_rgba(0,0,0,0.025)]">
-            <HugeiconsIcon icon={MinusPlus02Icon} size={14} strokeWidth={1.7} aria-hidden />
-            Reconcile
-          </span>
+          <Button asChild tone="light" className="h-[26px] gap-1.5 px-2.5 text-[13px] font-normal">
+            <span>
+              <HugeiconsIcon
+                icon={MinusPlus02Icon}
+                size={14}
+                className="size-3.5"
+                strokeWidth={1.7}
+                aria-hidden
+              />
+              Reconcile
+            </span>
+          </Button>
           <HugeiconsIcon
             icon={ArrowRight01Icon}
             size={12}

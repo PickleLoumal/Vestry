@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock
 
 import asyncpg
 import pytest
@@ -169,6 +170,12 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         goal_automation_capability_migration,
         "migrate_goal_automation_capabilities",
         goal_automation,
+    )
+
+    monkeypatch.setattr(
+        responses_loop_state_migration,
+        "migrate_responses_loop_state_v12",
+        AsyncMock(return_value=False),
     )
 
     await memory.initialize()

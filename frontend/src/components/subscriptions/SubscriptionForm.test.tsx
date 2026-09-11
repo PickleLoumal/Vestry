@@ -1,3 +1,5 @@
+import { getLocalDateKey } from '@/hooks/useLocalDateKey'
+import { ApiError } from '@/shared/api/fetcher'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
@@ -9,6 +11,7 @@ const subscriptionMocks = vi.hoisted(() => ({
   update: vi.fn(),
   useCreateSubscription: vi.fn(),
   useUpdateSubscription: vi.fn(),
+  success: vi.fn(),
 }))
 
 vi.mock('./api', async (importOriginal) => ({
@@ -16,6 +19,8 @@ vi.mock('./api', async (importOriginal) => ({
   useCreateSubscription: subscriptionMocks.useCreateSubscription,
   useUpdateSubscription: subscriptionMocks.useUpdateSubscription,
 }))
+
+vi.mock('sonner', () => ({ toast: { success: subscriptionMocks.success } }))
 
 vi.mock('@/components/transactions/api', () => ({
   useAccountsForType: () => ({
@@ -123,7 +128,7 @@ describe('SubscriptionForm', () => {
     await waitFor(() => expect(subscriptionMocks.update).toHaveBeenCalledTimes(1))
     const request = subscriptionMocks.update.mock.calls[0]?.[0]
     expect(request.schedule_change).toEqual({
-      effective_from: '2026-12-12',
+      subscription_date: '2026-12-12',
       timezone: 'Asia/Hong_Kong',
       frequency: 'monthly',
     })
@@ -188,5 +193,106 @@ describe('SubscriptionForm', () => {
       'outline-offset-0'
     )
     await waitFor(() => expect(name).toHaveFocus())
+  })
+
+  it.each([true, false])(
+    'saves active=%s and the explicitly selected date in one command',
+    async (active) => {
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      renderForm({ open: true, editing: buildSubscriptionFixture({ active, version: 7 }), onClose })
+      await user.clear(screen.getByLabelText('Subscription date'))
+      await user.type(screen.getByLabelText('Subscription date'), '2026-12-12')
+      await user.click(
+        screen.getByRole('button', { name: active ? 'Pause subscription' : 'Resume subscription' })
+      )
+      await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+      expect(subscriptionMocks.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'sub_1',
+          active: !active,
+          expected_version: 7,
+          as_of: getLocalDateKey(new Date(), 'Asia/Hong_Kong'),
+          schedule_change: {
+            subscription_date: '2026-12-12',
+            frequency: 'monthly',
+            timezone: 'Asia/Hong_Kong',
+          },
+        })
+      )
+      expect(subscriptionMocks.success).toHaveBeenCalledWith(
+        active ? 'Subscription paused' : 'Subscription resumed'
+      )
+    }
+  )
+
+  it('loads the stored subscription date and does not rewrite it for a metadata edit', async () => {
+    const user = userEvent.setup()
+    renderForm({ open: true, editing: buildSubscriptionFixture(), onClose: vi.fn() })
+    expect(screen.getByLabelText('Subscription date')).toHaveValue('2026-05-03')
+    await user.clear(screen.getByLabelText('Name'))
+    await user.type(screen.getByLabelText('Name'), 'Renamed')
+    await user.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(subscriptionMocks.update).toHaveBeenCalledTimes(1))
+    expect(subscriptionMocks.update.mock.calls[0][0].schedule_change).toBeUndefined()
+  })
+
+  it('allows an explicitly selected past date when resuming', async () => {
+    const user = userEvent.setup()
+    renderForm({
+      open: true,
+      editing: buildSubscriptionFixture({ active: false }),
+      onClose: vi.fn(),
+    })
+    const input = screen.getByLabelText('Subscription date')
+    expect(input).not.toHaveAttribute('min')
+    await user.clear(input)
+    await user.type(input, '2026-09-08')
+    await user.click(screen.getByRole('button', { name: 'Resume subscription' }))
+    await waitFor(() => expect(subscriptionMocks.update).toHaveBeenCalledTimes(1))
+    expect(subscriptionMocks.update.mock.calls[0][0]).toEqual(
+      expect.objectContaining({
+        active: true,
+        schedule_change: {
+          subscription_date: '2026-09-08',
+          frequency: 'monthly',
+          timezone: 'Asia/Hong_Kong',
+        },
+      })
+    )
+  })
+
+  it('does not expose lifecycle actions for an unsaved subscription', () => {
+    renderForm({ open: true, onClose: vi.fn() })
+    expect(
+      screen.queryByRole('button', { name: /Pause subscription|Resume subscription/ })
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    [new Error('offline'), 'Failed to pause subscription. Please try again.'],
+    [new ApiError(409, 'stale'), 'Subscription changed. Close and reopen it, then try again.'],
+  ])('keeps the form open on lifecycle failure: %s', async (error, message) => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    subscriptionMocks.update.mockRejectedValue(error)
+    renderForm({ open: true, editing: buildSubscriptionFixture(), onClose })
+    await user.click(screen.getByRole('button', { name: 'Pause subscription' }))
+    expect(await screen.findByText(message as string)).toBeInTheDocument()
+    expect(onClose).not.toHaveBeenCalled()
+    expect(subscriptionMocks.success).not.toHaveBeenCalled()
+  })
+
+  it('disables both save and lifecycle actions while a transition is pending', async () => {
+    const user = userEvent.setup()
+    subscriptionMocks.useUpdateSubscription.mockReturnValue({
+      mutateAsync: () => new Promise(() => {}),
+      isPending: false,
+    })
+    renderForm({ open: true, editing: buildSubscriptionFixture(), onClose: vi.fn() })
+    await user.click(screen.getByRole('button', { name: 'Pause subscription' }))
+    expect(screen.getByRole('button', { name: 'Pausing…' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled()
   })
 })

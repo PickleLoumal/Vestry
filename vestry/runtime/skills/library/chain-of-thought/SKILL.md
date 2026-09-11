@@ -1,7 +1,7 @@
 ---
 name: chain-of-thought
 display_name: Structured reasoning checklist
-version: "2"
+version: "3"
 priority: 30
 enabled_by_default: true
 description: "Optional scaffold: data inventory, relevance, calculation, sanity check, conclusion."
@@ -43,7 +43,5 @@ Follow this process when you choose to use it:
 - Summarize key supporting evidence
 - Note any caveats or limitations
 
-Remember: user-visible tool quantities and factual claims still follow the
-always-loaded Evidence authoring contract. Write canonical display values
-exactly as returned with their identifying scope, and use only exact
-current-turn citation aliases for qualitative claim support.
+User-visible quantities and factual claims follow the always-loaded Evidence
+authoring contract, including when reusing earlier results.

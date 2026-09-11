@@ -601,8 +601,7 @@ function MonthlyPaceHoverDetails({
       </p>
 
       <div className="py-3.5">
-        <p className="text-zinc-500">Budget used</p>
-        <div className="mt-1 flex items-center gap-2">
+        <div className="flex items-center gap-2">
           <BudgetUtilizationTickRing
             ratio={pace.actual_pct / 100}
             paceMarkerRatio={pace.expected_pct / 100}
@@ -626,8 +625,8 @@ function MonthlyPaceHoverDetails({
         </div>
       </div>
 
-      <div>
-        <div className="flex flex-col gap-1.5">
+      <div className="space-y-3 leading-5">
+        <div className="flex flex-col gap-3">
           {paceRows.map(({ label, color, amount, percentage }) => (
             <div
               key={label}
@@ -655,7 +654,7 @@ function MonthlyPaceHoverDetails({
           ))}
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between gap-4">
+        <div className="flex items-center justify-between gap-4">
           <span className="text-zinc-500">Daily budget</span>
           <span className="text-right text-zinc-900 tabular-nums">
             <MoneyParts

@@ -6,8 +6,14 @@ import { MoneyParts } from '../shared/MoneyParts'
 const text = (value: unknown, fallback = '—') =>
   typeof value === 'string' && value.trim() ? value.trim() : fallback
 
-const number = (value: unknown) =>
-  typeof value === 'number' && Number.isFinite(value) ? value : null
+// Proposal details serialize Decimal money as fixed-point strings. Convert only
+// for display; execution continues to use the immutable decimal payload.
+const number = (value: unknown) => {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null
+  if (typeof value !== 'string' || !/^[+-]?\d+(?:\.\d+)?$/.test(value.trim())) return null
+  const parsed = Number(value.trim())
+  return Number.isFinite(parsed) ? parsed : null
+}
 
 const modeLabel = (value: unknown) => {
   if (value === 'full') return 'Full statement balance'

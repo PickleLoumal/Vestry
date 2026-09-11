@@ -13,12 +13,9 @@ from itertools import pairwise
 from statistics import median
 from typing import Any
 
-from pydantic import TypeAdapter
-
 from vestry.application.services.installment_policy import validate_installment_tenor
 from vestry.application.services.subscription_schedule_contract import (
     SubscriptionScheduleInput,
-    schedule_from_occurrence_date,
 )
 from vestry.imports.contracts import CsvImportRow, CsvImportSession
 from vestry.imports.matching import ExistingTransaction
@@ -39,7 +36,6 @@ from vestry.ledger.merchant_normalization import (
     normalize_merchant_key,
 )
 from vestry.ledger.subscription_recurrence import (
-    SubscriptionScheduleRule,
     advance_occurrence,
     next_occurrence_on_or_after,
 )
@@ -60,7 +56,6 @@ _RECURRING_INSTALLMENT_REVIEW_FIELDS = (
     "installments_total",
     "installments_paid",
 )
-_SCHEDULE_ADAPTER = TypeAdapter(SubscriptionScheduleInput)
 
 
 @dataclass(frozen=True, slots=True)
@@ -315,11 +310,11 @@ def recurring_candidate_review_defaults(
             defaults["amount"] = str(amount)
         first_import_date = str(evidence.get("first_import_date") or "").strip()
         if first_import_date and cadence is not None:
-            defaults["schedule"] = schedule_from_occurrence_date(
+            defaults["schedule"] = SubscriptionScheduleInput(
                 frequency=cadence,  # type: ignore[arg-type]
-                effective_from=date.fromisoformat(first_import_date),
+                subscription_date=date.fromisoformat(first_import_date),
                 timezone=normalize_timezone_name(get_actor_timezone()),
-            )
+            ).model_dump(mode="json")
         return defaults
     if cadence in {"weekly", "monthly", "yearly"}:
         defaults["frequency"] = cadence
@@ -467,7 +462,7 @@ def normalize_recurring_review(
         normalized["amount"] = str(_positive_decimal(normalized, "amount"))
         schedule = normalized.get("schedule")
         if schedule is not None:
-            normalized["schedule"] = _SCHEDULE_ADAPTER.validate_python(
+            normalized["schedule"] = SubscriptionScheduleInput.model_validate(
                 schedule
             ).model_dump(mode="json")
         elif "schedule" in confirmed:
@@ -996,11 +991,11 @@ def _candidate_occurrence_bindings(
     rows_by_number: Mapping[int, CsvImportRow],
     schedule: Mapping[str, Any],
 ) -> list[dict[str, str]]:
-    raw_effective_from = schedule.get("effective_from")
-    if raw_effective_from is None:
-        raise ValueError("subscription schedule requires effective_from")
-    effective_from = date.fromisoformat(str(raw_effective_from))
-    rule = SubscriptionScheduleRule.from_mapping(schedule)
+    raw_subscription_date = schedule.get("subscription_date")
+    if raw_subscription_date is None:
+        raise ValueError("subscription schedule requires subscription_date")
+    subscription_date = date.fromisoformat(str(raw_subscription_date))
+    frequency = SubscriptionScheduleInput.model_validate(schedule).frequency
     imported: list[tuple[date, str]] = []
     for raw_index in candidate.get("row_indexes") or ():
         try:
@@ -1016,23 +1011,25 @@ def _candidate_occurrence_bindings(
         ):
             continue
         booked_on = date.fromisoformat(str(row.normalized_data.get("date") or ""))
-        if booked_on >= effective_from:
+        if booked_on >= subscription_date:
             imported.append((booked_on, str(row.transaction_id)))
     imported.sort()
     if not imported:
         return []
 
     due_date = next_occurrence_on_or_after(
-        rule,
-        effective_from,
-        anchor_date=effective_from,
+        frequency,
+        subscription_date,
+        anchor_date=subscription_date,
     )
     bindings: list[dict[str, str]] = []
     for _booked_on, transaction_id in imported:
         bindings.append(
             {"due_date": due_date.isoformat(), "transaction_id": transaction_id}
         )
-        due_date = advance_occurrence(rule, due_date, anchor_date=effective_from)
+        due_date = advance_occurrence(
+            frequency, due_date, anchor_date=subscription_date
+        )
     return bindings
 
 

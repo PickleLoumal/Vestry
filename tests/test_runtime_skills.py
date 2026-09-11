@@ -84,7 +84,7 @@ def test_skill_runtime_section_has_general_blocking_mandate() -> None:
     assert "Always-loaded internal protocols" in section
     assert "`fact-citation`" in section
     assert "## Evidence authoring contract" in section
-    assert "**Emit every producer value through a short reference.**" in section
+    assert "**Render typed quantities through their value marker.**" in section
     assert "[value:<alias>]" not in section
     assert "Do not call `Skill` again for an always-loaded protocol" in section
     # No recommendations passed -> no "Recommended for this turn" block.
@@ -142,10 +142,8 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     prompt = build_unified_system_prompt(skill_runtime_section=runtime_section)
     assert "`fact-citation` (already loaded)" in prompt
     assert "## Evidence authoring contract" in prompt
-    assert "**Emit every producer value through a short reference.**" in prompt
-    assert "The server renders the canonical display value" in " ".join(
-        prompt.split()
-    )
+    assert "**Render typed quantities through their value marker.**" in prompt
+    assert "The server renders the canonical display value" in " ".join(prompt.split())
     assert "**Keep scope inside the value's claim.**" in prompt
     assert (
         "entity, account/category, measure, aggregation, time, scenario, and "
@@ -154,12 +152,10 @@ def test_unified_prompt_receives_minimal_always_loaded_attribution_protocol() ->
     assert "same natural-language clause" in prompt
     assert "not catalog syntax such as `field=...`" in prompt
     assert "**Select refs; never invent them.**" in prompt
-    assert "For every tool-backed amount" in " ".join(prompt.split())
-    assert "Do not copy the number or unit into the draft" in " ".join(
-        prompt.split()
-    )
+    assert "When a tool exposes a `value_marker`" in " ".join(prompt.split())
+    assert "Do not copy the number or unit into the draft" in " ".join(prompt.split())
     assert "Copy one complete `vN`" in " ".join(prompt.split())
-    assert "**Cite qualitative claims.**" in prompt
+    assert "**Cite factual claims on every turn.**" in prompt
     assert "**Make derivations reproducible.**" in prompt
     assert "**Use attributable Markdown surfaces.**" in prompt
     assert "**Attribution failure never manufactures a value.**" in prompt
@@ -258,15 +254,16 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert result.get("error") is not True
     assert result.get("summary") == "Learning fact citation skill"
     assert "protocol_markdown" in result
-    assert "**Emit every producer value through a short reference.**" in (
-        result["protocol_markdown"]
+    assert (
+        "**Render typed quantities through their value marker.**"
+        in (result["protocol_markdown"])
     )
     assert "[value:<alias>]" not in result["protocol_markdown"]
     assert "[cite:vN,vM]" in result["protocol_markdown"]
     assert result.get("skill_id") == "fact-citation"
     protocol = result["protocol_markdown"]
-    assert SkillRegistry.default().get("fact-citation").version == "21"
-    assert "**Emit every producer value through a short reference.**" in protocol
+    assert SkillRegistry.default().get("fact-citation").version == "22"
+    assert "**Render typed quantities through their value marker.**" in protocol
     assert "The server renders the canonical display value" in " ".join(
         protocol.split()
     )
@@ -277,7 +274,7 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "**Use attributable Markdown surfaces.**" in protocol
     assert "Never put an evidence-backed value" in " ".join(protocol.split())
     assert "inside a fenced code block" in " ".join(protocol.split())
-    assert "For every tool-backed amount" in " ".join(protocol.split())
+    assert "When a tool exposes a `value_marker`" in " ".join(protocol.split())
     assert "**Keep authoring plumbing private.**" in protocol
     assert "never narrate how Vestry selected" in " ".join(protocol.split())
     assert "Ordinary product or business text" in " ".join(protocol.split())
@@ -288,7 +285,7 @@ async def test_skill_tool_loads_fact_citation() -> None:
     assert "合计 HKD 4,603.31 [value:v3]" in protocol
     assert "**Separate visible quantities from source pointers.**" in protocol
     assert "source/引用/来源 columns" in protocol
-    assert "**Cite qualitative claims.**" in protocol
+    assert "**Cite factual claims on every turn.**" in protocol
     assert "[cite:vN,vM]" in protocol
     assert "**Make derivations reproducible.**" in protocol
     assert "**Compare like with like.**" in protocol
@@ -364,29 +361,28 @@ async def test_skill_tool_loads_travel_budget() -> None:
         "vestry/runtime/skills/library/chain-of-thought/SKILL.md",
     ],
 )
-def test_domain_skill_numeric_contracts_do_not_restore_alias_first_authoring(
+def test_domain_skills_delegate_to_the_single_evidence_authoring_contract(
     relative_path: str,
 ) -> None:
-    """A later-loaded domain skill must not contradict fact-citation v21."""
+    """Domain skills must not redefine numeric or citation syntax."""
 
     text = (Path(__file__).parents[1] / relative_path).read_text(encoding="utf-8")
     normalized = " ".join(text.split())
 
     assert "[value:" not in text
-    assert (
-        "canonical display value" in normalized
-        or "evidence[].display_value" in normalized
-    )
+    assert "Evidence authoring contract" in normalized
+    assert "citation aliases" not in normalized
+    assert "Write canonical display values" not in normalized
 
 
 @pytest.mark.parametrize(
     ("skill_id", "expected_version"),
     [
-        ("fact-citation", "21"),
-        ("travel-budget", "8"),
-        ("goal-builder", "6"),
-        ("mkt-yfinance-data", "3"),
-        ("chain-of-thought", "2"),
+        ("fact-citation", "22"),
+        ("travel-budget", "9"),
+        ("goal-builder", "7"),
+        ("mkt-yfinance-data", "4"),
+        ("chain-of-thought", "3"),
     ],
 )
 def test_changed_evidence_contract_skills_have_auditable_versions(

@@ -520,9 +520,6 @@ async def test_configured_runtime_uses_pinned_binding_and_direct_tool_mode(
             resolve_calls.append(kwargs)
             return SimpleNamespace(
                 client=object(),
-                capabilities=SimpleNamespace(
-                    requires_tool_free_finalization_for_unphased_text=True
-                ),
             )
 
     class RecordingLoop:
@@ -567,12 +564,6 @@ async def test_configured_runtime_uses_pinned_binding_and_direct_tool_mode(
         }
     ]
     assert captured_init["client"] is not None
-    assert (
-        captured_init[
-            "requires_tool_free_finalization_for_unphased_text"
-        ]
-        is True
-    )
     assert captured_run["model"] == "deepseek-v4-flash-vision-exp"
     assert captured_run["max_tool_calls"] == 51
     assert captured_run["tool_choice"] == "required"
@@ -591,9 +582,6 @@ async def test_configured_qwen_runtime_delegates_sampling_to_provider_adapter(
         def resolve(self, **_kwargs: Any) -> Any:
             return SimpleNamespace(
                 client=object(),
-                capabilities=SimpleNamespace(
-                    requires_tool_free_finalization_for_unphased_text=False
-                ),
             )
 
     class RecordingLoop:

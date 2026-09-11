@@ -5,8 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SubscriptionOccurrenceResponseStatus } from './subscriptionOccurrenceResponseStatus'
-import type { SubscriptionOccurrenceResponseTransactionId } from './subscriptionOccurrenceResponseTransactionId'
 import type { SubscriptionOccurrenceResponseCategoryId } from './subscriptionOccurrenceResponseCategoryId'
 
 export interface SubscriptionOccurrenceResponse {
@@ -15,8 +13,6 @@ export interface SubscriptionOccurrenceResponse {
   occurrence_key: string
   schedule_revision_id: string
   due_date: string
-  status: SubscriptionOccurrenceResponseStatus
-  transaction_id: SubscriptionOccurrenceResponseTransactionId
   amount: number
   currency: string
   account_id: string

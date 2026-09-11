@@ -24,7 +24,6 @@ from vestry.presentation.schemas.subscriptions import (
     SubscriptionListResponse,
     SubscriptionOccurrenceListResponse,
     SubscriptionOccurrenceResponse,
-    SubscriptionPauseRequest,
     SubscriptionResponse,
     SubscriptionUpdateRequest,
 )
@@ -185,49 +184,12 @@ async def update_subscription(
             as_of=request.as_of,
             patch=patch,
             schedule_change=schedule_change,
+            active=request.active,
         )
     except StaleSubscriptionVersionError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if row is None:
-        raise HTTPException(status_code=404, detail="Subscription not found")
-    return SubscriptionResponse.model_validate(row)
-
-
-@router.post("/{subscription_id}/pause", response_model=SubscriptionResponse)
-async def pause_subscription(
-    request: SubscriptionPauseRequest,
-    repo: SubscriptionRepositoryDep,
-    subscription_id: str = Path(...),
-) -> SubscriptionResponse:
-    try:
-        row = await repo.pause(
-            subscription_id,
-            expected_version=request.expected_version,
-            as_of=request.effective_on,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
-    if row is None:
-        raise HTTPException(status_code=404, detail="Subscription not found")
-    return SubscriptionResponse.model_validate(row)
-
-
-@router.post("/{subscription_id}/resume", response_model=SubscriptionResponse)
-async def resume_subscription(
-    request: SubscriptionPauseRequest,
-    repo: SubscriptionRepositoryDep,
-    subscription_id: str = Path(...),
-) -> SubscriptionResponse:
-    try:
-        row = await repo.resume(
-            subscription_id,
-            expected_version=request.expected_version,
-            as_of=request.effective_on,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
     if row is None:
         raise HTTPException(status_code=404, detail="Subscription not found")
     return SubscriptionResponse.model_validate(row)

@@ -23,7 +23,7 @@ function Kpi({ label, icon, value }: { label: string; icon: IconSvgElement; valu
 }
 
 function SummaryMoney({ summary, currency }: { summary: ConvertedMoneySummary; currency: string }) {
-  if (summary.totalCount > 0 && summary.convertedCount === 0) return <>FX pending</>
+  if (summary.totalCount > 0 && summary.convertedCount === 0) return <>—</>
 
   const isPartial = summary.convertedCount !== summary.totalCount
   return (

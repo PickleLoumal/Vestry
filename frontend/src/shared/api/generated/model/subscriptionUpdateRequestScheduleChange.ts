@@ -5,7 +5,6 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
-import type { SubscriptionUpdateRequestScheduleChangeAnyOf } from './subscriptionUpdateRequestScheduleChangeAnyOf'
+import type { SubscriptionScheduleInput } from './subscriptionScheduleInput'
 
-export type SubscriptionUpdateRequestScheduleChange =
-  SubscriptionUpdateRequestScheduleChangeAnyOf | null
+export type SubscriptionUpdateRequestScheduleChange = SubscriptionScheduleInput | null

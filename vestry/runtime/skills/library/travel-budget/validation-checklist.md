@@ -13,13 +13,9 @@ Before final response, verify every applicable item.
 - At least one budget was produced by `travel_budget_builder`.
 - Multi-option advice used `travel_scenario_compare`.
 - Affordability claims are tied to posture or cashflow tools, not generic heuristics.
-- Any recommended spend cap is tool-produced evidence and rendered as its exact
-  canonical display value with the chosen scenario beside it.
-- Every qualitative or comparative claim uses the necessary exact current-turn
-  citation evidence unless its visible values already provide complete
-  support.
-- Every citation or optional disambiguation alias comes from the current
-  synthesis turn; no alias is reused from memory or another turn.
+- Recommended spend caps are tool-produced and keep the chosen scenario beside them.
+- Quantities and factual claims follow the always-loaded Evidence authoring
+  contract, including comparisons and follow-ups.
 - Recovery statements came from `travel_recovery_plan` or are labeled uncomputed.
 - FX conversion is explicit when trip and ledger currencies differ.
 

@@ -86,6 +86,17 @@ def _transaction_query_scope() -> dict[str, object]:
     )
 
 
+def _subscription_scope() -> dict[str, object]:
+    payload = {
+        "ledger_id": "ledger-test",
+        "entity_scope": "ledger:ledger-test",
+        "as_of": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "active_only": True,
+    }
+    return {**payload, "scope_fingerprint": scope_fingerprint(payload)}
+
+
 def _card_payment_scope(*, account_id: str = "card-1") -> dict[str, object]:
     payload: dict[str, object] = {
         "ledger_id": "ledger-test",
@@ -186,6 +197,8 @@ class _FakeReadService:
 
     async def subscriptions_summary(self, **_kwargs):
         return {
+            "query_scope": _subscription_scope(),
+            "scope_fingerprint": _subscription_scope()["scope_fingerprint"],
             "subscriptions": [],
             "count": 0,
             "active_only": True,
@@ -1180,6 +1193,8 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
 
         async def subscriptions_summary(self, **_kwargs):
             return {
+                "query_scope": _subscription_scope(),
+                "scope_fingerprint": _subscription_scope()["scope_fingerprint"],
                 "subscriptions": [
                     {
                         "id": "sub-1",

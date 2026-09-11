@@ -65,10 +65,42 @@
 }
 
 .recovered-migration-announcement .vestry-welcome-action {
+  /* Recovered MintButtons gbtn--dark, not the Fluid selectors label. */
+  --action-fill: rgba(0, 0, 0, 0.96);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 0;
+  position: relative;
+  overflow: hidden;
   cursor: pointer !important;
   margin-top: 4px !important;
   font-size: 14px !important;
   font-weight: 500 !important;
   line-height: 20px !important;
   letter-spacing: -0.01em !important;
+}
+
+.recovered-migration-announcement .vestry-welcome-action::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(146.26deg, #000 8.55%, #000 57.49%, #000 86.93%);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recovered-migration-announcement .vestry-welcome-action {
+    transition: transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .recovered-migration-announcement .vestry-welcome-action:hover {
+    transform: translateY(-1px);
+  }
+  .recovered-migration-announcement .vestry-welcome-action:active {
+    transform: translateY(0.5px);
+  }
 }

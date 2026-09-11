@@ -12,6 +12,7 @@
 export interface BudgetHistoryQueryScope {
   /** @minLength 1 */
   ledger_id: string
+  entity_scope: string
   /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */
   start_month: string
   /** @pattern ^\d{4}-(0[1-9]|1[0-2])$ */

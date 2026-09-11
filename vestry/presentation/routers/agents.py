@@ -48,6 +48,7 @@ from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.ledger.repositories.subscription import StaleSubscriptionVersionError
 from vestry.ledger.tenancy import ledger_owner_scope
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_contract import ToolDef
@@ -1352,9 +1353,29 @@ async def approve_all_proposal_group(
                 "proposal_group": document_to_proposal_group_api(exc.document),
             },
         )  # type: ignore[return-value]
+    except StaleSubscriptionVersionError as exc:
+        logger.warning(
+            "proposal_approval_conflict",
+            group_id=group_id,
+            reason="subscription_changed",
+            error=str(exc),
+        )
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The subscription changed after this proposal was prepared. "
+                "Prepare a new proposal with all requested changes in one card."
+            ),
+        ) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
+        logger.warning(
+            "proposal_approval_conflict",
+            group_id=group_id,
+            reason="business_conflict",
+            error=str(exc),
+        )
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))
@@ -1430,9 +1451,31 @@ async def approve_proposal_group_item(
                 "proposal_group": document_to_proposal_group_api(exc.document),
             },
         )  # type: ignore[return-value]
+    except StaleSubscriptionVersionError as exc:
+        logger.warning(
+            "proposal_approval_conflict",
+            group_id=group_id,
+            item_id=item_id,
+            reason="subscription_changed",
+            error=str(exc),
+        )
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                "The subscription changed after this proposal was prepared. "
+                "Prepare a new proposal with all requested changes in one card."
+            ),
+        ) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except ValueError as exc:
+        logger.warning(
+            "proposal_approval_conflict",
+            group_id=group_id,
+            item_id=item_id,
+            reason="business_conflict",
+            error=str(exc),
+        )
         raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     return ProposalGroupResponse(proposal_group=document_to_proposal_group_api(doc))

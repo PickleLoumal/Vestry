@@ -2191,7 +2191,6 @@ async def quant_eval_formula_impl(
         if not isinstance(item, dict):
             continue
         formula_str = item.get("formula")
-        expected = item.get("expected")
         label = item.get("label", "")
 
         if not formula_str or not isinstance(formula_str, str):
@@ -2318,6 +2317,7 @@ async def quant_eval_formula_impl(
                 }
             )
             continue
+        inferred_signature = None
         if all(signature is not None for signature in input_signatures):
             concrete_signatures = tuple(
                 signature for signature in input_signatures if signature is not None
@@ -2352,6 +2352,7 @@ async def quant_eval_formula_impl(
                             input_signatures=concrete_signatures,
                             expected_signature=output_signature,
                             error=exc,
+                            inferred_signature=inferred_signature,
                         ),
                     }
                 )
@@ -2391,11 +2392,7 @@ async def quant_eval_formula_impl(
                     "formula": formula_str,
                     "label": label,
                     "ok": False,
-                    "error_code": (
-                        "formula_partial_scope"
-                        if "mix scoped and unscoped" in message.lower()
-                        else "formula_scope_mismatch"
-                    ),
+                    "error_code": "formula_scope_mismatch",
                     "error": message,
                 }
             )
@@ -2409,7 +2406,10 @@ async def quant_eval_formula_impl(
             "unit": output_unit,
             "currency": output_currency or None,
             "per_unit": output_per_unit,
-            "scope_relation": relation,
+            "measure": inferred_signature[4]
+            if inferred_signature is not None
+            else None,
+            "scope_relation": (derived_scope or {}).get("relation", relation),
             "derived_scope": derived_scope,
             "inputs": [
                 {
@@ -2420,15 +2420,6 @@ async def quant_eval_formula_impl(
                 for name in input_names
             ],
         }
-        if expected is not None:
-            try:
-                exp = exact_decimal(expected, name="expected")
-                rel_err = abs(computed - exp) / abs(exp) if exp != 0 else abs(computed)
-                entry["expected"] = format(exp, "f")
-                entry["rel_error"] = format(rel_err, "f")
-                entry["match"] = rel_err <= Decimal("0.02")
-            except (TypeError, ValueError):
-                pass
         results.append(entry)
 
     success_count = sum(
@@ -2456,19 +2447,9 @@ async def quant_eval_formula_impl(
             {
                 "error": True,
                 "error_code": "formula_batch_failed",
-                "retryable": all(
-                    str(result.get("error_code") or "")
-                    in {
-                        "formula_input_missing",
-                        "formula_input_proof_failed",
-                        "formula_invalid_expression",
-                        "formula_output_currency_missing",
-                        "formula_output_per_unit_invalid",
-                        "formula_unattributed_numeric_literal",
-                    }
-                    for result in results
-                    if isinstance(result, dict)
-                ),
+                # Domain validation completed normally. Corrected expressions or
+                # different evidence remain usable; this is not tool unavailability.
+                "retryable": True,
                 "summary": (
                     "Formula evaluation failed; no computed result was produced."
                 ),

@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { customFetch } from '@/shared/api'
@@ -112,7 +112,18 @@ async function openStatementBreakdown(title = 'Statement June 2026') {
 }
 
 describe('AccountDetailPage', () => {
+  afterEach(() => vi.unstubAllGlobals())
   beforeEach(() => {
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn(() => ({
+        matches: false,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+      }))
+    )
     accountHooks.updateAccount.mutateAsync.mockReset()
     accountHooks.deleteAccount.mutateAsync.mockReset()
     accountHooks.updateTransaction.mutateAsync.mockReset()
@@ -139,7 +150,23 @@ describe('AccountDetailPage', () => {
   it('renders the account balance with shared MoneyParts typography', () => {
     renderAccountDetailPage()
 
-    expect(screen.getByLabelText('1,234.56 HKD')).toBeInTheDocument()
+    expect(screen.getAllByLabelText('1,234.56 HKD').length).toBeGreaterThan(0)
+    expect(document.querySelector('[data-card-surface="vestry"]')).not.toBeNull()
+    expect(document.querySelector('[data-card-surface="brand"]')).toBeNull()
+  })
+
+  it.each([
+    [45678.9, '45,678.90 HKD'],
+    [-17914.84, '-17,914.84 HKD'],
+    [0, '0.00 HKD'],
+  ])('uses the canonical signed card balance %s for the detail headline', (balance, formatted) => {
+    Object.assign(accountHooks.account, { type: 'credit_card', current_balance: balance })
+    renderAccountDetailPage()
+    const label = screen.getByText('Balance', { selector: 'div.text-zinc-600' })
+    expect(
+      within(label.nextElementSibling as HTMLElement).getByLabelText(String(formatted))
+    ).toBeInTheDocument()
+    expect(screen.queryByText('Current amount owed')).not.toBeInTheDocument()
   })
 
   it('lets the account activity scrollport own unclipped rounded row bleed', () => {
@@ -150,7 +177,9 @@ describe('AccountDetailPage', () => {
     const table = screen.getByRole('table', { name: 'Transaction activity' })
     expect(table.parentElement).toHaveClass('overflow-auto', 'scrollbar-hide')
     expect(table.parentElement?.parentElement).not.toHaveClass('overflow-auto')
-    expect(within(table).getAllByRole('columnheader')[0]?.closest('thead')).not.toHaveClass('sticky')
+    expect(within(table).getAllByRole('columnheader')[0]?.closest('thead')).not.toHaveClass(
+      'sticky'
+    )
   })
 
   it('keeps Goal-owned accounts read-only and points mutations back to the Goal', () => {

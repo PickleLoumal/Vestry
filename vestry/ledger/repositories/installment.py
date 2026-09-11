@@ -7,16 +7,18 @@ from __future__ import annotations
 import logging
 from datetime import date
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import select
 
 from vestry.application.services.installment_policy import (
+    InstallmentPaymentAllocation,
     ValidatedInstallmentContract,
+    amend_installment_schedule,
     normalize_frequency,
-    resolve_installment_payment,
+    persisted_installment_schedule,
     scheduled_due_date,
-    scheduled_installment_amount,
     validate_installment_contract,
     validate_installment_tenor,
 )
@@ -127,8 +129,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             existing = await session.scalar(
                 select(InstallmentModel).where(
                     InstallmentModel.ledger_id == ledger_id,
-                    InstallmentModel.idempotency_key
-                    == normalized_idempotency_key,
+                    InstallmentModel.idempotency_key == normalized_idempotency_key,
                 )
             )
             if existing is not None:
@@ -156,7 +157,10 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 "historical_reported",
             }:
                 raise ValueError("progress_basis is not supported")
-            if validated_paid > 0 and normalized_progress_basis != "historical_reported":
+            if (
+                validated_paid > 0
+                and normalized_progress_basis != "historical_reported"
+            ):
                 raise ValueError(
                     "pre-existing progress must be marked historical_reported"
                 )
@@ -272,9 +276,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     session=session,
                     ledger_id=ledger_id,
                 )
-                adjustment_transaction_id = adjustment_result["transaction"][
-                    "id"
-                ]
+                adjustment_transaction_id = adjustment_result["transaction"]["id"]
 
             first_payment_transaction_id = None
             first_payment_amount = None
@@ -298,9 +300,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                         idempotency_key=normalized_first_payment_key,
                         payment_number=1,
                         payment_date=first_payment_date,
-                        transaction_id=self._coerce_uuid(
-                            first_payment_transaction_id
-                        ),
+                        transaction_id=self._coerce_uuid(first_payment_transaction_id),
                     )
                 )
                 row.installments_paid = 1
@@ -327,20 +327,53 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
     async def update(
         self,
         installment_id: str,
+        preview: bool = False,
         **changes: Any,
     ) -> dict[str, Any] | None:
         async with session_scope() as session:
             ledger_id = await self._resolve_ledger_id(session)
-            row = await session.get(InstallmentModel, self._coerce_uuid(installment_id))
+            row = await session.get(
+                InstallmentModel,
+                self._coerce_uuid(installment_id),
+                with_for_update=not preview,
+            )
             if row is None or row.ledger_id != ledger_id:
                 return None
 
-            editable_fields = {"name", "notes", "auto_post"}
+            editable_fields = {
+                "name",
+                "notes",
+                "auto_post",
+                "terms",
+                "expected_revision",
+                "expected_installments_paid",
+            }
             immutable_changes = set(changes) - editable_fields
             if immutable_changes:
                 raise ValueError(
                     "Financial installment terms are immutable after contract creation"
                 )
+
+            if "expected_revision" in changes and (
+                changes["expected_revision"] != (getattr(row, "edit_revision", 0) or 0)
+                or changes.get("expected_installments_paid") != row.installments_paid
+            ):
+                raise ValueError(
+                    "This installment changed. Reload it and preview your changes again"
+                )
+            if changes.get("terms") is not None:
+                proposed = await self._amend(session, ledger_id, row, changes)
+                if preview:
+                    return self._to_dict(SimpleNamespace(**{**vars(row), **proposed}))
+                for key, value in proposed.items():
+                    setattr(row, key, value)
+            elif preview:
+                metadata = {
+                    key: value
+                    for key, value in changes.items()
+                    if key in {"name", "notes", "auto_post"}
+                }
+                return self._to_dict(SimpleNamespace(**{**vars(row), **metadata}))
 
             if "name" in changes:
                 name = str(changes["name"] or "").strip()
@@ -356,8 +389,99 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             if "auto_post" in changes:
                 row.auto_post = bool(changes["auto_post"])
 
+            row.edit_revision = (getattr(row, "edit_revision", 0) or 0) + 1
             await session.flush()
             return self._to_dict(row)
+
+    async def _amend(self, session, ledger_id, row, changes: dict) -> dict:
+        from vestry.application.services.installments import InstallmentCommand
+
+        if (
+            changes.get("expected_revision") != (getattr(row, "edit_revision", 0) or 0)
+            or changes.get("expected_installments_paid") != row.installments_paid
+        ):
+            raise ValueError(
+                "This installment changed. Reload it and preview your changes again"
+            )
+        if row.status != "active":
+            raise ValueError("Only active installment contracts can be revised")
+        terms = dict(changes["terms"])
+        if (
+            terms.get("first_payment_date")
+            or terms.get("installments_paid", 0) != row.installments_paid
+        ):
+            raise ValueError("Editing cannot create payments or change billed progress")
+        if terms.get("source_transaction_id") != self._uuid_str(
+            row.source_transaction_id
+        ):
+            raise ValueError("The original source transaction cannot be changed")
+        # Origin and conversion context describe creation, not the amendment.
+        # Preserve them on the row; validate the new prospective terms independently.
+        command = InstallmentCommand.from_mapping(
+            {
+                **terms,
+                "origin": "manual",
+                "conversion_context": None,
+                "idempotency_key": "amendment-preview",
+            }
+        )
+        if row.installments_paid and command.currency != row.currency:
+            raise ValueError("Currency cannot change after a period has been billed")
+        account_id = await self._resolve_account_id_for_ledger(
+            session=session, ledger_id=ledger_id, account_id=command.account_id
+        )
+        account = await session.get(AccountModel, account_id)
+        if (
+            account is None
+            or account.type not in {"liability", "credit_card"}
+            or account.currency.upper() != command.currency
+        ):
+            raise ValueError(
+                "Choose a liability or credit card account in the plan currency"
+            )
+        category_id = await self._resolve_category_id_for_ledger(
+            session=session, ledger_id=ledger_id, category_id=command.category_id
+        )
+        tags = normalize_transaction_tags_for_write(list(command.tags))
+        schedule = amend_installment_schedule(
+            previous=persisted_installment_schedule(vars(row)),
+            paid=row.installments_paid,
+            contract=command.contract,
+            installments_total=command.installments_total,
+            first_due_date=command.start_date,
+            frequency=command.frequency,
+            currency=command.currency,
+            account_id=str(account_id),
+            category_id=str(category_id) if category_id else None,
+            tags=tags,
+        )
+        next_entry = schedule[row.installments_paid]
+        return {
+            "name": command.name,
+            "total_amount": command.contract.total_amount,
+            "original_amount": command.contract.original_amount,
+            "currency": command.currency,
+            "frequency": command.frequency,
+            "installments_total": command.installments_total,
+            "installment_amount": Decimal(next_entry["total"]),
+            "fee_total": command.contract.fee_total,
+            "fee_per_period": Decimal(next_entry["fee"]),
+            "amount_basis": command.amount_basis.value,
+            "input_amount": command.amount,
+            "fee_basis": command.fee_basis.value,
+            "fee_amount": command.fee_amount,
+            "start_date": command.start_date,
+            "next_due_date": date.fromisoformat(next_entry["due_date"]),
+            "account_id": account_id,
+            "category_id": category_id,
+            "tags": tags,
+            "auto_post": command.auto_post,
+            "exclude_from_budget": command.exclude_from_budget,
+            "exclude_from_ei": command.exclude_from_ei,
+            "notes": command.notes,
+            "schedule_snapshot": schedule,
+            "contract_version": 3,
+        }
 
     async def pay(
         self,
@@ -385,7 +509,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                     or existing_request.payment_number != expected_payment_number
                 ):
                     raise ValueError(
-                        "idempotency_key was already used for another installment payment"
+                        "idempotency_key was already used for another "
+                        "installment payment"
                     )
                 row = await session.get(
                     InstallmentModel,
@@ -393,14 +518,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 )
                 if row is None or row.ledger_id != ledger_id:
                     return None
-                allocation = resolve_installment_payment(
-                    total_amount=row.total_amount,
-                    regular_amount=row.installment_amount,
-                    installments_total=row.installments_total,
-                    payment_number=existing_request.payment_number,
-                    fee_total=row.fee_total,
-                    fee_per_period=row.fee_per_period,
-                    currency=row.currency,
+                allocation = self._payment_allocation(
+                    row, existing_request.payment_number
                 )
                 payload = self._to_dict(row)
                 payload["transaction_id"] = self._uuid_str(
@@ -538,15 +657,18 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                 row_posted: list[dict[str, Any]] = []
                 try:
                     async with session.begin_nested():
-                        validate_installment_contract(
-                            installments_total=row.installments_total,
-                            total_amount=row.total_amount,
-                            original_amount=row.original_amount,
-                            installment_amount=row.installment_amount,
-                            fee_total=row.fee_total,
-                            fee_per_period=row.fee_per_period,
-                            currency=row.currency,
-                        )
+                        if getattr(row, "schedule_snapshot", None) is not None:
+                            persisted_installment_schedule(vars(row))
+                        else:
+                            validate_installment_contract(
+                                installments_total=row.installments_total,
+                                total_amount=row.total_amount,
+                                original_amount=row.original_amount,
+                                installment_amount=row.installment_amount,
+                                fee_total=row.fee_total,
+                                fee_per_period=row.fee_per_period,
+                                currency=row.currency,
+                            )
                         account = accounts_by_id.get(row.account_id)
                         if account is None:
                             raise ValueError("Installment account is unavailable")
@@ -630,7 +752,8 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
                             "name": row.name,
                             "code": "posting_failed",
                             "message": (
-                                "Posting failed and no changes were committed for this plan"
+                                "Posting failed and no changes were committed "
+                                "for this plan"
                             ),
                         }
                     )
@@ -639,13 +762,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
 
             await session.flush()
 
-        status = (
-            "available"
-            if not failures
-            else "partial"
-            if posted
-            else "unavailable"
-        )
+        status = "available" if not failures else "partial" if posted else "unavailable"
         return {
             "as_of": run_date.isoformat(),
             "status": status,
@@ -667,15 +784,7 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         transaction_module: LedgerTransactionModule,
         fx_service: LedgerFxService,
     ):
-        allocation = resolve_installment_payment(
-            total_amount=row.total_amount,
-            regular_amount=row.installment_amount,
-            installments_total=row.installments_total,
-            payment_number=payment_number,
-            fee_total=row.fee_total,
-            fee_per_period=row.fee_per_period,
-            currency=row.currency,
-        )
+        allocation = self._payment_allocation(row, payment_number)
         settled_principal = None
         settled_fee = None
         executed_fx_rate = None
@@ -750,6 +859,18 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             )
         return result, allocation
 
+    @staticmethod
+    def _payment_allocation(row, payment_number: int) -> InstallmentPaymentAllocation:
+        schedule = persisted_installment_schedule(vars(row))
+        if not 1 <= payment_number <= len(schedule):
+            raise ValueError("payment_number must be within the installment tenor")
+        entry = schedule[payment_number - 1]
+        return InstallmentPaymentAllocation(
+            total=Decimal(entry["total"]),
+            principal=Decimal(entry["principal"]),
+            fee=Decimal(entry["fee"]),
+        )
+
     async def _resolve_account_id_for_ledger(
         self,
         *,
@@ -817,16 +938,13 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
         return transaction_uuid
 
     def _to_dict(self, row: InstallmentModel) -> dict[str, Any]:
+        schedule = (
+            persisted_installment_schedule(vars(row))
+            if row.status != "needs_repair"
+            else []
+        )
         final_payment_amount = (
-            None
-            if row.status == "needs_repair"
-            else scheduled_installment_amount(
-                total_amount=row.total_amount,
-                regular_amount=row.installment_amount,
-                installments_total=row.installments_total,
-                payment_number=row.installments_total,
-                currency=row.currency,
-            )
+            None if row.status == "needs_repair" else Decimal(schedule[-1]["total"])
         )
         paid_regular_periods = min(
             row.installments_paid,
@@ -838,6 +956,14 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             and final_payment_amount is not None
         ):
             paid_amount += final_payment_amount
+        if schedule:
+            paid_amount = sum(
+                (
+                    Decimal(entry["total"])
+                    for entry in schedule[: row.installments_paid]
+                ),
+                Decimal(0),
+            )
         remaining_amount = max(row.total_amount - paid_amount, Decimal("0"))
         return {
             "id": self._uuid_str(row.id),
@@ -857,10 +983,22 @@ class LedgerInstallmentRepository(LedgerRepositoryBase):
             "amount": float(row.input_amount),
             "input_amount": float(row.input_amount),
             "fee_basis": row.fee_basis,
-            "fee_amount": float(row.fee_amount)
-            if row.fee_amount is not None
-            else None,
+            "fee_amount": float(row.fee_amount) if row.fee_amount is not None else None,
             "contract_version": row.contract_version,
+            "edit_revision": getattr(row, "edit_revision", 0) or 0,
+            "schedule_snapshot": getattr(row, "schedule_snapshot", None),
+            "schedule": [
+                {
+                    **entry,
+                    "total": float(entry["total"]),
+                    "principal": float(entry["principal"]),
+                    "fee": float(entry["fee"]),
+                    "progress": "historical_reported"
+                    if entry["sequence"] <= row.installments_paid
+                    else "scheduled",
+                }
+                for entry in schedule
+            ],
             "repair_reason": row.repair_reason,
             "origin": getattr(row, "origin", "legacy_import"),
             "origin_metadata": dict(getattr(row, "origin_metadata", {}) or {}),

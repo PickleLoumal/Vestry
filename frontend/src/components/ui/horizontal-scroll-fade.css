@@ -1,0 +1,53 @@
+/* Reused from Codex 26.825.51511, existing extraction:
+ * Codex Visualizations/2026-09-01/codex-source-evidence-26.825.51511/
+ * raw/extracted/webview/assets/app-initial-NNCUNt29.css
+ * Owner: horizontal-scroll-fade-mask; applied directly to the scrollport.
+ * No JS mask updates or background-colored overlays. */
+@property --left-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --right-fade {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@supports (animation-timeline: --scroll-fade) {
+  .horizontal-scroll-fade-mask {
+    -webkit-mask: linear-gradient(
+      to right in oklch,
+      oklch(60% 0 0 / 0),
+      oklch(85% 0 0) var(--left-fade) calc(100% - var(--right-fade)),
+      oklch(60% 0 0 / 0)
+    );
+    mask: linear-gradient(
+      to right in oklch,
+      oklch(60% 0 0 / 0),
+      oklch(85% 0 0) var(--left-fade) calc(100% - var(--right-fade)),
+      oklch(60% 0 0 / 0)
+    );
+    animation-name: edge-fade-horizontal;
+    animation-timing-function: linear;
+    animation-fill-mode: both;
+    animation-timeline: scroll(self x);
+  }
+
+  @keyframes edge-fade-horizontal {
+    0% {
+      --left-fade: 0px;
+      --right-fade: var(--edge-fade-distance, 1rem);
+    }
+    0.1%,
+    99.9% {
+      --left-fade: var(--edge-fade-distance, 1rem);
+      --right-fade: var(--edge-fade-distance, 1rem);
+    }
+    to {
+      --left-fade: var(--edge-fade-distance, 1rem);
+      --right-fade: 0px;
+    }
+  }
+}

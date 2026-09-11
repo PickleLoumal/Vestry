@@ -206,6 +206,53 @@ describe('useBookkeepingSuggestions', () => {
     apiMocks.customFetch.mockReset()
   })
 
+  it('requests suggestions for a single character before an amount is entered', async () => {
+    apiMocks.customFetch.mockResolvedValue(
+      new Response(JSON.stringify({ type: 'complete', data: {} }) + '\n')
+    )
+    renderHook(() => useBookkeepingSuggestions({ query: '饭', amount: null, type: 'expense' }), {
+      wrapper: queryWrapper,
+    })
+    await waitFor(() => expect(apiMocks.customFetch).toHaveBeenCalledOnce())
+    expect(apiMocks.customFetch).toHaveBeenCalledWith(
+      '/transactions/suggest-defaults?stream=true',
+      {
+        method: 'POST',
+        responseType: 'response',
+        body: { query: '饭', amount: null, transaction_type: 'expense' },
+      },
+      expect.any(AbortSignal)
+    )
+  })
+
+  it('publishes a partial candidate while the stream is still pending', async () => {
+    let controller!: ReadableStreamDefaultController<Uint8Array>
+    const stream = new ReadableStream<Uint8Array>({
+      start(value) {
+        controller = value
+      },
+    })
+    apiMocks.customFetch.mockResolvedValue(new Response(stream))
+    const { result } = renderHook(
+      () => useBookkeepingSuggestions({ query: '地铁', amount: null, type: 'expense' }),
+      { wrapper: queryWrapper }
+    )
+    const partial = { top_account: { id: 'a', name: 'Card' } }
+    const frame = new TextEncoder().encode(
+      JSON.stringify({ type: 'suggestion', data: partial }) + '\n'
+    )
+    controller.enqueue(frame.slice(0, 15))
+    controller.enqueue(frame.slice(15))
+    await waitFor(() => expect(result.current.data).toEqual(partial))
+    expect(result.current.isFetching).toBe(true)
+    controller.enqueue(
+      new TextEncoder().encode(JSON.stringify({ type: 'error', message: 'Interrupted' }) + '\n')
+    )
+    controller.close()
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.data).toEqual(partial)
+  })
+
   it('aborts the previous request when the suggestion input changes', async () => {
     const requestSignals: AbortSignal[] = []
     apiMocks.customFetch.mockImplementation(

@@ -14,7 +14,6 @@ from vestry.ledger.models import (
 from vestry.ledger.subscription_recurrence import (
     SubscriptionPauseInterval,
     SubscriptionScheduleRevision,
-    SubscriptionScheduleRule,
 )
 
 
@@ -26,12 +25,8 @@ def schedule_revision_from_model(
         effective_from=row.effective_from,
         effective_until=row.effective_until,
         timezone=row.timezone,
-        rule=SubscriptionScheduleRule(
-            frequency=row.frequency,  # type: ignore[arg-type]
-            weekday=row.weekday,
-            month_of_year=row.month_of_year,
-            quarter_phase_month=row.quarter_phase_month,
-        ),
+        frequency=row.frequency,
+        subscription_date=row.subscription_date,
     )
 
 
@@ -50,7 +45,10 @@ async def load_subscription_schedule_state(
                 .where(
                     SubscriptionScheduleRevisionModel.subscription_id == subscription_id
                 )
-                .order_by(SubscriptionScheduleRevisionModel.effective_from)
+                .order_by(
+                    SubscriptionScheduleRevisionModel.effective_from,
+                    SubscriptionScheduleRevisionModel.effective_until.asc().nulls_last(),
+                )
             )
         )
         .scalars()

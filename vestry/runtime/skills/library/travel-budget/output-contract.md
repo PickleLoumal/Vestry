@@ -27,12 +27,8 @@ returned `missing_inputs`.
 
 Rules:
 
-- Every currency amount or duration from tools must use its exact canonical
-  display value, with the entity/time/scenario/field scope needed to identify
-  it in the same line or row.
-- Qualitative and comparative conclusions must use exact current-turn citation
-  aliases when their support is not fully expressed by visible evidence
-  values.
+- Follow the always-loaded Evidence authoring contract for quantities and
+  factual claims, keeping entity/time/scenario/field scope on the same line or row.
 - If a scenario lacks a computed recovery plan, write `uncomputed` and explain the missing input.
 - Do not mix a canonical quantity with a rounded, recomputed, or placeholder
   rendering of the same metric.

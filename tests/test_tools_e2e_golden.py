@@ -260,7 +260,6 @@ async def test_quant_eval_formula_end_to_end() -> None:
             {
                 "label": "ratio",
                 "formula": "liquid_assets / net_worth * percent_scale",
-                "expected": 50.0,
                 "unit": "percentage",
             }
         ],

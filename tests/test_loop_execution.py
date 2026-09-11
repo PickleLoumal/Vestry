@@ -122,7 +122,6 @@ def _execution_context(
     provider_model: str = "glm-test",
     provider_options: dict[str, Any] | None = None,
     extra_metadata: dict[str, Any] | None = None,
-    requires_tool_free_finalization_for_unphased_text: bool = False,
 ) -> TurnExecutionContext:
     metadata: dict[str, Any] = {
         "actor": "user-1",
@@ -152,9 +151,6 @@ def _execution_context(
                 supports_reasoning_encryption=False,
                 supports_non_streaming=True,
                 supports_tool_resumption=True,
-                requires_tool_free_finalization_for_unphased_text=(
-                    requires_tool_free_finalization_for_unphased_text
-                ),
             ),
         ),
         emitter=RunEventEmitter(run_id=request.run_id, start_sequence=7),
@@ -349,17 +345,12 @@ async def test_direct_route_skips_dynamic_context_and_full_tool_schema(
         route=TurnRoute.DIRECT,
         provider=ProviderName.DEEPSEEK,
         provider_model="deepseek-test",
-        requires_tool_free_finalization_for_unphased_text=True,
     )
 
     outcome = await executor(context)
 
     assert outcome.draft_markdown == "你好!"
     assert captured["constructor"]["tool_registry"].provider_tools() == []
-    assert (
-        captured["constructor"]["requires_tool_free_finalization_for_unphased_text"]
-        is True
-    )
     assert "custom_tool_handlers" not in captured["constructor"]
     assert "tools" not in captured["run"]
     assert "opening_route" not in captured["run"]
@@ -676,6 +667,7 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
     assert {issue.code for issue in result.answer.attribution.issues} == {
         "BARE_QUANTITY",
         "UNKNOWN_EVIDENCE_ALIAS",
+        "UNCITED_VERIFIABLE_CLAIM",
     }
     claim_id = result.answer.attribution.claims[0].claim_id
     assert all(issue.claim_id == claim_id for issue in result.answer.attribution.issues)

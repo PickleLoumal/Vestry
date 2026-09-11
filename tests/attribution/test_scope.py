@@ -129,7 +129,8 @@ def test_formula_comparison_rejects_untrusted_unscoped_observation() -> None:
         )
 
 
-def test_formula_comparison_composes_trusted_unscoped_authority() -> None:
+@pytest.mark.parametrize("relation", ["same_scope", "comparison"])
+def test_formula_comparison_composes_trusted_unscoped_authority(relation: str) -> None:
     scoped = scope_payload_with_fingerprint(
         {
             "ledger_id": "ledger-1",
@@ -153,7 +154,7 @@ def test_formula_comparison_composes_trusted_unscoped_authority() -> None:
                 "scope_fingerprint": None,
             },
         ],
-        relation="comparison",
+        relation=relation,
     )
 
     assert derived is not None

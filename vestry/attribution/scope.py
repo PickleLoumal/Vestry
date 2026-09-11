@@ -13,7 +13,7 @@ _LEGACY_SCOPE_FINGERPRINT_LENGTH = 24
 _SHA256_HEX_LENGTH = hashlib.sha256().digest_size * 2
 _QUERY_IDENTITY_FIELDS = frozenset({"tool_name", "arguments"})
 _SCOPE_NEUTRAL_FORMULA_ROLES = frozenset(
-    {"goal_threshold", "policy_threshold", "formula_constant"}
+    {"goal_threshold", "policy_threshold", "formula_constant", "conversion_factor"}
 )
 _UNSCOPED_COMPARISON_AUTHORITIES = frozenset(
     {"user_current_turn", "historical_profile"}
@@ -156,7 +156,8 @@ def formula_evidence_scope_payload(
     """Derive formula scope while preserving source-bound parameter semantics.
 
     Observations determine the output's financial analysis scope. Goal and policy
-    thresholds, plus typed formula constants, are parameters: they do not import
+    thresholds, typed constants and source-bound conversion factors are parameters:
+    they do not import
     their own analysis window into the result. A scoped neutral parameter still
     has to belong to the same ledger as the observations it is applied to.
     """
@@ -208,17 +209,20 @@ def formula_evidence_scope_payload(
             bearing_has_scoped = True
             bearing_scopes.append(scoped_payload)
 
-    if bearing_has_scoped and bearing_has_unscoped:
-        if relation.strip().lower() != "comparison":
-            raise ValueError(
-                "formula inputs mix scoped and unscoped observations; "
-                "declare scope_relation='comparison'"
-            )
-        if untrusted_unscoped_input or not unscoped_authorities:
-            raise ValueError(
-                "unscoped comparison inputs require current-user or historical-profile "
-                "authority"
-            )
+    # A source-bound user/profile fact has no competing query window to
+    # acknowledge. Its authority and the resulting comparison graph are
+    # deterministic; another model-authored flag adds no proof. Distinct
+    # scoped windows still require comparison in formula_scope_payload.
+    if (
+        bearing_has_scoped
+        and bearing_has_unscoped
+        and (untrusted_unscoped_input or not unscoped_authorities)
+    ):
+        raise ValueError(
+            "formula inputs mix scoped and unscoped observations; "
+            "unscoped comparison inputs require current-user or historical-profile "
+            "authority"
+        )
 
     derived_scope = formula_scope_payload(bearing_scopes, relation=relation)
     derived_ledger_id = (

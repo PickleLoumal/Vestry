@@ -75,8 +75,8 @@ def test_subscription_editor_skill_owns_editor_contract() -> None:
     body = skills.load_body("subscription-editor")
     assert body is not None
     assert "search existing subscriptions by name/source_url" in body
-    assert "only a unique strong match" in body
-    assert "Multiple or weak subscription matches require `ask_user_question`" in body
+    assert "A unique plausible search result" in body
+    assert "multiple plausible targets" in body
     assert (
         "Missing required subscription fields for create/update/pause/resume/delete"
         in body
@@ -89,9 +89,9 @@ def test_subscription_editor_skill_owns_editor_contract() -> None:
     ) in body
     assert "no agent-side defaulting" in body
     assert "Update uses `subscription_id` plus metadata `patch`" in body
-    assert "pause/resume/delete target `subscription_id`" in body
-    assert "no inline edits" in body
-    assert "old single-create subscription proposal flow" in body
+    assert "SAME subscription in ONE `update` item" in body
+    assert "until proposal approval succeeds" in body
+    assert "Resume skips all earlier unposted dates" in body
 
 
 def test_goal_builder_skill_owns_archive_and_funded_contract() -> None:

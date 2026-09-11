@@ -388,14 +388,18 @@ create table if not exists rag_tool_continuations (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (user_id, session_id, call_id),
-    constraint rag_tool_continuations_loop_state_v11_live check (
+    constraint rag_tool_continuations_loop_state_v12_live check (
         status not in ('pending', 'resolved', 'claimed')
         or (
             jsonb_typeof(snapshot->'loop_state') = 'object'
-            and snapshot #> '{loop_state,schema_version}' = '11'::jsonb
+            and snapshot #> '{loop_state,schema_version}' = '12'::jsonb
             and jsonb_typeof(
                 snapshot #> '{loop_state,force_final_synthesis}'
             ) = 'boolean'
+            and jsonb_typeof(snapshot #> '{loop_state,visible_evidence_ids}') = 'array'
+            and not (snapshot->'loop_state' ?| array[
+                'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids'
+            ])
             and not (snapshot->'loop_state' ? 'emitted_source_urls')
             and not (
                 snapshot->'loop_state' ? 'onboarding_text_only_closeout'
@@ -430,7 +434,7 @@ create table if not exists rag_intent_checkpoints (
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
     primary key (user_id, session_id, run_id),
-    constraint rag_intent_checkpoints_loop_state_v11_live check (
+    constraint rag_intent_checkpoints_loop_state_v12_live check (
         status not in ('active', 'claimed')
         or (
             (
@@ -444,10 +448,14 @@ create table if not exists rag_intent_checkpoints (
             ) is true
             or (
                 jsonb_typeof(checkpoint->'loop_state') = 'object'
-                and checkpoint #> '{loop_state,schema_version}' = '11'::jsonb
+                and checkpoint #> '{loop_state,schema_version}' = '12'::jsonb
                 and jsonb_typeof(
                     checkpoint #> '{loop_state,force_final_synthesis}'
                 ) = 'boolean'
+            and jsonb_typeof(checkpoint #> '{loop_state,visible_evidence_ids}') = 'array'
+            and not (checkpoint->'loop_state' ?| array[
+                'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids'
+            ])
                 and not (checkpoint->'loop_state' ? 'emitted_source_urls')
                 and not (
                     checkpoint->'loop_state' ? 'onboarding_text_only_closeout'

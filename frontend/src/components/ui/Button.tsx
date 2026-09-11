@@ -1,7 +1,7 @@
 import { Slot } from '@radix-ui/react-slot'
 import { type VariantProps, cva } from 'class-variance-authority'
-import * as React from 'react'
 import { AnimatePresence, animate, motion, useReducedMotion } from 'motion/react'
+import * as React from 'react'
 import './button-surface.css'
 
 import { cn } from '@/lib/utils'
@@ -56,7 +56,9 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   asChild?: boolean
-  tone?: 'primary' | 'dark' | 'green' | 'cream' | 'red'
+  /** Reuse action-button motion without changing the visual variant. */
+  actionMotion?: boolean
+  tone?: 'primary' | 'dark' | 'light' | 'green' | 'cream' | 'red' | 'steel' | 'gold' | 'silver'
 }
 
 const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
@@ -67,6 +69,7 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       size,
       tone = 'primary',
       asChild = false,
+      actionMotion,
       children,
       onPointerEnter,
       onPointerLeave,
@@ -82,19 +85,24 @@ const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
   ) => {
     const reduceMotion = useReducedMotion()
     const action = variant === 'default'
+    const animateInteraction = actionMotion ?? action
     const Comp = asChild ? Slot : 'button'
     const label =
       action && !asChild && (typeof children === 'string' || typeof children === 'number')
         ? String(children)
         : null
     const move = (element: HTMLElement, y: number, scale = 1) => {
-      if (!action || props.disabled || reduceMotion) return
+      if (!animateInteraction || props.disabled || reduceMotion) return
       void animate(element, { y, scale }, { type: 'spring', stiffness: 400, damping: 30 })
     }
     return (
       <Comp
         {...props}
-        className={cn(buttonVariants({ variant, size }), className)}
+        className={cn(
+          buttonVariants({ variant, size }),
+          animateInteraction && 'active:not-aria-[haspopup]:scale-100',
+          className
+        )}
         data-action-tone={action ? tone : undefined}
         aria-label={props['aria-label'] ?? label ?? undefined}
         ref={ref}

@@ -1,6 +1,7 @@
 import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { customFetch } from './fetcher'
+import type { BudgetHistoryQueryScope, BudgetPlanQueryScope } from './generated/model'
 
 export type BudgetPlanSaveScope = 'this_month' | 'from_month'
 export type BudgetPlanSourceType = 'override' | 'template' | 'assumed' | 'empty'
@@ -62,15 +63,7 @@ export type BudgetPlanPace = {
 
 type BudgetPlanIdentity = {
   issues: string[]
-  query_scope: {
-    ledger_id: string
-    month: string
-    as_of: string
-    timezone: string
-    reporting_currency: string
-    category_grain: 'root_expense'
-    respect_budget_exclusion: boolean
-  }
+  query_scope: BudgetPlanQueryScope
   scope_fingerprint: string
   source_revision: string | null
   ledger_id: string
@@ -133,19 +126,7 @@ export type BudgetHistoryPoint = {
 }
 
 export type BudgetHistoryResponse = {
-  query_scope: {
-    ledger_id: string
-    start_month: string
-    end_month: string
-    as_of: string
-    timezone: string
-    reporting_currency: string
-    category_grain: 'all_expense'
-    respect_budget_exclusion: boolean
-    fallback_total_amount: string
-    fallback_total_authority: 'caller_assumption'
-    range_semantics: 'complete_months_and_current_mtd'
-  }
+  query_scope: BudgetHistoryQueryScope
   scope_fingerprint: string
   ledger_id: string
   timezone: string

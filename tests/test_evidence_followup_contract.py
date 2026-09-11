@@ -1,0 +1,263 @@
+"""Exercise current-reference projection across actual canonical replay boundaries."""
+
+from __future__ import annotations
+
+import json
+
+from tests.test_evidence_projection_contract import _result
+from vestry.attribution import AttributionRun
+from vestry.attribution.references import (
+    ModelEvidenceReferenceIndex,
+    model_references_in,
+)
+from vestry.runtime.chat_run_events import ChatRunEventRecord
+from vestry.runtime.loop.context_assembly import (
+    CanonicalChatTranscriptStore,
+    ContextAssembler,
+)
+from vestry.runtime.loop.evidence_catalog import (
+    evidence_ids_referenced_by_provider_input,
+    select_initial_evidence_ids,
+)
+from vestry.runtime.loop.execution import _compile_answer_for_delivery
+from vestry.runtime.transcript_items import (
+    ContextCheckpointCapsule,
+    ContextCheckpointItem,
+    model_visible_answer_text,
+    response_item_from_function_call,
+    response_item_from_function_call_output,
+    response_item_from_message,
+)
+
+
+def _record(kind, event, index=0):
+    return ChatRunEventRecord(
+        global_seq=index + 1,
+        seq=index,
+        run_id="projection",
+        session_id="session",
+        user_id="user",
+        item_kind=kind,
+        event=event,
+    )
+
+
+def _store(*, cite=True):
+    origin, output = _result()
+    answer, _ = _compile_answer_for_delivery(
+        draft="Account balance: [value:v1]. The service has reopened. [cite:v2]"
+        if cite
+        else "The service has reopened.",
+        snapshot=origin,
+        visibility="user",
+    )
+    items = [
+        response_item_from_message(
+            role="user", content="Show account and news.", run_id=origin.run_id
+        ),
+        response_item_from_function_call(
+            call_id="result",
+            wire_tool_name="mixed_source",
+            effective_tool_name="mixed_source",
+            tool_ref="mixed_source@1",
+            arguments="{}",
+            run_id=origin.run_id,
+        ),
+        response_item_from_function_call_output(
+            call_id="result", output=json.dumps(output), run_id=origin.run_id
+        ),
+        response_item_from_message(
+            role="assistant",
+            phase="final_answer",
+            run_id=origin.run_id,
+            content=model_visible_answer_text(answer.document, answer.attribution),
+        ),
+    ]
+    records = (
+        *tuple(
+            _record("response_item", item.model_dump(mode="json"), index)
+            for index, item in enumerate(items)
+        ),
+        _record(
+            "attribution_frontier",
+            {
+                "type": "attribution_frontier",
+                "run_id": origin.run_id,
+                "snapshot": origin.model_dump(mode="json"),
+            },
+            4,
+        ),
+        _record(
+            "emitted_event",
+            {
+                "event": "run_completed",
+                "output": {
+                    "document": answer.document.model_dump(mode="json"),
+                    "attribution": answer.attribution.model_dump(mode="json"),
+                },
+            },
+            5,
+        ),
+    )
+    return CanonicalChatTranscriptStore(records=records), origin
+
+
+def _target(origin):
+    target = AttributionRun.open(run_id="followup", session_id="session")
+    # Reverse the order deliberately: a historical v1 must never bind by ordinal.
+    for item in reversed(origin.evidence):
+        target.import_snapshot(origin, evidence_ids=(item.evidence_id,))
+    return target.freeze()
+
+
+def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
+    store, origin = _store()
+    target = _target(origin)
+    before = store.history_messages()
+    history = (
+        ContextAssembler(
+            system_prompt="system",
+            query="And now?",
+            transcript_store=store,
+            attribution_snapshot=target,
+        )
+        .assemble()
+        .provider_input()
+    )
+    refs = ModelEvidenceReferenceIndex.from_snapshot(target)
+    amount_ref = refs.reference_for_evidence_id(origin.evidence[0].evidence_id)
+    source_ref = refs.reference_for_evidence_id(origin.evidence[1].evidence_id)
+    assert amount_ref == "v2" and source_ref == "v1"
+    final = next(
+        item["content"] for item in history if item.get("phase") == "final_answer"
+    )
+    assert f"[value:{amount_ref}]" in final
+    assert f"[cite:{source_ref}]" in final
+    tool = json.loads(
+        next(
+            item["output"]
+            for item in history
+            if item.get("type") == "function_call_output"
+        )
+    )
+    assert tool["evidence"][0]["ref"] == amount_ref
+    assert tool["evidence"][1]["ref"] == source_ref
+    assert tool["evidence"][1]["citation_marker"] == f"[cite:{source_ref}]"
+    assert {
+        item.evidence_id for item in origin.evidence
+    } == evidence_ids_referenced_by_provider_input(target, history)
+    assert store.history_messages() == before  # persisted canonical text is untouched
+
+
+def test_uncited_prior_answer_does_not_erase_tool_evidence_from_followup():
+    store, origin = _store(cite=False)
+    imported = store.attribution_snapshots_for_replay()
+    assert {
+        item.evidence_id for snapshot in imported for item in snapshot.evidence
+    } == {item.evidence_id for item in origin.evidence}
+    target = _target(origin)
+    assert model_references_in(store.history_messages_for_attribution(target)) == {
+        "v1",
+        "v2",
+    }
+
+
+def test_compaction_summary_and_capsule_keep_evidence_after_final_graph_is_empty():
+    store, origin = _store(cite=False)
+    capsule = ContextCheckpointCapsule(
+        window_id="w1",
+        first_window_id="w1",
+        provider="deepseek",
+        model="test",
+        active_user_request_sha256="sha256:" + "0" * 64,
+        evidence_ids=tuple(item.evidence_id for item in origin.evidence),
+        tool_snapshot_id="tools",
+        input_tokens_before=200,
+        compaction_request_tokens=100,
+        input_tokens_after=50,
+        reserved_output_tokens=10,
+        rewritten_tool_outputs=1,
+        omitted_tool_output_bytes=100,
+        removed_history_groups=0,
+    )
+    summary = "Earlier account value [value:v1]. Source [cite:v2]."
+    checkpoint = ContextCheckpointItem(
+        message=summary,
+        replacement_history=[
+            response_item_from_message(
+                role="user", content=summary, run_id=origin.run_id
+            )
+        ],
+        original_item_count=4,
+        reason="size",
+        trigger="auto",
+        created_for_run_id=origin.run_id,
+        capsule=capsule,
+    )
+    store = CanonicalChatTranscriptStore(
+        records=(
+            *store.records,
+            _record("context_checkpoint", checkpoint.model_dump(mode="json"), 6),
+        )
+    )
+    snapshots = store.attribution_snapshots_for_replay()
+    assert len(snapshots) == 1
+    target = _target(origin)
+    assert (
+        store.history_messages_for_attribution(target)[0]["content"]
+        == "Earlier account value [value:v2]. Source [cite:v1]."
+    )
+    assert select_initial_evidence_ids(
+        target, historical_evidence_ids=store.checkpoint_evidence_ids()
+    ) == set(capsule.evidence_ids)
+    # A provisional checkpoint without its source frontier cannot erase the
+    # earlier committed answer when a run is interrupted or cancelled.
+    interrupted = CanonicalChatTranscriptStore(
+        records=tuple(
+            record
+            for record in store.records
+            if record.item_kind != "attribution_frontier"
+        )
+    )
+    assert interrupted.checkpoint_evidence_ids() == ()
+    assert len(interrupted.history_messages()) == 2
+
+
+def test_narrative_sources_are_not_computed_values_or_verified_semantics():
+    origin, _ = _result()
+    cited, _ = _compile_answer_for_delivery(
+        draft="The service has reopened. [cite:v2]", snapshot=origin, visibility="user"
+    )
+    assert cited.attribution.edges
+    assert all(edge.confidence == 0 for edge in cited.attribution.edges)
+    assert all(
+        item.reason_codes == ("SEMANTIC_CHECK_PENDING",)
+        for item in cited.attribution.assessments
+    )
+    uncited, _ = _compile_answer_for_delivery(
+        draft="The service has reopened.", snapshot=origin, visibility="user"
+    )
+    assert all(
+        item.status == "unverifiable" and item.confidence == 0
+        for item in uncited.attribution.assessments
+    )
+
+
+def test_live_compiler_never_guesses_provenance_from_matching_raw_numbers():
+    origin, _ = _result()
+    plain, _ = _compile_answer_for_delivery(
+        draft="Account balance: HKD 100.00.", snapshot=origin, visibility="user"
+    )
+    assert plain.document.plain_text == "Account balance: HKD 100.00."
+    assert not plain.attribution.edges
+    from vestry.attribution.validation import validate_attribution
+
+    validated = validate_attribution(
+        document=plain.document, attribution=plain.attribution
+    )
+    assert "UNCITED_VERIFIABLE_CLAIM" in {issue.code for issue in validated.issues}
+    bound, _ = _compile_answer_for_delivery(
+        draft="Account balance: [value:v1].", snapshot=origin, visibility="user"
+    )
+    assert bound.document.plain_text == plain.document.plain_text
+    assert bound.attribution.edges

@@ -15,7 +15,11 @@ import { type ProposalLedgerDraftCtx, renderSubscriptionDraftControl } from '../
 import { initialDraftValueForField } from '../shared/drafts'
 import { asRecord, formatCellValue, humanizeKey } from '../shared/formatters'
 import type { DraftValue, ProposalFieldConfig } from '../shared/types'
-import { buildSubscriptionDisplayModel, subscriptionResultingRaw } from './displayModel'
+import {
+  buildSubscriptionDisplayModel,
+  subscriptionDetailCurrency,
+  subscriptionResultingRaw,
+} from './displayModel'
 
 /** Prefer backend-resolved display names for account/category; hide the raw `*_display` helper keys. */
 const SUBSCRIPTION_DISPLAY_KEY_BY_ID: Record<string, string> = {
@@ -71,8 +75,6 @@ export const subscriptionChangeDescriptionNote = (item: ProposalItemView): strin
 export const subscriptionActionLabel = (actionType: string): string => {
   if (actionType === 'create_subscription') return 'Create'
   if (actionType === 'update_subscription') return 'Update'
-  if (actionType === 'pause_subscription') return 'Pause'
-  if (actionType === 'resume_subscription') return 'Resume'
   if (actionType === 'delete_subscription') return 'Delete'
   return humanizeKey(actionType)
 }
@@ -143,22 +145,6 @@ const SUBSCRIPTION_DIFF_HIDDEN_KEYS = new Set([
   'category_display',
   'deleted',
 ])
-
-const subscriptionDetailCurrency = (item: ProposalItemView): string => {
-  const details = asRecord(item.current_revision.details)
-  const current = asRecord(details.current_subscription)
-  const after = asRecord(details.after)
-  const before = asRecord(details.before)
-  for (const source of [current, after, before]) {
-    if (typeof source.currency === 'string' && source.currency.trim().length > 0) {
-      return source.currency.trim()
-    }
-  }
-  const payloadCurrency = item.current_revision.payload.currency
-  return typeof payloadCurrency === 'string' && payloadCurrency.trim().length > 0
-    ? payloadCurrency.trim()
-    : ''
-}
 
 /** Format a single subscription field for display, resolving UUIDs to names. */
 const subscriptionFieldDisplayValue = (
@@ -308,14 +294,14 @@ const subscriptionBadgeState = (item: ProposalItemView, key: string): Subscripti
 const subscriptionBadges = (item: ProposalItemView): SubscriptionBadge[] => {
   const badges: SubscriptionBadge[] = []
   const details = asRecord(item.current_revision.details)
-  const schedule = asRecord(details.after_schedule)
+  const after = asRecord(details.after)
   const resultingSchedule = asRecord(subscriptionResultingRaw(item, 'schedule'))
-  const frequency = schedule.frequency ?? resultingSchedule.frequency
+  const frequency = resultingSchedule.frequency
   if (typeof frequency === 'string' && frequency.trim().length > 0) {
     badges.push({
       key: 'schedule',
       label: frequency.charAt(0).toUpperCase() + frequency.slice(1),
-      state: details.after_schedule ? 'changed' : 'none',
+      state: after.schedule ? 'changed' : 'none',
     })
   }
   if (subscriptionResultingRaw(item, 'auto_post') === true) {
@@ -333,10 +319,13 @@ const subscriptionBadges = (item: ProposalItemView): SubscriptionBadge[] => {
       state: subscriptionBadgeState(item, 'category_id'),
     })
   }
-  if (item.action_type === 'pause_subscription') {
-    badges.push({ key: 'status', label: 'Active → Paused', state: 'none' })
-  } else if (item.action_type === 'resume_subscription') {
-    badges.push({ key: 'status', label: 'Paused → Active', state: 'none' })
+  if (typeof after.active === 'boolean') {
+    const before = asRecord(details.before)
+    badges.push({
+      key: 'status',
+      label: `${before.active ? 'Active' : 'Paused'} → ${after.active ? 'Active' : 'Paused'}`,
+      state: 'changed',
+    })
   }
   return badges
 }
@@ -355,6 +344,7 @@ const buildSubscriptionChangedRows = (item: ProposalItemView): SubscriptionDiffR
       !SUBSCRIPTION_DIFF_HIDDEN_KEYS.has(key) &&
       key !== 'amount' &&
       key !== 'active' &&
+      key !== 'next_due_date' &&
       !SUBSCRIPTION_BADGE_KEYS.has(key)
   )
   return keys
@@ -404,8 +394,11 @@ const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[
       ? { ...asRecord(item.current_revision.payload), ...details }
       : asRecord(details.current_subscription)
   const rows: SubscriptionDiffRow[] = []
-  if (item.action_type !== 'delete_subscription' && item.action_type !== 'pause_subscription') {
-    const dueRaw = subscriptionResultingRaw(item, 'next_due_date') ?? details.after_next_due_date
+  if (
+    item.action_type !== 'delete_subscription' &&
+    subscriptionResultingRaw(item, 'active') !== false
+  ) {
+    const dueRaw = subscriptionResultingRaw(item, 'next_due_date')
     if (typeof dueRaw === 'string' && dueRaw.trim().length > 0) {
       const parsed = new Date(dueRaw)
       if (!Number.isNaN(parsed.getTime())) {
@@ -417,6 +410,19 @@ const buildSubscriptionDiffRows = (item: ProposalItemView): SubscriptionDiffRow[
         })
       }
     }
+  }
+  const changedSchedule = asRecord(after.schedule)
+  if (typeof changedSchedule.subscription_date === 'string') {
+    const previousSchedule = asRecord(before.schedule)
+    rows.push({
+      key: 'schedule_start',
+      label: 'Subscription date',
+      before:
+        typeof previousSchedule.subscription_date === 'string'
+          ? previousSchedule.subscription_date
+          : null,
+      after: changedSchedule.subscription_date,
+    })
   }
   for (const key of ['account_id', 'tags']) {
     if (item.action_type === 'update_subscription' && changed.has(key)) {
@@ -491,8 +497,7 @@ export const renderSubscriptionCard = (
   ])
   const editingExtraFields = isEditing
     ? editableFields.filter(
-        (field) =>
-          !inlineEditableKeys.has(field.key) && field.key !== 'source_url' && field.key !== 'active'
+        (field) => !inlineEditableKeys.has(field.key) && field.key !== 'source_url'
       )
     : []
   const showBottom =

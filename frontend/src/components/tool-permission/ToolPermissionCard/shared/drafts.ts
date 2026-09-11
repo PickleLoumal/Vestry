@@ -2,19 +2,7 @@ import type { ProposalItemView } from '../../proposals/types'
 import { editableFieldsForItem } from './fieldConfig'
 import { asRecord } from './formatters'
 import type { DraftValue, ProposalFieldConfig } from './types'
-
-const subscriptionResultingRaw = (item: ProposalItemView, key: string): unknown => {
-  const details = asRecord(item.current_revision.details)
-  const after = asRecord(details.after)
-  const current = asRecord(details.current_subscription)
-  const payload = asRecord(item.current_revision.payload)
-  for (const source of [after, current, payload, details]) {
-    if (Object.prototype.hasOwnProperty.call(source, key) && source[key] !== undefined) {
-      return source[key]
-    }
-  }
-  return undefined
-}
+import { subscriptionResultingRaw } from '../subscription/displayModel'
 
 export const initialDraftValueForField = (
   item: ProposalItemView,

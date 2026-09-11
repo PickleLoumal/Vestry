@@ -1,3 +1,4 @@
+import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
   Archive03Icon,
   CheckmarkCircle02Icon,
@@ -8,7 +9,6 @@ import {
   MinusPlus02Icon,
   MoreHorizontalIcon,
 } from '@hugeicons/core-free-icons'
-import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { ArrowDownIcon } from '@radix-ui/react-icons'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -29,13 +29,17 @@ import {
 import { StatementBreakdownDialog } from '@/components/accounts/StatementBreakdownDialog'
 import { StatementStatusIcon } from '@/components/accounts/StatementStatusIcon'
 import { StatementStatusPill } from '@/components/accounts/StatementStatusPill'
-import { ACCOUNT_BALANCE_TYPOGRAPHY, MoneyParts, moneyDisplayString } from '@/components/common/MoneyParts'
+import {
+  ACCOUNT_BALANCE_TYPOGRAPHY,
+  MoneyParts,
+  moneyDisplayString,
+} from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { AccountTransactionDetailSidebar } from '@/components/transactions/AccountTransactionDetailSidebar'
-import { TransactionReviewDetailEmpty } from '@/components/transactions/review-detail'
 import { TransactionActivityTable } from '@/components/transactions/TransactionActivityTable'
 import { invalidateLedgerDerivedQueries, useTransactionsList } from '@/components/transactions/api'
 import { splitCategoryPath } from '@/components/transactions/categoryUi'
+import { TransactionReviewDetailEmpty } from '@/components/transactions/review-detail'
 import {
   type TransactionResponse,
   isBalanceReconciliationTransaction,
@@ -80,18 +84,18 @@ import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import {
-  CreateAccountMorphingForm,
   type CreateAccountCardNetwork,
+  CreateAccountMorphingForm,
   type CreateAccountMorphingSubmitData,
 } from '@/pages/AccountsPage/CreateAccountMorphingForm'
 import { type AccountUpdateRequest, ApiError, customFetch } from '@/shared/api'
 import { getListAccountsAccountsGetQueryKey } from '@/shared/api/generated/endpoints/accounts/accounts'
-import type { CreditCardStatementResponse } from '@/shared/api/generated/model/creditCardStatementResponse'
 import {
   useDeleteAccountAccountsAccountIdDelete,
   useListAccountsAccountsGet,
   useUpdateAccountAccountsAccountIdPut,
 } from '@/shared/api/generated/endpoints/accounts/accounts'
+import type { CreditCardStatementResponse } from '@/shared/api/generated/model/creditCardStatementResponse'
 import {
   currencyAmountInputToWire,
   currencyInputStep,
@@ -147,13 +151,7 @@ type CreditCardDetailMetrics = {
 }
 
 type PaymentProgressKind = CreditCardStatement['payment_progress_kind']
-type StatementDisplayStatus =
-  | 'open'
-  | 'paid'
-  | 'closed'
-  | 'overdue'
-  | 'unpaid'
-  | 'partially paid'
+type StatementDisplayStatus = 'open' | 'paid' | 'closed' | 'overdue' | 'unpaid' | 'partially paid'
 type TimelineState = 'pending' | 'active' | 'inactive'
 
 type CreditCardProfileUpdatePayload = NonNullable<AccountUpdateRequest['credit_card']> & {
@@ -167,9 +165,7 @@ type AccountSettingsUpdatePayload = Omit<AccountUpdateRequest, 'account_type'> &
 
 const EMPTY_STATEMENTS: CreditCardStatement[] = []
 
-function isCardNetworkOption(
-  value: string | null | undefined
-): value is CreateAccountCardNetwork {
+function isCardNetworkOption(value: string | null | undefined): value is CreateAccountCardNetwork {
   return (
     value === 'generic' ||
     value === 'visa' ||
@@ -349,7 +345,8 @@ function statementMinimumRemaining(statement: CreditCardStatement): number {
 
 function resolveStatementDisplayStatus(statement: CreditCardStatement): StatementDisplayStatus {
   if (statement.cycle_state === 'open') return 'open'
-  if (statement.obligation_state === 'paid' || statement.reminder_state === 'resolved') return 'paid'
+  if (statement.obligation_state === 'paid' || statement.reminder_state === 'resolved')
+    return 'paid'
   if (statement.cycle_state === 'manually_closed') return 'closed'
   if (statement.reminder_state === 'overdue') return 'overdue'
   if (statement.obligation_state === 'partially_paid') return 'partially paid'
@@ -1220,18 +1217,10 @@ export function AccountDetailPage() {
       candidate.type === 'asset' && candidate.id !== account.id && candidate.is_system !== true
   )
   const { inflow, outflow } = accountFlowTotals
-  const currentCardOwed = isCreditCard ? Math.max(-account.current_balance, 0) : null
-  const cardCreditBalance = isCreditCard ? Math.max(account.current_balance, 0) : null
-  const headlineBalance = isCreditCard ? (currentCardOwed ?? 0) : account.current_balance
   const utilizationPct =
     typeof creditCard?.utilization_pct === 'number'
       ? Math.max(0, Math.min(100, creditCard.utilization_pct))
       : null
-  const balanceLabel = isCreditCard
-    ? (cardCreditBalance ?? 0) > 0
-      ? 'Card credit balance'
-      : 'Current amount owed'
-    : 'Balance'
   const reconcileButtonLabel = isCreditCard ? 'Adjust current balance' : 'Reconcile balance'
   const reconcileTitle = isCreditCard ? 'Adjust current card balance' : 'Reconcile current balance'
   const reconcileDescription = isCreditCard
@@ -1248,9 +1237,7 @@ export function AccountDetailPage() {
     const updatePayload: AccountSettingsUpdatePayload = {
       name: data.name,
       ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
-      ...(data.currencyCode !== account.currency_code
-        ? { currency_code: data.currencyCode }
-        : {}),
+      ...(data.currencyCode !== account.currency_code ? { currency_code: data.currencyCode } : {}),
       include_net_worth: data.includeNetWorth,
       notes: data.notes,
       card_network: data.cardNetwork,
@@ -1504,15 +1491,20 @@ export function AccountDetailPage() {
         <div className="mb-4 flex shrink-0 flex-col gap-12 rounded-[24px] bg-gradient-to-b from-zinc-100/70 to-zinc-50/40 p-8 xl:mb-6 xl:flex-row xl:items-center">
           {/* Left: Card */}
           <div className="w-[320px] shrink-0">
-            <AccountCardFace account={account} />
+            <AccountCardFace account={account} surface="vestry" />
           </div>
 
           {/* Middle: Balance & Flow */}
           <div className="flex flex-col justify-center xl:px-8 xl:border-r border-zinc-300/50 flex-1">
-            <div className="text-zinc-600 text-[15px] mb-1">{balanceLabel}</div>
-            <div className={cn(ACCOUNT_BALANCE_TYPOGRAPHY, 'text-[40px] text-zinc-900 mb-2 leading-none')}>
+            <div className="text-zinc-600 text-[15px] mb-1">Balance</div>
+            <div
+              className={cn(
+                ACCOUNT_BALANCE_TYPOGRAPHY,
+                'text-[40px] text-zinc-900 mb-2 leading-none'
+              )}
+            >
               <MoneyParts
-                amount={headlineBalance}
+                amount={account.current_balance}
                 currency={account.currency_code}
                 options={currencyMoneyOptions(account.currency_code)}
                 minorClassName="text-[24px] text-zinc-600"
@@ -1713,7 +1705,12 @@ export function AccountDetailPage() {
                     <VestrySelectionMenuContent align="end" sideOffset={6} className="pt-1 pb-1">
                       <VestrySelectionMenuOption
                         icon={
-                          <HugeiconsIcon icon={Archive03Icon} size={14} strokeWidth={1.7} aria-hidden />
+                          <HugeiconsIcon
+                            icon={Archive03Icon}
+                            size={14}
+                            strokeWidth={1.7}
+                            aria-hidden
+                          />
                         }
                         label={archiveBusy ? 'Archiving…' : 'Archive account'}
                         disabled={archiveBusy}
@@ -1724,7 +1721,12 @@ export function AccountDetailPage() {
                       />
                       <VestrySelectionMenuOption
                         icon={
-                          <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
+                          <HugeiconsIcon
+                            icon={Delete02Icon}
+                            size={14}
+                            strokeWidth={1.7}
+                            aria-hidden
+                          />
                         }
                         label="Delete account"
                         className="text-red-600 hover:text-red-700"
@@ -2045,7 +2047,9 @@ export function AccountDetailPage() {
                       density="compact"
                       className="[&_tr]:border-0 [&_th]:border-0 [&_td]:border-0"
                       transactions={paginatedTransactions}
-                      activeTransactionId={detailSidebarOpen ? activeTransaction?.id ?? null : null}
+                      activeTransactionId={
+                        detailSidebarOpen ? (activeTransaction?.id ?? null) : null
+                      }
                       selectedIds={checkedTransactionIds}
                       accounts={accounts.map((item) => ({
                         id: item.id,
@@ -2175,9 +2179,7 @@ export function AccountDetailPage() {
             title={
               breakdownStatement ? formatStatementTitle(breakdownStatement) : 'Statement details'
             }
-            dateRangeLabel={
-              breakdownStatement ? formatStatementDateRange(breakdownStatement) : ''
-            }
+            dateRangeLabel={breakdownStatement ? formatStatementDateRange(breakdownStatement) : ''}
             carryForwardBusy={
               Boolean(breakdownStatement?.id) &&
               carryForwardBusyStatementId === breakdownStatement?.id &&

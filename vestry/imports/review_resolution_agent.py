@@ -500,9 +500,6 @@ class ConfiguredCsvResolutionRuntime:
                 max_provider_turns=(settings.csv_review_resolution_max_provider_turns),
                 max_repeated_frontiers=3,
             ),
-            requires_tool_free_finalization_for_unphased_text=(
-                resolved.capabilities.requires_tool_free_finalization_for_unphased_text
-            ),
         )
         async for event in loop.run(
             model=self.model,

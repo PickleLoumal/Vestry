@@ -36,7 +36,6 @@ from vestry.runtime.loop.compaction import (
 )
 from vestry.runtime.loop.context_assembly import MessageTranscriptStore
 from vestry.runtime.loop.event_stream import RunEventEmitter
-from vestry.runtime.loop.evidence_catalog import runtime_evidence_update_message
 from vestry.runtime.loop.models import TurnExecutionContext, TurnRequest
 from vestry.runtime.loop_state import CompactionPrefill, ResponsesLoopState
 from vestry.runtime.providers.contracts import (
@@ -45,6 +44,7 @@ from vestry.runtime.providers.contracts import (
     ProviderName,
     ResolvedProvider,
 )
+from vestry.runtime.transcript_items import contextual_user_message
 
 
 def _empty_snapshot():
@@ -594,7 +594,9 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
                 "call_id": "call-large",
                 "output": "TOOL_PAYLOAD_SENTINEL" * 20_000,
             },
-            runtime_evidence_update_message("LATEST_EVIDENCE_SENTINEL"),
+            contextual_user_message(
+                source="runtime_evidence_update", content="LATEST_EVIDENCE_SENTINEL"
+            ),
         ],
         loop_state=ResponsesLoopState.create(
             compaction_initial_input=(
@@ -654,9 +656,7 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     state = replace(
         state,
         loop_state=state.loop_state.updated(
-            catalog_seen_evidence_ids=(
-                attribution_run.freeze().evidence[0].evidence_id,
-            )
+            visible_evidence_ids=(attribution_run.freeze().evidence[0].evidence_id,)
         ),
     )
 

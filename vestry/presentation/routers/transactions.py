@@ -6,12 +6,16 @@ Provides CRUD operations for daily bookkeeping with self-hosted ledger.
 
 from __future__ import annotations
 
+import asyncio
+import json
+from contextlib import suppress
 from datetime import date
 from decimal import Decimal
 from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import StreamingResponse
 from pydantic import ValidationError
 
 from vestry.application.services.ledger_reads import LedgerReadService
@@ -30,6 +34,7 @@ from vestry.ledger.tag_query import (
     TAG_QUERY_UNTAGGED,
     normalize_tags_for_api,
 )
+from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
@@ -464,10 +469,56 @@ async def suggest_transaction_defaults(
     request: TransactionDefaultsSuggestionRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    stream: bool = Query(False),
 ) -> TransactionDefaultsSuggestionResponse:
     """Suggest validated defaults through the transaction_defaults model slot."""
     prefs = await load_user_model_preferences(memory_service, actor=current_user.actor)
     credentials = await load_actor_provider_credentials(current_user.actor)
+    if stream:
+
+        async def events():
+            queue = asyncio.Queue()
+
+            async def produce():
+                try:
+                    with (
+                        preferences_scope(prefs),
+                        provider_credentials_scope(credentials),
+                    ):
+                        result = await _get_defaults_service().suggest(
+                            query=request.query,
+                            amount=request.amount,
+                            transaction_type=request.transaction_type,
+                            on_update=lambda data: queue.put_nowait(
+                                {"type": "suggestion", "data": data}
+                            ),
+                        )
+                    await queue.put({"type": "complete", "data": result})
+                except Exception:
+                    get_logger(__name__).exception(
+                        "transaction_suggestion_stream_failed"
+                    )
+                    await queue.put(
+                        {"type": "error", "message": "Suggestions unavailable"}
+                    )
+
+            task = asyncio.create_task(produce())
+            try:
+                while True:
+                    event = await queue.get()
+                    yield json.dumps(event, ensure_ascii=False) + "\n"
+                    if event["type"] in {"complete", "error"}:
+                        break
+            finally:
+                task.cancel()
+                with suppress(asyncio.CancelledError):
+                    await task
+
+        return StreamingResponse(
+            events(),
+            media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        )
     try:
         with preferences_scope(prefs), provider_credentials_scope(credentials):
             result = await _get_defaults_service().suggest(

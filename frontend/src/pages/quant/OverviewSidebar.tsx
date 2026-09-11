@@ -1,38 +1,25 @@
-import { MoneyParts } from '@/components/common/MoneyParts'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
-  SubscriptionAmountStack,
   SubscriptionPreviewDialog,
   buildSubscriptionDueDateMap,
-  dateKeysToLocalDates,
-  summarizeConvertedMoney,
   toCalendarDateKey,
   useSubscriptionChargeStats,
   useSubscriptionOccurrences,
 } from '@/components/subscriptions'
-import { SubscriptionBrandMark } from '@/components/subscriptions/SubscriptionBrandMark'
+import { SubscriptionCalendar } from '@/components/subscriptions/SubscriptionCalendar'
+import { SubscriptionPaymentRow } from '@/components/subscriptions/SubscriptionPaymentRow'
 import { useSubscriptions } from '@/components/subscriptions/api'
 import { useAccountsForType } from '@/components/transactions/api'
-import {
-  Calendar,
-  calendarEnlargedClassName,
-  calendarEnlargedClassNames,
-} from '@/components/ui/calendar'
-import { VestryCalendarMonthHeader } from '@/components/ui/VestryCalendarMonthHeader'
 import { MetricCard } from '@/components/ui/MetricCard'
 import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type {
   AccountOption,
-  MarketQuote,
   SubscriptionOccurrenceResponse,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'
-import { RepeatIcon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { MonthCaptionProps } from 'react-day-picker'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useOutletContext } from 'react-router'
 import { OverviewSectionTitle } from './OverviewSectionTitle'
 import { OVERVIEW_OUTER_CARD_SHADOW_CLASS } from './overviewCardSurface'
@@ -63,23 +50,7 @@ function accountById(accounts: AccountOption[], accountId: string): AccountOptio
   return accounts.find((account) => account.id === accountId) ?? null
 }
 
-function ordinalDay(day: number): string {
-  const remainder100 = day % 100
-  if (remainder100 >= 11 && remainder100 <= 13) return `${day}th`
-  if (day % 10 === 1) return `${day}st`
-  if (day % 10 === 2) return `${day}nd`
-  if (day % 10 === 3) return `${day}rd`
-  return `${day}th`
-}
-
-export function subscriptionPaymentDateLabel(dateKey: string): string {
-  const [year, month, day] = dateKey.split('-').map(Number)
-  if (!year || !month || !day) return dateKey
-  const monthLabel = new Intl.DateTimeFormat('en-US', { month: 'long' }).format(
-    new Date(year, month - 1, day)
-  )
-  return `${ordinalDay(day)}, ${monthLabel}`
-}
+export { subscriptionPaymentDateLabel } from '@/components/subscriptions/SubscriptionPaymentRow'
 
 interface UpcomingPaymentsCalendarProps {
   items: SubscriptionResponse[]
@@ -88,8 +59,6 @@ interface UpcomingPaymentsCalendarProps {
   onSelectDate: (dateKey: string) => void
   visibleMonth: Date
   onVisibleMonthChange: (month: Date) => void
-  baseCurrency: string
-  fxRates: MarketQuote[] | undefined
 }
 
 function UpcomingPaymentsCalendar({
@@ -99,93 +68,32 @@ function UpcomingPaymentsCalendar({
   onSelectDate,
   visibleMonth,
   onVisibleMonthChange,
-  baseCurrency,
-  fxRates,
 }: UpcomingPaymentsCalendarProps) {
   const timezone = useProfileTimezone()
   const today = useMemo(
     () => dateFromLocalDateKey(getLocalDateKey(new Date(), timezone)),
     [timezone]
   )
-  const currentMonth = useMemo(
-    () => new Date(today.getFullYear(), today.getMonth(), 1),
-    [today]
-  )
   const dueDateMap = useMemo(
     () => buildSubscriptionDueDateMap(items, occurrences, visibleMonth),
     [items, occurrences, visibleMonth]
   )
-  const markedDates = useMemo(() => dateKeysToLocalDates(dueDateMap.keys()), [dueDateMap])
   const selectedDate = useMemo(() => {
     if (!selectedDateKey) return undefined
     const [year, month, day] = selectedDateKey.split('-').map(Number)
     if (!year || !month || !day) return undefined
     return new Date(year, month - 1, day)
   }, [selectedDateKey])
-  const monthPayments = useMemo(() => Array.from(dueDateMap.values()).flat(), [dueDateMap])
-  const monthTotal = useMemo(
-    () =>
-      summarizeConvertedMoney(
-        monthPayments,
-        baseCurrency,
-        fxRates,
-        (payment) => payment.amount,
-        (payment) => payment.currency
-      ),
-    [baseCurrency, fxRates, monthPayments]
-  )
-  const isFullyConverted = monthTotal.convertedCount === monthTotal.totalCount
-  const headerSummary =
-    monthTotal.totalCount > 0 && monthTotal.convertedCount === 0 ? (
-      'FX pending'
-    ) : (
-      <>
-        <MoneyParts
-          amount={monthTotal.amount}
-          currency={monthTotal.targetCurrency}
-          options={{ minimumFractionDigits: 0, maximumFractionDigits: 2 }}
-        />
-        {isFullyConverted ? null : '+'}
-      </>
-    )
-
-  const returnToToday = useCallback(() => {
-    onVisibleMonthChange(currentMonth)
-    onSelectDate(toCalendarDateKey(today))
-  }, [currentMonth, onSelectDate, onVisibleMonthChange, today])
-
-  const MonthCaption = useCallback(
-    (props: MonthCaptionProps) => (
-      <VestryCalendarMonthHeader
-        {...props}
-        currentMonth={currentMonth}
-        onReturnToCurrentMonth={returnToToday}
-        meta={headerSummary}
-      />
-    ),
-    [currentMonth, headerSummary, returnToToday]
-  )
 
   return (
     <div className="relative min-w-0">
-      <Calendar
-        mode="single"
+      <SubscriptionCalendar
         month={visibleMonth}
         onMonthChange={onVisibleMonthChange}
         selected={selectedDate}
-        onSelect={(nextDate) => {
-          if (!nextDate) return
-          onSelectDate(toCalendarDateKey(nextDate))
-          onVisibleMonthChange(new Date(nextDate.getFullYear(), nextDate.getMonth(), 1))
-        }}
+        onSelect={(date) => onSelectDate(toCalendarDateKey(date))}
         today={today}
-        weekStartsOn={1}
-        showOutsideDays
-        fixedWeeks
-        modifiers={{ marked: markedDates }}
-        components={{ Nav: () => <></>, MonthCaption }}
-        className={calendarEnlargedClassName}
-        classNames={{ ...calendarEnlargedClassNames, weekdays: 'flex pb-2' }}
+        subscriptionsByDate={dueDateMap}
       />
     </div>
   )
@@ -219,15 +127,7 @@ function EmptyPaymentPlaceholders() {
   )
 }
 
-function UpcomingPaymentsLoading({
-  baseCurrency,
-  fxRates,
-  stacked = false,
-}: {
-  baseCurrency: string
-  fxRates: MarketQuote[] | undefined
-  stacked?: boolean
-}) {
+function UpcomingPaymentsLoading({ stacked = false }: { stacked?: boolean }) {
   const layoutClasses = upcomingPaymentsLayoutClasses(stacked)
   return (
     <div
@@ -242,8 +142,6 @@ function UpcomingPaymentsLoading({
           onSelectDate={() => {}}
           visibleMonth={new Date()}
           onVisibleMonthChange={() => {}}
-          baseCurrency={baseCurrency}
-          fxRates={fxRates}
         />
       </div>
       <ul className="flex min-w-0 flex-1 flex-col">
@@ -279,7 +177,11 @@ export function OverviewSidebar({
     new Date(visibleMonth.getFullYear(), visibleMonth.getMonth() + 1, 0),
     timezone
   )
-  const { data: occurrenceData } = useSubscriptionOccurrences(monthStart, monthEnd, asOf)
+  const { data: occurrenceData, isError: occurrencesFailed } = useSubscriptionOccurrences(
+    monthStart,
+    monthEnd,
+    asOf
+  )
   const { data: accountsData } = useAccountsForType('expense')
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const fxRates = layoutContext?.marketData?.fx_rates
@@ -330,11 +232,7 @@ export function OverviewSidebar({
       >
         <div>
           {subLoading ? (
-            <UpcomingPaymentsLoading
-              baseCurrency={baseCurrency}
-              fxRates={fxRates}
-              stacked={stacked}
-            />
+            <UpcomingPaymentsLoading stacked={stacked} />
           ) : (
             <div
               className={cn(layoutClasses.container, isEmpty && 'pointer-events-none select-none')}
@@ -342,6 +240,11 @@ export function OverviewSidebar({
             >
               {isEmpty ? <p className="sr-only">No active subscriptions.</p> : null}
               <div ref={calendarRootRef} className={layoutClasses.calendar}>
+                {occurrencesFailed ? (
+                  <p role="alert" className="pb-3 text-sm text-muted-foreground">
+                    Unable to load billing dates. Please refresh and retry.
+                  </p>
+                ) : null}
                 <UpcomingPaymentsCalendar
                   items={subscriptionItems}
                   occurrences={occurrenceData ?? []}
@@ -349,8 +252,6 @@ export function OverviewSidebar({
                   onSelectDate={setSelectedPaymentDateKey}
                   visibleMonth={visibleMonth}
                   onVisibleMonthChange={setVisibleMonth}
-                  baseCurrency={baseCurrency}
-                  fxRates={fxRates}
                 />
               </div>
               <ul ref={paymentListRef} className="flex min-w-0 flex-1 flex-col">
@@ -361,50 +262,17 @@ export function OverviewSidebar({
                     const paymentDate = selectedPaymentDateKey ?? s.next_due_date ?? asOf
 
                     return (
-                      <li
+                      <SubscriptionPaymentRow
                         key={`${paymentDate}:${s.id}`}
-                        className="border-t border-zinc-100 first:border-t-0"
-                      >
-                        <button
-                          type="button"
-                          aria-label={`Preview ${s.name} subscription`}
-                          className="flex w-full min-w-0 items-center gap-3 rounded-md py-3 text-left transition-colors hover:bg-zinc-50/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-300 focus-visible:ring-offset-2 focus-visible:ring-offset-white"
-                          onClick={() => setPreviewing(s)}
-                        >
-                          <SubscriptionBrandMark
-                            name={s.name}
-                            sourceUrl={s.source_url}
-                            iconSource={s.icon_source}
-                            iconUrl={s.icon_url}
-                            size="sm"
-                            dimmed={!s.active}
-                          />
-                          <div className="vestry-type-small flex min-w-0 flex-1 items-center gap-3">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className="min-w-0 truncate text-[13px] font-medium leading-tight text-foreground">
-                                {s.name}
-                              </span>
-                              <span className="flex shrink-0 items-center gap-1 text-muted-foreground">
-                                <HugeiconsIcon
-                                  icon={RepeatIcon}
-                                  size={12}
-                                  strokeWidth={1.7}
-                                  className="shrink-0 text-zinc-400"
-                                  aria-hidden
-                                />
-                                <span>{subscriptionPaymentDateLabel(paymentDate)}</span>
-                              </span>
-                            </div>
-                            <div className="ms-auto shrink-0 text-muted-foreground">
-                              <SubscriptionAmountStack
-                                subscription={s}
-                                baseCurrency={baseCurrency}
-                                fxRates={fxRates}
-                              />
-                            </div>
-                          </div>
-                        </button>
-                      </li>
+                        subscription={s}
+                        paymentDate={paymentDate}
+                        occurrence={occurrenceData?.find(
+                          (item) => item.subscription_id === s.id && item.due_date === paymentDate
+                        )}
+                        baseCurrency={baseCurrency}
+                        fxRates={fxRates}
+                        onSelect={setPreviewing}
+                      />
                     )
                   })
                 )}

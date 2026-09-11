@@ -300,12 +300,15 @@ class MemoryService:
             from vestry.infrastructure.rag.responses_loop_state_migration import (
                 migrate_responses_loop_state_v10,
                 migrate_responses_loop_state_v11,
+                migrate_responses_loop_state_v12,
             )
 
             if await migrate_responses_loop_state_v10(self):
                 logger.info("responses_loop_state_v10_hardcut_completed")
             if await migrate_responses_loop_state_v11(self):
                 logger.info("responses_loop_state_v11_hardcut_completed")
+            if await migrate_responses_loop_state_v12(self):
+                logger.info("responses_loop_state_v12_migration_completed")
             from vestry.infrastructure.rag.goal_automation_capability_migration import (
                 migrate_goal_automation_capabilities,
             )
@@ -680,14 +683,21 @@ class MemoryService:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, call_id),
-                CONSTRAINT rag_tool_continuations_loop_state_v11_live CHECK (
+                CONSTRAINT rag_tool_continuations_loop_state_v12_live CHECK (
                     status NOT IN ('pending', 'resolved', 'claimed')
                     OR (
                         jsonb_typeof(snapshot->'loop_state') = 'object'
-                        AND snapshot #> '{loop_state,schema_version}' = '11'::jsonb
+                        AND snapshot #> '{loop_state,schema_version}' = '12'::jsonb
                         AND jsonb_typeof(
                             snapshot #> '{loop_state,force_final_synthesis}'
                         ) = 'boolean'
+                        AND jsonb_typeof(
+                            snapshot #> '{loop_state,visible_evidence_ids}'
+                        ) = 'array'
+                        AND NOT (snapshot->'loop_state' ?| ARRAY[
+                            'catalog_seen_evidence_ids',
+                            'catalog_delivered_risk_evidence_ids'
+                        ])
                         AND NOT (
                             snapshot->'loop_state' ? 'emitted_source_urls'
                         )
@@ -736,7 +746,7 @@ class MemoryService:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, run_id),
-                CONSTRAINT rag_intent_checkpoints_loop_state_v11_live CHECK (
+                CONSTRAINT rag_intent_checkpoints_loop_state_v12_live CHECK (
                     status NOT IN ('active', 'claimed')
                     OR (
                         (
@@ -755,10 +765,17 @@ class MemoryService:
                                 checkpoint->'loop_state'
                             ) = 'object'
                             AND checkpoint #> '{loop_state,schema_version}'
-                                = '11'::jsonb
+                                = '12'::jsonb
                             AND jsonb_typeof(
                                 checkpoint #> '{loop_state,force_final_synthesis}'
                             ) = 'boolean'
+                        AND jsonb_typeof(
+                            checkpoint #> '{loop_state,visible_evidence_ids}'
+                        ) = 'array'
+                        AND NOT (checkpoint->'loop_state' ?| ARRAY[
+                            'catalog_seen_evidence_ids',
+                            'catalog_delivered_risk_evidence_ids'
+                        ])
                             AND NOT (
                                 checkpoint->'loop_state'
                                 ? 'emitted_source_urls'

@@ -212,12 +212,17 @@ function Calendar({
 }
 
 function CalendarDayButton({
+  tileFooter,
+  appearance = 'default',
   className,
   day,
   modifiers,
   children,
   ...props
-}: React.ComponentProps<typeof DayButton>) {
+}: React.ComponentProps<typeof DayButton> & {
+  appearance?: 'default' | 'tile'
+  tileFooter?: React.ReactNode
+}) {
   const defaultClassNames = getDefaultClassNames()
   const balances = React.useContext(DayBalancesCtx)
   const weekStartsOn = React.useContext(CalendarWeekStartsOnCtx)
@@ -262,6 +267,28 @@ function CalendarDayButton({
 
   const baseBtn =
     'data-[range-middle=true]:bg-transparent data-[range-middle=true]:text-foreground data-[range-start=true]:bg-transparent data-[range-start=true]:text-foreground data-[range-end=true]:bg-transparent data-[range-end=true]:text-foreground data-[range-end=true]:rounded-none data-[range-middle=true]:rounded-none data-[range-start=true]:rounded-none focus-visible:ring-0 focus-visible:ring-offset-0 focus-visible:outline-none'
+
+  if (appearance === 'tile') {
+    return (
+      <Button
+        {...props}
+        ref={ref}
+        variant="ghost"
+        data-day-tile
+        data-selected-single={isSelected || undefined}
+        className={cn(
+          'relative flex h-full w-full flex-col justify-between gap-1 rounded-[14px] border-0 bg-zinc-50 px-1 py-2 text-foreground hover:bg-zinc-50 focus-visible:ring-2 focus-visible:ring-primary/50',
+          modifiers.outside && 'bg-transparent text-zinc-300 hover:bg-transparent',
+          className
+        )}
+      >
+        <span className="text-[13px] font-medium leading-5 tabular-nums">{children}</span>
+        <span aria-hidden className="flex h-6 w-full items-center justify-center">
+          {!modifiers.outside && tileFooter}
+        </span>
+      </Button>
+    )
+  }
 
   return (
     <Button
@@ -339,9 +366,7 @@ function CalendarDayButton({
             data-day-highlight
             className={cn(
               'flex size-7 shrink-0 items-center justify-center rounded-full text-xs tabular-nums transition-[background-color,color,box-shadow] group-hover/day:bg-zinc-100 group-focus-visible/day:ring-2 group-focus-visible/day:ring-zinc-400/40',
-              modifiers.today &&
-                !isSelected &&
-                'bg-zinc-100 font-medium text-zinc-900',
+              modifiers.today && !isSelected && 'bg-zinc-100 font-medium text-zinc-900',
               isMarked && !shouldHighlightDay && 'font-medium text-foreground',
               shouldHighlightDay &&
                 'bg-primary font-medium text-primary-foreground group-hover/day:bg-primary group-focus-visible/day:ring-primary/35'

@@ -1,4 +1,5 @@
 import type { MarketQuote, SubscriptionResponse } from '@/shared/api/generated/model'
+import offlineFx from '@/shared/fx-display-fallback.json'
 
 const HUB_CURRENCY = 'HKD'
 
@@ -63,6 +64,21 @@ export function convertMoneyAmount(
   return null
 }
 
+/** Display estimates can use a bundled reference rate while live quotes load. */
+export function convertDisplayMoneyAmount(
+  amount: number,
+  sourceCurrency: string,
+  targetCurrency: string,
+  fxRates: MarketQuote[] | undefined
+): number | null {
+  const live = convertMoneyAmount(amount, sourceCurrency, targetCurrency, fxRates)
+  if (live !== null) return live
+  const rates: Readonly<Record<string, number>> = offlineFx.rates
+  const source = rates[normalizeCurrencyCode(sourceCurrency)]
+  const target = rates[normalizeCurrencyCode(targetCurrency)]
+  return source && target ? (amount * target) / source : null
+}
+
 export function summarizeConvertedMoney<T>(
   items: T[],
   targetCurrency: string,
@@ -80,7 +96,12 @@ export function summarizeConvertedMoney<T>(
     const sourceCurrency = normalizeCurrencyCode(getCurrency(item))
     if (sourceCurrency) sourceCurrencies.add(sourceCurrency)
 
-    const converted = convertMoneyAmount(getAmount(item), sourceCurrency, normalizedTarget, fxRates)
+    const converted = convertDisplayMoneyAmount(
+      getAmount(item),
+      sourceCurrency,
+      normalizedTarget,
+      fxRates
+    )
     if (converted === null) {
       if (sourceCurrency) missingCurrencies.add(sourceCurrency)
       continue

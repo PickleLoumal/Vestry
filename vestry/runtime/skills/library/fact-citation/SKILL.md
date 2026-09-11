@@ -1,25 +1,26 @@
 ---
 name: fact-citation
 display_name: Claim attribution
-version: "21"
+version: "22"
 priority: 100
 enabled_by_default: true
 description: "Deterministic short-reference authoring for evidence-backed claims."
-when_to_use: Every turn where you will call quant/cashflow/market/ledger tools and state factual conclusions in the reply.
+when_to_use: Every turn stating evidence-backed facts, including follow-ups, web research, documents, and financial tools.
 allowed_tools: []
 context: inline
 ---
 
 ## Evidence authoring contract
 
-Tool results and `AVAILABLE ATTRIBUTION EVIDENCE` expose short current-turn
+Tool results, reprojected conversation history, and `AVAILABLE ATTRIBUTION EVIDENCE` expose short current-turn
 references such as `v1`. These references are the only model-facing identity
 for producer evidence. The server resolves them to canonical evidence and
 renders the visible value during streaming and final publication.
 
-1. **Emit every producer value through a short reference.** For every
-   tool-backed amount, rate, percentage, duration, count, score, or other exact
-   quantity, write `[value:vN]` using that value's complete current-turn ref.
+1. **Render typed quantities through their value marker.** When a tool exposes
+   a `value_marker`, copy it for each use of its amount, rate, percentage,
+   duration, count, score, or other exact quantity. Write `[value:vN]` using
+   that value's complete current-turn ref.
    Do not copy the number or unit into the draft. The server renders the
    canonical display value and removes the marker before the user sees it.
    Repeat the value marker each time the value appears as a visible quantity,
@@ -39,7 +40,7 @@ renders the visible value during streaming and final publication.
    `[value:vN]`, `[cite:vN]`, or a factual table inside a fenced code block or
    inline code span; code surfaces cannot carry evidence underlines.
 4. **Select refs; never invent them.** Copy one complete `vN` that is present in
-   the current tool output or evidence catalog. Never emit an opaque evidence
+   the current tool output, reprojected history, or evidence catalog. Never emit an opaque evidence
    hash, guessed ordinal, shortened ref, stale ref from another turn, or sample
    placeholder. If no current ref supports the quantity, omit the exact number
    and state what evidence is missing.
@@ -48,13 +49,19 @@ renders the visible value during streaming and final publication.
      appear as readable text (prose, numeric table cells).
    - `[cite:vN,vM]` points at evidence without restating the amount. Use it for
      source/引用/来源 columns, footnotes, and sentence-final attribution.
-   - A citation marker does not replace `[value:vN]` for a visible quantity.
+   - A citation marker does not replace `[value:vN]` when the tool provides a
+     typed quantity. A narrative source may expose only a `citation_marker`;
+     cite it for facts (including numbers) actually present in its excerpt.
+     Never invent a value marker for a number embedded in source prose.
+     A title or URL supports only what it states, not an unprovided article.
    - Never stack multiple `[value:…]` markers to mean "these sources support
      the row." When several refs share one display value, pick one `[value:vN]`
      for the amount cell and `[cite:v10,v11,v12]` for the source cell.
    - ✅ `| 每期 | [value:v10] | [cite:v10,v11,v12,v30] |`
    - ❌ `| 每期 | [value:v10] | [value:v10][value:v11][value:v12][value:v30] |`
-6. **Cite qualitative claims.** Put `[cite:vN,vM]` after a qualitative,
+6. **Cite factual claims on every turn.** Reusing evidence in a follow-up
+   still requires markers; an earlier citation does not bind the new answer.
+   Put `[cite:vN,vM]` after a qualitative,
    comparative, or causal claim and include only the evidence required to
    support it. A spending pattern does not prove a motive, relationship state,
    psychological mechanism, or future behavior; present such interpretations

@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
+from vestry.attribution.references import model_evidence_cell
 from vestry.orchestrator.tool_contract import ToolDef
 from vestry.orchestrator.tool_runtime_state import ToolResultRef, ToolRuntimeState
 
@@ -312,6 +313,43 @@ class FileToolResultStore:
         return reference, payload.get("output")
 
 
+def _project_model_evidence(output: dict[str, Any]) -> dict[str, Any]:
+    evidence = output.get("evidence")
+    if not isinstance(evidence, list):
+        return output
+    cells: list[Any] = []
+    for entry in evidence:
+        if not isinstance(entry, dict):
+            cells.append(entry)
+            continue
+        item = entry.get("item")
+        if not isinstance(item, dict):
+            cells.append(dict(entry))
+            continue
+        reference = str(entry.get("model_ref") or "").strip()
+        if not reference:
+            cells.append(dict(entry))
+            continue
+        quantity = item.get("quantity") or {}
+        metadata = item.get("metadata") or {}
+        cell: dict[str, Any] = model_evidence_cell(reference, item)
+        cell.update(
+            label=item.get("label"),
+            kind=item.get("kind"),
+            field=item.get("locator"),
+        )
+        for name in ("aggregation", "scenario_id"):
+            if quantity.get(name) is not None:
+                cell[name] = quantity[name]
+        for name in ("source", "source_authority"):
+            if item.get(name) is not None:
+                cell[name] = item[name]
+        if metadata.get("url"):
+            cell["url"] = metadata["url"]
+        cells.append(cell)
+    return {**output, "evidence": cells}
+
+
 def project_model_output(output: Any, model_view: str) -> Any:
     """Restrict what the model sees. event_output stays full upstream."""
     if not isinstance(output, dict):
@@ -322,6 +360,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
             for key in ("summary", "answer_part", "answer_token", "render_contract")
             if key in output
         }
+    output = _project_model_evidence(output)
     if model_view == "analysis":
         report = output.get("report")
         source = report if isinstance(report, dict) else output
@@ -410,41 +449,8 @@ def project_model_output(output: Any, model_view: str) -> Any:
         isinstance(item, str) and item.strip() for item in claim_constraints
     ):
         projected["claim_constraints"] = claim_constraints
-    evidence = output.get("evidence")
-    if isinstance(evidence, list):
-        compact: list[dict[str, Any]] = []
-        for entry in evidence:
-            if not isinstance(entry, dict):
-                continue
-            handle = entry.get("handle")
-            item = entry.get("item")
-            if not isinstance(handle, dict) or not isinstance(item, dict):
-                continue
-            quantity = item.get("quantity")
-            quantity_map = quantity if isinstance(quantity, dict) else {}
-            literal = item.get("literal")
-            has_literal = isinstance(literal, dict)
-            reference = str(entry.get("model_ref") or "").strip()
-            compact_entry = {
-                "label": item.get("label"),
-                "display_value": handle.get("display_value")
-                or item.get("display_value"),
-                "kind": item.get("kind"),
-                "field": item.get("locator"),
-                "temporal_scope": quantity_map.get("temporal_scope"),
-                "entity_scope": quantity_map.get("entity_scope"),
-            }
-            if reference and quantity_map:
-                compact_entry["formula_ref"] = reference
-                compact_entry["value_marker"] = f"[value:{reference}]"
-            elif reference and has_literal:
-                compact_entry["citation_marker"] = f"[cite:{reference}]"
-            for field in ("measure", "aggregation", "scenario_id"):
-                value = quantity_map.get(field)
-                if value is not None:
-                    compact_entry[field] = value
-            compact.append(compact_entry)
-        projected["evidence"] = compact
+    if isinstance(output.get("evidence"), list):
+        projected["evidence"] = output["evidence"]
     return projected
 
 

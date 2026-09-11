@@ -1,12 +1,13 @@
-import { AnimatedAmountInput } from '@/components/common/AnimatedAmountInput'
-import { AttributeChip } from '@/components/common/AttributeChip'
-import { AccountCardPill, formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
+import { formatMaskedCardLast4 } from '@/components/accounts/AccountCardPill'
 import { AccountIdentityMenuContent } from '@/components/accounts/AccountIdentityPicker'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { VESTRY_ACCOUNT_PILL_ICON_SIZE } from '@/components/accounts/VestryAccountPill'
 import { Shimmer } from '@/components/ai-elements/shimmer'
-import { CurrencyPicker } from '@/components/common/CurrencyPicker'
+import { AnimatedAmountInput } from '@/components/common/AnimatedAmountInput'
+import { AttributeChip } from '@/components/common/AttributeChip'
+import { ConfidenceMeter } from '@/components/common/ConfidenceMeter'
 import { CurrencyAmountInput } from '@/components/common/CurrencyAmountInput'
+import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import {
   ArrowDownLeft01Icon,
   ArrowLeftRightIcon,
@@ -26,6 +27,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Popover, PopoverTrigger } from '@/components/ui/popover'
+import { Skeleton } from '@/components/ui/skeleton'
 import { Spinner } from '@/components/ui/spinner'
 import {
   VestrySelectionMenuContent,
@@ -62,8 +64,8 @@ import {
   AnimatePresence,
   LayoutGroup,
   motion,
-  useReducedMotion,
   useAnimationControls,
+  useReducedMotion,
 } from 'framer-motion'
 import type {
   ButtonHTMLAttributes,
@@ -195,10 +197,6 @@ function resolveExistingBusinessTag(tags: string[] | undefined, options: string[
 function isPositiveAmount(value: string): boolean {
   const parsed = Number(value)
   return Number.isFinite(parsed) && parsed > 0
-}
-
-function isActionableConfidence(value: string): boolean {
-  return value === 'high' || value === 'medium'
 }
 
 function useDebouncedValue<T>(value: T, delayMs: number): T {
@@ -346,12 +344,29 @@ function DetailsChipSlot({
   )
 }
 
+const ACCOUNT_MASK_CLASS = 'shrink-0 font-light tracking-[0.035em] text-zinc-400/75 tabular-nums'
+
+const SUGGESTION_PILL_LAYOUT =
+  'inline-flex h-[26px] max-w-[18rem] shrink-0 items-center gap-1.5 rounded-full border border-dashed border-zinc-300 bg-white px-2.5'
+
+function SuggestionSkeleton({ label, width }: { label: string; width: string }) {
+  return (
+    <div aria-label={label} className={cn(SUGGESTION_PILL_LAYOUT, width)}>
+      <Skeleton className="size-3.5 shrink-0 rounded-full" />
+      <Skeleton className="h-2 flex-1 rounded-full" />
+      <Skeleton className="h-2.5 w-3 shrink-0 rounded-sm" />
+    </div>
+  )
+}
+
 function SuggestionCandidate({
+  confidence,
   label,
   onSelect,
   disabled,
   children,
 }: {
+  confidence?: string
   label: string
   onSelect: () => void
   disabled?: boolean
@@ -364,19 +379,31 @@ function SuggestionCandidate({
       title={label}
       onClick={onSelect}
       disabled={disabled}
-      className="relative inline-flex h-[26px] max-w-[18rem] items-center gap-1.5 rounded-full border border-dashed border-zinc-300 bg-white px-2.5 text-[12px] font-normal text-zinc-600 transition-[color,background-color,border-color,transform] duration-150 ease-out after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-[''] hover:border-zinc-400 hover:bg-zinc-50/70 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+      className={cn(
+        SUGGESTION_PILL_LAYOUT,
+        "relative text-[12px] font-normal text-zinc-600 transition-[color,background-color,border-color,transform] duration-150 ease-out after:absolute after:-inset-y-[7px] after:inset-x-0 after:content-[''] hover:border-zinc-400 hover:bg-zinc-50/70 hover:text-zinc-900 active:scale-[0.96] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-zinc-400/35 focus-visible:ring-offset-1 disabled:cursor-not-allowed disabled:opacity-50"
+      )}
     >
       {children}
+      <ConfidenceMeter
+        level={confidence === 'high' || confidence === 'medium' ? confidence : 'low'}
+        percent={0}
+        showPercent={false}
+        title={`${confidence ?? 'Unrated'} confidence`}
+        aria-label={`${confidence ?? 'Unrated'} confidence`}
+      />
     </button>
   )
 }
 
 function TitleSuggestionPill({
+  confidence,
   title,
   disabled,
   onAccept,
   onDismiss,
 }: {
+  confidence?: string
   title: string
   disabled?: boolean
   onAccept: () => void
@@ -388,6 +415,13 @@ function TitleSuggestionPill({
       className="inline-flex h-[26px] min-w-0 max-w-[16rem] items-center gap-1 rounded-full border border-dashed border-zinc-300 bg-white pl-2.5 pr-1 text-[12px] font-medium text-zinc-700"
     >
       <span className="min-w-0 truncate">{title}</span>
+      <ConfidenceMeter
+        level={confidence === 'high' || confidence === 'medium' ? confidence : 'low'}
+        percent={0}
+        showPercent={false}
+        title={`${confidence ?? 'Unrated'} confidence`}
+        aria-label={`${confidence ?? 'Unrated'} confidence`}
+      />
       <span className="ml-0.5 flex shrink-0 items-center">
         <button
           type="button"
@@ -614,7 +648,28 @@ type AccountPickerTriggerProps = Omit<
   open?: boolean
 }
 
-const FOOTER_ACCOUNT_MARK_SCALE = 0.9
+const ACCOUNT_MARK_SIZE = VESTRY_ACCOUNT_PILL_ICON_SIZE.inline * 0.9
+
+function AccountPillIdentity({
+  account,
+  expanded = false,
+}: { account: AccountOption; expanded?: boolean }) {
+  const maskedLast4 = formatMaskedCardLast4(account.card_last4)
+  return (
+    <>
+      <AccountNetworkMark account={account} iconSize={ACCOUNT_MARK_SIZE} />
+      <span
+        className={cn(
+          'text-left font-medium text-zinc-800',
+          expanded ? 'whitespace-nowrap' : 'min-w-0 truncate'
+        )}
+      >
+        {account.name}
+      </span>
+      {maskedLast4 ? <span className={ACCOUNT_MASK_CLASS}>{maskedLast4}</span> : null}
+    </>
+  )
+}
 
 export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerTriggerProps>(
   (
@@ -629,8 +684,6 @@ export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerT
     },
     ref
   ) => {
-    const maskedLast4 = formatMaskedCardLast4(account?.card_last4)
-
     return (
       <AttributeChip
         ref={ref}
@@ -643,27 +696,7 @@ export const AccountPickerTrigger = forwardRef<HTMLButtonElement, AccountPickerT
         {...buttonProps}
         aria-label={`${label}: ${account?.name || `Choose ${label.toLowerCase()}`}`}
       >
-        {account ? (
-          <>
-            <AccountNetworkMark
-              account={account}
-              iconSize={VESTRY_ACCOUNT_PILL_ICON_SIZE.inline * FOOTER_ACCOUNT_MARK_SCALE}
-            />
-            <span
-              className={cn(
-                'text-left font-medium text-zinc-800',
-                open ? 'whitespace-nowrap' : 'min-w-0 truncate'
-              )}
-            >
-              {account.name}
-            </span>
-            {maskedLast4 ? (
-              <span className="shrink-0 font-light tracking-[0.035em] text-zinc-400/75 tabular-nums">
-                {maskedLast4}
-              </span>
-            ) : null}
-          </>
-        ) : null}
+        {account ? <AccountPillIdentity account={account} expanded={open} /> : null}
       </AttributeChip>
     )
   }
@@ -1266,7 +1299,6 @@ export function AccountTransactionCreateForm({
   const [submitAttempted, setSubmitAttempted] = useState(false)
   const submittingRef = useRef(false)
   const amountRef = useRef<HTMLInputElement>(null)
-  const [sourceTouched, setSourceTouched] = useState(isEdit || Boolean(initialSourceAccountId))
   const [categoryTouched, setCategoryTouched] = useState(initialCategoryIsValid)
   const [tagTouched, setTagTouched] = useState(Boolean(initialFormTag))
   const [titleSuggestionDismissedKey, setTitleSuggestionDismissedKey] = useState('')
@@ -1275,10 +1307,10 @@ export function AccountTransactionCreateForm({
   const trimmedDescription = description.trim()
   const headerTitle = trimmedDescription || (isEdit ? 'Edit transaction' : 'New transaction')
   const suggestionInputKey =
-    type !== 'transfer' && suggestionAmount != null && trimmedDescription.length >= 2
+    type !== 'transfer' && trimmedDescription.length > 0
       ? JSON.stringify([type, suggestionAmount, trimmedDescription])
       : ''
-  const debouncedSuggestionInputKey = useDebouncedValue(suggestionInputKey, 400)
+  const debouncedSuggestionInputKey = useDebouncedValue(suggestionInputKey, 150)
   const suggestionsReady =
     suggestionInputKey !== '' && suggestionInputKey === debouncedSuggestionInputKey
 
@@ -1287,7 +1319,7 @@ export function AccountTransactionCreateForm({
     query: trimmedDescription,
     amount: suggestionAmount,
     type,
-    enabled: suggestionsReady && !accountsQuery.isError,
+    enabled: suggestionsReady,
   })
   const suggestionsMatching = suggestionsReady && suggestionsQuery.isFetching
   const accountsData = accountsQuery.data
@@ -1414,7 +1446,8 @@ export function AccountTransactionCreateForm({
   const receivedAmountInvalid = isCrossCurrencyTransfer && !isPositiveAmount(receivedAmount)
   const descriptionInvalid = !description.trim()
   const sourceInvalid = !selectedSourceAccount
-  const categoryInvalid = type !== 'transfer' && !categoryRows.some((category) => category.id === categoryId)
+  const categoryInvalid =
+    type !== 'transfer' && !categoryRows.some((category) => category.id === categoryId)
   const tagInvalid = type !== 'transfer' && !formTag.trim()
   const destinationInvalid =
     type === 'transfer' && (!selectedDestinationAccount || destinationAccountId === sourceAccountId)
@@ -1441,36 +1474,27 @@ export function AccountTransactionCreateForm({
             showAccountsLink: true,
           }
         : null
-  const suggestion =
-    suggestionsReady && !suggestionsQuery.isError ? suggestionsQuery.data : undefined
+  const suggestion = suggestionsReady ? suggestionsQuery.data : undefined
   const suggestedAccount =
-    !sourceAccountId &&
-    !sourceTouched &&
-    suggestion &&
-    isActionableConfidence(suggestion.top_account_confidence)
+    suggestion?.top_account && suggestion.top_account.id !== sourceAccountId
       ? sourceAccounts.find((account) => account.id === suggestion.top_account?.id)
       : undefined
   const suggestedCategory =
-    !categoryId &&
-    !categoryTouched &&
-    suggestion &&
-    isActionableConfidence(suggestion.top_category_confidence)
+    suggestion?.top_category && suggestion.top_category.id !== categoryId
       ? categoryRows.find((category) => category.id === suggestion.top_category?.id)
       : undefined
-  const suggestedTag =
-    !formTag && !tagTouched && suggestion && isActionableConfidence(suggestion.tag_confidence)
-      ? (suggestion.suggested_tags
-          .map((tag) => longBusinessTagLabel(tag.trim()))
-          .find((tag) => tagOptions.includes(tag)) ?? '')
-      : ''
+  const suggestedTag = suggestion
+    ? (suggestion.suggested_tags
+        .map((tag) => longBusinessTagLabel(tag.trim()))
+        .find((tag) => tagOptions.includes(tag) && tag !== formTag) ?? '')
+    : ''
   const rawSuggestedTitle = suggestion?.suggested_title?.trim() ?? ''
   const suggestedTitle =
     !isPanel &&
     suggestion &&
     titleSuggestionDismissedKey !== suggestionInputKey &&
-    rawSuggestedTitle.length >= 2 &&
-    rawSuggestedTitle.toLocaleLowerCase() !== trimmedDescription.toLocaleLowerCase() &&
-    isActionableConfidence(suggestion.title_confidence ?? 'none')
+    rawSuggestedTitle.length > 0 &&
+    rawSuggestedTitle.toLocaleLowerCase() !== trimmedDescription.toLocaleLowerCase()
       ? rawSuggestedTitle
       : ''
 
@@ -1484,14 +1508,12 @@ export function AccountTransactionCreateForm({
     setSubmitError(null)
     setCurrency(reportingCurrency || '')
     setCurrencyTouched(false)
-    setSourceTouched(false)
     setCategoryTouched(false)
     setTagTouched(false)
     if (nextType === 'transfer') setFormTag('')
   }
 
   function selectSourceAccount(nextAccountId: string) {
-    setSourceTouched(true)
     const account = sourceAccounts.find((item) => item.id === nextAccountId)
     setSourceAccountId(nextAccountId)
     if (destinationAccountId === nextAccountId) setDestinationAccountId('')
@@ -1513,7 +1535,6 @@ export function AccountTransactionCreateForm({
   function swapTransferAccounts() {
     if (!selectedSourceAccount || !selectedDestinationAccount || !canSwapTransferAccounts) return
     const previousAmount = amount
-    setSourceTouched(true)
     setSourceAccountId(selectedDestinationAccount.id)
     setDestinationAccountId(selectedSourceAccount.id)
     setCurrency(selectedDestinationAccount.currency_code.toUpperCase())
@@ -1894,6 +1915,7 @@ export function AccountTransactionCreateForm({
                     <DialogTitle className="sr-only">{headerTitle}</DialogTitle>
                     <TitleSuggestionPill
                       title={suggestedTitle}
+                      confidence={suggestion?.title_confidence}
                       disabled={transactionPending}
                       onAccept={() => {
                         setDescription(suggestedTitle)
@@ -2072,23 +2094,20 @@ export function AccountTransactionCreateForm({
               ) : null}
               {suggestedAccount ? (
                 <SuggestionCandidate
+                  confidence={suggestion?.top_account_confidence}
                   label={`Use suggested account: ${suggestedAccount.name}`}
                   onSelect={() => selectSourceAccount(suggestedAccount.id)}
                   disabled={transactionPending || subscriptionAccountingLocked}
                 >
-                  <AccountCardPill
-                    accountName={suggestedAccount.name}
-                    cardLast4={suggestedAccount.card_last4}
-                    network={suggestedAccount.card_network}
-                    variant="account"
-                    size="sm"
-                    className="max-w-[15rem] border-0 bg-transparent p-0"
-                    textClassName="max-w-[9rem]"
-                  />
+                  <AccountPillIdentity account={suggestedAccount} />
                 </SuggestionCandidate>
+              ) : null}
+              {suggestionsMatching && !suggestion?.top_account && !sourceAccountId ? (
+                <SuggestionSkeleton label="Matching account" width="w-[208px]" />
               ) : null}
               {suggestedCategory ? (
                 <SuggestionCandidate
+                  confidence={suggestion?.top_category_confidence}
                   label={`Use suggested category: ${suggestedCategory.full_path || suggestedCategory.name}`}
                   onSelect={() => {
                     setCategoryTouched(true)
@@ -2103,8 +2122,12 @@ export function AccountTransactionCreateForm({
                   </span>
                 </SuggestionCandidate>
               ) : null}
+              {suggestionsMatching && !suggestion?.top_category && !categoryId ? (
+                <SuggestionSkeleton label="Matching category" width="w-[104px]" />
+              ) : null}
               {suggestedTag ? (
                 <SuggestionCandidate
+                  confidence={suggestion?.tag_confidence}
                   label={`Use suggested ledger tag: ${shortBusinessTagLabel(suggestedTag)}`}
                   onSelect={() => {
                     setTagTouched(true)
@@ -2115,6 +2138,9 @@ export function AccountTransactionCreateForm({
                   <HugeiconsIcon icon={HashtagIcon} size={14} strokeWidth={1.7} aria-hidden />
                   <span className="truncate">{shortBusinessTagLabel(suggestedTag)}</span>
                 </SuggestionCandidate>
+              ) : null}
+              {suggestionsMatching && !suggestion?.suggested_tags?.length && !formTag ? (
+                <SuggestionSkeleton label="Matching ledger tag" width="w-[76px]" />
               ) : null}
             </div>
             {chipRow}

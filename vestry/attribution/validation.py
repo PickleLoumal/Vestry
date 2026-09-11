@@ -898,6 +898,13 @@ def _validate_assessments(attribution, claims, edges, issues):
     authoritative: defaultdict[str, int] = defaultdict(int)
     evidence_by_id = {item.evidence_id: item for item in attribution.evidence}
     for assessment in attribution.assessments:
+        if "UNCITED_VERIFIABLE_CLAIM" in assessment.reason_codes:
+            issues.add(
+                "UNCITED_VERIFIABLE_CLAIM",
+                "Verifiable claim has no authored evidence binding.",
+                severity="warning",
+                claim_id=assessment.claim_id,
+            )
         if assessment.claim_id not in claims:
             issues.add(
                 "ORPHAN_ASSESSMENT_CLAIM",

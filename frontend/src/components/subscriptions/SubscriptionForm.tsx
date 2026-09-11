@@ -20,15 +20,20 @@ import { getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { useReportingCurrency } from '@/hooks/useReportingCurrency'
 import { cn } from '@/lib/utils'
-import type {
-  SubscriptionCreateRequestSchedule,
-  SubscriptionResponse,
-} from '@/shared/api/generated/model'
+import { ApiError } from '@/shared/api/fetcher'
+import type { SubscriptionResponse, SubscriptionScheduleInput } from '@/shared/api/generated/model'
 import currencyCodes from '@/shared/currency-codes.json'
-import { Alert02Icon, Link01Icon, Loading03Icon } from '@hugeicons/core-free-icons'
+import {
+  Alert02Icon,
+  Link01Icon,
+  Loading03Icon,
+  PauseIcon,
+  PlayIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { motion } from 'framer-motion'
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { toast } from 'sonner'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import { useCreateSubscription, useUpdateSubscription } from './api'
 
@@ -47,28 +52,13 @@ const CURRENCIES = currencyCodes as string[]
 type SubscriptionFrequency = (typeof FREQUENCIES)[number]['value']
 const INVALID_CONTROL_CLASS = 'border-destructive outline-2 outline-destructive/20 outline-offset-0'
 
-const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map(
-  (label, value) => ({ label, value: String(value) })
-)
-
-const QUARTER_PHASES = [
-  { value: '1', label: 'First month' },
-  { value: '2', label: 'Second month' },
-  { value: '3', label: 'Third month' },
-]
-
-const MONTHS = Array.from({ length: 12 }, (_, index) => ({
-  value: String(index + 1),
-  label: new Intl.DateTimeFormat('en', { month: 'long' }).format(new Date(2026, index, 1)),
-}))
-
 type FieldErrors = {
   name?: string
   sourceUrl?: string
   currency?: string
   amount?: string
   account?: string
-  effectiveFrom?: string
+  subscriptionDate?: string
 }
 
 function FormFieldError({ message }: { message?: string }) {
@@ -83,18 +73,6 @@ function FormFieldError({ message }: { message?: string }) {
       {message}
     </motion.p>
   )
-}
-
-function normalizeFrequency(value: string | undefined): SubscriptionFrequency {
-  return FREQUENCIES.some((frequency) => frequency.value === value)
-    ? (value as SubscriptionFrequency)
-    : 'monthly'
-}
-
-function localDateParts(dateKey: string): { month: number; weekday: number } {
-  const [year, month, day] = dateKey.split('-').map(Number)
-  const local = new Date(year, (month ?? 1) - 1, day ?? 1)
-  return { month: month ?? 1, weekday: (local.getDay() + 6) % 7 }
 }
 
 function normalizeOptionalUrl(value: string): string | null {
@@ -124,19 +102,14 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
   const [sourceUrl, setSourceUrl] = useState(editing?.source_url ?? '')
   const [amount, setAmount] = useState(editing?.amount ? String(editing.amount) : '')
   const [currency, setCurrency] = useState(editing?.currency ?? reportingCurrency ?? '')
-  const initialDate = todayISO(timezone)
-  const initialDateParts = localDateParts(initialDate)
+  const editingSchedule = editing?.schedule_revisions.find(
+    (revision) => revision.effective_until === null
+  )
+  const initialDate = editing ? editingSchedule!.subscription_date : todayISO(timezone)
   const [frequency, setFrequency] = useState<SubscriptionFrequency>(
-    normalizeFrequency(editing?.schedule.frequency)
+    editingSchedule?.frequency ?? 'monthly'
   )
-  const [effectiveFrom, setEffectiveFrom] = useState(initialDate)
-  const [weekday, setWeekday] = useState(editing?.schedule.weekday ?? initialDateParts.weekday)
-  const [monthOfYear, setMonthOfYear] = useState(
-    editing?.schedule.month_of_year ?? initialDateParts.month
-  )
-  const [quarterPhaseMonth, setQuarterPhaseMonth] = useState(
-    editing?.schedule.quarter_phase_month ?? ((initialDateParts.month - 1) % 3) + 1
-  )
+  const [subscriptionDate, setSubscriptionDate] = useState(initialDate)
   const [accountId, setAccountId] = useState(editing?.account_id ?? '')
   const [categoryId, setCategoryId] = useState(editing?.category_id ?? '')
   const [autoPost, setAutoPost] = useState(editing?.auto_post ?? true)
@@ -169,13 +142,9 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       setSourceUrl(editing?.source_url ?? '')
       setAmount(editing?.amount ? String(editing.amount) : '')
       setCurrency(editing?.currency ?? reportingCurrency ?? '')
-      const nextDate = todayISO(timezone)
-      const nextParts = localDateParts(nextDate)
-      setFrequency(normalizeFrequency(editing?.schedule.frequency))
-      setEffectiveFrom(nextDate)
-      setWeekday(editing?.schedule.weekday ?? nextParts.weekday)
-      setMonthOfYear(editing?.schedule.month_of_year ?? nextParts.month)
-      setQuarterPhaseMonth(editing?.schedule.quarter_phase_month ?? ((nextParts.month - 1) % 3) + 1)
+      const nextDate = editing ? editingSchedule!.subscription_date : todayISO(timezone)
+      setFrequency(editingSchedule?.frequency ?? 'monthly')
+      setSubscriptionDate(nextDate)
       setAccountId(editing?.account_id ?? '')
       setCategoryId(editing?.category_id ?? '')
       setAutoPost(editing?.auto_post ?? true)
@@ -183,11 +152,14 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       setFieldErrors({})
       setShake(false)
     }
-  }, [open, editing, reportingCurrency, timezone])
+  }, [open, editing, editingSchedule, reportingCurrency, timezone])
 
   const createSubscription = useCreateSubscription()
   const updateSubscription = useUpdateSubscription()
-  const isPending = createSubscription.isPending || updateSubscription.isPending
+  const [isChangingStatus, setIsChangingStatus] = useState(false)
+  const isSaving =
+    createSubscription.isPending || (updateSubscription.isPending && !isChangingStatus)
+  const isPending = isSaving || isChangingStatus
   const previewUsesStoredIcon =
     editing != null && name === editing.name && sourceUrl === (editing.source_url ?? '')
 
@@ -199,32 +171,19 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
     })
   }
 
-  const buildSchedule = (): SubscriptionCreateRequestSchedule => {
-    const base = { effective_from: effectiveFrom, timezone }
-    if (frequency === 'weekly') return { ...base, frequency, weekday }
-    if (frequency === 'quarterly') {
-      return { ...base, frequency, quarter_phase_month: quarterPhaseMonth }
-    }
-    if (frequency === 'yearly') {
-      return { ...base, frequency, month_of_year: monthOfYear }
-    }
-    return { ...base, frequency }
-  }
+  const buildSchedule = (): SubscriptionScheduleInput => ({
+    frequency,
+    subscription_date: subscriptionDate,
+    timezone: editingSchedule?.timezone ?? timezone,
+  })
 
-  const scheduleRuleChanged = (schedule: SubscriptionCreateRequestSchedule): boolean => {
-    if (!editing || schedule.frequency !== editing.schedule.frequency) return true
-    if (schedule.effective_from !== initialDate) return true
-    // The API serializes absent rule fields as null while buildSchedule() omits
-    // them (undefined); normalize both to null so an untouched schedule never
-    // produces a spurious schedule_change (which the backend rejects with 400).
-    const next = schedule as unknown as Record<string, unknown>
-    const previous = editing.schedule as unknown as Record<string, unknown>
-    const ruleKeys = ['weekday', 'month_of_year', 'quarter_phase_month']
-    return ruleKeys.some((key) => (next[key] ?? null) !== (previous[key] ?? null))
-  }
+  const scheduleRuleChanged = (schedule: SubscriptionScheduleInput): boolean =>
+    schedule.frequency !== editingSchedule?.frequency ||
+    schedule.subscription_date !== editingSchedule?.subscription_date
 
-  const handleSubmit = async (event: FormEvent) => {
+  const handleSubmit = async (event: FormEvent, active?: boolean) => {
     event.preventDefault()
+    if (isPending) return
     setServerError(null)
 
     const nextErrors: FieldErrors = {}
@@ -239,7 +198,7 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       nextErrors.amount = 'Enter an amount greater than zero'
     }
     if (!effectiveAccountId) nextErrors.account = 'Choose an account'
-    if (!effectiveFrom) nextErrors.effectiveFrom = 'Choose a date'
+    if (!subscriptionDate) nextErrors.subscriptionDate = 'Choose a date'
     if (Object.keys(nextErrors).length > 0) {
       setFieldErrors(nextErrors)
       setShake(true)
@@ -251,11 +210,12 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       return
     }
     setFieldErrors({})
+    if (active !== undefined) setIsChangingStatus(true)
 
     try {
       const schedule = buildSchedule()
       if (isEdit && editing) {
-        await updateSubscription.mutateAsync({
+        const updated = await updateSubscription.mutateAsync({
           id: editing.id,
           expected_version: editing.version,
           as_of: todayISO(timezone),
@@ -269,7 +229,17 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
             auto_post: autoPost,
           },
           schedule_change: scheduleRuleChanged(schedule) ? schedule : undefined,
+          active,
         })
+        if (active !== undefined) {
+          toast.success(
+            active
+              ? updated.active === false
+                ? `Subscription resumes on ${schedule.subscription_date}`
+                : 'Subscription resumed'
+              : 'Subscription paused'
+          )
+        }
       } else {
         await createSubscription.mutateAsync({
           name,
@@ -286,8 +256,15 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
 
       onSuccess?.()
       onClose()
-    } catch {
-      setServerError('Failed to save subscription. Please try again.')
+    } catch (error) {
+      const action = active === undefined ? 'save' : active ? 'resume' : 'pause'
+      setServerError(
+        error instanceof ApiError && error.status === 409
+          ? 'Subscription changed. Close and reopen it, then try again.'
+          : `Failed to ${action} subscription. Please try again.`
+      )
+    } finally {
+      setIsChangingStatus(false)
     }
   }
 
@@ -305,34 +282,67 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
       dismissDisabled={isPending}
       contentProps={{ 'aria-describedby': undefined }}
       footer={
-        <motion.div
-          className="ml-auto flex items-center gap-2"
-          animate={shake ? { x: [0, -4, 4, -4, 4, 0] } : { x: 0 }}
-          transition={{ duration: 0.32, ease: 'easeInOut' }}
-          onAnimationComplete={() => setShake(false)}
-        >
-          <Button type="button" variant="outline" size="sm" disabled={isPending} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" size="sm" disabled={isPending} aria-busy={isPending}>
-            {isPending ? (
-              <>
-                <HugeiconsIcon
-                  icon={Loading03Icon}
-                  size={14}
-                  strokeWidth={1.7}
-                  className="animate-spin"
-                  aria-hidden
-                />
-                Saving…
-              </>
-            ) : isEdit ? (
-              'Save changes'
-            ) : (
-              'Create subscription'
-            )}
-          </Button>
-        </motion.div>
+        <>
+          {editing && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isPending}
+              aria-busy={isChangingStatus}
+              onClick={(event) => handleSubmit(event, !editing.active)}
+            >
+              <HugeiconsIcon
+                icon={isChangingStatus ? Loading03Icon : editing.active ? PauseIcon : PlayIcon}
+                size={14}
+                strokeWidth={1.7}
+                className={isChangingStatus ? 'animate-spin' : undefined}
+                aria-hidden
+              />
+              {isChangingStatus
+                ? editing.active
+                  ? 'Pausing…'
+                  : 'Resuming…'
+                : editing.active
+                  ? 'Pause subscription'
+                  : 'Resume subscription'}
+            </Button>
+          )}
+          <motion.div
+            className="ml-auto flex items-center gap-2"
+            animate={shake ? { x: [0, -4, 4, -4, 4, 0] } : { x: 0 }}
+            transition={{ duration: 0.32, ease: 'easeInOut' }}
+            onAnimationComplete={() => setShake(false)}
+          >
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isPending}
+              onClick={onClose}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" size="sm" disabled={isPending} aria-busy={isPending}>
+              {isSaving ? (
+                <>
+                  <HugeiconsIcon
+                    icon={Loading03Icon}
+                    size={14}
+                    strokeWidth={1.7}
+                    className="animate-spin"
+                    aria-hidden
+                  />
+                  Saving…
+                </>
+              ) : isEdit ? (
+                'Save changes'
+              ) : (
+                'Create subscription'
+              )}
+            </Button>
+          </motion.div>
+        </>
       }
     >
       <FieldGroup ref={fieldsRef} className="gap-5 [&_[data-slot=field]]:gap-2">
@@ -483,97 +493,35 @@ export function SubscriptionForm({ open, editing, onClose, onSuccess }: Subscrip
               ariaLabel="Frequency"
               value={frequency}
               options={[...FREQUENCIES]}
-              onValueChange={(value) => setFrequency(normalizeFrequency(value))}
+              onValueChange={(value) => setFrequency(value as SubscriptionFrequency)}
               triggerClassName={workspaceAccountFormSelectTriggerClassName}
             />
           </Field>
 
-          <Field data-invalid={fieldErrors.effectiveFrom ? 'true' : undefined}>
-            <FieldLabel
-              htmlFor="subscription-effective-from"
-              className={workspaceFormLabelClassName}
-            >
+          <Field data-invalid={fieldErrors.subscriptionDate ? 'true' : undefined}>
+            <FieldLabel htmlFor="subscription-date" className={workspaceFormLabelClassName}>
               Subscription date
             </FieldLabel>
             <Input
-              id="subscription-effective-from"
+              id="subscription-date"
               type="date"
-              name="effectiveFrom"
-              value={effectiveFrom}
-              min={isEdit ? todayISO(timezone) : undefined}
+              name="subscriptionDate"
+              value={subscriptionDate}
               onChange={(event) => {
-                setEffectiveFrom(event.target.value)
-                clearFieldError('effectiveFrom')
+                setSubscriptionDate(event.target.value)
+                clearFieldError('subscriptionDate')
               }}
               aria-required={true}
-              aria-invalid={fieldErrors.effectiveFrom ? true : undefined}
+              aria-invalid={fieldErrors.subscriptionDate ? true : undefined}
               className={cn(
                 workspaceAccountFormControlClassName,
                 'tabular-nums',
-                fieldErrors.effectiveFrom ? INVALID_CONTROL_CLASS : undefined
+                fieldErrors.subscriptionDate ? INVALID_CONTROL_CLASS : undefined
               )}
             />
-            <FormFieldError message={fieldErrors.effectiveFrom} />
+            <FormFieldError message={fieldErrors.subscriptionDate} />
           </Field>
         </div>
-
-        {frequency !== 'monthly' ? (
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-            {frequency === 'weekly' ? (
-              <Field>
-                <FieldLabel htmlFor="subscription-weekday" className={workspaceFormLabelClassName}>
-                  Billing weekday
-                </FieldLabel>
-                <VestrySelection
-                  id="subscription-weekday"
-                  ariaLabel="Billing weekday"
-                  value={String(weekday)}
-                  options={WEEKDAYS}
-                  onValueChange={(value) => setWeekday(Number(value))}
-                  triggerClassName={workspaceAccountFormSelectTriggerClassName}
-                />
-              </Field>
-            ) : null}
-
-            {frequency === 'quarterly' ? (
-              <Field>
-                <FieldLabel
-                  htmlFor="subscription-quarter-phase"
-                  className={workspaceFormLabelClassName}
-                >
-                  Month in quarter
-                </FieldLabel>
-                <VestrySelection
-                  id="subscription-quarter-phase"
-                  ariaLabel="Month in quarter"
-                  value={String(quarterPhaseMonth)}
-                  options={QUARTER_PHASES}
-                  onValueChange={(value) => setQuarterPhaseMonth(Number(value))}
-                  triggerClassName={workspaceAccountFormSelectTriggerClassName}
-                />
-              </Field>
-            ) : null}
-
-            {frequency === 'yearly' ? (
-              <Field>
-                <FieldLabel
-                  htmlFor="subscription-month-of-year"
-                  className={workspaceFormLabelClassName}
-                >
-                  Billing month
-                </FieldLabel>
-                <VestrySelection
-                  id="subscription-month-of-year"
-                  ariaLabel="Billing month"
-                  value={String(monthOfYear)}
-                  options={MONTHS}
-                  onValueChange={(value) => setMonthOfYear(Number(value))}
-                  triggerClassName={workspaceAccountFormSelectTriggerClassName}
-                />
-              </Field>
-            ) : null}
-          </div>
-        ) : null}
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <Field data-invalid={fieldErrors.account ? 'true' : undefined}>

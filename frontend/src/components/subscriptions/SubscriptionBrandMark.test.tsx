@@ -14,6 +14,35 @@ vi.mock('./api', () => ({
 }))
 
 describe('SubscriptionBrandMark', () => {
+  it.each(['size-5', 'size-6', 'size-12'])(
+    'owns the same glass surface and proportional mask at %s',
+    (sizeClass) => {
+      const { container } = render(
+        <SubscriptionBrandMark name="Apple Music" className={`${sizeClass} rounded-2xl`} />
+      )
+      expect(container.firstElementChild).toHaveClass(
+        sizeClass,
+        'vestry-fluid-label',
+        'subscription-glass-brand',
+        'rounded-[33.333%]'
+      )
+      expect(container.firstElementChild).not.toHaveClass('rounded-2xl')
+    }
+  )
+
+  it('gives transparent glass logos a substrate without stretching the artwork', () => {
+    const { container } = render(<SubscriptionBrandMark name="Netflix" size="sm" />)
+    expect(container.firstElementChild).toHaveClass(
+      'subscription-glass-brand',
+      'vestry-fluid-label',
+      'size-6'
+    )
+    expect(container.firstElementChild).toHaveStyle({
+      backgroundColor: 'rgba(244, 247, 249, 0.85)',
+    })
+    expect(container.querySelector('img')).toHaveClass('object-contain')
+  })
+
   beforeEach(() => {
     appStoreArtworkMocks.getCached.mockReset().mockReturnValue(null)
     appStoreArtworkMocks.lookup.mockReset().mockResolvedValue(null)
@@ -36,7 +65,7 @@ describe('SubscriptionBrandMark', () => {
     expect(img).not.toHaveClass('object-contain')
     expect(img).not.toHaveClass('p-1.5')
     expect(mark).toHaveAttribute('data-icon-presentation', 'native-app-icon')
-    expect(mark?.className).toContain('rounded-lg')
+    expect(mark?.className).toContain('rounded-[33.333%]')
     expect(mark?.className).not.toContain('shadow-')
   })
 
@@ -49,8 +78,8 @@ describe('SubscriptionBrandMark', () => {
     expect(img).toHaveClass('object-contain')
     expect(img).toHaveClass('p-1.5')
     expect(mark).toHaveAttribute('data-icon-presentation', 'logo')
-    expect(mark?.className).toContain('rounded-lg')
-    expect(mark).toHaveAttribute('style', expect.stringContaining('background-color: transparent'))
+    expect(mark?.className).toContain('rounded-[33.333%]')
+    expect(mark).toHaveStyle({ backgroundColor: 'rgba(244, 247, 249, 0.85)' })
   })
 
   it('uses the shared logo tile radius for monogram fallbacks', () => {
@@ -59,7 +88,7 @@ describe('SubscriptionBrandMark', () => {
 
     expect(container.querySelector('img')).toBeNull()
     expect(mark).toHaveAttribute('data-icon-presentation', 'monogram')
-    expect(mark?.className).toContain('rounded-lg')
+    expect(mark?.className).toContain('rounded-[33.333%]')
     expect(mark?.textContent).toMatch(/^[A-Z]{1,2}$/)
   })
 
@@ -77,7 +106,7 @@ describe('SubscriptionBrandMark', () => {
     // Until mzstatic artwork resolves, the apple dashboard SVG must stay logo-treated.
     expect(img).toHaveClass('object-contain')
     expect(mark).toHaveAttribute('data-icon-presentation', 'logo')
-    expect(mark?.className).toContain('rounded-lg')
+    expect(mark?.className).toContain('rounded-[33.333%]')
   })
 
   it('looks up App Store artwork for App Store links and switches to native chrome', async () => {
@@ -102,7 +131,7 @@ describe('SubscriptionBrandMark', () => {
     const mark = container.firstElementChild
     expect(container.querySelector('img')).toHaveClass('object-cover')
     expect(mark).toHaveAttribute('data-icon-presentation', 'native-app-icon')
-    expect(mark?.className).toContain('rounded-lg')
+    expect(mark?.className).toContain('rounded-[33.333%]')
   })
 
   it('replaces a stored Spotify logo with native App Store artwork', async () => {

@@ -163,10 +163,15 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
     assert "report" not in result
     assert result["evidence"] == [
         {
+            "ref": "v1",
+            "value": "HKD 163,850",
+            "citation_marker": "[cite:v1]",
             "formula_ref": "v1",
             "value_marker": "[value:v1]",
+            "formula_value": "163850",
+            "dimension": "currency",
+            "unit": "HKD",
             "label": "Liquid Assets",
-            "display_value": "HKD 163,850",
             "kind": None,
             "field": None,
             "temporal_scope": "2026-07",
@@ -821,6 +826,7 @@ def test_formula_projection_exposes_results_and_failures_without_fetching() -> N
     assert projected["evidence"] == [
         {
             "ref": "v1",
+            "citation_marker": "[cite:v1]",
             "label": "remaining",
             "value": "HKD 2,500.00",
             "field": "results.0.computed",
@@ -876,7 +882,8 @@ def test_formula_projection_surfaces_error_envelopes_without_results() -> None:
         }
     ]
     assert projected["summary_text"] == projected["errors"][0]["error"]
-    assert "read errors before retrying" in projected["usage"]
+    assert "use diagnostics to repair" in projected["usage"]
+    assert "Do not repeat unchanged calls" in projected["usage"]
 
 
 def test_typed_formula_batch_failure_uses_tool_projector() -> None:
@@ -959,7 +966,8 @@ def test_formula_projection_surfaces_failed_batch_rows() -> None:
     assert projected["summary_text"] == "scope mismatch"
     assert projected["error"] is True
     assert projected["retryable"] is False
-    assert "do not retry" in projected["usage"].lower()
+    assert "unavailable for this turn" in projected["usage"].lower()
+    assert "do not call it again" in projected["usage"].lower()
 
 
 def test_formula_projection_surfaces_runtime_failure_envelopes() -> None:
@@ -988,6 +996,7 @@ def test_formula_projection_surfaces_runtime_failure_envelopes() -> None:
     ]
     assert projected["summary_text"] == projected["errors"][0]["error"]
     assert projected["retryable"] is None
+    assert "no valid retry contract" in projected["usage"].lower()
     assert "do not retry" in projected["usage"].lower()
 
 
@@ -1066,6 +1075,7 @@ async def test_budget_plan_handler_preserves_meaning_through_compact_projection(
             assert assume_total is None
             query_scope = {
                 "ledger_id": "ledger-test",
+                "entity_scope": "ledger:ledger-test",
                 "month": month,
                 "as_of": "2026-07-22",
                 "timezone": "Asia/Hong_Kong",

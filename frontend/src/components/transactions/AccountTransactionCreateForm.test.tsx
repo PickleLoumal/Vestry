@@ -814,6 +814,9 @@ describe('AccountTransactionCreateForm', () => {
         ).toHaveLength(4)
         expect(screen.getByTestId('vestry-intelligence-logo')).not.toHaveClass('animate-spin')
         expect(screen.getByText('Quick suggestions')).toHaveClass('bg-clip-text', 'text-[13px]')
+        expect(screen.getByLabelText('Matching account')).toBeInTheDocument()
+        expect(screen.getByLabelText('Matching category')).toBeInTheDocument()
+        expect(screen.getByLabelText('Matching ledger tag')).toBeInTheDocument()
       },
       { timeout: 1_500 }
     )
@@ -903,14 +906,14 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('lunch 120 friends')
   })
 
-  it('previews suggestions as candidates and writes them only after explicit selection', async () => {
+  it('shows low-confidence suggestions from description alone and applies them on selection', async () => {
     const user = userEvent.setup()
     transactionApiMocks.useBookkeepingSuggestions.mockReturnValue({
       data: {
         confidence: 'high',
-        top_account_confidence: 'high',
-        top_category_confidence: 'medium',
-        tag_confidence: 'high',
+        top_account_confidence: 'low',
+        top_category_confidence: 'low',
+        tag_confidence: 'low',
         match_count: 4,
         match_basis: 'text_similarity',
         top_account: { id: 'acc-hkd', name: 'HSBC Checking', count: 4, score: 0.94 },
@@ -927,14 +930,13 @@ describe('AccountTransactionCreateForm', () => {
     })
     renderForm()
 
-    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Morning coffee')
 
     await waitFor(
       () => {
         expect(transactionApiMocks.useBookkeepingSuggestions).toHaveBeenCalledWith({
           query: 'Morning coffee',
-          amount: 48,
+          amount: null,
           type: 'expense',
           enabled: true,
         })
@@ -955,11 +957,14 @@ describe('AccountTransactionCreateForm', () => {
       { timeout: 1_500 }
     )
 
+    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '48')
     await user.click(screen.getByRole('button', { name: 'Add transaction' }))
     expect(screen.getByRole('alert')).toHaveTextContent('Choose an account.')
     expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
 
-    await user.click(screen.getByRole('button', { name: 'Use suggested account: HSBC Checking' }))
+    await user.click(
+      await screen.findByRole('button', { name: 'Use suggested account: HSBC Checking' })
+    )
     await user.click(
       screen.getByRole('button', { name: 'Use suggested category: Dining / Coffee' })
     )
@@ -1001,8 +1006,8 @@ describe('AccountTransactionCreateForm', () => {
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Account: HKD Savings' })).toBeInTheDocument()
       expect(
-        screen.queryByRole('button', { name: 'Use suggested account: HSBC Checking' })
-      ).not.toBeInTheDocument()
+        screen.getByRole('button', { name: 'Use suggested account: HSBC Checking' })
+      ).toBeInTheDocument()
     })
   })
 
@@ -1057,39 +1062,63 @@ describe('AccountTransactionCreateForm', () => {
     expect(screen.getByRole('textbox', { name: 'Description' })).toHaveValue('Lunch')
   })
 
-  it.each(['expense', 'income'] as const)('requires account, category and ledger tag together for %s', async (type) => {
-    const user = userEvent.setup()
-    renderForm({ initialType: type })
-    await user.type(screen.getByRole('textbox', { name: 'Amount' }), '25')
-    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Required fields')
-    const submit = screen.getByRole('button', { name: 'Add transaction' })
-    await user.click(submit)
-    for (const name of [/^Account:/, /^Category:/, /^Ledger tag:/]) {
-      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-invalid', 'true')
+  it.each(['expense', 'income'] as const)(
+    'requires account, category and ledger tag together for %s',
+    async (type) => {
+      const user = userEvent.setup()
+      renderForm({ initialType: type })
+      await user.type(screen.getByRole('textbox', { name: 'Amount' }), '25')
+      await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Required fields')
+      const submit = screen.getByRole('button', { name: 'Add transaction' })
+      await user.click(submit)
+      for (const name of [/^Account:/, /^Category:/, /^Ledger tag:/]) {
+        expect(screen.getByRole('button', { name })).toHaveAttribute('aria-invalid', 'true')
+      }
+      expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
+      await choosePickerOption(/^Account:/, 'HSBC Checking')
+      expect(screen.getByRole('button', { name: /^Account:/ })).toHaveAttribute(
+        'aria-invalid',
+        'false'
+      )
+      await user.click(submit)
+      expect(screen.getByRole('alert')).toHaveTextContent('Choose a category.')
+      await user.click(screen.getByRole('button', { name: /^Category:/ }))
+      expect(screen.queryByText('No category')).not.toBeInTheDocument()
+      await user.type(
+        screen.getByPlaceholderText('Search categories…'),
+        type === 'expense' ? 'Dining / Coffee' : 'Salary'
+      )
+      await user.click(
+        screen.getByRole('button', {
+          name: type === 'expense' ? 'Dining / Coffee' : 'Income / Salary',
+        })
+      )
+      expect(screen.getByRole('button', { name: /^Category:/ })).toHaveAttribute(
+        'aria-invalid',
+        'false'
+      )
+      await user.click(submit)
+      expect(screen.getByRole('alert')).toHaveTextContent('Choose a ledger tag.')
+      expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: /^Ledger tag:/ }))
+      expect(screen.queryByText('No tag')).not.toBeInTheDocument()
+      await user.click(screen.getByRole('button', { name: 'Daily' }))
+      expect(screen.getByRole('button', { name: /^Ledger tag:/ })).toHaveAttribute(
+        'aria-invalid',
+        'false'
+      )
+      await user.click(submit)
+      await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
+      expect(transactionApiMocks.mutateAsync).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type,
+          source_account_id: 'acc-hkd',
+          category_id: type === 'expense' ? 'cat-coffee' : 'cat-salary',
+          tags: ['Daily Expenses'],
+        })
+      )
     }
-    expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
-    await choosePickerOption(/^Account:/, 'HSBC Checking')
-    expect(screen.getByRole('button', { name: /^Account:/ })).toHaveAttribute('aria-invalid', 'false')
-    await user.click(submit)
-    expect(screen.getByRole('alert')).toHaveTextContent('Choose a category.')
-    await user.click(screen.getByRole('button', { name: /^Category:/ }))
-    expect(screen.queryByText('No category')).not.toBeInTheDocument()
-    await user.type(screen.getByPlaceholderText('Search categories…'), type === 'expense' ? 'Dining / Coffee' : 'Salary')
-    await user.click(screen.getByRole('button', { name: type === 'expense' ? 'Dining / Coffee' : 'Income / Salary' }))
-    expect(screen.getByRole('button', { name: /^Category:/ })).toHaveAttribute('aria-invalid', 'false')
-    await user.click(submit)
-    expect(screen.getByRole('alert')).toHaveTextContent('Choose a ledger tag.')
-    expect(transactionApiMocks.mutateAsync).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: /^Ledger tag:/ }))
-    expect(screen.queryByText('No tag')).not.toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Daily' }))
-    expect(screen.getByRole('button', { name: /^Ledger tag:/ })).toHaveAttribute('aria-invalid', 'false')
-    await user.click(submit)
-    await waitFor(() => expect(transactionApiMocks.mutateAsync).toHaveBeenCalledTimes(1))
-    expect(transactionApiMocks.mutateAsync).toHaveBeenCalledWith(expect.objectContaining({
-      type, source_account_id: 'acc-hkd', category_id: type === 'expense' ? 'cat-coffee' : 'cat-salary', tags: ['Daily Expenses'],
-    }))
-  })
+  )
 
   it('collects the actual received amount for a cross-currency transfer', async () => {
     const user = userEvent.setup()
@@ -1183,7 +1212,10 @@ describe('AccountTransactionCreateForm', () => {
           resolveMutation = resolve
         })
     )
-    const { onCreated } = renderForm({ initialCategoryId: 'cat-coffee', initialTag: 'Daily Expenses' })
+    const { onCreated } = renderForm({
+      initialCategoryId: 'cat-coffee',
+      initialTag: 'Daily Expenses',
+    })
 
     await user.type(screen.getByRole('textbox', { name: 'Amount' }), '25')
     await user.type(screen.getByRole('textbox', { name: 'Description' }), 'Taxi')

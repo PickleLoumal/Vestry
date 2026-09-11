@@ -325,6 +325,27 @@ class LedgerSubscriptionFrequencyTotal(BaseModel):
     count: int
 
 
+class LedgerSubscriptionQueryScope(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+
+    ledger_id: str = Field(min_length=1)
+    entity_scope: str
+    as_of: str
+    timezone: str
+    active_only: bool
+    scope_fingerprint: str
+
+    @model_validator(mode="after")
+    def validate_scope(self) -> LedgerSubscriptionQueryScope:
+        if self.entity_scope != f"ledger:{self.ledger_id}":
+            raise ValueError("subscription scope must identify its ledger")
+        if self.scope_fingerprint != compute_scope_fingerprint(
+            self.model_dump(exclude={"scope_fingerprint"})
+        ):
+            raise ValueError("subscription scope fingerprint mismatch")
+        return self
+
+
 class LedgerSubscriptionsReadResponse(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
@@ -332,6 +353,8 @@ class LedgerSubscriptionsReadResponse(BaseModel):
     count: int
     active_only: bool
     as_of: str
+    query_scope: LedgerSubscriptionQueryScope
+    scope_fingerprint: str
     duplicate_groups: list[LedgerSubscriptionDuplicateGroup]
     frequency_currency_totals: list[LedgerSubscriptionFrequencyTotal] = Field(
         default_factory=list
@@ -339,6 +362,13 @@ class LedgerSubscriptionsReadResponse(BaseModel):
 
     @model_validator(mode="after")
     def validate_count(self) -> LedgerSubscriptionsReadResponse:
+        if self.scope_fingerprint != self.query_scope.scope_fingerprint:
+            raise ValueError("subscription response scope fingerprint mismatch")
+        if (self.as_of, self.active_only) != (
+            self.query_scope.as_of,
+            self.query_scope.active_only,
+        ):
+            raise ValueError("subscription response scope mismatch")
         if self.count != len(self.subscriptions):
             raise ValueError("subscription count does not match subscriptions")
         return self

@@ -52,3 +52,35 @@ def test_installment_create_schema_accepts_the_user_repayment_total_contract() -
     assert request.amount == 2963.8
     assert request.fee_basis.value == "per_period"
     assert request.fee_amount == 8.3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("preview", [True, False])
+async def test_amendment_routes_project_json_terms(monkeypatch, preview):
+    from unittest.mock import AsyncMock
+
+    from fastapi import HTTPException
+
+    from vestry.presentation.routers import installments
+    from vestry.presentation.schemas.installments import InstallmentUpdateRequest
+
+    terms = _canonical_request()
+    terms.pop("idempotency_key")
+    request = InstallmentUpdateRequest(
+        terms=terms, expected_revision=0, expected_installments_paid=0
+    )
+    lifecycle = AsyncMock()
+    lifecycle.update.side_effect = ValueError("probe completed")
+    monkeypatch.setattr(installments, "_lifecycle", lambda: lifecycle)
+    route = (
+        installments.preview_installment_update
+        if preview
+        else installments.update_installment
+    )
+    with pytest.raises(HTTPException, match="probe completed"):
+        await route(request, "installment-id")
+    projected = lifecycle.update.call_args.kwargs["terms"]
+    assert type(projected["amount_basis"]) is str
+    assert projected["amount_basis"] == "repayment_total"
+    assert type(projected["fee_basis"]) is str
+    assert projected["start_date"] == "2026-06-18"

@@ -84,7 +84,7 @@ def _add_currency_evidence(
             "aggregation": aggregation,
             "per_unit": per_unit,
             "measure": measure,
-            "metric_id": metric_id,
+            "metric_id": metric_id or (metadata or {}).get("metric_type"),
             "derivation": derivation,
             "raw_fields": raw_fields,
         }
@@ -1122,7 +1122,8 @@ def extract_subscriptions_read_evidence(
             ),
             entity_scope=f"subscription:{subscription_id}",
             per_unit=cadence_units.get(frequency),
-            measure="subscription_recurring_charge",
+            measure="cash_flow_amount",
+            metric_id="subscription_recurring_charge",
         )
 
     for idx, total in enumerate(payload.get("frequency_currency_totals") or []):
@@ -1175,7 +1176,8 @@ def extract_subscriptions_read_evidence(
             entity_scope=f"subscriptions:{frequency}:{currency}",
             aggregation="sum",
             per_unit=cadence_units.get(frequency),
-            measure="subscription_recurring_total",
+            measure="cash_flow_amount",
+            metric_id="subscription_recurring_total",
             derivation=derivation,
         )
         total_count = total.get("count")
@@ -1238,7 +1240,8 @@ def extract_subscriptions_read_evidence(
                 ),
                 entity_scope=f"subscription:{subscription_id}",
                 per_unit=cadence_units.get(frequency),
-                measure="subscription_recurring_charge",
+                measure="cash_flow_amount",
+                metric_id="subscription_recurring_charge",
             )
 
     return _materialize_observations(rows)
@@ -1905,7 +1908,8 @@ def extract_merchant_spending_summary_evidence(
             temporal_scope=temporal_scope,
             entity_scope=merchant_entity,
             aggregation="sum",
-            measure="merchant_spend",
+            measure="cash_flow_amount",
+            metric_id="merchant_spend",
         )
         _add_scalar_evidence(
             rows,
@@ -2079,7 +2083,7 @@ def extract_budget_plan_evidence(
             metadata=metric_metadata(key),
             temporal_scope=month or None,
             entity_scope="budget_plan",
-            measure="budget_amount",
+            measure="cash_flow_amount",
         )
 
     for key, label in (
@@ -2132,7 +2136,7 @@ def extract_budget_plan_evidence(
             metadata=metric_metadata(key),
             temporal_scope=month or None,
             entity_scope="budget_plan",
-            measure="budget_amount",
+            measure="cash_flow_amount",
             per_unit=per_unit,
             derivation={
                 "expression": expression,
@@ -2231,7 +2235,7 @@ def extract_budget_plan_evidence(
                 metadata=metric_metadata(key),
                 temporal_scope=month or None,
                 entity_scope="budget_plan",
-                measure="budget_amount",
+                measure="cash_flow_amount",
             )
         for key, label in (
             ("expected_pct", "Expected budget pace"),
@@ -2297,7 +2301,7 @@ def extract_budget_plan_evidence(
                 metadata=metric_metadata("projected_overspend_amount"),
                 temporal_scope=month or None,
                 entity_scope="budget_plan",
-                measure="budget_amount",
+                measure="cash_flow_amount",
                 derivation={
                     "expression": "x0 - x1",
                     "evaluator_version": "decimal-expression-v1",
@@ -2371,7 +2375,7 @@ def extract_budget_plan_evidence(
                     metadata=scoped_metric_metadata(key),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="budget_amount",
+                    measure="cash_flow_amount",
                 )
 
             allocated = _coerce_decimal(item.get("allocated_amount"))
@@ -2394,7 +2398,7 @@ def extract_budget_plan_evidence(
                     metadata=scoped_metric_metadata("remaining"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="budget_amount",
+                    measure="cash_flow_amount",
                     derivation={
                         "expression": "x0 - x1",
                         "evaluator_version": "decimal-expression-v1",
@@ -2423,7 +2427,7 @@ def extract_budget_plan_evidence(
                     metadata=scoped_metric_metadata("period_daily_budget_amount"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="budget_amount",
+                    measure="cash_flow_amount",
                     per_unit="day",
                     derivation={
                         "expression": "round(x0 / x1, 2)",
@@ -2450,7 +2454,7 @@ def extract_budget_plan_evidence(
                     metadata=scoped_metric_metadata("daily_budget_amount"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="budget_amount",
+                    measure="cash_flow_amount",
                     per_unit="day",
                     derivation={
                         "expression": "round(x0 / x1, 2)",
@@ -2534,7 +2538,7 @@ def extract_budget_plan_evidence(
                     metadata=scoped_metric_metadata("overspend_amount"),
                     temporal_scope=month or None,
                     entity_scope=entity_scope,
-                    measure="budget_amount",
+                    measure="cash_flow_amount",
                     derivation={
                         "expression": "x0 - x1",
                         "evaluator_version": "decimal-expression-v1",

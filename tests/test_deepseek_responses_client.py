@@ -99,6 +99,109 @@ def _client(handler: Any, **kwargs: Any) -> DeepSeekResponsesClient:
     return client
 
 
+@pytest.mark.asyncio
+async def test_malformed_arguments_recover_through_loop_and_finish_usage_accounting(
+    provider_usage_spy: dict[str, list[dict[str, Any]]],
+) -> None:
+    from tests.test_model_tool_loop import _runtime_tool_handler, _tool_snapshot
+    from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeCompleted
+
+    requests: list[dict[str, Any]] = []
+    executions: list[dict[str, Any]] = []
+    invalid = '{"amount": 100 "currency": "HKD"}'
+
+    async def transport(request: httpx.Request) -> httpx.Response:
+        body = json.loads((await request.aread()).decode())
+        requests.append(body)
+        index = len(requests)
+        if index <= 2:
+            output = {
+                "id": f"fc-{index}",
+                "type": "function_call",
+                "call_id": f"call-{index}",
+                "name": "calculate",
+                "arguments": invalid if index == 1 else '{"amount":80}',
+            }
+            events = [
+                {
+                    "type": "response.output_item.added",
+                    "output_index": 0,
+                    "item": {**output, "arguments": ""},
+                },
+                {
+                    "type": "response.function_call_arguments.delta",
+                    "item_id": output["id"],
+                    "delta": '{"amount":',
+                },
+                {
+                    "type": "response.function_call_arguments.done",
+                    "item_id": output["id"],
+                    "arguments": output["arguments"],
+                },
+            ]
+        else:
+            output = {
+                "id": "final",
+                "type": "message",
+                "role": "assistant",
+                "content": [{"type": "output_text", "text": "Calculation complete."}],
+            }
+            events = []
+        return httpx.Response(
+            200,
+            content=_sse(
+                {"type": "response.created", "response": {"id": f"resp-{index}"}},
+                *events,
+                {"type": "response.output_item.done", "item": output},
+                {
+                    "type": "response.completed",
+                    "response": {
+                        "id": f"resp-{index}",
+                        "status": "completed",
+                        "output": [output],
+                        "usage": _usage(),
+                    },
+                },
+            ),
+        )
+
+    @_runtime_tool_handler
+    async def calculate(arguments: dict[str, Any]) -> dict[str, Any]:
+        executions.append(arguments)
+        return {"result": arguments["amount"]}
+
+    client = _client(transport)
+    try:
+        events = [
+            event
+            async for event in ModelToolLoop(
+                client=client,
+                tool_registry=_tool_snapshot({"calculate": calculate}),
+            ).run(
+                model="deepseek-v4-pro",
+                input=[{"role": "user", "content": "Calculate."}],
+                metadata={"user_id": "test-user", "provider": "deepseek"},
+            )
+        ]
+    finally:
+        await client._http.aclose()
+    assert len(requests) == 3
+    assert executions == [{"amount": 80}]
+    repair_input = requests[1]["input"]
+    original = next(x for x in repair_input if x.get("type") == "function_call")
+    assert original["arguments"] == invalid
+    error = json.loads(
+        next(
+            x["output"] for x in repair_input if x.get("type") == "function_call_output"
+        )
+    )
+    assert error["retryable"] is True
+    assert error["recovery"]["code"] == "invalid_arguments_json"
+    assert len(provider_usage_spy["recorded"]) == 3
+    assert provider_usage_spy["uncertain"] == []
+    assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1
+
+
 def test_deepseek_reasoning_effort_matches_native_responses_contract() -> None:
     def options(effort: str) -> dict[str, Any]:
         return {"provider_options": {"thinking": True, "reasoning_effort": effort}}

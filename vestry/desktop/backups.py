@@ -134,7 +134,7 @@ def _manifest_for(
     file_hashes = {
         path.relative_to(work_dir).as_posix(): _sha256(path)
         for path in sorted(work_dir.rglob("*"))
-        if path.is_file() and path.name != "manifest.json"
+        if path.is_file() and path != work_dir / "manifest.json"
     }
     return {
         "format_version": BACKUP_FORMAT_VERSION,
@@ -273,7 +273,7 @@ def _extract_snapshot(snapshot: Path, destination: Path) -> dict[str, Any]:
     actual_files = {
         path.relative_to(destination).as_posix()
         for path in destination.rglob("*")
-        if path.is_file() and path.name != "manifest.json"
+        if path.is_file() and path != manifest_path
     }
     if set(expected_hashes) != actual_files:
         raise DesktopBackupError("Backup contents do not match its manifest")

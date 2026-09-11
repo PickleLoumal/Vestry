@@ -252,6 +252,7 @@ export const DEMO_APPROVAL_PACE_PLAN: BudgetPlanResponse = {
   issues: [],
   query_scope: {
     ledger_id: 'demo-ledger',
+    entity_scope: 'ledger:demo-ledger',
     month: '2026-06',
     as_of: '2026-06-15',
     timezone: 'Asia/Hong_Kong',

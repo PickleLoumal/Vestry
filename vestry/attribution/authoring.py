@@ -131,7 +131,6 @@ _UNAVAILABLE_VALUE_TEXT = "value unavailable"
 class EvidenceAuthoringResult:
     markdown: str
     issues: tuple[AttributionIssue, ...]
-    used_model_references: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -256,16 +255,8 @@ class EvidenceAuthoringResolver:
     def normalize_draft(self, raw_markdown: str) -> EvidenceAuthoringResult:
         """Translate model refs into canonical aliases with claim-local issues."""
 
-        raw_markdown, sanitization_issues = (
-            self._sanitize_internal_authoring_metadata(raw_markdown)
-        )
-        used_model_references = any(
-            match.group("kind").lower() in {"value", "cite"}
-            and any(
-                reference.strip() in self.references.evidence_by_reference
-                for reference in match.group("ids").split(",")
-            )
-            for match in MARKER_RE.finditer(raw_markdown)
+        raw_markdown, sanitization_issues = self._sanitize_internal_authoring_metadata(
+            raw_markdown
         )
         raw_markdown = self._normalize_authoring_surface(
             raw_markdown,
@@ -383,7 +374,6 @@ class EvidenceAuthoringResolver:
         return EvidenceAuthoringResult(
             markdown=_remove_value_marker_sentinels(normalized),
             issues=tuple(issues),
-            used_model_references=used_model_references,
         )
 
     def _sanitize_internal_authoring_metadata(

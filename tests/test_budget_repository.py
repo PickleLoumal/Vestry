@@ -67,6 +67,7 @@ def test_budget_amount_pacing_uses_decimal_rounding_before_float_transport() -> 
 def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
     query_scope = {
         "ledger_id": "ledger-test",
+        "entity_scope": "ledger:ledger-test",
         "month": "2026-01",
         "as_of": "2026-01-02",
         "timezone": "Asia/Hong_Kong",
@@ -925,6 +926,7 @@ async def test_budget_plan_router_forwards_user_as_of_date() -> None:
     requested_date = date(2026, 7, 4)
     query_scope = {
         "ledger_id": "ledger-test",
+        "entity_scope": "ledger:ledger-test",
         "month": "2026-07",
         "as_of": "2026-07-04",
         "timezone": "Asia/Hong_Kong",
@@ -971,6 +973,7 @@ async def test_budget_plan_router_forwards_decimal_assumption() -> None:
     requested_date = date(2026, 7, 4)
     query_scope = {
         "ledger_id": "ledger-test",
+        "entity_scope": "ledger:ledger-test",
         "month": "2026-07",
         "as_of": "2026-07-04",
         "timezone": "Asia/Hong_Kong",
@@ -1014,6 +1017,7 @@ async def test_budget_plan_router_forwards_decimal_assumption() -> None:
 async def test_budget_history_router_forwards_typed_range_and_assumption() -> None:
     query_scope = {
         "ledger_id": "ledger-test",
+        "entity_scope": "ledger:ledger-test",
         "start_month": "2026-01",
         "end_month": "2026-02",
         "as_of": "2026-02-15",

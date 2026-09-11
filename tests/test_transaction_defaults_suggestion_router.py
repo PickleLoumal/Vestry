@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from decimal import Decimal
 from uuid import UUID
 
@@ -269,3 +270,23 @@ def test_suggest_defaults_maps_service_errors(
 
     assert response.status_code == expected_status
     assert response.json()["detail"] == str(error)
+
+
+def test_suggestion_stream_keeps_partial_result_before_failure(monkeypatch) -> None:
+    class _DefaultsService:
+        async def suggest(self, **kwargs):
+            kwargs["on_update"](_suggestion_payload())
+            raise TimeoutError("provider timed out")
+
+    monkeypatch.setattr(
+        transactions, "_get_defaults_service", lambda: _DefaultsService()
+    )
+    response = TestClient(_transactions_app()).post(
+        "/transactions/suggest-defaults?stream=true",
+        json={"query": "地铁", "transaction_type": "expense"},
+        headers={"Authorization": "Bearer dev-token"},
+    )
+    assert response.status_code == 200
+    events = [json.loads(line) for line in response.text.splitlines()]
+    assert [event["type"] for event in events] == ["suggestion", "error"]
+    assert events[0]["data"]["top_account"]["name"] == "HSBC One"

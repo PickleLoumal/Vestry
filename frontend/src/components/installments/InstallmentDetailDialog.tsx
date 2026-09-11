@@ -63,6 +63,24 @@ export function InstallmentDetailDialog({
     total > 0
       ? [[1, 1], ...(total > 2 ? [[2, total - 1]] : []), ...(total > 1 ? [[total, total]] : [])]
       : []
+  if (plan.schedule?.length) {
+    ranges.length = 0
+    for (const period of plan.schedule) {
+      const previous = plan.schedule[period.sequence - 2]
+      const group = ranges[ranges.length - 1]
+      if (
+        group &&
+        previous &&
+        period.sequence !== plan.installments_paid + 1 &&
+        previous.total === period.total &&
+        previous.fee === period.fee
+      ) {
+        group[1] = period.sequence
+      } else {
+        ranges.push([period.sequence, period.sequence])
+      }
+    }
+  }
   const entries: InstallmentTimelineEntry[] = ranges.map(([first, last]) => {
     const count = last - first + 1
     const billed = Math.max(0, Math.min(count, plan.installments_paid - first + 1))
@@ -70,6 +88,7 @@ export function InstallmentDetailDialog({
     const containsNext = status === 'active' && next >= first && next <= last
     const complete = billed === count
     const isFinal = first === total
+    const scheduled = plan.schedule?.[first - 1]
     const description = complete
       ? 'Billed'
       : [
@@ -90,13 +109,16 @@ export function InstallmentDetailDialog({
       tone: complete ? 'complete' : containsNext ? 'current' : 'future',
       connector: complete ? 'solid' : containsNext ? 'mixed' : 'dashed',
       // Persisted final cash amount includes the contract's rounding remainder.
-      amount: money(isFinal ? plan.final_payment_amount : plan.regular_payment_amount),
+      amount: money(
+        scheduled?.total ?? (isFinal ? plan.final_payment_amount : plan.regular_payment_amount)
+      ),
       fee:
-        !isFinal && plan.fee_per_period > 0 ? (
-          <>Includes {money(plan.fee_per_period)} fee</>
+        (scheduled?.fee ?? (!isFinal ? plan.fee_per_period : 0)) > 0 ? (
+          <>Includes {money(scheduled?.fee ?? plan.fee_per_period)} fee</>
         ) : undefined,
-      date:
-        first === 1
+      date: scheduled
+        ? date(scheduled.due_date)
+        : first === 1
           ? date(plan.start_date)
           : containsNext && plan.next_due_date
             ? date(plan.next_due_date)

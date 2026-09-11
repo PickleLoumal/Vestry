@@ -398,26 +398,6 @@ class AnswerAttributor:
         )
 
     @staticmethod
-    def compile_legacy_markdown(
-        *,
-        raw_markdown: str,
-        evidence: AttributionRunSnapshot,
-        visibility: Literal["user", "transient"] = "user",
-        revision: int = 1,
-        document_id: str | None = None,
-    ) -> AttributedAnswer:
-        """Compile compatibility Markdown with deterministic quantity recovery."""
-
-        return AnswerAttributor.compile(
-            raw_markdown=raw_markdown,
-            evidence=evidence,
-            visibility=visibility,
-            revision=revision,
-            binding_mode="recovery",
-            document_id=document_id,
-        )
-
-    @staticmethod
     def repair_value_references(
         *,
         raw_markdown: str,
@@ -3113,7 +3093,8 @@ class _MarkdownAttributionCompiler:
 
                     value_evidence_ids = set(value_mentions)
                     opaque_derivation = formula is None and any(
-                        item.kind == "observation" for item in evidence_items
+                        item.kind == "observation" and item.quantity is not None
+                        for item in evidence_items
                     )
                     exact_literal_cell = _is_exact_literal_cell(
                         typed,
@@ -3156,7 +3137,9 @@ class _MarkdownAttributionCompiler:
                         confidence=min(
                             item.confidence if item.confidence is not None else 1.0
                             for item in evidence_items
-                        ),
+                        )
+                        if deterministic_support
+                        else 0.0,
                         evaluator="deterministic-attributor-v2",
                         explanation=(
                             "Visible evidence values are structurally bound "
@@ -3204,7 +3187,9 @@ class _MarkdownAttributionCompiler:
                 else:
                     status = (
                         "interpretive"
-                        if verifiability in {"interpretive", "normative"}
+                        if verifiability == "normative"
+                        else "unverifiable"
+                        if verifiability == "interpretive"
                         else "unsupported"
                     )
                     self.state.assessments.append(
@@ -3213,9 +3198,9 @@ class _MarkdownAttributionCompiler:
                             claim_id=claim_id,
                             status=status,
                             edge_ids=(),
-                            confidence=1.0 if status == "interpretive" else 0.0,
+                            confidence=0.0,
                             reason_codes=("SEMANTIC_CHECK_PENDING",)
-                            if status == "interpretive"
+                            if status in {"interpretive", "unverifiable"}
                             else ("UNCITED_VERIFIABLE_CLAIM",),
                         )
                     )

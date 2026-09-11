@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { RootErrorBoundary, RootFatalErrorScreen } from './RootErrorBoundary'
@@ -34,6 +35,22 @@ describe('RootErrorBoundary', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reload Vestry' }))
 
     expect(onReload).toHaveBeenCalledOnce()
+  })
+
+  it('keeps recovery clickable when a failed modal leaves body pointer events disabled', async () => {
+    const previousPointerEvents = document.body.style.pointerEvents
+    document.body.style.pointerEvents = 'none'
+    try {
+      const onReload = vi.fn()
+      render(<RootFatalErrorScreen onReload={onReload} />)
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Reload Vestry' }))
+
+      expect(onReload).toHaveBeenCalledOnce()
+      expect(document.body.style.pointerEvents).toBe('none')
+    } finally {
+      document.body.style.pointerEvents = previousPointerEvents
+    }
   })
 
   it('renders children while the application tree is healthy', () => {

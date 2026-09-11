@@ -20,6 +20,11 @@ from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     EvidenceHandle,
 )
+from vestry.attribution.references import (
+    ModelEvidenceReferenceIndex,
+    model_references_in,
+    rebind_model_references,
+)
 from vestry.logging import get_logger
 from vestry.runtime.chat_run_events import (
     ITEM_KIND_ATTRIBUTION_FRONTIER,
@@ -389,12 +394,14 @@ class ContextAssembler:
         transcript_store: TranscriptStore,
         include_web_search_calls: bool = False,
         current_user_message: dict[str, Any] | None = None,
+        attribution_snapshot: AttributionRunSnapshot | None = None,
     ) -> None:
         self._system_prompt = system_prompt
         self._query = query
         self._store = transcript_store
         self._include_web_search_calls = include_web_search_calls
         self._current_user_message = current_user_message
+        self._attribution_snapshot = attribution_snapshot
 
     def assemble(self) -> ContextSnapshot:
         provider_input: list[dict[str, Any]] = [
@@ -419,6 +426,9 @@ class ContextAssembler:
         )
 
     def _history_messages(self) -> list[dict[str, Any]]:
+        project = getattr(self._store, "history_messages_for_attribution", None)
+        if self._attribution_snapshot is not None and callable(project):
+            return project(self._attribution_snapshot)
         history_messages = getattr(self._store, "history_messages", None)
         if callable(history_messages):
             return [dict(message) for message in history_messages()]
@@ -685,6 +695,11 @@ def _checkpoint_projection(
 def _latest_context_checkpoint(
     records: Sequence[Any],
 ) -> tuple[int, ContextCheckpointItem] | None:
+    frontier_run_ids = {
+        record.run_id
+        for record in records
+        if getattr(record, "item_kind", None) == ITEM_KIND_ATTRIBUTION_FRONTIER
+    }
     for index in range(len(records) - 1, -1, -1):
         record = records[index]
         if getattr(record, "item_kind", None) != ITEM_KIND_CONTEXT_CHECKPOINT:
@@ -713,6 +728,18 @@ def _latest_context_checkpoint(
                 created_for_run_id=checkpoint.created_for_run_id,
             )
             continue
+        needs_frontier = bool(
+            (checkpoint.capsule and checkpoint.capsule.evidence_ids)
+            or model_references_in(checkpoint.message)
+        )
+        if needs_frontier and checkpoint.created_for_run_id not in frontier_run_ids:
+            # A failed/interrupted turn never committed an evidence frontier.
+            # Its provisional summary cannot replace committed source history.
+            logger.warning(
+                "chat_checkpoint_evidence_frontier_unavailable",
+                run_id=checkpoint.created_for_run_id,
+            )
+            continue
         return index, checkpoint
     return None
 
@@ -722,6 +749,7 @@ def _rollout_response_items(
     *,
     policy: TranscriptReplayPolicy,
     assume_alias_frontiers: bool = False,
+    rebind_references: bool = False,
 ) -> list[ModelRolloutItem]:
     """Reverse-scan the newest checkpoint, then project its committed suffix."""
 
@@ -763,12 +791,13 @@ def _rollout_response_items(
             for item in run.items
         )
         exposes_run_local_refs = any(
-            isinstance(item, ModelFunctionCallOutputItem)
-            and _output_exposes_run_local_evidence_ref(item.output)
-            for item in run.items
+            _item_exposes_run_local_evidence_ref(item) for item in run.items
         )
         retain_provider_rollout = wants_provider_rollout and (
-            not exposes_run_local_refs
+            (
+                not exposes_run_local_refs
+                or (rebind_references and run.run_id in frontier_run_ids)
+            )
             and (
                 not exposes_aliases
                 or assume_alias_frontiers
@@ -783,17 +812,18 @@ def _rollout_response_items(
 
 
 _EVIDENCE_ALIAS_RE = re.compile(r"\be_[a-f0-9]{20}\b")
-_RUN_LOCAL_EVIDENCE_REF_RE = re.compile(
-    r'"(?:ref|refs)"\s*:\s*(?:"v[1-9][0-9]*"|\[\s*"v[1-9][0-9]*")'
-)
 
 
 def _output_exposes_evidence_alias(output: str) -> bool:
     return _EVIDENCE_ALIAS_RE.search(output) is not None
 
 
-def _output_exposes_run_local_evidence_ref(output: str) -> bool:
-    return _RUN_LOCAL_EVIDENCE_REF_RE.search(output) is not None
+def _item_exposes_run_local_evidence_ref(item: ModelRolloutItem) -> bool:
+    if isinstance(item, ModelFunctionCallOutputItem):
+        return bool(model_references_in(item.output))
+    if isinstance(item, ModelFunctionCallItem):
+        return bool(model_references_in(item.arguments))
+    return False
 
 
 def _without_unbound_alias_tool_pairs(
@@ -884,7 +914,9 @@ def _attribution_snapshots_for_replay(
 ) -> tuple[AttributionRunSnapshot, ...]:
     """Match every model-visible historical alias to canonical Evidence state."""
 
-    model_visible_items = _rollout_response_items(records, policy=policy)
+    model_visible_items = _rollout_response_items(
+        records, policy=policy, rebind_references=True
+    )
     model_visible_run_ids = {
         item.run_id for item in model_visible_items if item.run_id is not None
     }
@@ -892,11 +924,19 @@ def _attribution_snapshots_for_replay(
         item.run_id
         for item in model_visible_items
         if (
-            isinstance(item, ModelFunctionCallOutputItem)
-            and item.run_id is not None
-            and _output_exposes_evidence_alias(item.output)
+            item.run_id is not None
+            and (
+                (
+                    isinstance(item, ModelFunctionCallOutputItem)
+                    and _output_exposes_evidence_alias(item.output)
+                )
+                or _item_exposes_run_local_evidence_ref(item)
+            )
         )
     }
+    checkpoint = _latest_context_checkpoint(records)
+    if checkpoint is not None and checkpoint[1].capsule is not None:
+        model_visible_alias_run_ids.add(checkpoint[1].created_for_run_id)
     frontiers: dict[str, AttributionRunSnapshot] = {}
     for record in records:
         if getattr(record, "item_kind", None) != ITEM_KIND_ATTRIBUTION_FRONTIER:
@@ -953,6 +993,12 @@ def _attribution_snapshots_for_replay(
         snapshot = _snapshot_from_completed_graph(graph)
         if snapshot is not None:
             snapshots.append(snapshot)
+    imported_runs = {snapshot.run_id for snapshot in snapshots}
+    snapshots.extend(
+        snapshot
+        for run_id, snapshot in frontiers.items()
+        if run_id not in imported_runs
+    )
     return tuple(snapshots)
 
 
@@ -1043,6 +1089,116 @@ class CanonicalChatTranscriptStore:
         return provider_input_from_response_items(
             _rollout_response_items(self.records, policy=self.replay_policy)
         )
+
+    def history_messages_for_attribution(
+        self, snapshot: AttributionRunSnapshot
+    ) -> list[dict[str, Any]]:
+        """Restore bindings from canonical documents and rebind historical tools.
+
+        Persisted answers stay human-readable. Only this provider projection
+        renders references, always through immutable evidence IDs.
+        """
+        current = ModelEvidenceReferenceIndex.from_snapshot(snapshot)
+        frontiers: dict[str, AttributionRunSnapshot] = {}
+        grouped: dict[str, list[Any]] = defaultdict(list)
+        for record in self.records:
+            grouped[record.run_id].append(record)
+            if record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER:
+                frontier = AttributionFrontierItem.model_validate_json(
+                    json.dumps(record.event)
+                )
+                if frontier.run_id != record.run_id:
+                    raise ValueError("Attribution frontier run identity mismatch")
+                frontiers[record.run_id] = frontier.snapshot
+        reference_maps = {
+            run_id: {
+                old_ref: current.reference_by_evidence_id[item.evidence_id]
+                for old_ref, item in ModelEvidenceReferenceIndex.from_snapshot(
+                    origin
+                ).evidence_by_reference.items()
+                if item.evidence_id in current.reference_by_evidence_id
+            }
+            for run_id, origin in frontiers.items()
+        }
+        completed = {
+            run_id: output
+            for run_id, records in grouped.items()
+            if (output := _validated_completed_output(run_id, records)) is not None
+        }
+        checkpoint = _latest_context_checkpoint(self.records)
+        summary = checkpoint[1] if checkpoint is not None else None
+        projected: list[ModelRolloutItem] = []
+        for item in _rollout_response_items(
+            self.records, policy=self.replay_policy, rebind_references=True
+        ):
+            if (
+                isinstance(item, ModelResponseItem)
+                and item.role == "assistant"
+                and item.phase == "final_answer"
+                and (output := completed.get(item.run_id or "")) is not None
+            ):
+                item = item.model_copy(
+                    update={
+                        "content": model_visible_answer_text(
+                            output.document,
+                            output.attribution,
+                            evidence_references=current.reference_by_evidence_id,
+                        )
+                    }
+                )
+            elif isinstance(item, ModelFunctionCallItem):
+                item = item.model_copy(
+                    update={
+                        "arguments": rebind_model_references(
+                            item.arguments, reference_maps.get(item.run_id or "", {})
+                        )
+                    }
+                )
+            elif isinstance(item, ModelFunctionCallOutputItem):
+                # Reproject older materialized tool envelopes through the same
+                # model-view owner used by current tool execution.
+                from vestry.orchestrator.tool_result_store import project_model_output
+
+                try:
+                    output = json.loads(item.output)
+                except ValueError:
+                    output = item.output
+                output = project_model_output(output, "full")
+                output = rebind_model_references(
+                    output, reference_maps.get(item.run_id or "", {})
+                )
+                item = item.model_copy(
+                    update={
+                        "output": (
+                            output
+                            if isinstance(output, str)
+                            else json.dumps(output, ensure_ascii=False)
+                        )
+                    }
+                )
+            elif isinstance(item, ModelResponseItem) and (
+                item.role != "user"
+                or (
+                    summary is not None
+                    and item.run_id == summary.created_for_run_id
+                    and item.content == summary.message
+                )
+            ):
+                item = item.model_copy(
+                    update={
+                        "content": rebind_model_references(
+                            item.content, reference_maps.get(item.run_id or "", {})
+                        )
+                    }
+                )
+            projected.append(item)
+        return provider_input_from_response_items(projected)
+
+    def checkpoint_evidence_ids(self) -> tuple[str, ...]:
+        checkpoint = _latest_context_checkpoint(self.records)
+        if checkpoint is None or checkpoint[1].capsule is None:
+            return ()
+        return checkpoint[1].capsule.evidence_ids
 
     def attribution_snapshots_for_replay(self) -> tuple[AttributionRunSnapshot, ...]:
         snapshots = _attribution_snapshots_for_replay(

@@ -41,7 +41,7 @@ function SummaryMoney({
   currency: string
   fractionDigits: number
 }) {
-  if (summary.totalCount > 0 && summary.convertedCount === 0) return <>FX pending</>
+  if (summary.totalCount > 0 && summary.convertedCount === 0) return <>—</>
 
   const isPartial = summary.convertedCount !== summary.totalCount
   return (

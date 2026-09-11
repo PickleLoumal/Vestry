@@ -61,6 +61,145 @@ class InstallmentScheduleEntry:
     fee: Decimal
 
 
+def persisted_installment_schedule(row: dict) -> list[dict]:
+    """Canonical schedule projection for both legacy uniform and amended plans.
+
+    Money is serialized as decimal strings in snapshots to avoid float drift.
+    A snapshot retains the original identity and date of already billed periods.
+    """
+    snapshot = row.get("schedule_snapshot")
+    if snapshot is not None:
+        if len(snapshot) != row["installments_total"] or [
+            entry["sequence"] for entry in snapshot
+        ] != list(range(1, row["installments_total"] + 1)):
+            raise ValueError("Invalid installment schedule sequence")
+        total = sum((Decimal(entry["total"]) for entry in snapshot), Decimal(0))
+        if total != Decimal(str(row.get("repayment_total", row.get("total_amount")))):
+            raise ValueError("Installment schedule does not match the contract total")
+        for entry in snapshot:
+            if (
+                Decimal(entry["total"]) <= 0
+                or Decimal(entry["principal"]) < 0
+                or Decimal(entry["fee"]) < 0
+                or Decimal(entry["total"])
+                != Decimal(entry["principal"]) + Decimal(entry["fee"])
+            ):
+                raise ValueError("Invalid installment schedule allocation")
+        if sum((Decimal(entry["fee"]) for entry in snapshot), Decimal(0)) != Decimal(
+            str(row.get("fee_total") or 0)
+        ):
+            raise ValueError("Installment schedule does not match the contract fees")
+        return [dict(entry) for entry in snapshot]
+    entries = []
+    currency = row["currency"]
+    for number in range(1, row["installments_total"] + 1):
+        allocation = resolve_installment_payment(
+            total_amount=row.get("repayment_total", row.get("total_amount")),
+            regular_amount=row.get(
+                "regular_payment_amount", row.get("installment_amount")
+            ),
+            installments_total=row["installments_total"],
+            payment_number=number,
+            fee_total=Decimal(str(row["fee_total"]))
+            if row.get("fee_total") is not None
+            else None,
+            fee_per_period=Decimal(str(row["fee_per_period"]))
+            if row.get("fee_per_period") is not None
+            else None,
+            currency=currency,
+        )
+        anchor = row["start_date"]
+        if isinstance(anchor, str):
+            anchor = date.fromisoformat(anchor)
+        entries.append(
+            {
+                "sequence": number,
+                "due_date": scheduled_due_date(
+                    anchor_date=anchor,
+                    frequency=row["frequency"],
+                    payment_number=number,
+                ).isoformat(),
+                "total": str(allocation.total),
+                "principal": str(allocation.principal),
+                "fee": str(allocation.fee),
+                "currency": currency,
+                "account_id": str(row["account_id"]),
+                "category_id": str(row["category_id"])
+                if row.get("category_id")
+                else None,
+                "tags": row.get("tags") or [],
+            }
+        )
+    return entries
+
+
+def amend_installment_schedule(
+    *,
+    previous: list[dict],
+    paid: int,
+    contract: ValidatedInstallmentContract,
+    installments_total: int,
+    first_due_date: date,
+    frequency: str,
+    currency: str,
+    account_id: str,
+    category_id: str | None,
+    tags: list[str],
+) -> list[dict]:
+    """Freeze billed periods and distribute only remaining principal and fee."""
+    validate_installment_tenor(installments_total)
+    if paid < 0 or paid >= installments_total:
+        raise ValueError("The revised plan must retain at least one unpaid period")
+    frozen = [dict(entry) for entry in previous[:paid]]
+    principal = contract.original_amount - sum(
+        (Decimal(entry["principal"]) for entry in frozen), Decimal(0)
+    )
+    fee = contract.fee_total - sum(
+        (Decimal(entry["fee"]) for entry in frozen), Decimal(0)
+    )
+    if principal <= 0 or fee < 0:
+        raise ValueError(
+            "Revised principal must exceed billed principal and fees cannot be "
+            "less than billed fees"
+        )
+    count = installments_total - paid
+    regular_principal = (principal / count).quantize(
+        currency_quantum(currency), rounding=ROUND_DOWN
+    )
+    regular_fee = (fee / count).quantize(
+        currency_quantum(currency), rounding=ROUND_DOWN
+    )
+    if regular_principal + regular_fee <= 0:
+        raise ValueError("The remaining amount is too small for the remaining periods")
+    future = []
+    for offset in range(count):
+        number = paid + offset + 1
+        due = scheduled_due_date(
+            anchor_date=first_due_date, frequency=frequency, payment_number=number
+        )
+        if frozen and due.isoformat() <= frozen[-1]["due_date"]:
+            raise ValueError("Future due dates must follow the last billed period")
+        final = offset == count - 1
+        period_principal = (
+            principal - regular_principal * offset if final else regular_principal
+        )
+        period_fee = fee - regular_fee * offset if final else regular_fee
+        future.append(
+            {
+                "sequence": number,
+                "due_date": due.isoformat(),
+                "total": str(period_principal + period_fee),
+                "principal": str(period_principal),
+                "fee": str(period_fee),
+                "currency": currency,
+                "account_id": account_id,
+                "category_id": category_id,
+                "tags": tags,
+            }
+        )
+    return frozen + future
+
+
 def _decimal(value: Decimal | float | int | str) -> Decimal:
     return Decimal(str(value))
 

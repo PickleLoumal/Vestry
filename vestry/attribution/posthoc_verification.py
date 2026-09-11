@@ -572,7 +572,11 @@ def _formula_constant_check(
             {
                 "start_date": item.metadata.get("start_date"),
                 "end_date": item.metadata.get("end_date"),
-                "day_count": item.metadata.get("day_count"),
+                **{
+                    key: item.metadata[key]
+                    for key in ("day_count", "month_count")
+                    if key in item.metadata
+                },
             }
         )
     elif provenance == "unit_conversion":

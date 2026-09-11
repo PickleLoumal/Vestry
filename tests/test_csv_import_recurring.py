@@ -199,7 +199,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                         "currency": "HKD",
                         "schedule": {
                             "frequency": "monthly",
-                            "effective_from": "2026-07-01",
+                            "subscription_date": "2026-07-01",
                             "timezone": "Asia/Hong_Kong",
                         },
                     },
@@ -303,7 +303,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                         "currency": "HKD",
                         "schedule": {
                             "frequency": "monthly",
-                            "effective_from": "2026-07-01",
+                            "subscription_date": "2026-07-01",
                             "timezone": "Asia/Hong_Kong",
                         },
                     },
@@ -359,7 +359,7 @@ async def test_confirmed_subscriptions_import_without_second_review() -> None:
                         "currency": "HKD",
                         "schedule": {
                             "frequency": "monthly",
-                            "effective_from": "2026-07-01",
+                            "subscription_date": "2026-07-01",
                             "timezone": "Asia/Hong_Kong",
                         },
                     },
