@@ -690,7 +690,6 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
             owner_user_id=USER_ID,
             coordinator=coordinator,  # type: ignore[arg-type]
             event_store=store,
-            intent_checkpoint_store=NullDurableIntentCheckpointStore(),
         )
         subscriber = actor.attach(actor=USER_ID)
         monkeypatch.setattr(
