@@ -40,6 +40,23 @@ def cashflow_engine_with_market() -> CashFlowEngine:
 class TestProjectRunway:
     """Tests for multi-scenario runway projection."""
 
+    @pytest.mark.parametrize("monthly_income", [0.0, 40_000.0, 50_000.0])
+    @pytest.mark.parametrize("monthly_burn", [None, 0.0])
+    def test_zero_assets_are_depleted_regardless_of_cash_flow(
+        self, cashflow_engine: CashFlowEngine, monthly_income, monthly_burn
+    ):
+        result = cashflow_engine.project_runway(
+            liquid_assets=0.0,
+            monthly_income=monthly_income,
+            monthly_expense=40_000.0,
+            monthly_burn=monthly_burn,
+        )
+
+        assert result.status == "BANKRUPT"
+        for scenario in ("base", "optimistic", "pessimistic"):
+            assert getattr(result, f"{scenario}_scenario_months") == 0.0
+            assert getattr(result, f"{scenario}_scenario_state") == "depleted"
+
     def test_returns_runway_projection(self, cashflow_engine: CashFlowEngine):
         """Should return a RunwayProjection model."""
         result = cashflow_engine.project_runway(
@@ -122,6 +139,25 @@ class TestProjectRunway:
 
 class TestSimulateLifeEvent:
     """Tests for life event impact simulation."""
+
+    @pytest.mark.parametrize("income_reduction_pct", [0.0, 0.2, 1.0])
+    def test_zero_assets_remain_depleted_through_income_shock(
+        self, cashflow_engine: CashFlowEngine, income_reduction_pct
+    ):
+        result = cashflow_engine.simulate_life_event(
+            event_type="income_shock",
+            liquid_assets=0.0,
+            monthly_income=50_000.0,
+            monthly_expense=40_000.0,
+            event_params={"income_reduction_pct": income_reduction_pct},
+        )
+
+        assert result.runway_before == 0.0
+        assert result.runway_after == 0.0
+        assert result.runway_before_state == "depleted"
+        assert result.runway_after_state == "depleted"
+        assert result.impact_months == 0.0
+        assert result.status_change is None
 
     def test_returns_life_event_impact(self, cashflow_engine: CashFlowEngine):
         """Should return a LifeEventImpact model."""
@@ -504,16 +540,17 @@ class TestSimulateDiscreteExpense:
 class TestEdgeCases:
     """Edge case tests for CashFlowEngine."""
 
-    def test_zero_assets(self, cashflow_engine: CashFlowEngine):
-        """Should handle zero liquid assets."""
+    def test_zero_assets_and_cash_flow(self, cashflow_engine: CashFlowEngine):
+        """An empty financial baseline has no available runway."""
         result = cashflow_engine.project_runway(
             liquid_assets=0.0,
-            monthly_income=50000.0,
-            monthly_expense=40000.0,
+            monthly_income=0.0,
+            monthly_expense=0.0,
         )
 
-        assert result.base_scenario_months is None
-        assert result.base_scenario_state == "not_depleting"
+        assert result.base_scenario_months == 0.0
+        assert result.base_scenario_state == "depleted"
+        assert result.status == "BANKRUPT"
 
     def test_zero_income(self, cashflow_engine: CashFlowEngine):
         """Should handle zero income."""
