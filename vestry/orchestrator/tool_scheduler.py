@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from vestry.logging import get_logger
 from vestry.orchestrator.ask_user_question import (
     ASK_USER_QUESTION_TOOL_NAME,
+    ClarificationInputError,
     normalize_ask_user_question_arguments,
 )
 from vestry.orchestrator.mission_tool_outcomes import (
@@ -351,12 +352,12 @@ class ToolSchedulerV2:
                     )
                     if (
                         call.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME
-                        and isinstance(exc, ValueError)
+                        and isinstance(exc, ClarificationInputError)
                     ):
                         failed_outcome = ToolOutcome.input_rejected(
                             tool_name=call.effective_tool_name,
                             summary=str(exc),
-                            details={"validation_path": "$.questions"},
+                            details={"retryable": True, "recovery": exc.recovery},
                         )
                     else:
                         failed_outcome = ToolOutcome.preparation_failed(

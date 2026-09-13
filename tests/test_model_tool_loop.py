@@ -5507,7 +5507,7 @@ async def test_invalid_question_becomes_tool_error() -> None:
                                             "description": "两笔都入账到同一账户",
                                         },
                                         {
-                                            "label": "不是, 需要分别确认",
+                                            "label": "是, 都是汇丰 One",
                                             "description": "至少有一笔不同",
                                         },
                                     ],
@@ -5613,7 +5613,7 @@ async def test_invalid_question_becomes_tool_error() -> None:
                             "description": "两笔都入账到同一账户",
                         },
                         {
-                            "label": "不是, 需要分别确认",
+                            "label": "是, 都是汇丰 One",
                             "description": "至少有一笔不同",
                         },
                     ],
@@ -5626,7 +5626,7 @@ async def test_invalid_question_becomes_tool_error() -> None:
     assert non_reasoning_events[2].output["kind"] == "tool_error"
     assert non_reasoning_events[2].output["error_code"] == "tool_input_contract_invalid"
     assert non_reasoning_events[2].outcome.handler_executed is False
-    assert "one amount or line-item choice" in non_reasoning_events[2].output["summary"]
+    assert "Option labels must be unique" in non_reasoning_events[2].output["summary"]
     assert non_reasoning_events[5] == RuntimeTextDelta(
         text="Need separate clarification questions for each transaction."
     )

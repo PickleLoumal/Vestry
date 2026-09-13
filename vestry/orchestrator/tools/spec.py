@@ -2634,7 +2634,7 @@ def _ask_user_question_tool_def(
         return "User answered the clarification prompt"
 
     def _error_summary(_context: dict[str, Any]) -> str:
-        return "Double checking question"
+        return "Question could not be shown"
 
     return ToolDef(
         name=name,

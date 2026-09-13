@@ -3,112 +3,30 @@
 from __future__ import annotations
 
 import hashlib
-import re
 from typing import Any
-
-from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS
 
 ASK_USER_QUESTION_TOOL_NAME = "ask_user_question"
 ASK_USER_QUESTION_SKIPPED_ANSWER = "__vestry_skipped__"
 
-_QUESTION_MARK_RE = re.compile(r"[?？]")
-_AMOUNT_TOKEN_RE = re.compile(r"(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])")
-_COMMA_SEPARATED_AMOUNTS_RE = re.compile(
-    r"(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])\s*[,，]\s*(?<![\d.])(?:\d+\.\d+|\d{2,6})(?![\d.])",
-)
-_PARENTHETICAL_AMOUNT_LIST_RE = re.compile(
-    r"[（(][^)）]*\d[^)）]*[,，、][^)）]*\d[^)）]*[)）]",
-)
-_AMOUNT_ENUMERATION_CUE_RES: tuple[re.Pattern[str], ...] = (
-    re.compile(r"这些消费|这些开支|这些账单|这些花费"),
-    re.compile(
-        r"\bthese\s+(?:charges|spends|expenses|transactions|purchases)\b",
-        re.IGNORECASE,
-    ),
-)
-_PAIRWISE_MARKER_RES: tuple[re.Pattern[str], ...] = (
-    re.compile(r"\bvs\b", re.IGNORECASE),
-    re.compile(r"\bversus\b", re.IGNORECASE),
-    re.compile(r"\bor\b", re.IGNORECASE),
-    re.compile(r"\beither\b", re.IGNORECASE),
-)
-_PAIRWISE_MARKER_SUBSTRINGS: tuple[str, ...] = ("还是", "或者", "亦或")
-_QUESTION_DIMENSIONS: dict[str, tuple[str, ...]] = {
-    "account": ("account", "accounts", "账户", "帐户", "bank account", "credit card"),
-    "category": ("category", "categories", "分类", "类别"),
-    "amount": ("amount", "金额", "数额"),
-    "date": ("date", "日期", "哪天", "何时", "什么时候"),
-    "merchant": ("merchant", "payee", "商户", "商家", "收款方"),
-    "tag": ("tag", "tags", "标签", "memo", "备注", "note"),
-}
-_RECOMMENDED_SUFFIX_RE = re.compile(r"\s*\(recommended\)\s*$", re.IGNORECASE)
-_ALL_BUSINESS_TAG_LABELS = frozenset(CANONICAL_LEDGER_TAGS)
-_COMPOUND_DECISION_ERROR = (
-    "Each question must ask exactly one decision; "
-    "split compound clarifications into separate questions"
-)
-_AMOUNT_ENUMERATION_ERROR = (
-    "Each question must ask about one amount or line-item choice only; "
-    "split bundled enumerations into separate questions, "
-    "or use a true A-vs-B comparison"
-)
+
+class ClarificationInputError(ValueError):
+    """A repairable authored field error, before any question reaches the user."""
+
+    def __init__(self, code: str, path: str, instruction: str) -> None:
+        super().__init__(f"{path}: {instruction}")
+        self.recovery = {
+            "code": code,
+            "validation_path": path,
+            "instruction": instruction,
+        }
 
 
-def _has_pairwise_marker(lowered: str) -> bool:
-    if any(marker in lowered for marker in _PAIRWISE_MARKER_SUBSTRINGS):
-        return True
-    return any(rx.search(lowered) for rx in _PAIRWISE_MARKER_RES)
-
-
-def _has_bundled_amount_enumeration(qtext: str, lowered: str) -> bool:
-    """True only for enumerated spend/amount lists — not contextual dual numbers."""
-    amount_hits = _AMOUNT_TOKEN_RE.findall(qtext)
-    if len(amount_hits) < 2 or _has_pairwise_marker(lowered):
-        return False
-    if _COMMA_SEPARATED_AMOUNTS_RE.search(qtext):
-        return True
-    if "、" in qtext:
-        return True
-    if _PARENTHETICAL_AMOUNT_LIST_RE.search(qtext):
-        return True
-    return any(rx.search(qtext) for rx in _AMOUNT_ENUMERATION_CUE_RES)
-
-
-def _validate_atomic_question_text(qtext: str) -> None:
-    question_mark_count = len(_QUESTION_MARK_RE.findall(qtext))
-    if question_mark_count > 1:
-        raise ValueError(_COMPOUND_DECISION_ERROR)
-
-    lowered = qtext.casefold()
-    if _has_bundled_amount_enumeration(qtext, lowered):
-        raise ValueError(_AMOUNT_ENUMERATION_ERROR)
-
-    matched_dimensions = {
-        dimension
-        for dimension, keywords in _QUESTION_DIMENSIONS.items()
-        if any(keyword in lowered for keyword in keywords)
-    }
-    if len(matched_dimensions) > 1:
-        raise ValueError(_COMPOUND_DECISION_ERROR)
-
-
-def _is_category_question(header: str, question: str) -> bool:
-    lowered = f"{header} {question}".casefold()
-    return any(keyword in lowered for keyword in _QUESTION_DIMENSIONS["category"])
-
-
-def _base_option_label(label: str) -> str:
-    return _RECOMMENDED_SUFFIX_RE.sub("", label).strip()
-
-
-def _validate_option_semantics(*, header: str, question: str, label: str) -> None:
-    if not _is_category_question(header, question):
-        return
-    base_label = _base_option_label(label)
-    if base_label in _ALL_BUSINESS_TAG_LABELS:
-        raise ValueError(
-            "Category questions must not use budget tags as category options",
+def _required_text(value: object, *, path: str) -> str:
+    if not isinstance(value, str) or not value.strip():
+        raise ClarificationInputError(
+            "nonempty_text_required", path, "Provide a non-empty string for this field."
         )
+    return value.strip()
 
 
 def _stable_question_id(
@@ -135,10 +53,16 @@ def _normalize_request_id(
     if candidate is None:
         return None
     if not isinstance(candidate, str) or not candidate.strip():
-        raise ValueError("ask_user_question request_id must be a non-empty string")
+        raise ClarificationInputError(
+            "invalid_request_id", "$.request_id", "Provide a non-empty request ID."
+        )
     normalized = candidate.strip()
     if len(normalized) > 512:
-        raise ValueError("ask_user_question request_id is too long")
+        raise ClarificationInputError(
+            "invalid_request_id",
+            "$.request_id",
+            "Keep the request ID within 512 characters.",
+        )
     return normalized
 
 
@@ -147,43 +71,75 @@ def _normalize_questions(
     *,
     request_id: str | None,
 ) -> list[dict[str, Any]]:
-    if not isinstance(raw, list) or not raw:
-        raise ValueError("ask_user_question requires a non-empty questions array")
+    # Natural-language decision quality belongs to authoring instructions. Field
+    # names, numbers and punctuation in prose cannot prove how many decisions
+    # the user is being asked to make. Enforce only the interaction's data shape.
+    if not isinstance(raw, list) or not 1 <= len(raw) <= 4:
+        raise ClarificationInputError(
+            "questions_required", "$.questions", "Provide between 1 and 4 questions."
+        )
     seen_q: set[str] = set()
     out: list[dict[str, Any]] = []
     for index, item in enumerate(raw):
+        path = f"$.questions[{index}]"
         if not isinstance(item, dict):
-            raise ValueError("Each question must be an object")
-        qtext = str(item.get("question", "")).strip()
-        if not qtext:
-            raise ValueError("Each question must have non-empty question text")
-        _validate_atomic_question_text(qtext)
+            raise ClarificationInputError(
+                "object_required", path, "Provide a question object."
+            )
+        qtext = _required_text(item.get("question"), path=f"{path}.question")
         if qtext in seen_q:
-            raise ValueError("Question texts must be unique")
+            raise ClarificationInputError(
+                "duplicate_question",
+                f"{path}.question",
+                "Remove this duplicate question or give each question distinct text.",
+            )
         seen_q.add(qtext)
-        header = str(item.get("header", "")).strip()
-        if not header:
-            raise ValueError("Each question must have a non-empty header")
-        multi = bool(item.get("multiSelect", False))
+        header = _required_text(item.get("header"), path=f"{path}.header")
+        multi = item.get("multiSelect", False)
+        if not isinstance(multi, bool):
+            raise ClarificationInputError(
+                "boolean_required",
+                f"{path}.multiSelect",
+                "Use the boolean true or false.",
+            )
         opts_raw = item.get("options")
-        if not isinstance(opts_raw, list) or len(opts_raw) < 2:
-            raise ValueError("Each question needs at least 2 options")
+        if not isinstance(opts_raw, list) or not 2 <= len(opts_raw) <= 4:
+            raise ClarificationInputError(
+                "option_count", f"{path}.options", "Provide between 2 and 4 options."
+            )
         labels: set[str] = set()
         options: list[dict[str, str]] = []
-        for opt in opts_raw:
+        for opt_index, opt in enumerate(opts_raw):
+            opt_path = f"{path}.options[{opt_index}]"
             if not isinstance(opt, dict):
-                raise ValueError("Each option must be an object")
-            label = str(opt.get("label", "")).strip()
-            desc = str(opt.get("description", "")).strip()
-            preview = opt.get("preview")
-            if not label:
-                raise ValueError("Each option needs a non-empty label")
-            _validate_option_semantics(header=header, question=qtext, label=label)
+                raise ClarificationInputError(
+                    "object_required", opt_path, "Provide an option object."
+                )
+            label = _required_text(opt.get("label"), path=f"{opt_path}.label")
             if label in labels:
-                raise ValueError("Option labels must be unique within a question")
+                raise ClarificationInputError(
+                    "duplicate_option_label",
+                    f"{opt_path}.label",
+                    "Option labels must be unique within a question. "
+                    "Remove the duplicate or use a distinct label.",
+                )
             labels.add(label)
-            option_payload: dict[str, str] = {"label": label, "description": desc}
-            if isinstance(preview, str):
+            desc = opt.get("description", "")
+            if not isinstance(desc, str):
+                raise ClarificationInputError(
+                    "string_required",
+                    f"{opt_path}.description",
+                    "Provide a string; an empty hint is allowed.",
+                )
+            option_payload = {"label": label, "description": desc.strip()}
+            preview = opt.get("preview")
+            if preview is not None:
+                if not isinstance(preview, str):
+                    raise ClarificationInputError(
+                        "string_required",
+                        f"{opt_path}.preview",
+                        "Provide a string or omit preview.",
+                    )
                 option_payload["preview"] = preview
             options.append(option_payload)
         out.append(
@@ -307,10 +263,7 @@ def merge_user_answers_into_arguments(
             for part in parts:
                 if part not in labels:
                     raise ValueError(f"Invalid option {part!r} for: {qtext!r}")
-        else:
-            if raw_answer not in labels and not raw_answer.strip():
-                raise ValueError(f"Empty or invalid answer for: {qtext!r}")
-            # If not a known label, treat as UI "Other" free-text (non-empty).
+        # Single-select accepts a non-empty custom answer from the UI.
     merged = {
         **base,
         "answers": {
@@ -352,7 +305,7 @@ async def ask_user_question_handler(arguments: dict[str, Any]) -> dict[str, Any]
     summary = (
         "User explicitly skipped the clarification prompt"
         if skipped_question_ids
-        else "Processing User's answer"
+        else "User answered the clarification"
     )
     return {
         "kind": "ask_user_question_result",
@@ -360,12 +313,21 @@ async def ask_user_question_handler(arguments: dict[str, Any]) -> dict[str, Any]
         "answers": answers,
         "answers_by_id": answers_by_id,
         "answer_records": answer_records,
+        "instruction": (
+            "Apply these answers to the pending user request and continue it. "
+            "This result only records clarification answers; it does not create "
+            "a proposal, approve one, or change ledger data. For an unfinished "
+            "action, call its tool before reporting it prepared or completed."
+        ),
         **(
             {
                 "skipped_question_ids": skipped_question_ids,
                 "instruction": (
                     "Treat these questions as explicitly skipped. Continue without "
-                    "asking them again; never interpret a skip as a missing answer."
+                    "asking them again; never interpret a skip as an answer or "
+                    "permission to guess a required field. Complete only actions "
+                    "whose inputs are known, and state what remains unresolved. "
+                    "This clarification did not create or approve a proposal."
                 ),
             }
             if skipped_question_ids
