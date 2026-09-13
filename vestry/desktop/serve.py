@@ -626,7 +626,9 @@ def main(argv: list[str] | None = None) -> int:
         port=api_port,
         log_level="info",
         reload=dev_reload,
-        reload_dirs=[str(root / "vestry")] if dev_reload else None,
+        reload_dirs=(
+            [str(root / "vestry"), str(root / "scripts")] if dev_reload else None
+        ),
     )
     return 0
 

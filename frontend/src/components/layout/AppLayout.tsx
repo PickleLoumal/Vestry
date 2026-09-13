@@ -15,6 +15,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useCategories } from '@/features/categories/hooks'
 import { GettingStartedChecklist } from '@/features/guidance/GettingStartedChecklist'
+import { OnboardingDebugResetButton } from '@/features/onboarding/OnboardingDebugResetButton'
 import { useDreamProfileStatus } from '@/hooks/useCuratedMemory'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { cn } from '@/lib/utils'
@@ -1704,6 +1705,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 data-electron-toolbar-drag-gap
               />
               <AppLayoutSpendToolbar className="electron-drag-region pointer-events-auto relative ml-auto hidden h-9 w-fit max-w-full min-w-0 flex-none md:flex" />
+              <OnboardingDebugResetButton />
             </motion.div>
           </div>
 
