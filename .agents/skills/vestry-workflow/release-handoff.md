@@ -25,14 +25,16 @@ publication, rollout, and recovery additionally require
 - Do not stage or commit merely because implementation is complete.
 - Do not push, create/edit a PR, merge, publish, or mutate Linear unless the
   user explicitly requests that action.
-- Treat issue creation/editing, estimates, state transitions, comments,
-  Project/Initiative status updates, PRs, releases, and pushes as separate
-  mutation surfaces. Authorization for one does not imply authorization for
-  another.
-- A request to slice a diff, map it to Linear, and commit authorizes the issue
-  mapping and commit only. Do not create or edit a Project/Initiative status
-  update unless the user separately asks for it. `No update` is an explicit
-  prohibition.
+- A request to slice a diff, map it to Linear, and commit authorizes the complete
+  issue closeout: create/reuse the exact issues, assign them to the requesting
+  user, fill missing Fibonacci estimates, record commits and validation, and
+  move completed slices to `Ready to deploy`. These are necessary parts of that request, not separate
+  approval gates. Honor an explicit different assignee or state.
+- Unrelated issue mutations, Project/Initiative status updates, PRs,
+  releases, and pushes remain separately scoped actions. Do not create or edit a
+  Project/Initiative status update unless the user separately asks for it.
+  `No update` prohibits those narrative updates; it does not suppress required
+  issue assignee/estimate/state reconciliation unless the user explicitly says so.
 - Preserve every unrelated dirty file and hunk. Stage only the authorized
   slice.
 - Inspect branch, HEAD, status, and the complete relevant diff before mutation.
@@ -66,8 +68,11 @@ Before staging release-tracked work:
    prepare the mapping and report the gap without inventing an external write.
 6. Prefer one commit per issue. A combined commit is allowed only after every
    represented slice has its own issue and every key appears in the commit.
-7. When marking a round `Ready to deploy`, update every issue represented by
-   the committed diff.
+7. After committing completed slices, assign every represented issue, fill any
+   missing estimate, and move it to `Ready to deploy`. Read each issue back and
+   verify its assignee, state, non-null Fibonacci estimate, exact commit hash,
+   and validation record. A combined commit must reconcile every issue key it
+   represents. Do not leave this for the user to request again.
 
 Do not combine unrelated journeys under an umbrella issue merely because the
 user says to commit all changes. Keep generated API changes with their owning
@@ -109,6 +114,60 @@ behavior, explicit boundaries, acceptance criteria, and intended validation.
 For a docs/audit-only slice, state explicitly that it changes no product
 behavior instead of implying that the reviewed design is already shipped.
 
+### Required Creation Fields
+
+Creation is incomplete unless all applicable fields below are supplied in the
+initial write and verified by canonical read-back. They are a required contract,
+not optional checklist examples. Resolve them before calling `save_issue`.
+
+| Field | Required value |
+| --- | --- |
+| Team and project | Vestry / Product unless explicitly overridden |
+| Title and description | Chinese by default; complete represented journey, boundaries, acceptance and validation |
+| Labels | One primary Product scope label plus applicable repository, type and domain labels |
+| Assignee | Verified requesting user's identity; default Jiajun Jiang (jacky), unless explicitly overridden |
+| Estimate | A non-null value from `0, 1, 2, 3, 5, 8, 13, 21`, based on the full scope |
+| State | Explicitly selected from actual delivery evidence; completed committed slices awaiting deployment use `Ready to deploy` |
+
+Genuinely unstarted or unfinished work uses its truthful backlog/active state.
+Do not let API defaults leave completed work in `New`, and do not use `Triage`
+as a substitute for completed delivery or a user-requested deletion. Preserve
+explicit user overrides and report any required field that cannot be resolved.
+Creating an issue already includes setting these fields; no separate estimate
+or assignment authorization is needed.
+
+Before creation, search the team for the exact scope, including issues outside
+Product and GitHub-synced issues; compare linked PR/issue identity to avoid
+duplicates. Reuse the canonical issue. When deletion is explicitly requested,
+delete that exact issue through a supported capability; changing its state is
+not deletion. If deletion is unavailable, report it as still pending.
+
+After creation, verify team, project, title/description, labels, assignee,
+estimate and state on the canonical issue. Repair omissions within the same
+authorized operation. At commit closeout, also record the exact commit hash and
+known validation, and recheck every represented issue, including reused issues.
+
+### Assignee And Delivery State
+
+- Resolve the requesting user's Linear identity (`get_user` with `me`) and set
+  `assignee` when creating a slice issue. For this workspace the default owner is
+  Jiajun Jiang (jacky); verify the account rather than guessing an ID. An explicit
+  requested owner takes precedence. Reused issues must also have their intended
+  owner reconciled at closeout.
+- A completed, committed slice awaiting deployment belongs in `Ready to deploy`,
+  even when its commit is still local. Do not equate that state with push, merge,
+  deployed behavior, or `Done`; disclose unrun checks and deployment steps in the
+  issue. A newly introduced failure or unfinished implementation is a real
+  blocker: keep its truthful active state and report the exact exception.
+- When correcting "all issues are New/unassigned", inspect the exact represented
+  commit range and reconcile every matching issue, including all keys in combined
+  commits. Do not move unrelated backlog merely because it is also `New`.
+- Read back the canonical issue after each write. Closeout is incomplete until
+  every represented completed slice has the correct owner, `Ready to deploy`
+  state, non-null Fibonacci estimate, exact commit reference, and known
+  validation results. Fix descriptions or local reports that incorrectly say
+  the issue remains `New`.
+
 ### Estimates
 
 Use Vestry's exact Fibonacci estimate scale and no other values:
@@ -117,17 +176,27 @@ Use Vestry's exact Fibonacci estimate scale and no other values:
 0, 1, 2, 3, 5, 8, 13, 21
 ```
 
-`0` is a real estimate, not the absence of an estimate. Use `null` or omit the
-field only when the issue should remain unestimated. Before assigning or
-correcting estimates, inspect this workflow first, then read the complete issue
+`0` is a real estimate, not the absence of an estimate. Use it only when the
+represented scope genuinely requires no implementation effort, with a concrete
+reason; never use it as a missing-value filler or merely because work is Done.
+New issues must include an estimate unless the user explicitly requests that
+they remain unestimated. Before assigning or correcting estimates, inspect this
+workflow first, then read the complete issue
 and the represented diff/spec. Judge end-to-end implementation, migration and
 compatibility risk, cross-layer coordination, and proportional validation; do
 not estimate from file count, title length, or a generic 1-5 scale.
 
-When asked to estimate recent unestimated Product issues, scope the query to
-Product and the requested recent window, preserve every existing estimate, and
-inspect each matching issue before assigning one of the allowed values. Do not
-bulk-fill the same value merely because issues were created together.
+Estimate the complete represented work, including proportional validation,
+even for historical Done issues; do not substitute remaining effort. Preserve
+existing estimates unless the user explicitly requests re-estimation.
+
+For a bulk estimation request, apply the user's exact project, archive and date
+scope, paginate the entire matching set, and inspect each missing issue before
+assigning an allowed value. A Product-only request must not touch other projects
+or issues without a project. Do not impose a recent window unless requested or
+bulk-fill the same value because issues were created together. Read back every
+write and re-query the full scope to confirm no unestimated issue remains;
+report exact counts and any exceptions.
 
 ## Commit Contract
 
@@ -155,10 +224,12 @@ fix(subscriptions): derive calendar status from ledger history (VES-149)
   commit or amend, read the complete message with
   `git log -1 --format='%B'`, verify every represented key, and verify that no
   co-author trailer or escaped newline remains.
-- After a successful issue-bearing commit, record the exact commit hash and
-  known validation results on the mapped Linear issue when issue mutation was
-  authorized. Do not change its workflow state unless the user also requested
-  that transition.
+- After a successful issue-bearing commit in an authorized Git/Linear closeout,
+  record the exact commit hash and known validation results, reconcile the
+  assignee and missing estimate, and move the completed slice to `Ready to deploy`.
+  Verify all fields by canonical read-back before claiming the slice complete.
+  No extra status, estimate or assignment request is needed. Follow the Assignee And Delivery State contract
+  for explicit overrides and genuinely unfinished work.
 
 Use the normal repository commit path and its hooks. If tooling changes the
 prepared message, inspect that configuration and correct it within authorization;
@@ -333,10 +404,18 @@ shipment; desktop closeout remains owned by `vestry-desktop-release`.
 
 ## Closeout Checklist
 
-- [ ] Every changed slice maps to the correct active issue.
+- [ ] Every changed slice maps to the correct active issue, without a duplicate.
+- [ ] Every new issue passed all Required Creation Fields in its initial write
+      and canonical read-back, or has an explicit user override.
+- [ ] Every represented issue has the intended assignee; newly created issues
+      were not left unassigned.
+- [ ] Every completed committed slice is `Ready to deploy`, with exact hash and
+      validation recorded and all fields read back; any explicit override or
+      unfinished slice is reported individually.
 - [ ] `New diff` used the working tree against current `HEAD` unless another
       range was explicitly requested.
-- [ ] Every assigned estimate is one of `0, 1, 2, 3, 5, 8, 13, 21` and was
+- [ ] Every new or represented closeout issue has a non-null estimate unless
+      explicitly overridden. Every estimate is one of `0, 1, 2, 3, 5, 8, 13, 21` and was
       based on the full issue/diff rather than a mechanical default.
 - [ ] Only authorized paths/hunks were staged.
 - [ ] Commit subjects and bodies contain every represented `VES-xxx` key.

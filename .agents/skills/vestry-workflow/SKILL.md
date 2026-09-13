@@ -41,9 +41,21 @@ Repository-specific action boundaries:
   A screenshot alone grants none. Existing session authorization counts.
 - Stage, commit, push, PR, merge, publication, and Linear mutations require the
   corresponding user request. Necessary steps within that request are included
-  (for example staging the requested commit slice); do not infer publication
-  or unrelated status updates from implementation completion.
+  (for example staging the requested commit slice). A request to classify a
+  diff, link Linear issues, and commit includes assigning the represented
+  issues to the requesting user, filling missing Fibonacci estimates, and moving
+  completed slices to `Ready to deploy`,
+  followed by canonical read-back. This is required commit closeout; do not ask
+  again or leave completed slices unassigned in `New`/`Todo`. Follow an explicit
+  different owner or state. Publication and Project/Initiative updates remain
+  separate actions.
   Read [release-handoff.md](release-handoff.md) when that surface is involved.
+- Every new Linear issue must satisfy the complete creation contract in
+  [release-handoff.md](release-handoff.md#required-creation-fields): correct
+  team/project, Chinese title and full scope, applicable labels, assignee,
+  non-null Fibonacci estimate, and an explicit evidence-based state. Prepare
+  these together before creation and verify them by canonical read-back; never
+  defer missing fields until the user notices. Explicit user overrides prevail.
 - If a skill rule blocks requested work, link this file and the applicable
   companion, quote the exact rule, and explain the missing authority. Do not
   invent approval gates from implementation advice.
