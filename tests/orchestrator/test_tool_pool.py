@@ -164,12 +164,8 @@ def test_automation_terminal_tool_replaces_model_authored_finalizer() -> None:
         ),
     )
 
-    assert [tool["name"] for tool in pool.rendered_tools] == [
-        "dream_profile_commit"
-    ]
-    assert pool.request.enabled_tool_names == frozenset(
-        {"dream_profile_commit"}
-    )
+    assert [tool["name"] for tool in pool.rendered_tools] == ["dream_profile_commit"]
+    assert pool.request.enabled_tool_names == frozenset({"dream_profile_commit"})
     assert pool.automation_terminal_tool is not None
     assert pool.automation_terminal_tool.name == "dream_profile_commit"
 
@@ -393,12 +389,14 @@ def test_execution_snapshot_freezes_contract_and_returns_provider_copies() -> No
     first_render = snapshot.provider_tools()
     first_render[0]["parameters"]["properties"]["scope"]["type"] = "boolean"
 
-    assert snapshot.get_tool_def("ledger_read").input_schema["properties"]["scope"][
-        "type"
-    ] == "string"
-    assert snapshot.provider_tools()[0]["parameters"]["properties"]["scope"][
-        "type"
-    ] == "string"
+    assert (
+        snapshot.get_tool_def("ledger_read").input_schema["properties"]["scope"]["type"]
+        == "string"
+    )
+    assert (
+        snapshot.provider_tools()[0]["parameters"]["properties"]["scope"]["type"]
+        == "string"
+    )
 
 
 def test_execution_snapshot_id_covers_contract_and_request() -> None:
@@ -421,9 +419,16 @@ def test_execution_snapshot_id_covers_contract_and_request() -> None:
         _registry("1"), ToolPoolRequest(provider="glm")
     )
 
-    assert len(
-        {base.snapshot_id, changed_contract.snapshot_id, changed_request.snapshot_id}
-    ) == 3
+    assert (
+        len(
+            {
+                base.snapshot_id,
+                changed_contract.snapshot_id,
+                changed_request.snapshot_id,
+            }
+        )
+        == 3
+    )
 
 
 @pytest.mark.parametrize(
@@ -619,9 +624,10 @@ def test_snapshot_freezes_exact_gemini_wire_projection_and_request() -> None:
 
     assert snapshot.wire_format == "gemini"
     assert client._tools_to_gemini(snapshot.provider_tools()) == expected_wire
-    assert tool_pool_request_from_payload(
-        tool_pool_request_payload(snapshot.request)
-    ) == snapshot.request
+    assert (
+        tool_pool_request_from_payload(tool_pool_request_payload(snapshot.request))
+        == snapshot.request
+    )
     assert isinstance(hash(snapshot.request), int)
     with pytest.raises(ValueError, match="invalid field set"):
         tool_pool_request_from_payload({"provider": "gemini"})
@@ -671,36 +677,38 @@ def test_compile_tool_snapshot_for_turn_disables_native_web_search_unless_enable
     from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 
     registry = compile_tool_execution_snapshot(
-        ToolRegistry(tool_defs=(
-            ToolDef(
-                name="web_search",
-                input_schema={},
-                handler=NativeToolAdapter(name="web_search"),
-                description_builder="Search the web.",
-                display=_display("search"),
-            ),
-            ToolDef(
-                name="x_search",
-                input_schema={},
-                handler=NativeToolAdapter(name="x_search"),
-                description_builder="Search X.",
-                display=_display("search"),
-            ),
-            ToolDef(
-                name="quant_get_expenses",
-                input_schema=_closed_input_schema(),
-                handler=_expenses_handler,
-                description_builder="Get expenses.",
-                display=_display(),
-            ),
-            ToolDef(
-                name="quant_get_balance",
-                input_schema=_closed_input_schema(),
-                handler=_balance_handler,
-                description_builder="Get balance.",
-                display=_display(),
-            ),
-        )),
+        ToolRegistry(
+            tool_defs=(
+                ToolDef(
+                    name="web_search",
+                    input_schema={},
+                    handler=NativeToolAdapter(name="web_search"),
+                    description_builder="Search the web.",
+                    display=_display("search"),
+                ),
+                ToolDef(
+                    name="x_search",
+                    input_schema={},
+                    handler=NativeToolAdapter(name="x_search"),
+                    description_builder="Search X.",
+                    display=_display("search"),
+                ),
+                ToolDef(
+                    name="quant_get_expenses",
+                    input_schema=_closed_input_schema(),
+                    handler=_expenses_handler,
+                    description_builder="Get expenses.",
+                    display=_display(),
+                ),
+                ToolDef(
+                    name="quant_get_balance",
+                    input_schema=_closed_input_schema(),
+                    handler=_balance_handler,
+                    description_builder="Get balance.",
+                    display=_display(),
+                ),
+            )
+        ),
         build_vestry_loop_tool_pool_request(
             provider="gemini",
             model="gemini-test",
@@ -743,23 +751,25 @@ def test_compile_tool_snapshot_for_turn_keeps_deferred_tool_handlers() -> None:
     from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 
     registry = compile_tool_execution_snapshot(
-        ToolRegistry(tool_defs=(
-            ToolDef(
-                name="quant_get_balance",
-                input_schema=_closed_input_schema(),
-                handler=_balance_handler,
-                description_builder="Get balance.",
-                display=_display(),
-            ),
-            ToolDef(
-                name="quant_account_snapshot",
-                input_schema=_closed_input_schema(),
-                handler=_expenses_handler,
-                description_builder="List accounts.",
-                catalog=ToolCatalogSpec(exposure="searchable"),
-                display=_display(),
-            ),
-        )),
+        ToolRegistry(
+            tool_defs=(
+                ToolDef(
+                    name="quant_get_balance",
+                    input_schema=_closed_input_schema(),
+                    handler=_balance_handler,
+                    description_builder="Get balance.",
+                    display=_display(),
+                ),
+                ToolDef(
+                    name="quant_account_snapshot",
+                    input_schema=_closed_input_schema(),
+                    handler=_expenses_handler,
+                    description_builder="List accounts.",
+                    catalog=ToolCatalogSpec(exposure="searchable"),
+                    display=_display(),
+                ),
+            )
+        ),
         build_vestry_loop_tool_pool_request(
             provider="gemini",
             model="gemini-test",
@@ -784,15 +794,17 @@ def test_automation_resume_keeps_explicit_native_web_tool_enabled() -> None:
     from vestry.runtime.loop.execution import compile_tool_snapshot_for_turn
 
     registry = compile_tool_execution_snapshot(
-        ToolRegistry(tool_defs=(
-            ToolDef(
-                name="web_search",
-                input_schema={},
-                handler=NativeToolAdapter(name="web_search"),
-                description_builder="Search the web.",
-                display=_display("search"),
-            ),
-        )),
+        ToolRegistry(
+            tool_defs=(
+                ToolDef(
+                    name="web_search",
+                    input_schema={},
+                    handler=NativeToolAdapter(name="web_search"),
+                    description_builder="Search the web.",
+                    display=_display("search"),
+                ),
+            )
+        ),
         ToolPoolRequest(
             provider="xai",
             model="grok-test",
@@ -845,8 +857,9 @@ def test_create_all_tools_uses_stable_search_and_dispatch_protocol() -> None:
     assert ask_tool is not None
     assert ask_tool.catalog.exposure == "direct"
     assert ask_tool.display.result_kind == "table"
-    assert "shared finite-choice clarification gate" in (
-        _ASK_USER_QUESTION_TOOL["description"]
+    assert (
+        "shared finite-choice clarification gate"
+        in (_ASK_USER_QUESTION_TOOL["description"])
     )
 
 

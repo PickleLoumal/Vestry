@@ -255,8 +255,7 @@ def _project_financial_evidence_entry(
         "kind": item.get("kind"),
         "field": item.get("locator"),
         "temporal_scope": quantity.get("temporal_scope"),
-        "entity_scope": quantity.get("entity_scope")
-        or metadata.get("entity_scope"),
+        "entity_scope": quantity.get("entity_scope") or metadata.get("entity_scope"),
         "measure": quantity.get("measure"),
         "aggregation": quantity.get("aggregation"),
         "scenario_id": quantity.get("scenario_id"),
@@ -475,9 +474,7 @@ def _goal_factor_projection(
             else None
         ),
         "availability": (
-            evidence_by_locator.get(
-                f"{assessment_locator}.observation.availability"
-            )
+            evidence_by_locator.get(f"{assessment_locator}.observation.availability")
             if assessment_locator
             else None
         ),
@@ -506,9 +503,7 @@ def _goal_factor_projection(
     if assessment_locator:
         references.update(
             {
-                "health": evidence_by_locator.get(
-                    f"{assessment_locator}.health"
-                ),
+                "health": evidence_by_locator.get(f"{assessment_locator}.health"),
                 "availability": evidence_by_locator.get(
                     f"{assessment_locator}.observation.availability"
                 ),
@@ -588,9 +583,7 @@ def _goal_projection(
             "funding_mode": evidence_by_locator.get(
                 f"{goal_locator}.funding.funding_mode"
             ),
-            "status": evidence_by_locator.get(
-                f"{goal_locator}.funding.status"
-            ),
+            "status": evidence_by_locator.get(f"{goal_locator}.funding.status"),
             "availability": evidence_by_locator.get(
                 f"{goal_locator}.funding.availability"
             ),
@@ -669,9 +662,7 @@ def _goal_portfolio_projection(
         if isinstance(factor, dict) and bool(factor.get("enabled", True))
     ]
     assessment_rows = [
-        factor
-        for factor in assessment.get("factors") or []
-        if isinstance(factor, dict)
+        factor for factor in assessment.get("factors") or [] if isinstance(factor, dict)
     ]
     assessment_index = {
         str(factor.get("factor_rule_id") or ""): (index, factor)
@@ -688,9 +679,7 @@ def _goal_portfolio_projection(
     weakest_rule_id = str(assessment.get("weakest_factor_rule_id") or "")
     selected_rule_ids = tuple(
         dict.fromkeys(
-            rule_id
-            for rule_id in (primary_rule_id, weakest_rule_id)
-            if rule_id
+            rule_id for rule_id in (primary_rule_id, weakest_rule_id) if rule_id
         )
     )
     compact_factors: list[dict[str, Any]] = []
@@ -711,11 +700,7 @@ def _goal_portfolio_projection(
                 "role": (
                     "primary_and_weakest"
                     if factor_rule_id == primary_rule_id == weakest_rule_id
-                    else (
-                        "primary"
-                        if factor_rule_id == primary_rule_id
-                        else "weakest"
-                    )
+                    else ("primary" if factor_rule_id == primary_rule_id else "weakest")
                 ),
                 "health": (
                     evidence_by_locator.get(f"{assessment_locator}.health")
@@ -801,9 +786,7 @@ def _goal_health_input_projection(
             ),
             "metric_key": evidence_by_locator.get(f"{input_locator}.metric_key"),
             "health": evidence_by_locator.get(f"{input_locator}.health"),
-            "availability": evidence_by_locator.get(
-                f"{input_locator}.availability"
-            ),
+            "availability": evidence_by_locator.get(f"{input_locator}.availability"),
         }
     return None
 
@@ -864,9 +847,7 @@ def project_goal_result_for_model(output: Any) -> Any:
         return projected
     if tool_name == "goal_portfolio_read":
         projected["total"] = evidence_by_locator.get("total")
-        projected["health_goal_total"] = evidence_by_locator.get(
-            "health_goal_total"
-        )
+        projected["health_goal_total"] = evidence_by_locator.get("health_goal_total")
         projected["health_counts"] = {
             state: evidence_by_locator.get(f"health_counts.{state}")
             for state in ("healthy", "at_risk", "critical", "unknown")
@@ -949,15 +930,11 @@ def project_goal_result_for_model(output: Any) -> Any:
                 point_completeness_evidence = evidence_by_locator.get(
                     f"{point_locator}.completeness"
                 )
-                point_availability = str(
-                    point.get("availability") or "unavailable"
-                )
+                point_availability = str(point.get("availability") or "unavailable")
                 point_availability_evidence = evidence_by_locator.get(
                     f"{point_locator}.availability"
                 )
-                point_weakest_rule_id = str(
-                    point.get("weakest_factor_rule_id") or ""
-                )
+                point_weakest_rule_id = str(point.get("weakest_factor_rule_id") or "")
                 point_weakest_rule_evidence = evidence_by_locator.get(
                     f"{point_locator}.weakest_factor_rule_id"
                 )
@@ -975,14 +952,11 @@ def project_goal_result_for_model(output: Any) -> Any:
                 )
                 if (
                     health_runs
-                    and health_runs[-1]["_state_signature"]
-                    == point_state_signature
+                    and health_runs[-1]["_state_signature"] == point_state_signature
                 ):
                     health_runs[-1]["period_end"] = point.get("period_end")
                     health_runs[-1]["health"] = point_health_evidence
-                    health_runs[-1]["completeness"] = (
-                        point_completeness_evidence
-                    )
+                    health_runs[-1]["completeness"] = point_completeness_evidence
                     health_runs[-1]["availability"] = point_availability_evidence
                     health_runs[-1]["weakest_factor_rule_id"] = (
                         point_weakest_rule_evidence
@@ -1042,9 +1016,7 @@ def project_goal_result_for_model(output: Any) -> Any:
                     )
                     factor_point = {
                         "period_end": point.get("period_end"),
-                        "definition_revision_id": point.get(
-                            "definition_revision_id"
-                        ),
+                        "definition_revision_id": point.get("definition_revision_id"),
                         "identity_key": projected_factor.get("identity_key"),
                         "factor_rule_id": projected_factor.get("factor_rule_id"),
                         "enabled": projected_factor.get("enabled"),
@@ -1062,9 +1034,7 @@ def project_goal_result_for_model(output: Any) -> Any:
                         if summary["start"] is None:
                             summary["start"] = factor_point
                         summary["latest"] = factor_point
-                        assessment_health = str(
-                            assessment.get("health") or "unknown"
-                        )
+                        assessment_health = str(assessment.get("health") or "unknown")
                         assessment_rank = health_rank.get(assessment_health, 1)
                         if (
                             summary["_worst_health_rank"] is None
@@ -1097,12 +1067,8 @@ def project_goal_result_for_model(output: Any) -> Any:
                                 "factor_rule_id": factor.get("id"),
                                 "enabled": bool(factor.get("enabled", True)),
                                 "direction": factor.get("direction"),
-                                "healthy_boundary": evidence.get(
-                                    "healthy_boundary"
-                                ),
-                                "critical_boundary": evidence.get(
-                                    "critical_boundary"
-                                ),
+                                "healthy_boundary": evidence.get("healthy_boundary"),
+                                "critical_boundary": evidence.get("critical_boundary"),
                             }
                         )
             compact_factors: list[dict[str, Any]] = []
@@ -1193,9 +1159,7 @@ def _formula_envelope_errors(output: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     error: dict[str, Any] = {}
     error_code = (
-        output.get("error_code")
-        or output.get("code")
-        or output.get("error_type")
+        output.get("error_code") or output.get("code") or output.get("error_type")
     )
     if error_code not in (None, ""):
         error["error_code"] = str(error_code)
@@ -1948,9 +1912,7 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
             "merchant": item.get("merchant"),
             "currency": item.get("currency"),
             "total_amount": locators.get(f"{locator_root}.total_amount"),
-            "transaction_count": locators.get(
-                f"{locator_root}.transaction_count"
-            ),
+            "transaction_count": locators.get(f"{locator_root}.transaction_count"),
             "average_amount": locators.get(f"{locator_root}.average_amount"),
             "minimum_amount": locators.get(f"{locator_root}.minimum_amount"),
             "maximum_amount": locators.get(f"{locator_root}.maximum_amount"),
@@ -1984,9 +1946,7 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
         "returned_merchant_count": locators.get("returned_merchant_count"),
         "has_more": output.get("has_more"),
         "next_cursor": output.get("next_cursor"),
-        "excluded_unidentified_count": locators.get(
-            "excluded_unidentified_count"
-        ),
+        "excluded_unidentified_count": locators.get("excluded_unidentified_count"),
         "currency_totals": [
             {
                 "currency": item.get("currency"),

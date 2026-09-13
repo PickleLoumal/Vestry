@@ -169,12 +169,14 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
             current_month = as_of_date.isoformat()[:7]
             for month_start in month_starts:
                 month = month_start.isoformat()[:7]
-                plan_rows, source_type, _effective_month = (
-                    await self._resolve_plan_rows(
-                        session=session,
-                        ledger_id=ledger_id,
-                        month=month,
-                    )
+                (
+                    plan_rows,
+                    source_type,
+                    _effective_month,
+                ) = await self._resolve_plan_rows(
+                    session=session,
+                    ledger_id=ledger_id,
+                    month=month,
                 )
                 total_row = next(
                     (row for row in plan_rows if row.scope_type == "total"),
@@ -223,9 +225,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                 "reporting_currency": currency,
                 "category_grain": "all_expense",
                 "respect_budget_exclusion": True,
-                "fallback_total_amount": self._canonical_decimal_text(
-                    validated_total
-                ),
+                "fallback_total_amount": self._canonical_decimal_text(validated_total),
                 "fallback_total_authority": "caller_assumption",
                 "range_semantics": "complete_months_and_current_mtd",
             }
@@ -352,10 +352,13 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                     ledger_id=ledger_id,
                     month=month,
                 )
-                current_revision = self._plan_source_revision(
-                    current_rows,
-                    base_currency,
-                ) or self.NO_EFFECTIVE_PLAN_REVISION
+                current_revision = (
+                    self._plan_source_revision(
+                        current_rows,
+                        base_currency,
+                    )
+                    or self.NO_EFFECTIVE_PLAN_REVISION
+                )
                 if current_revision != expected_source_revision:
                     raise ValueError(
                         "budget plan changed after proposal creation; "
@@ -1771,9 +1774,7 @@ class LedgerBudgetRepository(LedgerRepositoryBase):
                         as_of=ledger_business_date(),
                         session=session,
                         ledger_id=ledger_id,
-                        precision=str(
-                            currency_quantum(normalized_comparison_currency)
-                        ),
+                        precision=str(currency_quantum(normalized_comparison_currency)),
                     )
             else:
                 computed_comparison_amount = normalized_explicit_comparison

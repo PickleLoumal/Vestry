@@ -494,9 +494,7 @@ def extract_bookkeeping_defaults_evidence(
                         "source_record_keys": frontier,
                     }
                 ),
-                entity_scope=(
-                    f"category:{category_id}" if category_id else "category"
-                ),
+                entity_scope=(f"category:{category_id}" if category_id else "category"),
                 measure="transaction_count",
             )
 
@@ -1137,8 +1135,7 @@ def extract_subscriptions_read_evidence(
                 payload.get("subscriptions") or []
             )
             if isinstance(subscription, dict)
-            and str(subscription.get("frequency") or "").strip().lower()
-            == frequency
+            and str(subscription.get("frequency") or "").strip().lower() == frequency
             and str(subscription.get("currency") or "").strip().upper() == currency
             and _coerce_decimal(subscription.get("amount")) is not None
         )
@@ -1862,6 +1859,7 @@ def extract_merchant_spending_summary_evidence(
             entity_scope=f"ledger_expenses:{currency}",
             measure="transaction_count",
         )
+
     def append_merchant(merchant: dict[str, Any], *, locator_root: str) -> None:
         merchant_key = str(merchant.get("merchant_key") or "").strip()
         merchant_name = _safe_name(merchant.get("merchant"), "Merchant")

@@ -301,9 +301,7 @@ async def test_cashflow_bankruptcy_impl_uses_seeded_mc(
 
     monkeypatch.setattr(cf.np.random, "default_rng", lambda *a, **k: _rng(42))
     agent = SimpleNamespace(
-        sql_repo=SimpleNamespace(
-            get_reporting_currency=AsyncMock(return_value="HKD")
-        ),
+        sql_repo=SimpleNamespace(get_reporting_currency=AsyncMock(return_value="HKD")),
         cashflow_engine=CashFlowEngine(),
     )
     out = await qt.cashflow_bankruptcy_prob_impl(

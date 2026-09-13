@@ -397,13 +397,10 @@ class _BudgetExecutionUnavailableProducerResult(BudgetPlanUnavailable):
 
 
 BudgetExecutionProducerResult = Annotated[
-    _BudgetExecutionAvailableProducerResult
-    | _BudgetExecutionUnavailableProducerResult,
+    _BudgetExecutionAvailableProducerResult | _BudgetExecutionUnavailableProducerResult,
     Field(discriminator="availability"),
 ]
-_BUDGET_EXECUTION_PRODUCER_RESULT_ADAPTER = TypeAdapter(
-    BudgetExecutionProducerResult
-)
+_BUDGET_EXECUTION_PRODUCER_RESULT_ADAPTER = TypeAdapter(BudgetExecutionProducerResult)
 
 
 class _BudgetPlanDefinitionAvailableToolResult(
@@ -436,9 +433,7 @@ class _BudgetExecutionAvailableToolResult(_BudgetExecutionAvailableProducerResul
     tool_name: Literal["budget_analyze_execution"]
 
 
-class _BudgetExecutionUnavailableToolResult(
-    _BudgetExecutionUnavailableProducerResult
-):
+class _BudgetExecutionUnavailableToolResult(_BudgetExecutionUnavailableProducerResult):
     evidence: list[dict[str, Any]]
     summary: str = Field(min_length=1)
     tool_name: Literal["budget_analyze_execution"]

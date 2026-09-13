@@ -258,8 +258,7 @@ def infer_formula_quantity_signature(
         has_multiplicative_remainder = any(
             power > 1 for power in (*base_powers.values(), *duration_powers.values())
         ) or (
-            bool(base_powers)
-            and any(power > 0 for power in duration_powers.values())
+            bool(base_powers) and any(power > 0 for power in duration_powers.values())
         )
 
         def invalid() -> None:
@@ -282,9 +281,7 @@ def infer_formula_quantity_signature(
             measure = next(
                 (
                     signature[4]
-                    for signature, direction in duration_examples.get(
-                        duration_unit, []
-                    )
+                    for signature, direction in duration_examples.get(duration_unit, [])
                     if direction > 0
                 ),
                 None,
@@ -328,9 +325,7 @@ def infer_formula_quantity_signature(
                 converted_amount = next(
                     (
                         signature
-                        for signature, direction in base_examples.get(
-                            canceled_key, []
-                        )
+                        for signature, direction in base_examples.get(canceled_key, [])
                         if direction > 0 and signature is not example
                     ),
                     None,

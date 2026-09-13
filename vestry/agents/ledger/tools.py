@@ -3461,9 +3461,7 @@ def create_ledger_proposal_tools(
                     "auto_post": {
                         "type": "boolean",
                         "default": False,
-                        "description": (
-                            "Post due installment periods automatically."
-                        ),
+                        "description": ("Post due installment periods automatically."),
                     },
                     "exclude_from_budget": {
                         "type": "boolean",

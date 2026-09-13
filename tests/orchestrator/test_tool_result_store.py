@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 
 
-def test_file_tool_result_store_persists_preview_and_fetches_views(tmp_path: Path) -> None:
+def test_file_tool_result_store_persists_preview_and_fetches_views(
+    tmp_path: Path,
+) -> None:
     from vestry.orchestrator.tool_result_store import FileToolResultStore
 
     store = FileToolResultStore(base_dir=tmp_path)

@@ -302,9 +302,7 @@ async def test_scheduler_does_not_expose_pydantic_validation_details() -> None:
         _StructuredInput.model_validate(arguments)
         return {}
 
-    result = await ToolSchedulerV2(
-        tool_runtime_state=ToolRuntimeState()
-    ).execute_turn(
+    result = await ToolSchedulerV2(tool_runtime_state=ToolRuntimeState()).execute_turn(
         (
             _buffered_call(
                 index=0,

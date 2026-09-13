@@ -214,9 +214,7 @@ def test_deepseek_reasoning_effort_matches_native_responses_contract() -> None:
         with pytest.raises(ValueError, match="low, high, max"):
             deepseek_module._reasoning_effort(options(legacy_effort))
     with pytest.raises(ValueError, match="low, high, or max"):
-        deepseek_module._reasoning_effort(
-            {"provider_options": {"thinking": False}}
-        )
+        deepseek_module._reasoning_effort({"provider_options": {"thinking": False}})
 
 
 @pytest.mark.asyncio
@@ -235,9 +233,7 @@ async def test_flash_vision_preserves_native_multimodal_input() -> None:
                         "id": "msg_vision",
                         "type": "message",
                         "role": "assistant",
-                        "content": [
-                            {"type": "output_text", "text": "A receipt."}
-                        ],
+                        "content": [{"type": "output_text", "text": "A receipt."}],
                     }
                 ],
                 "usage": _usage(),
@@ -586,8 +582,9 @@ async def test_unsolicited_custom_tool_non_stream_response_fails_closed(
 
 
 @pytest.mark.asyncio
-async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choice(
-) -> None:
+async def test_tool_free_stream_preserves_native_text_without_forcing_tool_choice() -> (
+    None
+):
     requests: list[dict[str, Any]] = []
     answer = "Final answer streamed by DeepSeek."
     output = [
@@ -751,9 +748,7 @@ async def test_native_web_search_preserves_one_identified_lifecycle() -> None:
         stream=True,
     )
     search_events = [
-        event
-        async for event in stream
-        if isinstance(event, ResponseWebSearchActivity)
+        event async for event in stream if isinstance(event, ResponseWebSearchActivity)
     ]
 
     assert [event.status for event in search_events] == ["started", "completed"]
@@ -788,9 +783,7 @@ async def test_native_web_search_incomplete_is_a_failed_activity(
         "action": {"type": "search", "query": "market outlook"},
     }
     if item_status == "incomplete":
-        search_item["incomplete_details"] = {
-            "reason": "provider_search_incomplete"
-        }
+        search_item["incomplete_details"] = {"reason": "provider_search_incomplete"}
 
     async def handler(_request: httpx.Request) -> httpx.Response:
         response = {
@@ -837,9 +830,7 @@ async def test_native_web_search_incomplete_is_a_failed_activity(
     assert [event.status for event in search_events] == ["started", "failed"]
     assert search_events[-1].item_id == "ws_incomplete"
     assert search_events[-1].error == expected_error
-    completed = next(
-        event for event in events if isinstance(event, ResponseCompleted)
-    )
+    completed = next(event for event in events if isinstance(event, ResponseCompleted))
     assert (completed.terminal_status, completed.finish_reason) == (
         "incomplete",
         "length",
@@ -1179,9 +1170,7 @@ async def test_http_retry_is_bounded_and_redacts_provider_error(
     monkeypatch.setattr(deepseek_module.asyncio, "sleep", capture_sleep)
     client = _client(handler)
     with pytest.raises(DeepSeekHTTPError) as captured:
-        await client.create(
-            model="deepseek-v4-flash-vision-exp", input="Hello."
-        )
+        await client.create(model="deepseek-v4-flash-vision-exp", input="Hello.")
 
     assert captured.value.provider_request_id == "req_rate_limited"
     assert captured.value.retry_after_seconds == 1.5
