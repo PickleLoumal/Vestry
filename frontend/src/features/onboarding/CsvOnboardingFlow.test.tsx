@@ -3,7 +3,7 @@ import { screen, render as testingRender, waitFor, within } from '@testing-libra
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { makeSession } from '../csv-import/storyMocks'
 import { CsvOnboardingFlow } from './CsvOnboardingFlow'
@@ -13,24 +13,38 @@ function render(element: ReactElement) {
 }
 
 describe('CsvOnboardingFlow', () => {
+  beforeEach(() => {
+    vi.stubGlobal('matchMedia', () => ({
+      matches: false,
+      addEventListener() {},
+      removeEventListener() {},
+    }))
+    // jsdom has no canvas renderer; source-contract checks cover the lens pixels.
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null)
+  })
+
   it('keeps profile setup inside the same onboarding flow when continuing', async () => {
     const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
     const { container } = render(
       <CsvOnboardingFlow
         initialStep="profile-setup"
         accountEmail="demo@vestry.local"
         includeProfileSetup
+        onCheckpoint={onCheckpoint}
       />
     )
 
     const flow = container.querySelector('main')
     expect(screen.getByRole('heading', { name: 'Welcome to Vestry' })).toBeVisible()
     expect(screen.getByText('demo@vestry.local')).toBeVisible()
-    expect(screen.getByRole('slider', { name: 'Age range' })).toHaveAttribute(
-      'aria-valuetext',
-      '25–34'
-    )
+    expect(screen.getByRole('slider', { name: 'Age' })).toHaveAttribute('aria-valuetext', '25–34')
     expect(screen.getByRole('combobox', { name: 'Employment' })).toBeVisible()
+
+    screen.getByRole('slider', { name: 'Age' }).focus()
+    await user.keyboard('{ArrowRight}{ArrowRight}{ArrowRight}')
+    expect(screen.getByRole('slider', { name: 'Age' })).toHaveAttribute('aria-valuetext', '55–64')
+    expect(screen.getByText('55–64', { selector: 'output' })).toBeVisible()
 
     await user.type(screen.getByLabelText('What should we call you?'), 'Jane Smith')
     await user.click(screen.getByRole('combobox', { name: 'Employment' }))
@@ -39,23 +53,29 @@ describe('CsvOnboardingFlow', () => {
 
     await waitFor(() => {
       expect(
-        screen.getByRole('heading', { name: 'Do you already keep your ledger in a CSV file?' })
+        screen.getByRole('heading', { name: 'How would you like to start?' })
       ).toBeVisible()
     })
     expect(container.querySelector('main')).toBe(flow)
+    expect(onCheckpoint).toHaveBeenCalledWith(
+      'source',
+      expect.objectContaining({ ageBand: '55–64' }),
+      undefined
+    )
 
     await user.click(screen.getByRole('button', { name: 'Back' }))
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Welcome to Vestry' })).toBeVisible()
     })
     expect(container.querySelector('main')).toBe(flow)
+    expect(screen.getByRole('slider', { name: 'Age' })).toHaveAttribute('aria-valuetext', '55–64')
   })
 
   it('starts by asking whether the user has a CSV', () => {
     render(<CsvOnboardingFlow />)
 
     expect(
-      screen.getByRole('heading', { name: 'Do you already keep your ledger in a CSV file?' })
+      screen.getByRole('heading', { name: 'How would you like to start?' })
     ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Upload a file' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Start from blank' })).toBeVisible()
@@ -330,17 +350,16 @@ describe('CsvOnboardingFlow', () => {
     expect(screen.queryByText('Setup')).not.toBeInTheDocument()
     expect(screen.queryByText('Manual')).not.toBeInTheDocument()
     expect(screen.getByLabelText('17,360.00 HKD')).toBeVisible()
-    expect(screen.getByText('35.7%')).toHaveClass('vestry-type-normal')
-    expect(screen.getByText('4.0 months')).toHaveClass('vestry-type-normal')
+    expect(screen.getByText('35.7%')).toHaveClass('onboarding-copy')
+    expect(screen.getByText('4.0 months')).toHaveClass('onboarding-copy')
     expect(screen.getByText('HSBC One')).toBeVisible()
     expect(screen.getAllByLabelText('125,000.00 HKD')).toHaveLength(2)
     expect(screen.getByLabelText('Financial metrics')).toHaveClass('sm:grid-cols-3')
 
     const profileCard = screen.getByTestId('financial-profile-card')
-    expect(profileCard.querySelector('article')).toHaveClass('vestry-compact-typography')
+    expect(profileCard.querySelector('article')).toHaveClass('onboarding-typography')
     expect(within(profileCard).getByRole('heading', { name: 'Your profile' })).toHaveClass(
-      'vestry-type-display',
-      '[--vestry-type-display-weight:600]'
+      'onboarding-title'
     )
     expect(within(profileCard).queryByText('Employment')).not.toBeInTheDocument()
     expect(screen.getByTestId('financial-profile-identity')).toHaveClass(

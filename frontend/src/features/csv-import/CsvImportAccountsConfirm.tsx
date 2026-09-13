@@ -28,6 +28,7 @@ import type {
   CsvImportEntityMatch,
   CsvImportSession,
 } from './types'
+import '../onboarding/onboarding-typography.css'
 
 /**
  * Merge choreography (Emil find-animation-opportunities gate):
@@ -1278,7 +1279,7 @@ export function CsvImportAccountsConfirm({
     <div
       className={cn(
         'relative flex min-h-0 flex-1 flex-col',
-        onboarding && 'w-full overflow-visible'
+        onboarding && 'onboarding-typography w-full overflow-visible'
       )}
       data-testid="csv-accounts-confirm"
     >
@@ -1296,10 +1297,22 @@ export function CsvImportAccountsConfirm({
           {!onboarding ? (
             <p className="text-[11px] font-normal text-zinc-500">Step 1 of 2 · Accounts</p>
           ) : null}
-          <h2 className="mt-1 text-balance text-xl font-medium tracking-[-0.03em] text-zinc-950">
+          <h2
+            className={cn(
+              'mt-1 text-zinc-950',
+              onboarding
+                ? 'onboarding-title'
+                : 'text-balance text-xl font-medium tracking-[-0.03em]'
+            )}
+          >
             Confirm the accounts in this file
           </h2>
-          <p className="mt-2 max-w-2xl text-pretty text-xs leading-5 text-zinc-500">
+          <p
+            className={cn(
+              'mt-2 max-w-2xl text-pretty text-zinc-500',
+              onboarding ? 'onboarding-copy' : 'text-xs leading-5'
+            )}
+          >
             We found {drafts.length === 1 ? 'one account' : `${drafts.length} accounts`}. Merge any
             duplicates before continuing.
           </p>

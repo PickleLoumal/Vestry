@@ -9,6 +9,7 @@ import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
 import { Button } from '@/components/ui/Button'
 import { VestrySelection } from '@/components/ui/vestry-selection-menu'
+import { AppearanceLinearSlider } from '@/components/ui/wealthsimple/AppearanceSliderParts.jsx'
 import { cn } from '@/lib/utils'
 import {
   CreateAccountMorphingFormSurface,
@@ -29,6 +30,10 @@ import type {
 } from '../csv-import/types'
 import { NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND } from '../guidance/checklistVisuals'
 import { OnboardingCompletionWelcome } from './OnboardingCompletionWelcome'
+import sourceBlankIllustration from './assets/source-blank.png'
+import sourceImportIllustration from './assets/source-import.png'
+import './onboarding-age-range.css'
+import './onboarding-typography.css'
 
 export type CsvOnboardingSource = 'csv' | 'manual'
 
@@ -286,14 +291,14 @@ function valuesFromCsvPrefill(
 
 function FieldLabel({ children, htmlFor }: { children: string; htmlFor?: string }) {
   return (
-    <label htmlFor={htmlFor} className="mb-2 block text-[13px] font-medium text-zinc-800">
+    <label htmlFor={htmlFor} className="onboarding-label mb-2 block text-zinc-800">
       {children}
     </label>
   )
 }
 
 const fieldClassName =
-  'h-10 w-full rounded-[10px] border border-zinc-200 bg-white px-3 text-[13px] text-zinc-950 outline-none transition-[border-color,box-shadow] placeholder:text-zinc-400 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-200'
+  'onboarding-detail h-10 w-full rounded-[10px] border border-zinc-200 bg-white px-3 text-zinc-950 outline-none transition-[border-color,box-shadow] placeholder:text-zinc-400 focus:border-zinc-400 focus:ring-2 focus:ring-zinc-200'
 
 function formatGroupedAmountInput(rawValue: string): string {
   const sanitized = rawValue.replaceAll(',', '').replace(/[^\d.]/g, '')
@@ -336,7 +341,7 @@ function SelectField({
         placeholder={placeholder}
         options={[...options]}
         onValueChange={onChange}
-        triggerClassName="h-10 rounded-[10px] px-3 text-[13px]"
+        triggerClassName="onboarding-detail h-10 rounded-[10px] px-3"
         contentClassName="min-w-[var(--radix-popover-trigger-width)]"
       />
     </div>
@@ -348,47 +353,24 @@ function AgeRangeSlider({ value, onChange }: { value: string; onChange: (value: 
     0,
     AGE_RANGE_OPTIONS.indexOf(value as (typeof AGE_RANGE_OPTIONS)[number])
   )
-  const position = selectedIndex / (AGE_RANGE_OPTIONS.length - 1)
-  const handlePosition = 4 + 92 * position
-
   return (
-    <div
-      className="relative h-10 overflow-hidden rounded-[12px] bg-[#F5F5F7]"
-      style={{ touchAction: 'none' }}
-    >
-      <div
-        className="pointer-events-none absolute inset-y-0 left-0 rounded-r-[12px] bg-[#E4E4E7]"
-        style={{ width: `${Math.min(100, handlePosition + 4)}%` }}
-        aria-hidden
-      />
-      <label
-        htmlFor="age-band-setup"
-        className="pointer-events-none absolute inset-y-0 left-0 z-20 flex w-[31%] items-center px-4 text-[13px] font-normal tracking-[-0.01em] text-zinc-950"
-      >
-        Age range
-      </label>
-      <span
-        className="pointer-events-none absolute top-1/2 z-20 h-[18px] w-0.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-zinc-400"
-        style={{ left: `${handlePosition}%` }}
-        aria-hidden
-      />
-      <input
+    <div className="onboarding-age-range">
+      <div className="onboarding-age-range__heading onboarding-label">
+        <label htmlFor="age-band-setup">Age</label>
+        <output htmlFor="age-band-setup">{AGE_RANGE_OPTIONS[selectedIndex]}</output>
+      </div>
+      <AppearanceLinearSlider
         id="age-band-setup"
-        type="range"
+        label="Age"
         min={0}
         max={AGE_RANGE_OPTIONS.length - 1}
         step={1}
         value={selectedIndex}
-        aria-valuetext={AGE_RANGE_OPTIONS[selectedIndex]}
-        onChange={(event) => onChange(AGE_RANGE_OPTIONS[Number(event.target.value)])}
-        className="absolute inset-0 z-30 cursor-ew-resize opacity-0 outline-none"
+        valueText={AGE_RANGE_OPTIONS[selectedIndex]}
+        background="#FBFBFC"
+        showTicks={false}
+        onChange={(index) => onChange(AGE_RANGE_OPTIONS[index])}
       />
-      <output
-        htmlFor="age-band-setup"
-        className="pointer-events-none absolute inset-y-0 right-0 z-20 flex w-[18%] items-center justify-center text-[13px] font-normal tracking-[-0.01em] tabular-nums text-zinc-950"
-      >
-        {AGE_RANGE_OPTIONS[selectedIndex]}
-      </output>
     </div>
   )
 }
@@ -396,13 +378,9 @@ function AgeRangeSlider({ value, onChange }: { value: string; onChange: (value: 
 function StepHeading({ eyebrow, title, copy }: { eyebrow?: string; title: string; copy?: string }) {
   return (
     <div className="mb-6">
-      {eyebrow ? (
-        <p className="mb-1.5 text-[11px] font-normal tracking-[-0.01em] text-zinc-400">{eyebrow}</p>
-      ) : null}
-      <h1 className="text-balance text-xl font-medium leading-7 tracking-[-0.03em] text-zinc-950">
-        {title}
-      </h1>
-      {copy ? <p className="mt-2 text-[13px] leading-5 text-zinc-500">{copy}</p> : null}
+      {eyebrow ? <p className="onboarding-detail mb-1.5 text-zinc-400">{eyebrow}</p> : null}
+      <h1 className="onboarding-title text-zinc-950">{title}</h1>
+      {copy ? <p className="onboarding-copy mt-2 text-zinc-500">{copy}</p> : null}
     </div>
   )
 }
@@ -620,7 +598,7 @@ export function CsvOnboardingFlow({
   }
 
   return (
-    <main className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#FBFBFC] pt-20 text-zinc-950">
+    <main className="onboarding-typography relative flex min-h-screen flex-col overflow-x-hidden bg-[#FBFBFC] pt-20 text-zinc-950">
       <header className="fixed inset-x-0 top-0 z-30 flex h-20 items-center justify-between gap-6 bg-[#FBFBFC] px-6 sm:px-10">
         <VestryLogo className="size-8" shape="rounded" />
         <div className="flex min-w-0 items-center gap-5">
@@ -628,14 +606,14 @@ export function CsvOnboardingFlow({
             <button
               type="button"
               onClick={() => goTo('source')}
-              className="shrink-0 text-xs font-medium text-zinc-400 outline-none transition-colors hover:text-zinc-700 focus-visible:text-zinc-700"
+              className="onboarding-detail shrink-0 text-zinc-400 outline-none transition-colors hover:text-zinc-700 focus-visible:text-zinc-700"
             >
               Start over
             </button>
           ) : null}
-          {accountEmail ? (
-            <p className="max-w-56 truncate text-[13px] tracking-[-0.01em] text-zinc-500">
-              {accountEmail}
+          {values.preferredName.trim() || accountEmail ? (
+            <p className="onboarding-detail max-w-56 truncate text-zinc-500">
+              {values.preferredName.trim() || accountEmail}
             </p>
           ) : null}
         </div>
@@ -663,9 +641,11 @@ export function CsvOnboardingFlow({
               'w-full',
               step === 'accounts' || step === 'complete'
                 ? 'max-w-3xl'
-                : step === 'review'
-                  ? 'max-w-xl'
-                  : 'max-w-sm'
+                : step === 'source'
+                  ? 'max-w-2xl'
+                  : step === 'review'
+                    ? 'max-w-xl'
+                    : 'max-w-sm'
             )}
           >
             {step === 'profile-setup' ? (
@@ -677,10 +657,8 @@ export function CsvOnboardingFlow({
                 }}
               >
                 <header className="text-center">
-                  <h1 className="text-2xl font-medium tracking-[-0.035em] text-zinc-950">
-                    Welcome to Vestry
-                  </h1>
-                  <p className="mt-2 text-[15px] leading-6 text-zinc-500">
+                  <h1 className="onboarding-title text-zinc-950">Welcome to Vestry</h1>
+                  <p className="onboarding-copy mt-2 text-zinc-500">
                     First things first, tell us a bit about yourself.
                   </p>
                 </header>
@@ -730,7 +708,7 @@ export function CsvOnboardingFlow({
                   <button
                     type="button"
                     onClick={() => profilePhotoInputRef.current?.click()}
-                    className="mt-3 text-[13px] font-medium text-zinc-600 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:underline"
+                    className="onboarding-detail mt-3 text-zinc-600 transition-colors hover:text-zinc-950 focus-visible:outline-none focus-visible:underline"
                   >
                     Add a photo
                   </button>
@@ -781,57 +759,60 @@ export function CsvOnboardingFlow({
 
             {step === 'source' ? (
               <div>
-                <StepHeading
-                  title="Do you already keep your ledger in a CSV file?"
-                  copy="If you have one, we’ll prefill your setup. If not, you can start from blank."
-                />
-                <div className="grid grid-cols-2 gap-3">
-                  <button
-                    type="button"
-                    onClick={() => chooseSource('csv')}
-                    aria-pressed={sourceChoice === 'csv'}
-                    className={cn(
-                      'group flex min-h-44 flex-col justify-between rounded-[18px] border p-4 text-left outline-none transition-[border-color,background-color,transform] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-zinc-200',
-                      sourceChoice === 'csv'
-                        ? 'border-transparent bg-zinc-100/80 hover:bg-zinc-100'
-                        : 'border-zinc-300 bg-white hover:bg-zinc-50/60'
-                    )}
-                  >
-                    <span
-                      className="flex size-4 items-center justify-center rounded-full border border-zinc-400"
-                      aria-hidden
+                <div className="mx-auto max-w-lg text-center">
+                  <StepHeading title="How would you like to start?" />
+                </div>
+                <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 sm:gap-7">
+                  {[
+                    {
+                      value: 'csv' as const,
+                      title: 'Upload a file',
+                      description: 'Bring your existing ledger.',
+                      illustration: sourceImportIllustration,
+                    },
+                    {
+                      value: 'manual' as const,
+                      title: 'Start from blank',
+                      description: 'Build your ledger from the beginning.',
+                      illustration: sourceBlankIllustration,
+                    },
+                  ].map((option) => (
+                    <button
+                      key={option.value}
+                      type="button"
+                      onClick={() => chooseSource(option.value)}
+                      aria-pressed={sourceChoice === option.value}
+                      aria-labelledby={`source-${option.value}-title`}
+                      aria-describedby={`source-${option.value}-description`}
+                      className={cn(
+                        'group flex h-full flex-col items-center rounded-[22px] border px-6 pt-6 pb-7 text-center outline-none transition-[border-color,background-color,box-shadow,transform] active:scale-[0.99] focus-visible:ring-2 focus-visible:ring-[#667587] focus-visible:ring-offset-2 sm:px-7 sm:pt-7 sm:pb-8',
+                        sourceChoice === option.value
+                          ? 'border-primary/35 bg-[#F8F9FA] shadow-[0_8px_24px_-12px_rgba(15,23,42,0.14),0_2px_6px_rgba(15,23,42,0.03)]'
+                          : 'border-zinc-200 bg-white hover:bg-zinc-50/60'
+                      )}
                     >
-                      {sourceChoice === 'csv' ? (
-                        <span className="size-2.5 rounded-full bg-zinc-950" />
-                      ) : null}
-                    </span>
-                    <span className="block text-[14px] font-medium text-zinc-950">
-                      Upload a file
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => chooseSource('manual')}
-                    aria-pressed={sourceChoice === 'manual'}
-                    className={cn(
-                      'group flex min-h-44 flex-col justify-between rounded-[18px] border p-4 text-left outline-none transition-[border-color,background-color,transform] active:scale-[0.98] focus-visible:ring-2 focus-visible:ring-zinc-200',
-                      sourceChoice === 'manual'
-                        ? 'border-transparent bg-zinc-100/80 hover:bg-zinc-100'
-                        : 'border-zinc-300 bg-white hover:bg-zinc-50/60'
-                    )}
-                  >
-                    <span
-                      className="flex size-4 items-center justify-center rounded-full border border-zinc-400"
-                      aria-hidden
-                    >
-                      {sourceChoice === 'manual' ? (
-                        <span className="size-2.5 rounded-full bg-zinc-950" />
-                      ) : null}
-                    </span>
-                    <span className="block text-[14px] font-medium text-zinc-950">
-                      Start from blank
-                    </span>
-                  </button>
+                      <img
+                        src={option.illustration}
+                        alt=""
+                        width={1254}
+                        height={1254}
+                        draggable={false}
+                        className="h-48 w-full shrink-0 object-contain select-none sm:h-52"
+                      />
+                      <span
+                        id={`source-${option.value}-title`}
+                        className="onboarding-section-title mt-6 block text-zinc-950"
+                      >
+                        {option.title}
+                      </span>
+                      <span
+                        id={`source-${option.value}-description`}
+                        className="onboarding-detail mt-2 block max-w-64 text-zinc-500"
+                      >
+                        {option.description}
+                      </span>
+                    </button>
+                  ))}
                 </div>
                 <StepActions
                   onBack={includeProfileSetup ? goBack : undefined}
@@ -855,7 +836,7 @@ export function CsvOnboardingFlow({
                   />
                 </div>
                 {error ? (
-                  <p role="alert" className="mt-3 text-[13px] text-red-600">
+                  <p role="alert" className="onboarding-detail mt-3 text-red-600">
                     {error}
                   </p>
                 ) : null}
@@ -896,7 +877,7 @@ export function CsvOnboardingFlow({
             {step === 'manual-account' ? (
               <div className="w-full">
                 <div className="mx-auto w-full max-w-[22rem]">
-                  <h1 className="mb-1 text-xl font-medium tracking-[-0.02em] text-zinc-950">
+                  <h1 className="onboarding-title mb-1 text-zinc-950">
                     Add your {accountOrdinal(values.accounts.length)} account
                   </h1>
                 </div>
@@ -946,7 +927,7 @@ export function CsvOnboardingFlow({
                       currencyCodes={CURRENCY_CODES}
                       userCurrencyCodes={prefill?.accountImportSession?.currencies ?? []}
                       ariaLabel="Reporting currency"
-                      triggerClassName="h-10 w-full rounded-[10px] px-3 text-[13px]"
+                      triggerClassName="onboarding-detail h-10 w-full rounded-[10px] px-3"
                       contentClassName="w-[min(24rem,calc(100vw-2rem))]"
                       onValueChange={(value) => {
                         if (source !== 'csv') {
@@ -972,7 +953,7 @@ export function CsvOnboardingFlow({
                       <FieldLabel htmlFor="monthly-income">Average monthly income</FieldLabel>
                       <div className="relative">
                         {reportingCurrencyUnit ? (
-                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] font-medium tracking-[-0.01em] text-zinc-400">
+                          <span className="onboarding-detail pointer-events-none absolute inset-y-0 right-3 flex items-center text-zinc-400">
                             {reportingCurrencyUnit}
                           </span>
                         ) : null}
@@ -995,7 +976,7 @@ export function CsvOnboardingFlow({
                       <FieldLabel htmlFor="monthly-expenses">Average monthly spending</FieldLabel>
                       <div className="relative">
                         {reportingCurrencyUnit ? (
-                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-[11px] font-medium tracking-[-0.01em] text-zinc-400">
+                          <span className="onboarding-detail pointer-events-none absolute inset-y-0 right-3 flex items-center text-zinc-400">
                             {reportingCurrencyUnit}
                           </span>
                         ) : null}
@@ -1016,7 +997,7 @@ export function CsvOnboardingFlow({
                     </div>
                   </div>
                   <fieldset>
-                    <legend className="mb-2 text-[13px] font-medium text-zinc-800">
+                    <legend className="onboarding-label mb-2 text-zinc-800">
                       Income stability
                     </legend>
                     <div className="overflow-hidden rounded-[10px] border border-zinc-200 bg-white">
@@ -1030,7 +1011,7 @@ export function CsvOnboardingFlow({
                           <label
                             key={option.value}
                             className={cn(
-                              'flex h-10 cursor-pointer items-center justify-between px-3 text-[13px] text-zinc-700 transition-colors hover:bg-zinc-50',
+                              'onboarding-detail flex h-10 cursor-pointer items-center justify-between px-3 text-zinc-700 transition-colors hover:bg-zinc-50',
                               index > 0 && 'border-t border-zinc-100',
                               selected && 'bg-zinc-50 text-zinc-950'
                             )}
@@ -1162,7 +1143,7 @@ export function CsvOnboardingFlow({
                   />
                 </div>
                 {source === 'manual' ? (
-                  <p className="vestry-type-small mt-4 flex items-start gap-2 text-zinc-500">
+                  <p className="onboarding-detail mt-4 flex items-start gap-2 text-zinc-500">
                     <HugeiconsIcon
                       icon={InformationCircleIcon}
                       size={15}
@@ -1174,7 +1155,7 @@ export function CsvOnboardingFlow({
                   </p>
                 ) : null}
                 {error ? (
-                  <p role="alert" className="vestry-type-small mt-3 text-red-600">
+                  <p role="alert" className="onboarding-detail mt-3 text-red-600">
                     {error}
                   </p>
                 ) : null}
@@ -1236,7 +1217,7 @@ function StepActions({
 function MetricCell({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
-      <dt className="vestry-type-small text-zinc-400">{label}</dt>
+      <dt className="onboarding-detail text-zinc-400">{label}</dt>
       <dd className="mt-1 min-w-0 text-zinc-950">{value}</dd>
     </div>
   )
@@ -1342,7 +1323,7 @@ export function FinancialProfileCard({
   const displayName = values.preferredName.trim() || accountEmail?.split('@')[0] || 'Your profile'
 
   return (
-    <article className="vestry-compact-typography font-sans">
+    <article className="onboarding-typography">
       <div className="p-3">
         <div
           data-testid="financial-profile-cover"
@@ -1364,14 +1345,12 @@ export function FinancialProfileCard({
         </div>
 
         <div data-testid="financial-profile-identity" className="flex min-w-0 flex-col gap-1.5">
-          <h1 className="vestry-type-display truncate text-zinc-950 [--vestry-type-display-line-height:26px] [--vestry-type-display-size:22px] [--vestry-type-display-weight:600]">
-            {displayName}
-          </h1>
-          <p className="vestry-type-normal truncate text-zinc-400">
+          <h1 className="onboarding-title truncate text-zinc-950">{displayName}</h1>
+          <p className="onboarding-copy truncate text-zinc-400">
             {readableValue(values.employmentStatus)}
           </p>
           {accountEmail ? (
-            <p className="vestry-type-normal truncate text-zinc-400">{accountEmail}</p>
+            <p className="onboarding-copy truncate text-zinc-400">{accountEmail}</p>
           ) : null}
         </div>
       </section>
@@ -1383,7 +1362,7 @@ export function FinancialProfileCard({
         <MetricCell
           label="Monthly surplus"
           value={
-            <span className="vestry-type-normal text-zinc-950">
+            <span className="onboarding-copy text-zinc-950">
               <MoneyParts
                 amount={metrics.surplus}
                 currency={currency}
@@ -1394,16 +1373,16 @@ export function FinancialProfileCard({
         />
         <MetricCell
           label="Savings rate"
-          value={<span className="vestry-type-normal">{metrics.savingsRate}</span>}
+          value={<span className="onboarding-copy tabular-nums">{metrics.savingsRate}</span>}
         />
         <MetricCell
           label="Cash coverage"
-          value={<span className="vestry-type-normal">{metrics.cashCoverage}</span>}
+          value={<span className="onboarding-copy tabular-nums">{metrics.cashCoverage}</span>}
         />
         <MetricCell
           label="Net cash"
           value={
-            <span className="vestry-type-normal text-zinc-950">
+            <span className="onboarding-copy text-zinc-950">
               <MoneyParts
                 amount={metrics.netCash}
                 currency={currency}
@@ -1414,20 +1393,20 @@ export function FinancialProfileCard({
         />
         <MetricCell
           label="Liability pressure"
-          value={<span className="vestry-type-normal">{metrics.liabilityPressure}</span>}
+          value={<span className="onboarding-copy">{metrics.liabilityPressure}</span>}
         />
         <MetricCell
           label="Credit utilization"
-          value={<span className="vestry-type-normal">{metrics.utilization}</span>}
+          value={<span className="onboarding-copy tabular-nums">{metrics.utilization}</span>}
         />
       </dl>
 
       <section className="px-6 py-6 sm:px-7" aria-labelledby="review-accounts-title">
         <div className="mb-3 flex items-center justify-between gap-4">
-          <h2 id="review-accounts-title" className="vestry-type-title text-zinc-900">
+          <h2 id="review-accounts-title" className="onboarding-section-title text-zinc-900">
             Accounts
           </h2>
-          <span className="vestry-type-small text-zinc-400">{accounts.length}</span>
+          <span className="onboarding-detail text-zinc-400">{accounts.length}</span>
         </div>
         <ul>
           {accounts.map((account, index) => (
@@ -1436,16 +1415,16 @@ export function FinancialProfileCard({
               className="flex items-center justify-between gap-4 py-3"
             >
               <div className="min-w-0">
-                <p className="vestry-type-normal flex min-w-0 items-baseline gap-2 text-zinc-900">
+                <p className="onboarding-copy flex min-w-0 items-baseline gap-2 text-zinc-900">
                   <span className="truncate font-medium">{account.name}</span>
                   {account.cardLast4 ? (
-                    <span className="vestry-type-small shrink-0 text-zinc-400">
+                    <span className="onboarding-detail shrink-0 text-zinc-400">
                       •••• {account.cardLast4}
                     </span>
                   ) : null}
                 </p>
               </div>
-              <span className="vestry-type-normal shrink-0 whitespace-nowrap text-zinc-900 tabular-nums">
+              <span className="onboarding-copy shrink-0 whitespace-nowrap text-zinc-900 tabular-nums">
                 {account.balance === undefined ? (
                   'Balance unavailable'
                 ) : (
@@ -1459,7 +1438,7 @@ export function FinancialProfileCard({
             </li>
           ))}
           {accounts.length === 0 ? (
-            <li className="vestry-type-small py-3 text-zinc-400">No accounts added</li>
+            <li className="onboarding-detail py-3 text-zinc-400">No accounts added</li>
           ) : null}
         </ul>
       </section>

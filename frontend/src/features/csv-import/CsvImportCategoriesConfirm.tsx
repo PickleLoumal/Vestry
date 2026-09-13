@@ -27,6 +27,7 @@ import type {
   CsvImportEntityMatch,
   CsvImportSession,
 } from './types'
+import '../onboarding/onboarding-typography.css'
 
 interface EditableCategoryNode {
   id: string
@@ -508,12 +509,12 @@ export function CsvImportCategoriesConfirm({
 
   if (appearance === 'onboarding') {
     return (
-      <div className="w-full" data-testid="csv-categories-confirm">
+      <div className="onboarding-typography w-full" data-testid="csv-categories-confirm">
         <div className="mb-6">
-          <h2 className="text-xl font-medium tracking-[-0.02em] text-zinc-950">
+          <h2 className="onboarding-title text-zinc-950">
             {csvMode ? 'Review your categories' : 'Choose a category template'}
           </h2>
-          <p className="mt-2 text-[13px] leading-5 text-zinc-500">
+          <p className="onboarding-copy mt-2 text-zinc-500">
             {csvMode
               ? 'We matched these categories from your file. You can refine them later.'
               : 'Choose a ready-made setup. You can change it later.'}
@@ -552,10 +553,10 @@ export function CsvImportCategoriesConfirm({
                   >
                     {selected ? <span className="size-2.5 rounded-full bg-zinc-950" /> : null}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-[14px] font-medium text-zinc-950">
+                  <span className="onboarding-section-title min-w-0 flex-1 truncate text-zinc-950">
                     {strategy.name}
                   </span>
-                  <span className="shrink-0 text-[11px] leading-4 text-zinc-500">
+                  <span className="onboarding-detail shrink-0 text-zinc-500">
                     {strategyCategoryCount(strategy.tree)} categories
                   </span>
                 </button>
@@ -566,7 +567,7 @@ export function CsvImportCategoriesConfirm({
 
         {!csvMode && selectedStrategyId && tree.length > 0 ? (
           <div className="mt-4">
-            <p className="mb-2 text-[12px] font-medium text-zinc-700">Template preview</p>
+            <p className="onboarding-label mb-2 text-zinc-700">Template preview</p>
             <div className="max-h-44 overflow-y-auto rounded-[14px] border border-zinc-200 bg-white px-4 py-3 scrollbar-hide">
               <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} />
             </div>
@@ -574,7 +575,7 @@ export function CsvImportCategoriesConfirm({
         ) : null}
 
         {error || strategiesError ? (
-          <p role="alert" className="mt-3 text-[13px] text-red-600">
+          <p role="alert" className="onboarding-detail mt-3 text-red-600">
             {error ?? strategiesError}
           </p>
         ) : null}

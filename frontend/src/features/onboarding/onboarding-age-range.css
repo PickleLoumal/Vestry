@@ -1,0 +1,27 @@
+/* Layout only. AppearanceSliderParts owns the recovered glass rendering. */
+.onboarding-age-range {
+  display: grid;
+  grid-template-rows: auto 28px;
+  width: 100%;
+}
+
+/* Center the original 44px hit target in a compact visual row without clipping the glass. */
+.onboarding-age-range > .ws-slider {
+  align-self: center;
+}
+
+.onboarding-age-range__heading {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 0;
+  color: #09090b;
+}
+
+.onboarding-age-range__heading output {
+  color: #808080;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
