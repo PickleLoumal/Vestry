@@ -2402,8 +2402,16 @@ class ModelToolLoop:
                                         if isinstance(exc, asyncio.CancelledError)
                                         else "failed"
                                     ),
-                                    usage_reported=False,
-                                    usage=None,
+                                    usage_reported=bool(
+                                        completed_receipt is not None
+                                        and completed_receipt.usage_reported
+                                    ),
+                                    usage=(
+                                        completed_receipt.usage
+                                        if completed_receipt is not None
+                                        and completed_receipt.usage_reported
+                                        else None
+                                    ),
                                 )
                             delay = (
                                 None

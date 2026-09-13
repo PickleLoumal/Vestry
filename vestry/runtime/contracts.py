@@ -257,15 +257,17 @@ class ProviderAttemptSummary(RuntimeModel):
             )
         if self.retried > self.failed + self.cancelled:
             raise ValueError("retried attempts must have a failed/cancelled terminal")
-        if self.usage_reported_attempts + self.usage_missing_attempts != self.completed:
-            raise ValueError(
-                "every completed attempt must report provider usage or be marked "
-                "missing"
-            )
-        if self.unknown_usage_attempts != self.failed + self.cancelled:
-            raise ValueError(
-                "every failed or cancelled attempt must have unknown provider usage"
-            )
+        if (
+            self.usage_reported_attempts
+            + self.usage_missing_attempts
+            + self.unknown_usage_attempts
+            != terminal
+        ):
+            raise ValueError("every terminal attempt must have a usage classification")
+        if self.usage_missing_attempts > self.completed:
+            raise ValueError("only completed attempts can have missing usage")
+        if self.unknown_usage_attempts > self.failed + self.cancelled:
+            raise ValueError("only failed or cancelled attempts can have unknown usage")
         expected_evaluable = bool(
             self.started
             and self.in_flight == 0
