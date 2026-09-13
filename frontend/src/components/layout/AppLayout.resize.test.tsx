@@ -18,7 +18,7 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 }))
 
 vi.mock('@/features/automations/hooks', () => ({
-  useUnreadAutomationRunCount: () => ({ data: 0, dataUpdatedAt: 0 }),
+  useUnreadAutomationRunCount: () => ({ data: { count: 0, by_automation: {} } }),
 }))
 
 vi.mock('@/features/categories/hooks', () => ({

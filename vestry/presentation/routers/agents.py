@@ -31,7 +31,7 @@ from vestry.application.services.posthoc_verification import (
 from vestry.application.services.proposal_models import document_to_proposal_group_api
 from vestry.application.services.proposals import ProposalVersionConflictError
 from vestry.application.services.session_history import SessionHistoryUnavailable
-from vestry.application.services.session_read_state import SessionReadStateService
+from vestry.application.services.session_read_state import SessionReadStateStore
 from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.attribution.posthoc_verification import (
     POSTHOC_ALGORITHM_VERSION,
@@ -73,7 +73,7 @@ from vestry.presentation.dependencies import (
     get_proposal_service,
     get_rag_store,
     get_session_manager,
-    get_session_read_state_service,
+    get_session_read_state_store,
     get_tool_definition_registry,
 )
 from vestry.presentation.dependencies.auth import (
@@ -1825,8 +1825,8 @@ async def update_session_read_state(
     session_id: str,
     body: SessionReadStateUpdate,
     service: Annotated[
-        SessionReadStateService | None,
-        Depends(get_session_read_state_service),
+        SessionReadStateStore | None,
+        Depends(get_session_read_state_store),
     ],
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionReadStateResponse:

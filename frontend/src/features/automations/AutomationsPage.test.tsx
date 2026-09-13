@@ -7,6 +7,12 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { automationKeys } from './hooks'
+import { AutomationUpdatesBridge } from './AutomationUpdatesBridge'
+
+vi.mock('@/contexts/UserAuthContext', () => ({
+  useUserAuth: () => ({ me: { id: 'user-1' }, status: 'authed' }),
+}))
+vi.mock('@/lib/supabaseClient', () => ({ getSupabaseAccessToken: vi.fn() }))
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
@@ -53,7 +59,12 @@ const REVIEW_RUN = {
   scheduled_for: '2026-07-10T01:00:00Z',
   attempt_count: 1,
   coalesced_count: 0,
-  reviewed_at: null,
+  read_state: {
+    session_id: 'automation-session-1',
+    last_read_global_seq: 0,
+    latest_attention_global_seq: 4,
+    is_unread: true,
+  },
   error: null,
   trigger_evidence_snapshot: [],
   contributing_event_ids: [],
@@ -81,8 +92,11 @@ const REVIEW_RUN = {
 }
 
 let currentAutomationStatus: 'active' | 'paused' = 'active'
-let currentRunReviewedAt: string | null = null
+let currentReadSeq = 0
+let runsUnavailable = false
 let currentAutomation: Record<string, unknown> = AUTOMATION
+let additionalAutomations: Record<string, unknown>[] = []
+let unreadCountOverride: Record<string, number> | null = null
 
 function json(status: number, body?: unknown) {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -97,11 +111,13 @@ function renderPage() {
   })
   return render(
     <QueryClientProvider client={queryClient}>
+      <AutomationUpdatesBridge />
       <MemoryRouter initialEntries={['/automations']}>
         <Routes>
           <Route path="/automations" element={<AutomationsPage />} />
           <Route path="/automations/new" element={<AutomationFormPage />} />
           <Route path="/automations/:id" element={<AutomationDetailPage />} />
+          <Route path="/chat" element={<div>Chat loading</div>} />
           <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
         </Routes>
       </MemoryRouter>
@@ -116,9 +132,11 @@ function renderDetailPage({ seedList = false }: { seedList?: boolean } = {}) {
   if (seedList) queryClient.setQueryData(automationKeys.list(), [AUTOMATION])
   return render(
     <QueryClientProvider client={queryClient}>
+      <AutomationUpdatesBridge />
       <MemoryRouter initialEntries={['/automations/00000000-0000-4000-8000-000000000101']}>
         <Routes>
           <Route path="/automations/:id" element={<AutomationDetailPage />} />
+          <Route path="/chat" element={<div>Chat loading</div>} />
           <Route path="/automations/:id/edit" element={<AutomationFormPage />} />
         </Routes>
       </MemoryRouter>
@@ -129,17 +147,31 @@ function renderDetailPage({ seedList = false }: { seedList?: boolean } = {}) {
 describe('AutomationsPage', () => {
   beforeEach(() => {
     currentAutomationStatus = 'active'
-    currentRunReviewedAt = null
+    currentReadSeq = 0
+    runsUnavailable = false
     currentAutomation = AUTOMATION
+    additionalAutomations = []
+    unreadCountOverride = null
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input)
         const method = init?.method ?? 'GET'
+        if (url.endsWith('/automation-runs/unread-count') && method === 'GET') {
+          const by_automation =
+            unreadCountOverride ?? (currentReadSeq >= 4 ? {} : { [AUTOMATION.id]: 1 })
+          return json(200, {
+            count: Object.values(by_automation).reduce((a, b) => a + b, 0),
+            by_automation,
+          })
+        }
         if (url.endsWith('/automations') && method === 'GET') {
           return json(200, {
-            automations: [{ ...currentAutomation, status: currentAutomationStatus }],
-            total: 1,
+            automations: [
+              { ...currentAutomation, status: currentAutomationStatus },
+              ...additionalAutomations,
+            ],
+            total: 1 + additionalAutomations.length,
           })
         }
         if (url.endsWith('/automations/00000000-0000-4000-8000-000000000101') && method === 'GET') {
@@ -159,8 +191,18 @@ describe('AutomationsPage', () => {
           url.endsWith('/automations/00000000-0000-4000-8000-000000000101/runs') &&
           method === 'GET'
         ) {
+          if (runsUnavailable) return json(503, { detail: 'Unavailable' })
           return json(200, {
-            runs: [{ ...REVIEW_RUN, reviewed_at: currentRunReviewedAt }],
+            runs: [
+              {
+                ...REVIEW_RUN,
+                read_state: {
+                  ...REVIEW_RUN.read_state,
+                  last_read_global_seq: currentReadSeq,
+                  is_unread: currentReadSeq < 4,
+                },
+              },
+            ],
             total: 1,
           })
         }
@@ -209,9 +251,13 @@ describe('AutomationsPage', () => {
             ],
           })
         }
-        if (url.includes('/mark-reviewed') && method === 'POST') {
-          currentRunReviewedAt = '2026-07-10T02:00:00Z'
-          return json(200, { ...REVIEW_RUN, reviewed_at: currentRunReviewedAt })
+        if (url.endsWith('/agents/sessions/automation-session-1/read-state') && method === 'PUT') {
+          currentReadSeq = JSON.parse(String(init?.body)).through_global_seq
+          return json(200, {
+            ...REVIEW_RUN.read_state,
+            last_read_global_seq: currentReadSeq,
+            is_unread: currentReadSeq < 4,
+          })
         }
         if (url.endsWith('/run-now') && method === 'POST') {
           return json(200, { ...REVIEW_RUN, id: 'manual-run', trigger: 'manual', status: 'queued' })
@@ -310,7 +356,7 @@ describe('AutomationsPage', () => {
   })
 
   it('reuses the session unread indicator for previous runs', async () => {
-    currentRunReviewedAt = '2026-07-10T02:00:00Z'
+    currentReadSeq = 4
     const rendered = renderDetailPage()
 
     await screen.findByRole('heading', { name: 'Previous runs' })
@@ -318,7 +364,7 @@ describe('AutomationsPage', () => {
     expect(screen.queryByLabelText('Read run')).not.toBeInTheDocument()
 
     rendered.unmount()
-    currentRunReviewedAt = null
+    currentReadSeq = 0
     renderDetailPage()
 
     expect(await screen.findByLabelText('Unread run')).toHaveClass(
@@ -342,9 +388,35 @@ describe('AutomationsPage', () => {
     expect(await screen.findByRole('button', { name: 'Resume' })).toBeInTheDocument()
   })
 
+  it('shows a loading failure instead of claiming there is no run history', async () => {
+    runsUnavailable = true
+    renderDetailPage()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load previous runs.')
+    expect(screen.queryByText('No runs yet')).not.toBeInTheDocument()
+    runsUnavailable = false
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByLabelText('Unread run')).toBeInTheDocument()
+  })
+
+  it('opens a previous run without marking an unloaded chat as read', async () => {
+    renderDetailPage()
+    const indicator = await screen.findByLabelText('Unread run')
+    fireEvent.click(indicator.closest('button')!)
+    expect(await screen.findByText('Chat loading')).toBeInTheDocument()
+    expect(currentReadSeq).toBe(0)
+    expect(
+      vi
+        .mocked(fetch)
+        .mock.calls.some(
+          ([url, init]) => String(url).includes('/read-state') && init?.method === 'PUT'
+        )
+    ).toBe(false)
+  })
+
   it('marks previous runs read and refreshes the session unread projection', async () => {
     renderDetailPage()
     await screen.findByLabelText('Unread run')
+    await screen.findByLabelText('1 unread run')
     const sessionListInvalidated = vi.fn()
     window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, sessionListInvalidated, {
       once: true,
@@ -353,12 +425,13 @@ describe('AutomationsPage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mark all runs as read' }))
 
     await waitFor(() => expect(screen.queryByLabelText('Unread run')).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.queryByLabelText('1 unread run')).not.toBeInTheDocument())
     expect(screen.getByRole('button', { name: 'Mark all runs as read' })).toBeDisabled()
-    expect(currentRunReviewedAt).not.toBeNull()
+    expect(currentReadSeq).toBe(4)
     expect(sessionListInvalidated).toHaveBeenCalledOnce()
   })
 
-  it('renders the automation roster without a review queue', async () => {
+  it('identifies unread runs on the automation roster without a separate review queue', async () => {
     renderPage()
 
     expect(
@@ -366,10 +439,23 @@ describe('AutomationsPage', () => {
     ).toHaveTextContent('Monday cash-flow brief')
     expect(screen.getAllByText(/Weekdays at 9:00 AM/).length).toBeGreaterThan(0)
     expect(screen.queryByText('Review queue')).not.toBeInTheDocument()
-    expect(fetch).not.toHaveBeenCalledWith(
-      expect.stringContaining('/automation-runs?review=unread'),
-      expect.anything()
-    )
+    expect(await screen.findByLabelText('1 unread run')).toBeInTheDocument()
+  })
+
+  it('shows which other task owns five unread runs while the selected task is already read', async () => {
+    const otherId = '00000000-0000-4000-8000-000000000201'
+    additionalAutomations = [
+      { ...AUTOMATION, id: otherId, name: 'Weekly review', status: 'paused' },
+    ]
+    currentReadSeq = 4
+    unreadCountOverride = { [otherId]: 5 }
+    renderDetailPage()
+
+    expect(await screen.findByLabelText('5 unread runs')).toBeInTheDocument()
+    expect(screen.getByTestId(`automation-card-${otherId}`)).toHaveTextContent('5 unread')
+    expect(screen.getByTestId(`automation-card-${AUTOMATION.id}`)).not.toHaveTextContent('unread')
+    expect(screen.queryByLabelText('Unread run')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mark all runs as read' })).toBeDisabled()
   })
 
   it('runs, pauses, edits, and deletes an automation through the public endpoints', async () => {

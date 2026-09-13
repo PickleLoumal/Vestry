@@ -14178,85 +14178,6 @@
         }
       }
     },
-    "/automation-runs": {
-      "get": {
-        "tags": [
-          "Automations"
-        ],
-        "summary": "List Automation Review Runs",
-        "operationId": "list_automation_review_runs_automation_runs_get",
-        "parameters": [
-          {
-            "name": "review",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "enum": [
-                "unread",
-                "all"
-              ],
-              "type": "string",
-              "default": "unread",
-              "title": "Review"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AutomationRunListResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/automation-runs/unread-count": {
       "get": {
         "tags": [
@@ -14305,81 +14226,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AutomationUnreadCountResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/automation-runs/{run_id}/mark-reviewed": {
-      "post": {
-        "tags": [
-          "Automations"
-        ],
-        "summary": "Mark Automation Run Reviewed",
-        "operationId": "mark_automation_run_reviewed_automation_runs__run_id__mark_reviewed_post",
-        "parameters": [
-          {
-            "name": "run_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "title": "Run Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AutomationRunResponse"
                 }
               }
             }
@@ -20971,17 +20817,15 @@
             "type": "integer",
             "title": "Coalesced Count"
           },
-          "reviewed_at": {
+          "read_state": {
             "anyOf": [
               {
-                "type": "string",
-                "format": "date-time"
+                "$ref": "#/components/schemas/SessionReadStateResponse"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Reviewed At"
+            ]
           },
           "error": {
             "anyOf": [
@@ -21046,7 +20890,7 @@
           "scheduled_for",
           "attempt_count",
           "coalesced_count",
-          "reviewed_at",
+          "read_state",
           "error",
           "created_at",
           "updated_at"
@@ -21303,13 +21147,24 @@
         "properties": {
           "count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Count"
+          },
+          "by_automation": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "propertyNames": {
+              "format": "uuid"
+            },
+            "type": "object",
+            "title": "By Automation"
           }
         },
         "type": "object",
         "required": [
-          "count"
+          "count",
+          "by_automation"
         ],
         "title": "AutomationUnreadCountResponse"
       },

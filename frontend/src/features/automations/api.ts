@@ -8,8 +8,8 @@ import {
   improveAutomationInstructionAutomationsInstructionsImprovePostResponse,
   listAutomationRunsAutomationsAutomationIdRunsGetResponse,
   listAutomationsAutomationsGetResponse,
-  markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse,
   resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse,
+  updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse,
   updateAutomationAutomationsAutomationIdPatchResponse,
 } from '@/shared/api/generated/zod'
 import type { z } from 'zod'
@@ -207,7 +207,7 @@ function normalizeAutomationRun(raw: ParsedAutomationRun): AutomationRun {
     trigger: raw.trigger,
     status: raw.status,
     scheduled_for: raw.scheduled_for,
-    reviewed_at: raw.reviewed_at,
+    read_state: raw.read_state,
     error: raw.error,
     attempts: (raw.attempts ?? []).map(normalizeAutomationAttempt),
     attempt_count: raw.attempt_count,
@@ -357,38 +357,31 @@ export async function resumeAutomation(automationId: string): Promise<void> {
   })
 }
 
-export async function getUnreadAutomationRunCount(): Promise<number> {
-  const raw = countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse.parse(
+export async function getUnreadAutomationRunCount() {
+  return countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse.parse(
     await customFetch<unknown>('/automation-runs/unread-count', { method: 'GET' })
   )
-  const count = raw.count
-  if (!Number.isInteger(count) || count < 0) {
-    throw new Error('Automation unread count is invalid')
-  }
-  return count
 }
 
-export async function markAutomationRunReviewed(runId: string): Promise<AutomationRun> {
-  const raw = await customFetch<unknown>(
-    `/automation-runs/${encodeURIComponent(runId)}/mark-reviewed`,
-    { method: 'POST' }
-  )
-  return normalizeAutomationRun(
-    markAutomationRunReviewedAutomationRunsRunIdMarkReviewedPostResponse.parse(raw)
-  )
-}
-
-export async function markAllAutomationRunsReviewed(automationId: string): Promise<void> {
-  // The canonical list endpoint returns the entire history, without pagination.
-  const unread = (await listAutomationRuns(automationId)).filter((run) => !run.reviewed_at)
+export async function markAutomationRunsRead(runs: AutomationRun[]): Promise<void> {
+  const unread = runs.flatMap((run) => (run.read_state?.is_unread ? [run.read_state] : []))
   let failed = 0
   for (let offset = 0; offset < unread.length; offset += 4) {
     const results = await Promise.allSettled(
-      unread.slice(offset, offset + 4).map((run) => markAutomationRunReviewed(run.id))
+      unread.slice(offset, offset + 4).map(async (state) => {
+        const response = updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse.parse(
+          await customFetch<unknown>(
+            `/agents/sessions/${encodeURIComponent(state.session_id)}/read-state`,
+            { method: 'PUT', body: { through_global_seq: state.latest_attention_global_seq } }
+          )
+        )
+        // A newer event may remain unread; only this displayed snapshot was acknowledged.
+        if (response.last_read_global_seq < state.latest_attention_global_seq) {
+          throw new Error('Read cursor was not acknowledged')
+        }
+      })
     )
-    failed += results.filter(
-      (result) => result.status === 'rejected' || !result.value.reviewed_at
-    ).length
+    failed += results.filter((result) => result.status === 'rejected').length
   }
   if (failed) {
     throw new Error(`${failed} run(s) could not be marked as read. Please try again.`)

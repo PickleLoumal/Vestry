@@ -1,9 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  getUnreadAutomationRunCount,
-  listAutomationRuns,
-  markAllAutomationRunsReviewed,
-} from './api'
+import { getUnreadAutomationRunCount, listAutomationRuns, markAutomationRunsRead } from './api'
+import type { AutomationRun } from './types'
 
 const apiMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
 
@@ -16,7 +13,7 @@ const runResponse = (evidence: unknown) => ({
   trigger: 'event',
   status: 'succeeded',
   scheduled_for: null,
-  reviewed_at: null,
+  read_state: null,
   error: null,
   attempts: [],
   attempt_count: 0,
@@ -48,51 +45,51 @@ describe('mark all automation runs read', () => {
     apiMocks.customFetch.mockReset()
   })
 
-  const runs = Array.from({ length: 6 }, (_, index) => ({
+  const runs: AutomationRun[] = Array.from({ length: 6 }, (_, index) => ({
     ...runResponse(null),
-    id: `00000000-0000-0000-0000-${String(index + 1).padStart(12, '0')}`,
+    trigger: 'event',
+    status: 'succeeded',
+    result: null,
+    id: `run-${index}`,
     trigger_evidence_snapshot: [],
-    reviewed_at: index === 0 ? '2026-07-20T02:00:00Z' : null,
+    read_state: {
+      session_id: `session-${index}`,
+      last_read_global_seq: index === 0 ? 4 : 0,
+      latest_attention_global_seq: 4,
+      is_unread: index !== 0,
+    },
   }))
+  const ack = (session_id: string, last_read_global_seq = 4) => ({
+    session_id,
+    last_read_global_seq,
+    latest_attention_global_seq: 5,
+    is_unread: true,
+  })
 
-  it('reads the full scoped history and skips already read runs across batches', async () => {
-    apiMocks.customFetch.mockImplementation(async (url: string, init: { method: string }) => {
-      if (init.method === 'GET') return { runs, total: runs.length }
-      const run = runs.find((item) => url.includes(item.id))
-      return { ...run, reviewed_at: '2026-07-20T03:00:00Z' }
-    })
-
-    await markAllAutomationRunsReviewed('automation-1')
-
-    expect(apiMocks.customFetch).toHaveBeenNthCalledWith(1, '/automations/automation-1/runs', {
-      method: 'GET',
-    })
-    expect(apiMocks.customFetch).toHaveBeenCalledTimes(6)
+  it('acknowledges only displayed cursors, skips read runs, and leaves newer events unread', async () => {
+    apiMocks.customFetch.mockImplementation(async (url: string) => ack(url.split('/')[3]))
+    await markAutomationRunsRead(runs)
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(5)
     for (const run of runs.slice(1)) {
       expect(apiMocks.customFetch).toHaveBeenCalledWith(
-        `/automation-runs/${run.id}/mark-reviewed`,
-        {
-          method: 'POST',
-        }
+        `/agents/sessions/${run.read_state!.session_id}/read-state`,
+        { method: 'PUT', body: { through_global_seq: 4 } }
       )
     }
   })
 
-  it('finishes remaining batches and reports failures instead of claiming all are read', async () => {
-    apiMocks.customFetch.mockImplementation(async (url: string, init: { method: string }) => {
-      if (init.method === 'GET') return { runs, total: runs.length }
-      if (url.includes(runs[1].id)) throw new Error('Network error')
-      const run = runs.find((item) => url.includes(item.id))
-      return { ...run, reviewed_at: '2026-07-20T03:00:00Z' }
+  it('finishes remaining batches after a failure and rejects a lagging acknowledgement', async () => {
+    apiMocks.customFetch.mockImplementation(async (url: string) => {
+      if (url.includes('session-1')) throw new Error('Network error')
+      return ack(url.split('/')[3], url.includes('session-2') ? 3 : 4)
     })
+    await expect(markAutomationRunsRead(runs)).rejects.toThrow('2 run(s)')
+    expect(apiMocks.customFetch).toHaveBeenCalledTimes(5)
+  })
 
-    await expect(markAllAutomationRunsReviewed('automation-1')).rejects.toThrow('1 run(s)')
-    expect(apiMocks.customFetch).toHaveBeenCalledWith(
-      `/automation-runs/${runs[5].id}/mark-reviewed`,
-      {
-        method: 'POST',
-      }
-    )
+  it('does not invent read state for a missing session', async () => {
+    await markAutomationRunsRead([{ ...runs[0], read_state: null }])
+    expect(apiMocks.customFetch).not.toHaveBeenCalled()
   })
 })
 
@@ -257,9 +254,15 @@ describe('automation unread count', () => {
   beforeEach(() => apiMocks.customFetch.mockReset())
 
   it('reads the compact count response without hydrating run objects', async () => {
-    apiMocks.customFetch.mockResolvedValue({ count: 4 })
+    apiMocks.customFetch.mockResolvedValue({
+      count: 4,
+      by_automation: { '00000000-0000-4000-8000-000000000001': 4 },
+    })
 
-    await expect(getUnreadAutomationRunCount()).resolves.toBe(4)
+    await expect(getUnreadAutomationRunCount()).resolves.toEqual({
+      count: 4,
+      by_automation: { '00000000-0000-4000-8000-000000000001': 4 },
+    })
     expect(apiMocks.customFetch).toHaveBeenCalledWith('/automation-runs/unread-count', {
       method: 'GET',
     })

@@ -109,7 +109,7 @@ const run: AutomationRun = {
   trigger: 'scheduled',
   status: 'succeeded',
   scheduled_for: '2026-07-27T00:00:00Z',
-  reviewed_at: null,
+  read_state: null,
   error: null,
   attempts: [
     {
@@ -237,7 +237,7 @@ const expertRuns = expertAutomations.map(
     ...run,
     id: `run-${index + 1}`,
     automation_id: item.id,
-    reviewed_at: index === 1 ? null : run.reviewed_at,
+    read_state: run.read_state,
     status: index === 1 ? 'needs_approval' : 'succeeded',
     attempts: run.attempts.map((attempt) => ({
       ...attempt,

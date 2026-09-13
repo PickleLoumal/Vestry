@@ -21,12 +21,12 @@ def _publication(*, title: str, summary: str) -> AutomationPublication:
         run_id="automation-publication-1",
         session_id="automation-session-1",
     )
-    title_answer = AnswerAttributor.compile_model_draft(
+    title_answer = AnswerAttributor.compile(
         raw_markdown=title,
         evidence=snapshot,
         document_id="automation-publication-1:title",
     )
-    summary_answer = AnswerAttributor.compile_model_draft(
+    summary_answer = AnswerAttributor.compile(
         raw_markdown=summary,
         evidence=snapshot,
         document_id="automation-publication-1:summary",

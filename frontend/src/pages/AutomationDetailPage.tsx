@@ -28,12 +28,12 @@ import {
   useAutomationMemory,
   useAutomationRuns,
   useAutomations,
-  useMarkAllAutomationRunsReviewed,
-  useMarkAutomationRunReviewed,
+  useMarkAutomationRunsRead,
   usePauseAutomation,
   useResetAutomationMemory,
   useResumeAutomation,
   useRunAutomationNow,
+  useUnreadAutomationRunCount,
   useUpdateAutomation,
 } from '@/features/automations/hooks'
 import type { AutomationRun, AutomationUpsertInput } from '@/features/automations/types'
@@ -111,13 +111,13 @@ export function AutomationDetailPage() {
   const automations = useAutomations()
   const memory = useAutomationMemory(id)
   const runs = useAutomationRuns(id)
+  const unreadCounts = useUnreadAutomationRunCount()
   const resetMemory = useResetAutomationMemory()
   const updateAutomation = useUpdateAutomation()
   const runNow = useRunAutomationNow()
   const pause = usePauseAutomation()
   const resume = useResumeAutomation()
-  const markReviewed = useMarkAutomationRunReviewed()
-  const markAllReviewed = useMarkAllAutomationRunsReviewed()
+  const markRunsRead = useMarkAutomationRunsRead()
   const [resetOpen, setResetOpen] = useState(false)
   const [memoryOpen, setMemoryOpen] = useState(false)
   const [instructionDraft, setInstructionDraft] = useState('')
@@ -214,18 +214,9 @@ export function AutomationDetailPage() {
         ? `${scheduleFields[1].padStart(2, '0')}:${scheduleFields[0].padStart(2, '0')}`
         : null
 
-  const openPreviousRun = async (run: AutomationRun) => {
+  const openPreviousRun = (run: AutomationRun) => {
     const attempt = run.attempts.at(-1)
     if (!attempt?.session_id) return
-    if (!run.reviewed_at) {
-      try {
-        await markReviewed.mutateAsync(run.id)
-      } catch (error) {
-        toast.error('Could not mark this run as read', {
-          description: error instanceof Error ? error.message : 'The Chat will still open.',
-        })
-      }
-    }
     navigate(`/chat?session=${encodeURIComponent(attempt.session_id)}`)
   }
 
@@ -243,6 +234,7 @@ export function AutomationDetailPage() {
           <AutomationRoster
             compact
             automations={automations.data ?? [item]}
+            unreadCounts={unreadCounts.data?.by_automation}
             loading={automations.isLoading}
             selectedId={item.id}
             onSelect={(selected) => navigate(`/automations/${encodeURIComponent(selected.id)}`)}
@@ -602,13 +594,13 @@ export function AutomationDetailPage() {
                   type="button"
                   aria-label="Mark all runs as read"
                   title="Read all"
-                  aria-busy={markAllReviewed.isPending}
+                  aria-busy={markRunsRead.isPending}
                   disabled={
-                    markAllReviewed.isPending || !runs.data?.some((run) => !run.reviewed_at)
+                    markRunsRead.isPending || !runs.data?.some((run) => run.read_state?.is_unread)
                   }
                   onClick={async () => {
                     try {
-                      await markAllReviewed.mutateAsync(item.id)
+                      await markRunsRead.mutateAsync(runs.data ?? [])
                     } catch (error) {
                       toast.error('Could not mark all runs as read', {
                         description: error instanceof Error ? error.message : 'Try again.',
@@ -629,6 +621,17 @@ export function AutomationDetailPage() {
               <div className="mt-3">
                 {runs.isLoading ? (
                   <p className="px-2 py-4 text-[12px] text-zinc-400">Loading runs…</p>
+                ) : runs.isError ? (
+                  <div role="alert" className="px-2 py-4 text-[12px] text-zinc-500">
+                    <p>Could not load previous runs.</p>
+                    <button
+                      type="button"
+                      onClick={() => void runs.refetch()}
+                      className="mt-2 underline"
+                    >
+                      Try again
+                    </button>
+                  </div>
                 ) : runs.data?.length ? (
                   runs.data.map((run) => {
                     return (
@@ -639,7 +642,10 @@ export function AutomationDetailPage() {
                         disabled={!run.attempts.at(-1)?.session_id}
                         className="group flex h-9 w-full items-center gap-3 rounded-lg px-2 text-left text-[12px] text-zinc-500 hover:bg-zinc-50 hover:text-zinc-900 disabled:cursor-default disabled:opacity-60"
                       >
-                        <UnreadIndicator isUnread={!run.reviewed_at} label="Unread run" />
+                        <UnreadIndicator
+                          isUnread={run.read_state?.is_unread ?? false}
+                          label="Unread run"
+                        />
                         <span className="truncate text-zinc-600 group-hover:text-zinc-900">
                           {item.name}
                         </span>

@@ -23,11 +23,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import { automationCreateAiPrefill } from '@/features/automations/AutomationCreateMenu'
-import {
-  useAutomationRunQueries,
-  useAutomations,
-  useMarkAutomationRunReviewed,
-} from '@/features/automations/hooks'
+import { useAutomationRunQueries, useAutomations } from '@/features/automations/hooks'
 import type { Automation, AutomationRun, AutomationRunPreview } from '@/features/automations/types'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
@@ -902,20 +898,12 @@ function useOverviewExpertTeamState() {
     return automations.find((item) => item.status === 'active') ?? automations[0] ?? null
   }, [automations])
   const briefing = expertItems.find((item) => item.automation.id === automation?.id) ?? null
-  const markReviewed = useMarkAutomationRunReviewed()
 
-  const openExpert = async (item: OverviewAutomationExpert) => {
+  const openExpert = (item: OverviewAutomationExpert) => {
     const sessionId = item.run?.attempts.at(-1)?.session_id
     if (!sessionId) {
       navigate(`/automations/${encodeURIComponent(item.automation.id)}`)
       return
-    }
-    if (item.run && !item.run.reviewed_at) {
-      try {
-        await markReviewed.mutateAsync(item.run.id)
-      } catch {
-        // Opening the result is more important than the unread marker.
-      }
     }
     navigate(`/chat?session=${encodeURIComponent(sessionId)}`)
   }

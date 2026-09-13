@@ -19,6 +19,7 @@ vi.mock('@/shared/api/websocket', () => ({
   apiWebSocketUrl: (path: string) => `ws://localhost${path}`,
 }))
 
+import { invalidateChatSessionList } from '@/features/chat/sessionListLifecycle'
 import { AutomationUpdatesBridge, applyAutomationUpdatesMessage } from './AutomationUpdatesBridge'
 import { automationKeys } from './hooks'
 
@@ -63,6 +64,32 @@ afterEach(() => {
 })
 
 describe('Automation update cache projection', () => {
+  it('refreshes unread and run caches after a chat is read and removes the listener on unmount', async () => {
+    const queryClient = new QueryClient()
+    const key = automationKeys.runs('automation-1')
+    queryClient.setQueryData(automationKeys.unreadRunCount(), {
+      count: 5,
+      by_automation: { 'automation-1': 5 },
+    })
+    queryClient.setQueryData(key, [{ read_state: { is_unread: true } }])
+    const rendered = render(
+      createElement(
+        QueryClientProvider,
+        { client: queryClient },
+        createElement(AutomationUpdatesBridge)
+      )
+    )
+    await act(async () => {
+      invalidateChatSessionList()
+    })
+    expect(queryClient.getQueryState(automationKeys.unreadRunCount())?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(key)?.isInvalidated).toBe(true)
+    rendered.unmount()
+    queryClient.setQueryData(automationKeys.unreadRunCount(), { count: 0, by_automation: {} })
+    invalidateChatSessionList()
+    expect(queryClient.getQueryState(automationKeys.unreadRunCount())?.isInvalidated).toBe(false)
+  })
+
   it('invalidates the canonical run, roster, and unread queries', async () => {
     const queryClient = new QueryClient()
     const invalidate = vi.spyOn(queryClient, 'invalidateQueries').mockResolvedValue()

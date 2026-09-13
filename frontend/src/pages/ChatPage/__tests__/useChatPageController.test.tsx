@@ -68,15 +68,17 @@ class TestBroadcastChannel {
   }
 }
 
-class FakeApiError extends Error {
-  status: number
-  body: unknown
-  constructor(status: number, body: unknown) {
-    super('api-error')
-    this.status = status
-    this.body = body
-  }
-}
+const FakeApiError = vi.hoisted(
+  () =>
+    class extends Error {
+      constructor(
+        public status: number,
+        public body: unknown
+      ) {
+        super('api-error')
+      }
+    }
+)
 
 vi.mock('@/shared/api', () => ({
   customFetch: mocks.customFetch,
@@ -504,9 +506,7 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     const prefillWrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>
         <MemoryRouter
-          initialEntries={[
-            `/chat?new=1&prefill=${encodeURIComponent(prefill)}&plugin=goal`,
-          ]}
+          initialEntries={[`/chat?new=1&prefill=${encodeURIComponent(prefill)}&plugin=goal`]}
         >
           <ChatStreamProvider>{children}</ChatStreamProvider>
         </MemoryRouter>
@@ -646,8 +646,8 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     storage[scopedChatStorageKey(SESSION_STORAGE_KEY, 'user-1')] = 'read-session'
     mocks.customFetch.mockResolvedValue({
       session_id: 'read-session',
-      last_read_global_seq: 2,
-      latest_attention_global_seq: 2,
+      last_read_global_seq: 6,
+      latest_attention_global_seq: 6,
       is_unread: false,
     })
 
@@ -660,6 +660,9 @@ describe('useChatPageController (event-sourced subscriber)', () => {
 
     act(() => {
       emitCompletedReplay('read-run', 'stored question', 'Stored answer')
+    })
+    expect(mocks.customFetch).not.toHaveBeenCalled()
+    act(() => {
       client()?.replayComplete(6)
     })
 

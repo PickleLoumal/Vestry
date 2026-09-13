@@ -2710,23 +2710,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/automation-runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Automation Review Runs */
-        get: operations["list_automation_review_runs_automation_runs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/automation-runs/unread-count": {
         parameters: {
             query?: never;
@@ -2738,23 +2721,6 @@ export interface paths {
         get: operations["count_unread_automation_runs_automation_runs_unread_count_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/automation-runs/{run_id}/mark-reviewed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mark Automation Run Reviewed */
-        post: operations["mark_automation_run_reviewed_automation_runs__run_id__mark_reviewed_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4600,8 +4566,7 @@ export interface components {
             attempt_count: number;
             /** Coalesced Count */
             coalesced_count: number;
-            /** Reviewed At */
-            reviewed_at: string | null;
+            read_state: components["schemas"]["SessionReadStateResponse"] | null;
             /** Error */
             error: string | null;
             /** Trigger Evidence Snapshot */
@@ -4731,6 +4696,10 @@ export interface components {
         AutomationUnreadCountResponse: {
             /** Count */
             count: number;
+            /** By Automation */
+            by_automation: {
+                [key: string]: number;
+            };
         };
         /** AutomationUpdateRequest */
         AutomationUpdateRequest: {
@@ -20631,41 +20600,6 @@ export interface operations {
             };
         };
     };
-    list_automation_review_runs_automation_runs_get: {
-        parameters: {
-            query?: {
-                review?: "unread" | "all";
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AutomationRunListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     count_unread_automation_runs_automation_runs_unread_count_get: {
         parameters: {
             query?: never;
@@ -20686,41 +20620,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationUnreadCountResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    mark_automation_run_reviewed_automation_runs__run_id__mark_reviewed_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AutomationRunResponse"];
                 };
             };
             /** @description Validation Error */

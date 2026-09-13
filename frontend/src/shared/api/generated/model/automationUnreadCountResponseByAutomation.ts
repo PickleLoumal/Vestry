@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.2.0
  */
 
-export type AutomationRunResponseReviewedAt = string | null
+export type AutomationUnreadCountResponseByAutomation = { [key: string]: number }

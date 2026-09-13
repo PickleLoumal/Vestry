@@ -104,7 +104,6 @@ const automationActionTitle = (action: unknown) => {
     resume: 'Resume Automation',
     run_now: 'Run Automation now',
     delete: 'Delete Automation',
-    mark_reviewed: 'Mark run reviewed',
     reset_memory: 'Reset Automation memory',
   }
   return labels[value] ?? 'Change Automation'
@@ -119,7 +118,6 @@ const automationActionDescription = (action: unknown): string => {
     resume: 'resume an automation',
     run_now: 'run an automation now',
     delete: 'delete an automation',
-    mark_reviewed: 'mark an automation as reviewed',
     reset_memory: 'reset an automation',
   }
   return descriptions[value] ?? 'change an automation'

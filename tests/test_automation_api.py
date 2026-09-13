@@ -19,7 +19,6 @@ from vestry.orchestrator.tool_contract import (
     NativeToolAdapter,
     ToolDef,
     ToolDisplaySpec,
-    ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_pool import ToolRegistry
 from vestry.presentation import app as app_module
@@ -124,15 +123,15 @@ def test_automation_router_exposes_crud_and_capability_contracts() -> None:
     assert "post" in paths["/automations/{automation_id}/pause"]
     assert "post" in paths["/automations/{automation_id}/resume"]
     assert "get" in paths["/automations/{automation_id}/runs"]
-    assert "get" in paths["/automation-runs"]
+    assert "/automation-runs" not in paths
     assert "get" in paths["/automation-runs/unread-count"]
-    assert "post" in paths["/automation-runs/{run_id}/mark-reviewed"]
+    assert "/automation-runs/{run_id}/mark-reviewed" not in paths
 
 
 def test_unread_count_uses_the_compact_session_read_contract() -> None:
     user_id = UUID("00000000-0000-0000-0000-000000000321")
     service = AsyncMock()
-    service.count_unread_review_runs.return_value = 4
+    service.unread_counts.return_value = {user_id: 4}
     app = FastAPI()
     app.include_router(router)
     app.dependency_overrides[get_current_user] = lambda: CurrentUser(
@@ -147,10 +146,8 @@ def test_unread_count_uses_the_compact_session_read_contract() -> None:
     response = TestClient(app).get("/automation-runs/unread-count")
 
     assert response.status_code == 200
-    assert response.json() == {"count": 4}
-    service.count_unread_review_runs.assert_awaited_once_with(
-        user_id=str(user_id)
-    )
+    assert response.json() == {"count": 4, "by_automation": {str(user_id): 4}}
+    service.unread_counts.assert_awaited_once_with(user_id=str(user_id))
 
 
 def test_run_now_wakes_the_resident_scheduler_after_enqueue() -> None:
@@ -216,11 +213,12 @@ def test_pause_returns_conflict_when_definition_changed_concurrently() -> None:
     assert response.status_code == 409
     assert response.json() == {"detail": "Automation changed; reload and retry"}
 
+
 def test_main_app_includes_automation_router() -> None:
     paths = app_module.create_app().openapi()["paths"]
 
     assert "/automations" in paths
-    assert "/automation-runs" in paths
+    assert "/automation-runs" not in paths
 
 
 def test_cookie_authenticated_automation_writes_use_csrf_header_gate() -> None:

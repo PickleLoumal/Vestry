@@ -25,7 +25,7 @@ def _clear_provider_caches() -> None:
     providers.get_tool_permission_store.cache_clear()
     providers.get_provider_registry.cache_clear()
     providers.get_session_history_service.cache_clear()
-    providers.get_session_read_state_service.cache_clear()
+    providers.get_session_read_state_store.cache_clear()
 
 
 def test_quant_provider_does_not_expose_shadow_langchain_registry() -> None:
@@ -408,7 +408,7 @@ def test_get_session_history_service_wraps_memory_service():
 def test_get_analysis_service_uses_session_history_backend():
     history_service = SimpleNamespace(name="session-history-service")
     proposal_service = SimpleNamespace(name="proposal-service")
-    session_read_service = SimpleNamespace(name="session-read-service")
+    session_read_store = SimpleNamespace(name="session-read-service")
     analysis_service = SimpleNamespace(name="analysis-service")
 
     with patch(
@@ -418,12 +418,12 @@ def test_get_analysis_service_uses_session_history_backend():
         service = providers.get_analysis_service(
             history_service=history_service,
             proposal_service=proposal_service,
-            session_read_service=session_read_service,
+            session_read_store=session_read_store,
         )
 
     assert service is analysis_service
     mock_analysis_cls.assert_called_once_with(
         history_service=history_service,
         proposal_service=proposal_service,
-        session_read_service=session_read_service,
+        session_read_store=session_read_store,
     )

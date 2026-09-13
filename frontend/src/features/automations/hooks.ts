@@ -16,8 +16,7 @@ import {
   listAutomationSkills,
   listAutomationToolCapabilities,
   listAutomations,
-  markAllAutomationRunsReviewed,
-  markAutomationRunReviewed,
+  markAutomationRunsRead,
   pauseAutomation,
   resetAutomationMemory,
   resumeAutomation,
@@ -29,6 +28,7 @@ import type { Automation, AutomationUpsertInput } from './types'
 export const automationKeys = {
   all: ['automations'] as const,
   list: () => [...automationKeys.all, 'list'] as const,
+  runLists: () => [...automationKeys.all, 'runs'] as const,
   detail: (id: string) => [...automationKeys.all, 'detail', id] as const,
   runs: (id: string) => [...automationKeys.all, 'runs', id] as const,
   memory: (id: string) => [...automationKeys.all, 'memory', id] as const,
@@ -192,25 +192,10 @@ export function useResumeAutomation() {
   })
 }
 
-export function useMarkAutomationRunReviewed() {
-  const queryClient = useQueryClient()
+export function useMarkAutomationRunsRead() {
   return useMutation({
-    mutationFn: markAutomationRunReviewed,
-    onSuccess: (run) => {
-      invalidateChatSessionList()
-      return invalidateAutomationProjection(queryClient, run.automation_id)
-    },
-  })
-}
-
-export function useMarkAllAutomationRunsReviewed() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: markAllAutomationRunsReviewed,
-    // Refresh partial successes as well, without hiding runs that failed to update.
-    onSettled: (_result, _error, automationId) => {
-      invalidateChatSessionList()
-      return invalidateAutomationProjection(queryClient, automationId)
-    },
+    mutationFn: markAutomationRunsRead,
+    // One shared event refreshes Chat and Automation projections, including partial successes.
+    onSettled: () => invalidateChatSessionList(),
   })
 }

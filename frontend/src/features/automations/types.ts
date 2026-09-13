@@ -2,6 +2,7 @@ import type {
   AutomationRunResultResponse,
   AutomationToolCatalogItem,
   EvidenceObservation,
+  SessionReadStateResponse,
 } from '@/shared/api/generated/model'
 
 export type AutomationStatus = 'active' | 'paused' | 'completed'
@@ -134,7 +135,7 @@ export type AutomationRun = {
   trigger: 'scheduled' | 'event' | 'manual'
   status: AutomationRunStatus
   scheduled_for: string | null
-  reviewed_at: string | null
+  read_state: SessionReadStateResponse | null
   error: string | null
   attempts: AutomationAttempt[]
   attempt_count: number

@@ -1225,7 +1225,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   )
   const unreadAutomationRunCountQuery = useUnreadAutomationRunCount()
   const categoriesQuery = useCategories()
-  const unreadAutomationRunCount = unreadAutomationRunCountQuery.data ?? 0
+  const unreadAutomationRunCount = unreadAutomationRunCountQuery.data?.count ?? 0
   const sidebarSections = useMemo(
     () =>
       buildSidebarSections({
@@ -1457,8 +1457,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     onSessionTitleChange: workspaceTabs.titleChatSession,
     onTagFilterChange: setChatTagFilter,
     pathname: location.pathname,
-    refreshTrigger:
-      (chatSessionApi?.sessionRefreshTrigger ?? 0) + unreadAutomationRunCountQuery.dataUpdatedAt,
+    refreshTrigger: chatSessionApi?.sessionRefreshTrigger ?? 0,
     sections: sidebarSections,
     setChatListCollapsed,
     userId: me?.id ?? '',

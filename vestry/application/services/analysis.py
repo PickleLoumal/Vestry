@@ -10,7 +10,7 @@ import json
 from typing import Any
 
 from vestry.application.services.session_history import SessionHistoryBackend
-from vestry.application.services.session_read_state import SessionReadStateService
+from vestry.application.services.session_read_state import SessionReadStateStore
 from vestry.attribution.contracts import (
     AnswerDocument,
     AttributedAnswer,
@@ -172,7 +172,7 @@ class AnalysisService:
         self,
         history_service: SessionHistoryBackend,
         proposal_service: object | None = None,
-        session_read_service: SessionReadStateService | None = None,
+        session_read_store: SessionReadStateStore | None = None,
     ) -> None:
         """
         Initialize with injected dependencies.
@@ -181,11 +181,11 @@ class AnalysisService:
             history_service: Backend for session/history reads and writes.
             proposal_service: Optional ledger proposal store that hydrates
                 approval cards on read.
-            session_read_service: Optional durable read-cursor service.
+            session_read_store: Optional durable read-cursor store.
         """
         self._history = history_service
         self._proposal_service = proposal_service
-        self._session_read_service = session_read_service
+        self._session_read_store = session_read_store
 
     async def get_sessions(
         self, limit: int = 100, *, user_id: str | None = None
@@ -251,19 +251,15 @@ class AnalysisService:
             row["is_unread"] = False
 
         session_ids = [str(row.get("session_id") or "") for row in rows]
-        if self._session_read_service is not None and user_id:
-            try:
-                read_states = await self._session_read_service.get_states(
-                    session_ids,
-                    user_id=user_id,
-                )
-            except Exception as exc:
-                logger.warning("session_read_state_lookup_failed", error=str(exc))
-            else:
-                for row in rows:
-                    state = read_states.get(str(row.get("session_id") or ""))
-                    if state is not None:
-                        row["is_unread"] = state.is_unread
+        if self._session_read_store is not None and user_id:
+            read_states = await self._session_read_store.get_states(
+                session_ids,
+                user_id=user_id,
+            )
+            for row in rows:
+                state = read_states.get(str(row.get("session_id") or ""))
+                if state is not None:
+                    row["is_unread"] = state.is_unread
 
         pending_lookup = getattr(
             self._proposal_service,

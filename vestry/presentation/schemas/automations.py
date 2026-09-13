@@ -34,6 +34,7 @@ from vestry.automation.triggers import (
     describe_trigger_expression,
     validate_trigger_expression,
 )
+from vestry.presentation.schemas.agents import SessionReadStateResponse
 
 
 class OnceAutomationSchedule(BaseModel):
@@ -323,7 +324,7 @@ class AutomationRunResponse(BaseModel):
     scheduled_for: datetime | None
     attempt_count: int
     coalesced_count: int
-    reviewed_at: datetime | None
+    read_state: SessionReadStateResponse | None
     error: str | None
     trigger_evidence_snapshot: list[EvidenceObservation] = Field(default_factory=list)
     contributing_event_ids: list[str] = Field(default_factory=list)
@@ -340,6 +341,7 @@ class AutomationRunListResponse(BaseModel):
 
 class AutomationUnreadCountResponse(BaseModel):
     count: int = Field(ge=0)
+    by_automation: dict[UUID, int]
 
 
 class AutomationMemoryResponse(BaseModel):

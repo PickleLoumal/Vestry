@@ -56,7 +56,6 @@ CREATE TABLE IF NOT EXISTS memory.automation_runs (
     definition_version INTEGER NOT NULL DEFAULT 1 CHECK (definition_version > 0),
     attempt_count INTEGER NOT NULL DEFAULT 0 CHECK (attempt_count >= 0),
     coalesced_count INTEGER NOT NULL DEFAULT 0 CHECK (coalesced_count >= 0),
-    reviewed_at TIMESTAMPTZ,
     error TEXT,
     result JSONB,
     lease_owner TEXT,
@@ -536,12 +535,15 @@ FOR EACH ROW EXECUTE FUNCTION memory.publish_automation_projection_change();
 DROP TRIGGER IF EXISTS automation_runs_projection_change ON memory.automation_runs;
 CREATE TRIGGER automation_runs_projection_change
 AFTER INSERT OR DELETE OR UPDATE OF
-    status, reviewed_at, error, result, attempt_count, coalesced_count,
+    status, error, result, attempt_count, coalesced_count,
     available_at, scheduled_for, started_at, completed_at,
     instruction_snapshot, config_snapshot, grants_snapshot,
     trigger_evidence_snapshot, contributing_event_ids, definition_version
 ON memory.automation_runs
 FOR EACH ROW EXECUTE FUNCTION memory.publish_automation_projection_change();
+
+-- Read state is owned exclusively by chat_session_read_state.
+ALTER TABLE memory.automation_runs DROP COLUMN IF EXISTS reviewed_at;
 
 DROP TRIGGER IF EXISTS automation_attempts_projection_change
     ON memory.automation_run_attempts;
