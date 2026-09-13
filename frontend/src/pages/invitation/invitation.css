@@ -36,8 +36,11 @@ button {
 }
 
 .invitation-stage {
+  overflow-x: clip;
   display: grid;
   place-items: center;
+  align-content: center;
+  gap: 24px;
   padding: 36px 24px;
   min-height: 100svh;
 }
@@ -47,16 +50,61 @@ button {
   pointer-events: none;
 }
 
+.invitation-folio {
+  position: relative;
+  width: min(100%, 860px);
+  perspective: 2200px;
+}
+
 .invitation-paper {
   --paper: #f4f1e9;
   position: relative;
   isolation: isolate;
-  width: min(100%, 860px);
+  width: 100%;
   min-height: 1113px;
   margin: 0 auto;
   padding: 42px 104px 150px;
   background: var(--paper);
   box-shadow: 0 1px 2px #443b2b0c, 0 14px 48px -26px #443b2b40;
+}
+
+.invitation-vellum-webgl {
+  position: absolute;
+  left: -100%;
+  width: 300%;
+  z-index: 2;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.invitation-vellum-webgl canvas {
+  display: block;
+}
+
+.invitation-page-turn {
+  position: absolute;
+  bottom: 24px;
+  right: 28px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  background: transparent;
+  color: #77766d;
+  font: 12px / 1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  cursor: pointer;
+}
+
+.invitation-page-turn:hover {
+  color: #26394e;
+}
+
+.invitation-page-turn:focus-visible {
+  outline: 1px solid #708090;
+  outline-offset: 2px;
 }
 
 .invitation-paper::before {
@@ -84,14 +132,13 @@ button {
 }
 
 .invitation-letterhead-name {
+  filter: url("#invitation-press-title");
   flex-shrink: 0;
   display: block;
-  font: 400 clamp(22.1px, 4.93vw, 44.2px) / 1.15 "Baskerville", "Times New Roman", serif;
+  font: 400 clamp(19.9px, 4.44vw, 39.8px) / 1.15 "Baskerville", "Times New Roman", serif;
   font-variant-caps: small-caps;
   font-synthesis: small-caps;
   letter-spacing: 0.045em;
-  /* Shade inside the ink; the lower highlight belongs to the paper edge. */
-  filter: url("#invitation-letterpress");
 }
 
 .invitation-name-leviathan {
@@ -110,16 +157,16 @@ button {
 }
 
 .invitation-letterhead-description {
+  filter: url("#invitation-press-caption");
   margin-top: 28px;
   font: 400 12px / 1.5 "Baskerville", "Times New Roman", serif;
   text-transform: uppercase;
   letter-spacing: 0.12em;
-  filter: url("#invitation-letterpress");
 }
 
 .invitation-date {
   align-self: flex-end;
-  margin: 24px 11% 0 0;
+  margin: 24px calc(11% + 1cm) 0 0;
   font: 400 12px / 1.6 "Special Elite", "Courier New", monospace;
   letter-spacing: 0.02em;
 }
@@ -149,6 +196,7 @@ button {
 .invitation-body {
   width: 78%;
   margin: 28px auto 0;
+  line-height: 1.5;
   word-spacing: 0.12em;
 }
 .invitation-body p + p {
@@ -156,9 +204,30 @@ button {
 }
 
 .invitation-download {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  z-index: 3;
   display: flex;
   justify-content: center;
-  margin: 24px 0;
+  margin: 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: translate(-50%, calc(-50% + 5px));
+  transition: opacity 350ms ease, transform 450ms ease, visibility 0s 350ms;
+}
+
+.invitation-download[data-visible="true"] {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, -50%);
+  transition-delay: 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .invitation-download {
+    transition: none;
+  }
 }
 
 .invitation-download-button {
@@ -185,6 +254,35 @@ button {
   transform: translateY(-1px);
 }
 
+.invitation-debug {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 8px;
+  color: #77766d;
+  font: 12px / 1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.invitation-debug button {
+  padding: 8px 12px;
+  border: 1px solid #77766d30;
+  border-radius: 6px;
+  background: #ffffff40;
+  color: #494840;
+  cursor: pointer;
+}
+
+.invitation-debug button[aria-pressed="true"] {
+  background: #26394e;
+  color: #fff;
+}
+
+.invitation-debug button:focus-visible {
+  outline: 2px solid #708090;
+  outline-offset: 2px;
+}
+
 .invitation-download-button:active {
   transform: translateY(0.5px) scale(0.99);
 }
@@ -206,20 +304,23 @@ button {
   top: -0.45em;
   width: 0.65em;
   height: 0.8em;
-  fill: #a5cc4b;
-  opacity: 0.8;
+  object-fit: fill;
+  opacity: 0.9;
   mix-blend-mode: multiply;
   pointer-events: none;
 }
 
 .invitation-ink-quote-left {
-  left: -0.65em;
+  left: -0.95em;
   transform: rotate(-8deg);
 }
 
 .invitation-ink-quote-right {
+  top: -0.45em;
   right: -0.6em;
-  transform: rotate(172deg);
+  width: 0.65em;
+  height: 0.8em;
+  transform: rotate(5deg);
 }
 
 .invitation-ink-underline {
@@ -228,8 +329,8 @@ button {
   bottom: -0.08em;
   width: 110%;
   height: 0.38em;
-  fill: #a5cc4b;
-  opacity: 0.8;
+  object-fit: fill;
+  opacity: 0.9;
   mix-blend-mode: multiply;
   transform: rotate(-2deg);
   pointer-events: none;
@@ -263,7 +364,7 @@ button {
 }
 @media (max-width: 700px) {
   .invitation-stage {
-    padding: 0;
+    padding: 0 0 24px;
   }
   .invitation-paper {
     min-height: 100svh;
@@ -282,6 +383,19 @@ button {
 }
 
 @media print {
+  .invitation-debug {
+    display: none;
+  }
+  .invitation-vellum-webgl,
+  .invitation-page-turn {
+    display: none;
+  }
+  .invitation-folio {
+    width: 210mm;
+  }
+  .invitation-download {
+    display: none;
+  }
   :root {
     background: #fff;
   }
