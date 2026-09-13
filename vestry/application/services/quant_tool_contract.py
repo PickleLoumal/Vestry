@@ -501,7 +501,6 @@ class QuantFormulaResult(_StrictQuantModel):
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     per_unit: str | None = None
     measure: str | None = None
-    scope_relation: str | None = None
     derived_scope: dict[str, Any] | None = None
     inputs: list[QuantFormulaInput] = Field(default_factory=list)
     error_code: str | None = None
@@ -656,9 +655,7 @@ class QuantRunwayProjectionResult(QuantToolResultEnvelope, RunwayProjection):
     @model_validator(mode="after")
     def validate_runway_health(self) -> QuantRunwayProjectionResult:
         if self.health.status == "healthy" and self.status == "UNAVAILABLE":
-            raise ValueError(
-                "healthy runway projections cannot be unavailable"
-            )
+            raise ValueError("healthy runway projections cannot be unavailable")
         if self.health.status == "empty" and self.status != "UNAVAILABLE":
             raise ValueError("empty runway projections must be unavailable")
         if self.health.status not in {"healthy", "empty"}:
@@ -796,9 +793,7 @@ class QuantBurnStatsResult(QuantToolResultEnvelope):
             observation.transaction_count for observation in self.observations
         ):
             raise ValueError("burn transaction count differs from source series")
-        expected_status = (
-            "empty" if self.source_transaction_count == 0 else "healthy"
-        )
+        expected_status = "empty" if self.source_transaction_count == 0 else "healthy"
         if self.health.status != expected_status:
             raise ValueError("ledger burn health differs from source activity")
         for name in ("mean", "median", "std", "mad"):

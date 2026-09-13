@@ -5,6 +5,7 @@ from vestry.agents.ledger.evidence import (
     extract_budget_plan_definition_evidence,
     extract_budget_plan_evidence,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.tool_evidence import observations_to_evidence
@@ -191,8 +192,9 @@ def test_budget_formulas_are_call_local_and_include_overspend_closure() -> None:
     handle = next(
         item for item in snapshot.handles if item.evidence_id == daily.evidence_id
     )
+    annotation = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Daily allowance is [value:{handle.alias}].",
+        raw_markdown=f"Daily allowance is {annotation}.",
         evidence=snapshot,
     )
 

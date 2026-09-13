@@ -153,5 +153,5 @@ def test_memory_prompt_keeps_short_ref_authoring_contract_before_history() -> No
     assert prompt.index("## Evidence authoring contract") < prompt.index(
         "## Conversation History"
     )
-    assert "[value:vN]" in prompt
-    assert "complete current-turn ref" in " ".join(prompt.split())
+    assert "[HKD 4,603.31](value:v3)" in prompt
+    assert "copy it verbatim at every occurrence" in " ".join(prompt.split())

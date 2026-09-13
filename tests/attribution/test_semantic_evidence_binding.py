@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from vestry.agents.guardian import GuardianAgent
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
@@ -79,7 +80,7 @@ def _currency_draft(
     )
 
 
-def test_plain_report_title_scopes_unique_daily_balance_values() -> None:
+def test_report_annotations_preserve_daily_balance_source_scopes() -> None:
     run = AttributionRun.open(
         run_id="run-report-title-scope",
         session_id="session-semantic",
@@ -121,10 +122,15 @@ def test_plain_report_title_scopes_unique_daily_balance_values() -> None:
         ),
     )
 
+    annotated_net_worth = value_anchor(net_worth.alias, net_worth.display_value)
+    annotated_liquid_assets = value_anchor(
+        liquid_assets.alias, liquid_assets.display_value
+    )
     compiled = AnswerAttributor.compile(
         raw_markdown=(
             "7月29日 CFO 晚间简报\n\n"
-            "Net Worth HKD 89,062.01，Liquid Assets HKD 98,674.89。"  # noqa: RUF001
+            f"Net Worth {annotated_net_worth}，"  # noqa: RUF001
+            f"Liquid Assets {annotated_liquid_assets}。"
         ),
         evidence=run.freeze(),
     )
@@ -136,13 +142,17 @@ def test_plain_report_title_scopes_unique_daily_balance_values() -> None:
         if binding.value_mention_ids
     }
     assert bound_ids == {net_worth.evidence_id, liquid_assets.evidence_id}
+    assert {
+        item.quantity.temporal_scope
+        for item in compiled.attribution.evidence
+        if item.quantity is not None
+    } == {"2026-07-29"}
     assert not [
-        issue
-        for issue in compiled.attribution.issues
-        if issue.code == "BARE_QUANTITY"
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
     ]
 
-def test_daily_transaction_scope_does_not_conflict_with_month_prefix() -> None:
+
+def test_transaction_annotation_preserves_its_daily_source_scope() -> None:
     run = AttributionRun.open(
         run_id="run-daily-month-prefix",
         session_id="session-semantic",
@@ -182,7 +192,8 @@ def test_daily_transaction_scope_does_not_conflict_with_month_prefix() -> None:
     compiled = AnswerAttributor.compile(
         raw_markdown=(
             "今日消费均为餐饮：午餐小馄饨炸酱面 "  # noqa: RUF001
-            "HKD 74.70（HSBC Mastercard）。"  # noqa: RUF001
+            f"{value_anchor(transaction.alias, transaction.display_value)}"
+            "（HSBC Mastercard）。"  # noqa: RUF001
         ),
         evidence=run.freeze(),
     )
@@ -193,14 +204,13 @@ def test_daily_transaction_scope_does_not_conflict_with_month_prefix() -> None:
         for binding in edge.bindings
         if binding.value_mention_ids
     } == {transaction.evidence_id}
+    assert compiled.attribution.evidence[0].quantity.temporal_scope == "2026-07-29"
     assert not [
-        issue
-        for issue in compiled.attribution.issues
-        if issue.code == "BARE_QUANTITY"
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
     ]
 
 
-def test_first_binding_accepts_only_a_declared_exact_presentation() -> None:
+def test_annotation_uses_canonical_display_without_inferring_a_presentation() -> None:
     run = AttributionRun.open(
         run_id="run-semantic-presentation",
         session_id="session-semantic",
@@ -221,12 +231,14 @@ def test_first_binding_accepts_only_a_declared_exact_presentation() -> None:
     item = run.freeze().evidence[0]
     assert item.quantity is not None
     assert item.quantity.decimal_value == Decimal("18047.40")
-    assert {
-        presentation.display_decimal for presentation in item.presentations
-    } == {Decimal("18047.40"), Decimal("18047")}
+    assert {presentation.display_decimal for presentation in item.presentations} == {
+        Decimal("18047.40"),
+        Decimal("18047"),
+    }
 
+    annotation = value_anchor(handle.alias, handle.display_value)
     compiled = AnswerAttributor.compile(
-        raw_markdown="旅行 Q1 支出为 18,047 HKD。",
+        raw_markdown=f"旅行 Q1 支出为 {annotation}。",
         evidence=run.freeze(),
     )
 
@@ -238,18 +250,27 @@ def test_first_binding_accepts_only_a_declared_exact_presentation() -> None:
         if binding.value_mention_ids
     } == {handle.evidence_id}
     assert not [
-        issue
-        for issue in compiled.attribution.issues
-        if issue.code == "BARE_QUANTITY"
+        issue for issue in compiled.attribution.issues if issue.code == "BARE_QUANTITY"
     ]
 
+    rounded = AnswerAttributor.compile(
+        raw_markdown=f"旅行 Q1 支出为 {value_anchor(handle.alias, '18,047 HKD')}。",
+        evidence=run.freeze(),
+    )
+    assert rounded.document.plain_text == "旅行 Q1 支出为 18,047 HKD。"
+    assert rounded.attribution.evidence == ()
+    assert {issue.code for issue in rounded.attribution.issues} == {
+        "VALUE_LABEL_MISMATCH",
+        "BARE_QUANTITY",
+    }
 
-def test_comparison_table_materializes_delta_and_growth_from_row_premises() -> None:
+
+def test_comparison_table_binds_inputs_without_inventing_formulas() -> None:
     run = AttributionRun.open(
         run_id="run-semantic-table",
         session_id="session-semantic",
     )
-    run.ingest_tool_result(
+    q1, q2 = run.ingest_tool_result(
         call_id="call-comparison",
         tool_name="quant_deep_scan",
         drafts=(
@@ -272,42 +293,26 @@ def test_comparison_table_materializes_delta_and_growth_from_row_premises() -> N
         raw_markdown=(
             "| 类别 | Q1 支出 | Q2 支出 | 变动金额 | 增幅 |\n"
             "|---|---:|---:|---:|---:|\n"
-            "| 旅行 | 18,047 HKD | 34,309 HKD | +16,262 HKD | +90% |"
+            f"| 旅行 | {value_anchor(q1.alias, q1.display_value)} | "
+            f"{value_anchor(q2.alias, q2.display_value)} | +16,262 HKD | +90% |"
         ),
         evidence=run.freeze(),
     )
-    formulas = compiled.attribution.formulas
-    derived = [
-        item
+    assert compiled.attribution.formulas == ()
+    assert {item.evidence_id for item in compiled.attribution.evidence} == {
+        q1.evidence_id,
+        q2.evidence_id,
+    }
+    assert not any(
+        item.source_authority == "current_run_derivation"
         for item in compiled.attribution.evidence
-        if item.source_authority == "current_run_derivation"
-    ]
-
-    assert {formula.expression for formula in formulas} == {
-        "x1 - x0",
-        "(x1 - x0) / x0 * 100",
-    }
-    assert {item.display_value for item in derived} == {
-        "16,262 HKD",
-        "90%",
-    }
-    assert {
-        item.quantity.decimal_value
-        for item in derived
-        if item.quantity is not None
-    } == {
-        Decimal("16261.95"),
-        (Decimal("34309.35") - Decimal("18047.40"))
-        / Decimal("18047.40")
-        * Decimal(100),
-    }
-    assert all(item.presentations for item in derived)
-    assert not [
-        issue
-        for issue in compiled.attribution.issues
-        if issue.code == "BARE_QUANTITY"
-    ]
-    assert GuardianAgent().validate(compiled).is_valid is True
+    )
+    assert "+16,262 HKD" in compiled.document.plain_text
+    assert "+90%" in compiled.document.plain_text
+    report = GuardianAgent().validate(compiled)
+    assert report.is_valid is True
+    assert report.checked_mention_count == 2
+    assert len([issue for issue in report.issues if issue.code == "BARE_QUANTITY"]) == 2
 
 
 def test_historical_profile_requires_an_explicit_handle_for_numeric_authority() -> None:
@@ -341,19 +346,15 @@ def test_historical_profile_requires_an_explicit_handle_for_numeric_authority() 
         raw_markdown="储蓄目标为 HKD 100,000。",
         evidence=run.freeze(),
     )
+    annotation = value_anchor(handle.alias, handle.display_value)
     explicit = AnswerAttributor.compile(
-        raw_markdown=f"历史记录中的储蓄目标为 [value:{handle.alias}]。",
+        raw_markdown=f"历史记录中的储蓄目标为 {annotation}。",
         evidence=run.freeze(),
     )
 
     assert automatic.document.plain_text == "储蓄目标为 HKD 100,000。"
-    assert any(
-        issue.code == "BARE_QUANTITY"
-        for issue in automatic.attribution.issues
-    )
+    assert any(issue.code == "BARE_QUANTITY" for issue in automatic.attribution.issues)
     assert explicit.document.plain_text == "历史记录中的储蓄目标为 HKD 100,000。"
     assert not [
-        issue
-        for issue in explicit.attribution.issues
-        if issue.code == "BARE_QUANTITY"
+        issue for issue in explicit.attribution.issues if issue.code == "BARE_QUANTITY"
     ]

@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.scope import (
     canonical_scope_payload,
     scope_payload_with_fingerprint,
@@ -572,20 +573,28 @@ def test_goal_evidence_preserves_producer_identity_and_executable_margins() -> N
     handles_by_locator = {
         draft.locator: handle for draft, handle in zip(drafts, handles, strict=True)
     }
-    aggregate_health = handles_by_locator["goals.0.assessment.health"].alias
-    factor_health = handles_by_locator["goals.0.assessment.factors.0.health"].alias
+    aggregate_health = handles_by_locator["goals.0.assessment.health"]
+    factor_health = handles_by_locator["goals.0.assessment.factors.0.health"]
     availability = handles_by_locator[
         "goals.0.assessment.factors.0.observation.availability"
-    ].alias
+    ]
     healthy_boundary = handles_by_locator[
         "goals.0.definition.factors.0.healthy_boundary"
-    ].alias
+    ]
+    authored_value_1 = value_anchor(
+        aggregate_health.alias, aggregate_health.display_value
+    )
+    authored_value_2 = value_anchor(factor_health.alias, factor_health.display_value)
+    authored_value_3 = value_anchor(availability.alias, availability.display_value)
+    authored_value_4 = value_anchor(
+        healthy_boundary.alias, healthy_boundary.display_value
+    )
     answer = AnswerAttributor.compile(
         raw_markdown=(
-            f"The Goal is [value:{aggregate_health}], "
-            f"with factor state [value:{factor_health}] "
-            f"and observation availability [value:{availability}], "
-            f"with a healthy boundary of [value:{healthy_boundary}]."
+            f"The Goal is {authored_value_1}, "
+            f"with factor state {authored_value_2} "
+            f"and observation availability {authored_value_3}, "
+            f"with a healthy boundary of {authored_value_4}."
         ),
         evidence=run.freeze(),
     )
@@ -681,7 +690,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                 },
             },
             {
-                "model_ref": "goal-health-ref",
+                "model_ref": "v2",
                 "handle": {"display_value": "at_risk"},
                 "item": {
                     "display_value": "at_risk",
@@ -692,7 +701,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                 },
             },
             {
-                "model_ref": "goal-weakest-ref",
+                "model_ref": "v3",
                 "handle": {"display_value": "factor-1"},
                 "item": {
                     "display_value": "factor-1",
@@ -703,7 +712,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                 },
             },
             {
-                "model_ref": "factor-health-ref",
+                "model_ref": "v4",
                 "handle": {"display_value": "at_risk"},
                 "item": {
                     "display_value": "at_risk",
@@ -714,7 +723,7 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
                 },
             },
             {
-                "model_ref": "factor-availability-ref",
+                "model_ref": "v5",
                 "handle": {"display_value": "partial"},
                 "item": {
                     "display_value": "partial",
@@ -731,14 +740,16 @@ def test_goal_model_projection_retains_state_and_only_referenced_quantities() ->
 
     assert projected["goal"]["lifecycle_state"] == "active"
     assert projected["goal"]["health"]["value"] == "at_risk"
-    assert projected["goal"]["health"]["citation_marker"] == ("[cite:goal-health-ref]")
+    assert projected["goal"]["health"]["citation_marker"] == ("[cite:v2]")
     assert projected["goal"]["weakest_factor_rule_id"]["value"] == "factor-1"
     factor = projected["goal"]["factors"][0]
     assert factor["availability"]["value"] == "partial"
     assert factor["health"]["value"] == "at_risk"
     assert factor["enabled"] is True
     assert factor["value_kind"] == "current_period_run_rate"
-    assert factor["evidence"]["actual"]["value_marker"] == "[value:v1]"
+    assert factor["evidence"]["actual"]["value_marker"] == value_anchor(
+        "v1", "18 percent"
+    )
     assert "value" not in factor
 
 
@@ -1357,20 +1368,28 @@ def test_goal_funding_evidence_uses_progress_producer_identity() -> None:
     handles_by_locator = {
         draft.locator: handle for draft, handle in zip(drafts, handles, strict=True)
     }
-    funding_target = handles_by_locator[
-        "goal.definition.funding_plan.target_amount"
-    ].alias
-    current_savings = handles_by_locator["goal.funding.current_amount"].alias
-    funding_account_name = handles_by_locator["goal.funding.funding_account.name"].alias
+    funding_target = handles_by_locator["goal.definition.funding_plan.target_amount"]
+    current_savings = handles_by_locator["goal.funding.current_amount"]
+    funding_account_name = handles_by_locator["goal.funding.funding_account.name"]
     funding_account_virtual = handles_by_locator[
         "goal.funding.funding_account.is_virtual"
-    ].alias
+    ]
+    authored_value_1 = value_anchor(funding_target.alias, funding_target.display_value)
+    authored_value_2 = value_anchor(
+        current_savings.alias, current_savings.display_value
+    )
+    authored_value_3 = value_anchor(
+        funding_account_name.alias, funding_account_name.display_value
+    )
+    authored_value_4 = value_anchor(
+        funding_account_virtual.alias, funding_account_virtual.display_value
+    )
     answer = AnswerAttributor.compile(
         raw_markdown=(
-            f"The funding target is [value:{funding_target}], "
-            f"with current savings of [value:{current_savings}] in "
-            f"[value:{funding_account_name}] (virtual: "
-            f"[value:{funding_account_virtual}])."
+            f"The funding target is {authored_value_1}, "
+            f"with current savings of {authored_value_2} in "
+            f"{authored_value_3} (virtual: "
+            f"{authored_value_4})."
         ),
         evidence=run.freeze(),
     )
@@ -1566,12 +1585,8 @@ def test_goal_percent_evidence_rounds_numeric_values_to_two_decimal_places() -> 
 
     by_locator = {observation.locator: observation for observation in observations}
 
-    actual = by_locator[
-        "goal.assessment.factors.0.observation.canonical_value"
-    ]
-    healthy_boundary = by_locator[
-        "goal.definition.factors.0.healthy_boundary"
-    ]
+    actual = by_locator["goal.assessment.factors.0.observation.canonical_value"]
+    healthy_boundary = by_locator["goal.definition.factors.0.healthy_boundary"]
     signed_gap = by_locator["goal.assessment.factors.0.signed_gap"]
 
     assert actual.numeric_value == Decimal("-3.910945321583281979982818125")
@@ -1911,7 +1926,7 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
         ],
         "evidence": [
             {
-                "model_ref": "series-health-ref",
+                "model_ref": "v1",
                 "handle": {"display_value": "at_risk"},
                 "item": {
                     "display_value": "at_risk",
@@ -1922,7 +1937,7 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
                 },
             },
             {
-                "model_ref": "series-weakest-ref",
+                "model_ref": "v2",
                 "handle": {"display_value": "factor-1"},
                 "item": {
                     "display_value": "factor-1",
@@ -1933,7 +1948,7 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
                 },
             },
             {
-                "model_ref": "series-point-count-ref",
+                "model_ref": "v3",
                 "handle": {"display_value": "60 periods"},
                 "item": {
                     "display_value": "60 periods",
@@ -1958,7 +1973,7 @@ def test_goal_series_model_projection_is_compact_and_reference_only() -> None:
     assert len(summary["factors"]) == 1
     assert len(summary["factors"][0]["threshold_revision_steps"]) == 1
     current = projected["series"][0]["current_or_last"]
-    assert current["health"]["citation_marker"] == "[cite:series-health-ref]"
+    assert current["health"]["citation_marker"] == "[cite:v1]"
     assert current["weakest_factor_rule_id"]["value"] == "factor-1"
     assert "999999.123456789" not in serialized
     assert '"points"' not in serialized
@@ -2115,7 +2130,7 @@ def test_goal_series_threshold_step_uses_definition_effective_date() -> None:
         ],
         "evidence": [
             {
-                "model_ref": "definition-date-ref",
+                "model_ref": "v1",
                 "handle": {"display_value": "2026-08-01"},
                 "item": {
                     "display_value": "2026-08-01",
@@ -2137,5 +2152,5 @@ def test_goal_series_threshold_step_uses_definition_effective_date() -> None:
     ][0]
 
     assert step["effective_period"]["value"] == "2026-08-01"
-    assert step["effective_period"]["citation_marker"] == ("[cite:definition-date-ref]")
+    assert step["effective_period"]["citation_marker"] == ("[cite:v1]")
     assert "2025-09-01" not in json.dumps(step, sort_keys=True)

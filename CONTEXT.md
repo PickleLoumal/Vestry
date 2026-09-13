@@ -4,9 +4,11 @@
 
 A Financial analysis scope is the immutable set of assumptions shared by every
 ledger query in one analysis: calendar window, actor time zone, reporting
-currency, category view, and exclusion policy. Results from different scopes
-must not be combined. The scope fingerprint is the stable machine identifier
-used to enforce that invariant.
+currency, category view, and exclusion policy. Aggregations within one query
+must use these same assumptions. A Quantity formula may combine observations
+from different queries in the same ledger while retaining each exact source
+scope, including accounts, filters and dates. The scope fingerprint proves
+source identity; it does not establish financial comparability.
 
 ## Category view
 
@@ -103,10 +105,28 @@ to that derived claim; it does not invalidate other evidence or results in the
 same Attributed tool run. A quantity `measure` names its additive family, while
 the semantic key's `metric_id` names its analytical role. A quantity
 `semantic_role` distinguishes a live observation from a goal threshold, a
-policy threshold, or a typed formula constant; thresholds and constants do not
-import their own analysis window into a derived result. Income, expense, and
-net-flow observations may therefore have distinct metric IDs while sharing one
-cash-flow amount measure when a producer explicitly derives their difference.
+policy threshold, or a typed formula constant. Source dates on thresholds and
+constants describe their provenance, not an observation period for the result.
+Income, expense, and net-flow observations may therefore have distinct metric
+IDs while sharing one cash-flow amount measure when a producer explicitly
+derives their difference.
+
+Formula scope composition is deterministic and owned by the attribution Module.
+Callers provide evidence references and typed constants, with no model-authored
+scope mode or repeated source values. The Module validates source fingerprints
+and ledger affinity, preserves complete query payloads, and composes their
+provenance. All scoped inputs, including Goal thresholds, retain their complete
+source identity and ledger affinity. The composition does not invent a shared
+window. Tool execution and derivation binding use this same Interface; binding
+rejects any output that replaces or drops its input scopes. Source scope
+metadata is immutable when a result participates in another formula.
+
+Compositions retain a flat, deduplicated set of original source scopes;
+FormulaRecord owns the intermediate calculation graph. Authenticated user,
+profile, and parameter provenance survives ledger-independent calculations.
+Unknown sources cannot gain trust through a formula. Different date windows
+remain visible as different inputs; a successful formula does not imply that
+their economic definitions are interchangeable.
 
 ## Comparable financial observations
 

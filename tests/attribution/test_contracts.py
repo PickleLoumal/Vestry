@@ -8,6 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     AttributionRunSnapshot,
@@ -269,6 +270,14 @@ def test_replayed_policy_threshold_remains_scope_neutral_in_new_formula() -> Non
             )
         ],
     )[0]
+    composed_scope = scope_payload_with_fingerprint(
+        {
+            "scope_kind": "formula_composition",
+            "ledger_id": "ledger-current",
+            "input_scopes": [canonical_scope_payload(scope)],
+            "unscoped_parameters": ["policy_threshold"],
+        }
+    )
     output = current.ingest_tool_result(
         call_id="call-current-formula",
         tool_name="quant_eval_formula",
@@ -287,9 +296,8 @@ def test_replayed_policy_threshold_remains_scope_neutral_in_new_formula() -> Non
                 source_revision="formula-v1",
                 locator="results.0.computed",
                 metadata={
-                    "scope_relation": "same_scope",
-                    "scope_payload": canonical_scope_payload(scope),
-                    "scope_fingerprint": scope["scope_fingerprint"],
+                    "scope_payload": canonical_scope_payload(composed_scope),
+                    "scope_fingerprint": composed_scope["scope_fingerprint"],
                 },
                 derivation=EvidenceDerivationDraft(
                     expression="x0 * x1",
@@ -323,7 +331,7 @@ def test_graph_hash_accepts_legacy_defaults_but_authenticates_new_semantics() ->
         drafts=[_cash_balance_draft(locator="accounts.cash.balance")],
     )[0]
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Cash is [value:{handle.alias}].",
+        raw_markdown=f"Cash is {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
     legacy = answer.attribution.model_dump(mode="json")
@@ -351,9 +359,7 @@ def test_graph_hash_accepts_legacy_defaults_but_authenticates_new_semantics() ->
         )
 
     authenticated_role = answer.attribution.model_dump(mode="json")
-    authenticated_role["evidence"][0]["quantity"]["semantic_role"] = (
-        "policy_threshold"
-    )
+    authenticated_role["evidence"][0]["quantity"]["semantic_role"] = "policy_threshold"
     with pytest.raises(ValidationError, match="hash mismatch"):
         AttributionGraphSnapshot.model_validate_json(
             json.dumps(authenticated_role, ensure_ascii=False)

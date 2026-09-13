@@ -6,6 +6,7 @@ from decimal import Decimal
 
 import pytest
 
+from vestry.attribution.anchors import value_anchor
 from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
 from vestry.orchestrator.tool_result_store import (
     FileToolResultStore,
@@ -167,7 +168,7 @@ def test_project_model_output_evidence_only_drops_bare_numbers() -> None:
             "value": "HKD 163,850",
             "citation_marker": "[cite:v1]",
             "formula_ref": "v1",
-            "value_marker": "[value:v1]",
+            "value_marker": "[HKD 163,850](value:v1)",
             "formula_value": "163850",
             "dimension": "currency",
             "unit": "HKD",
@@ -235,10 +236,10 @@ def test_evidence_catalog_preserves_matcher_scope_facets() -> None:
     assert "measure=gross_inflow" in catalog
     assert "aggregation=monthly" in catalog
     assert "scenario=forecast" in catalog
-    assert "copy=[value:v1]" in catalog
-    assert "[value:v7] is valid; [v7] is invalid" in catalog
-    assert "never copy the number or unit into the draft" in catalog
-    assert "never a fenced code block" in catalog
+    assert "](value:v1)" in catalog
+    assert "Textless [value:vN] slots are invalid" in catalog
+    assert "Keep the label exactly as supplied, including units" in catalog
+    assert "Use prose or a real Markdown table" in catalog
 
 
 def test_evidence_working_set_does_not_project_unrelated_historical_evidence() -> None:
@@ -275,9 +276,7 @@ def test_evidence_working_set_does_not_project_unrelated_historical_evidence() -
     previous_snapshot = previous.freeze()
     current.import_snapshot(
         previous_snapshot,
-        evidence_ids=tuple(
-            item.evidence_id for item in previous_snapshot.evidence
-        ),
+        evidence_ids=tuple(item.evidence_id for item in previous_snapshot.evidence),
     )
     current.ingest_tool_result(
         call_id="call-current",
@@ -519,9 +518,7 @@ def test_normalized_financial_projection_preserves_runway_decision_semantics() -
         proposal_service=None,
     )
     tool_def = next(
-        item
-        for item in registry.tool_defs
-        if item.name == "cashflow_project_runway"
+        item for item in registry.tool_defs if item.name == "cashflow_project_runway"
     )
 
     projected = project_tool_model_output(enriched, tool_def)
@@ -551,11 +548,10 @@ def test_normalized_financial_projection_preserves_runway_decision_semantics() -
         "pessimistic_scenario_months",
     }
     assert all(
-        item["formula_ref"].startswith("v")
-        for item in scenario_evidence.values()
+        item["formula_ref"].startswith("v") for item in scenario_evidence.values()
     )
     assert all(
-        item["value_marker"].startswith("[value:v")
+        item["value_marker"] == value_anchor(item["ref"], item["value"])
         for item in scenario_evidence.values()
     )
     assert "100000" not in json.dumps(
@@ -1011,9 +1007,7 @@ def test_custom_model_projector_preserves_typed_tool_failure_envelope() -> None:
         proposal_service=None,
     )
     tool_def = next(
-        item
-        for item in registry.tool_defs
-        if item.name == "ledger_transactions_query"
+        item for item in registry.tool_defs if item.name == "ledger_transactions_query"
     )
     failure = {
         "error": True,
@@ -1660,18 +1654,18 @@ def test_merchant_spending_projection_uses_server_rankings_and_value_refs() -> N
     )
 
     identity = {
-            "ledger_id": "ledger-test",
-            "entity_scope": "ledger:ledger-test",
-            "tool_name": "ledger_merchant_spending_summary",
-            "as_of": "2026-06-10",
-            "timezone": "Asia/Hong_Kong",
-            "start_date": "2026-04-01",
-            "end_date": "2026-06-10",
-            "transaction_types": ["expense"],
-            "account_ids": [],
-            "category_ids": [],
-            "currencies": ["HKD"],
-            "small_charge_max_by_currency": {"HKD": "50"},
+        "ledger_id": "ledger-test",
+        "entity_scope": "ledger:ledger-test",
+        "tool_name": "ledger_merchant_spending_summary",
+        "as_of": "2026-06-10",
+        "timezone": "Asia/Hong_Kong",
+        "start_date": "2026-04-01",
+        "end_date": "2026-06-10",
+        "transaction_types": ["expense"],
+        "account_ids": [],
+        "category_ids": [],
+        "currencies": ["HKD"],
+        "small_charge_max_by_currency": {"HKD": "50"},
     }
     scope = scope_payload_with_fingerprint(
         {
@@ -1727,9 +1721,7 @@ def test_merchant_spending_projection_uses_server_rankings_and_value_refs() -> N
             "next_cursor": "cursor-next",
             "has_more": True,
             "excluded_unidentified_count": 0,
-            "currency_totals": [
-                {"currency": "HKD", "amount": "138.00", "count": 4}
-            ],
+            "currency_totals": [{"currency": "HKD", "amount": "138.00", "count": 4}],
             "merchants": [merchant, hidden_repeated],
         },
     )
@@ -1741,27 +1733,42 @@ def test_merchant_spending_projection_uses_server_rankings_and_value_refs() -> N
     )
 
     item = projected["merchants"][0]
-    assert item["rank"]["value_marker"].startswith("[value:v")
+    assert item["rank"]["value_marker"] == value_anchor(
+        item["rank"]["ref"], item["rank"]["value"]
+    )
     assert item["reduction_rank"] is None
-    assert item["total_amount"]["value_marker"].startswith("[value:v")
-    assert item["transaction_count"]["value_marker"].startswith("[value:v")
-    assert item["first_transaction_date"]["citation_marker"].startswith(
-        "[cite:v"
+    assert item["total_amount"]["value_marker"] == value_anchor(
+        item["total_amount"]["ref"], item["total_amount"]["value"]
     )
+    assert item["transaction_count"]["value_marker"] == value_anchor(
+        item["transaction_count"]["ref"], item["transaction_count"]["value"]
+    )
+    assert item["first_transaction_date"]["citation_marker"].startswith("[cite:v")
     assert item["last_transaction_date"]["citation_marker"].startswith("[cite:v")
-    assert projected["merchant_count"]["value_marker"].startswith("[value:v")
-    assert projected["returned_merchant_count"]["value_marker"].startswith(
-        "[value:v"
+    assert projected["merchant_count"]["value_marker"] == value_anchor(
+        projected["merchant_count"]["ref"], projected["merchant_count"]["value"]
     )
-    assert projected["excluded_unidentified_count"]["value_marker"].startswith(
-        "[value:v"
+    assert projected["returned_merchant_count"]["value_marker"] == value_anchor(
+        projected["returned_merchant_count"]["ref"],
+        projected["returned_merchant_count"]["value"],
     )
-    assert projected["currency_totals"][0]["amount"]["value_marker"].startswith(
-        "[value:v"
+    assert projected["excluded_unidentified_count"]["value_marker"] == value_anchor(
+        projected["excluded_unidentified_count"]["ref"],
+        projected["excluded_unidentified_count"]["value"],
+    )
+    assert projected["currency_totals"][0]["amount"]["value_marker"] == value_anchor(
+        projected["currency_totals"][0]["amount"]["ref"],
+        projected["currency_totals"][0]["amount"]["value"],
     )
     assert projected["next_cursor"] == "cursor-next"
     reduction = projected["merchants"][1]
     assert reduction["merchant_key"] == "corner tea"
-    assert reduction["rank"]["value_marker"].startswith("[value:v")
-    assert reduction["reduction_rank"]["value_marker"].startswith("[value:v")
-    assert reduction["total_amount"]["value_marker"].startswith("[value:v")
+    assert reduction["rank"]["value_marker"] == value_anchor(
+        reduction["rank"]["ref"], reduction["rank"]["value"]
+    )
+    assert reduction["reduction_rank"]["value_marker"] == value_anchor(
+        reduction["reduction_rank"]["ref"], reduction["reduction_rank"]["value"]
+    )
+    assert reduction["total_amount"]["value_marker"] == value_anchor(
+        reduction["total_amount"]["ref"], reduction["total_amount"]["value"]
+    )

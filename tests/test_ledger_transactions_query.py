@@ -19,6 +19,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
     validate_ledger_transaction_query_result,
 )
 from vestry.attribution import AnswerAttributor
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
 from vestry.attribution.references import EvidenceRecordIndex
@@ -111,8 +112,7 @@ class _TransactionRepository:
         return LedgerTransactionQueryPage(
             ledger_id="ledger-test",
             rows=tuple(
-                row_by_id[record_key]
-                for record_key in selection.selected_record_keys
+                row_by_id[record_key] for record_key in selection.selected_record_keys
             ),
             record_keys=selection.record_keys,
             record_dates=selection.record_dates,
@@ -123,8 +123,10 @@ class _TransactionRepository:
 
 
 class _AccountRepository:
-    async def list_accounts(self, account_type: str | None = None):
-        del account_type
+    async def list_accounts(
+        self, account_type: str | None = None, *, balance_as_of: date | None = None
+    ):
+        del account_type, balance_as_of
         return [
             {
                 "id": "card-1",
@@ -165,8 +167,9 @@ class _CanonicalTransactionRepository:
 
 
 @pytest.mark.asyncio
-async def test_transaction_query_finds_person_across_categories_and_binds_scope(
-) -> None:
+async def test_transaction_query_finds_person_across_categories_and_binds_scope() -> (
+    None
+):
     rows = [
         _transaction(
             "social",
@@ -267,13 +270,9 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
     ]
     assert output["items"][2]["journal_entry_id"] == "journal-transport"
     assert output["items"][2]["entry_kind"] == "expense"
-    assert output["match_frontier"]["algorithm"] == (
-        "ledger-transaction-frontier-v2"
-    )
+    assert output["match_frontier"]["algorithm"] == ("ledger-transaction-frontier-v2")
     historical_v1 = deepcopy(output)
-    historical_v1["match_frontier"]["algorithm"] = (
-        "ledger-transaction-frontier-v1"
-    )
+    historical_v1["match_frontier"]["algorithm"] = "ledger-transaction-frontier-v1"
     for item in historical_v1["items"]:
         item.pop("journal_entry_id")
         item.pop("entry_kind")
@@ -302,14 +301,10 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
 
     enriched = _attach_evidence("ledger_transactions_query", output)
     count = next(
-        item
-        for item in enriched["evidence"]
-        if item["locator"] == "matched_count"
+        item for item in enriched["evidence"] if item["locator"] == "matched_count"
     )
     transport = next(
-        item
-        for item in enriched["evidence"]
-        if item["locator"] == "items.2.amount"
+        item for item in enriched["evidence"] if item["locator"] == "items.2.amount"
     )
     transport_description = next(
         item
@@ -332,15 +327,9 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
         "ledger.transaction.v2"
     )
     assert transport["quantity"]["temporal_scope"] == "2026-07-09"
-    assert (
-        transport_description["literal"]["lexical_value"]
-        == "Uber打车送Lydia"
-    )
+    assert transport_description["literal"]["lexical_value"] == "Uber打车送Lydia"
     assert transport_description["literal"]["datatype"] == "string"
-    assert (
-        transport_description["literal"]["semantic_key"]["field_id"]
-        == "description"
-    )
+    assert transport_description["literal"]["semantic_key"]["field_id"] == "description"
     assert transport_date["literal"]["lexical_value"] == "2026-07-09"
     assert transport_date["literal"]["datatype"] == "date"
     total = next(
@@ -383,8 +372,9 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
         ).locator
         == "returned_period_totals.0.amount"
     )
+    authored_value_1 = value_anchor(total_handle.alias, total_handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"匹配交易总额为 [value:{total_handle.alias}]。",
+        raw_markdown=f"匹配交易总额为 {authored_value_1}。",
         evidence=run.freeze(),
     )
 
@@ -394,8 +384,7 @@ async def test_transaction_query_finds_person_across_categories_and_binds_scope(
 
 
 @pytest.mark.asyncio
-async def test_transaction_query_proves_activity_dates_without_calling_them_meetings(
-) -> None:
+async def test_transaction_activity_date_counts_do_not_imply_meeting_counts() -> None:
     service = LedgerReadService(
         transaction_repo=_TransactionRepository(
             [
@@ -445,8 +434,9 @@ async def test_transaction_query_proves_activity_dates_without_calling_them_meet
         tool_name="ledger_transactions_query",
         drafts=(draft,),
     )[0]
+    authored_value_1 = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"账本中有 [value:{handle.alias}] 个交易活动日期。",
+        raw_markdown=f"账本中有 {authored_value_1} 个交易活动日期。",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -617,9 +607,7 @@ async def test_transaction_query_sorts_and_paginates_without_losing_match_count(
                 "sort_by": "transaction_date",
                 "omit": ["amount_min", "amount_max"],
             },
-            "single_currency_query": {
-                "currencies_any": ["<ISO-4217 currency code>"]
-            },
+            "single_currency_query": {"currencies_any": ["<ISO-4217 currency code>"]},
         },
     }
 
@@ -838,8 +826,9 @@ async def test_transaction_amount_replays_against_immutable_source_record() -> N
         tool_name="ledger_transactions_query",
         drafts=(amount_draft,),
     )[0]
+    authored_value_1 = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"送 Lydia 的车费是 [value:{handle.alias}]。",
+        raw_markdown=f"送 Lydia 的车费是 {authored_value_1}。",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -910,8 +899,9 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
         tool_name="ledger_transactions_query",
         drafts=(count_draft,),
     )[0]
+    authored_value_1 = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"共找到 [value:{handle.alias}] 笔。",
+        raw_markdown=f"共找到 {authored_value_1} 笔。",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -954,8 +944,11 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
         tool_name="ledger_transactions_query",
         drafts=(revision_draft,),
     )[0]
+    authored_value_2 = value_anchor(
+        revision_handle.alias, revision_handle.display_value
+    )
     revision_answer = AnswerAttributor.compile(
-        raw_markdown=f"共找到 [value:{revision_handle.alias}] 笔。",
+        raw_markdown=f"共找到 {authored_value_2} 笔。",
         evidence=revision_run.freeze(),
     )
     revision_snapshot = ToolResultSnapshot.capture(
@@ -1001,8 +994,11 @@ async def test_transaction_match_count_replays_from_complete_record_frontier() -
         tool_name="ledger_transactions_query",
         drafts=(corrupted_draft,),
     )[0]
+    authored_value_3 = value_anchor(
+        corrupted_handle.alias, corrupted_handle.display_value
+    )
     corrupted_answer = AnswerAttributor.compile(
-        raw_markdown=f"共找到 [value:{corrupted_handle.alias}] 笔。",
+        raw_markdown=f"共找到 {authored_value_3} 笔。",
         evidence=corrupted_run.freeze(),
     )
     corrupted_snapshot = ToolResultSnapshot.capture(
@@ -1095,9 +1091,7 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
 
     projected = project_transactions_query_for_model(materialized)
 
-    projected_by_id = {
-        item["transaction_id"]: item for item in projected["items"]
-    }
+    projected_by_id = {item["transaction_id"]: item for item in projected["items"]}
     assert set(projected_by_id) == {"transport", "dining"}
     fields = projected_by_id["transport"]["record"]["fields"]
     assert [
@@ -1117,14 +1111,18 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         {"field_id": "amount", "label": "Amount", "value": "HKD 275.63"},
     ]
     assert all(field["ref"].startswith("v") for field in fields)
-    assert fields[2]["value_marker"] == f"[value:{fields[2]['ref']}]"
+    assert fields[2]["value_marker"] == value_anchor(
+        fields[2]["ref"], fields[2]["value"]
+    )
     assert fields[2]["formula_ref"] == fields[2]["ref"]
     assert fields[1]["citation_marker"] == f"[cite:{fields[1]['ref']}]"
     assert "amount" not in projected_by_id["transport"]
     assert "description" not in projected_by_id["transport"]
     assert "transaction_date" not in projected_by_id["transport"]
     assert projected["matched_count"]["ref"].startswith("v")
-    assert projected["matched_count"]["value_marker"].startswith("[value:v")
+    assert projected["matched_count"]["value_marker"] == value_anchor(
+        projected["matched_count"]["ref"], projected["matched_count"]["value"]
+    )
     assert re.search(r"\be_[a-f0-9]{20}\b", json.dumps(projected)) is None
     assert '"amount": "275.63"' not in json.dumps(projected)
     catalog = format_evidence_catalog(snapshot)
@@ -1132,14 +1130,21 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
     for evidence_id in record_index.grouped_evidence_ids:
         assert refs[evidence_id] in catalog
 
-    answer = AnswerAttributor.compile(
-        raw_markdown=(
-            "| 日期 | 描述 | 金额 |\n"
-            "| --- | --- | --- |\n"
-            "| 2026-07-09 | Uber打车送Lydia | 275.63 HKD |\n"
-            "| 2026-07-09 | Lydia Brunch | 118.00 HKD |"
-        ),
-        evidence=snapshot,
+    from vestry.runtime.loop.execution import _compile_answer_for_delivery
+
+    rows = [
+        "| "
+        + " | ".join(
+            value_anchor(field["ref"], field["value"])
+            for field in projected_by_id[transaction_id]["record"]["fields"]
+        )
+        + " |"
+        for transaction_id in ("transport", "dining")
+    ]
+    answer, _issues = _compile_answer_for_delivery(
+        draft="| 日期 | 描述 | 金额 |\n| --- | --- | --- |\n" + "\n".join(rows),
+        snapshot=snapshot,
+        visibility="user",
     )
     bound_ids = {
         binding.evidence_id
@@ -1147,9 +1152,7 @@ async def test_transaction_model_view_keeps_refs_beside_row_identity() -> None:
         for binding in edge.bindings
     }
     assert record_index.grouped_evidence_ids <= bound_ids
-    assert "BARE_QUANTITY" not in {
-        issue.code for issue in answer.attribution.issues
-    }
+    assert "BARE_QUANTITY" not in {issue.code for issue in answer.attribution.issues}
 
 
 def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
@@ -1180,6 +1183,7 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "display_value": "4",
                     },
                     "item": {
+                        "display_value": "4",
                         "locator": "matched_count",
                         "quantity": {"dimension": "count"},
                     },
@@ -1191,6 +1195,7 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "display_value": "HKD 118.00",
                     },
                     "item": {
+                        "display_value": "HKD 118.00",
                         "locator": "items.0.amount",
                         "quantity": {"dimension": "currency"},
                     },
@@ -1202,6 +1207,7 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "display_value": "1",
                     },
                     "item": {
+                        "display_value": "1",
                         "locator": "distinct_transaction_date_count",
                         "quantity": {"dimension": "count"},
                     },
@@ -1213,6 +1219,7 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "display_value": "Lydia Brunch",
                     },
                     "item": {
+                        "display_value": "Lydia Brunch",
                         "locator": "items.0.description",
                         "literal": {"datatype": "string"},
                     },
@@ -1224,6 +1231,7 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "display_value": "2026-07-07",
                     },
                     "item": {
+                        "display_value": "2026-07-07",
                         "locator": "items.0.transaction_date",
                         "literal": {"datatype": "date"},
                     },
@@ -1235,6 +1243,7 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
                         "display_value": "2026-07-07",
                     },
                     "item": {
+                        "display_value": "2026-07-07",
                         "locator": "distinct_transaction_dates.0",
                         "literal": {"datatype": "date"},
                     },
@@ -1246,24 +1255,28 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
     assert projected["matched_count"] == {
         "ref": "v1",
         "value": "4",
+        "citation_marker": "[cite:v1]",
+        "dimension": "count",
         "formula_ref": "v1",
-        "value_marker": "[value:v1]",
+        "value_marker": value_anchor("v1", "4"),
     }
-    assert projected["pagination"]["continuation_tool"] == (
-        "ledger_transactions_query"
-    )
+    assert projected["pagination"]["continuation_tool"] == ("ledger_transactions_query")
     assert "Evidence refs" in projected["pagination"]["instruction"]
     assert projected["items"][0]["amount"] == {
         "ref": "v2",
         "value": "HKD 118.00",
+        "citation_marker": "[cite:v2]",
+        "dimension": "currency",
         "formula_ref": "v2",
-        "value_marker": "[value:v2]",
+        "value_marker": value_anchor("v2", "HKD 118.00"),
     }
     assert projected["activity_dates"]["count"] == {
         "ref": "v3",
         "value": "1",
+        "citation_marker": "[cite:v3]",
+        "dimension": "count",
         "formula_ref": "v3",
-        "value_marker": "[value:v3]",
+        "value_marker": value_anchor("v3", "1"),
     }
     assert projected["activity_dates"]["dates"] == [
         {
@@ -1289,8 +1302,7 @@ def test_transaction_query_projection_keeps_only_ref_owned_quantities() -> None:
 
 
 @pytest.mark.asyncio
-async def test_transaction_query_binds_multiple_unique_amounts_and_date_total(
-) -> None:
+async def test_transaction_query_binds_multiple_unique_amounts_and_date_total() -> None:
     service = LedgerReadService(
         transaction_repo=_TransactionRepository(
             [
@@ -1356,21 +1368,30 @@ async def test_transaction_query_binds_multiple_unique_amounts_and_date_total(
 
     assert projected["date_totals"][0]["amount"]["value"] == "HKD 1,750.00"
     assert projected["date_totals"][0]["amount"]["value_marker"] == (
-        f"[value:{refs['returned_date_totals.0.amount']}]"
+        value_anchor(refs["returned_date_totals.0.amount"], "HKD 1,750.00")
     )
 
+    amount_handles = {
+        item.metadata["source_record_key"]: handle
+        for handle in handles
+        if (item := evidence_by_id[handle.evidence_id]).locator.startswith("items.")
+        and item.locator.endswith(".amount")
+    }
+    gokan = amount_handles["gokan"]
+    birdie = amount_handles["birdie"]
+    authored_value_1 = value_anchor(gokan.alias, gokan.display_value)
+    authored_value_2 = value_anchor(birdie.alias, birdie.display_value)
     answer = AnswerAttributor.compile(
         raw_markdown=(
             "| 日期 | 活动 | 金额 |\n"
             "| --- | --- | --- |\n"
-            "| 7/5 | Kiona Gokan 喝酒 + Kiona Birdie 晚餐 "
-            "| HKD 750.00 + HKD 1,000.00 |"
+            "| 7/5 | Kiona Gokan 喝酒 + Kiona Birdie 晚餐 | "
+            f"{authored_value_1} + "
+            f"{authored_value_2} |"
         ),
         evidence=snapshot,
     )
 
     assert not [
-        issue
-        for issue in answer.attribution.issues
-        if issue.code == "BARE_QUANTITY"
+        issue for issue in answer.attribution.issues if issue.code == "BARE_QUANTITY"
     ]

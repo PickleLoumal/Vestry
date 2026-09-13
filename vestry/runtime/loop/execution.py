@@ -3319,8 +3319,6 @@ class AgentTurnExecutor:
 # must not degrade a claim's assessment the way an unresolved binding does.
 _PRESENTATION_ONLY_ISSUE_CODES = frozenset(
     {
-        "ADJACENT_IDENTICAL_VALUE_DISPLAY",
-        "ADJACENT_VALUE_MARKERS_COLLAPSED",
         "INTERNAL_EVIDENCE_REFERENCE_REMOVED",
         "INTERNAL_TOOL_NAME_REMOVED",
     }
@@ -3329,6 +3327,8 @@ _PRESENTATION_ONLY_ISSUE_CODES = frozenset(
 _CLAIM_LOCAL_VALIDATION_CODES = frozenset(
     {
         "BARE_QUANTITY",
+        "LEGACY_VALUE_MARKER",
+        "VALUE_LABEL_MISMATCH",
         "DETACHED_CITATION_MARKER",
         "DETACHED_VALUE_MARKER",
         "FORMULA_QUANTITY_IDENTITY_MISMATCH",
@@ -3391,7 +3391,7 @@ def _compile_answer_for_delivery(
     )
     authoring = authoring_resolver.normalize_draft(draft)
     return (
-        AnswerAttributor.compile_model_draft(
+        AnswerAttributor.compile(
             raw_markdown=authoring.markdown,
             evidence=snapshot,
             visibility=visibility,

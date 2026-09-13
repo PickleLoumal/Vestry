@@ -1238,14 +1238,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:3c42e643fb209c563d3c054a589bd59af00396af6dcf44d14bde233f0396cf0d",
-        "tool_ref": "goal_definition_read@1"
+        "tool_ref": "goal_definition_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1302,14 +1302,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:99334726611ccf58a148b0814696bfa6fe08c1b2d027e946beccf5a74331c9aa",
-        "tool_ref": "goal_factor_catalog_read@1"
+        "tool_ref": "goal_factor_catalog_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -1355,14 +1355,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "2",
+        "contract_version": "3",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:85ff2c402717bc0832c02bd6604f996c446b85451f95e9cc3fc1af1610795501",
-        "tool_ref": "goal_health_series_read@2"
+        "tool_ref": "goal_health_series_read@3"
       },
       "display": {
         "activity_surface": "work",
@@ -1459,14 +1459,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "1",
+        "contract_version": "2",
         "exposure": "searchable",
         "namespace": "goals",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
         "schema_digest": "sha256:8c130150d390976b37b6ce4aeb5eeb2427a46f3acc8074339454704646a214d0",
-        "tool_ref": "goal_portfolio_read@1"
+        "tool_ref": "goal_portfolio_read@2"
       },
       "display": {
         "activity_surface": "work",
@@ -5239,14 +5239,14 @@
     {
       "aliases": [],
       "catalog": {
-        "contract_version": "4",
+        "contract_version": "5",
         "exposure": "searchable",
         "namespace": "quant",
         "permission_class": "read",
         "provider_compatibility": [],
         "readiness": "ready",
-        "schema_digest": "sha256:58b9b4c94be39ef935c112544b129030af0226532bfec9bb3a1c40bc4945aef5",
-        "tool_ref": "quant_eval_formula@4"
+        "schema_digest": "sha256:c38c119b693649d12d006553e1e7984827e5744cfe394f1e379864be9d930b7d",
+        "tool_ref": "quant_eval_formula@5"
       },
       "display": {
         "activity_surface": "work",
@@ -5280,7 +5280,7 @@
         "reference_kind": "json_ref"
       },
       "spec": {
-        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total, multi-transaction sums). Every financial input must be passed in extra_context as { \"evidence_ref\": \"vN\" } using that value's current-turn ref. The runtime resolves formula_value exactly. Percent inputs are percent-scale: 20% is 20; divide by a ratio_to_percentage conversion before applying it as a ratio. An absent per_unit means a total, not a monthly rate; normalize totals with a typed calendar horizon before combining them with rates. Do not repeat display values or put unit/currency on input objects — set unit and currency on the formula row. The calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Inputs, scopes, and declared outputs are dimension-checked; an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns status success/partial with an evidence ref. On failure, use row diagnostics to correct expressions or obtain missing evidence; do not repeat unchanged calls. Successful siblings remain usable. When retryable=false the tool is unavailable for this turn; do not call it again or invent the result in prose. The tool name, evidence refs, formula variables, and evaluator details are private authoring metadata and must never appear in the final answer; explain a useful method only in domain language.",
+        "description": "Calculator / safe arithmetic tool for derived numbers (daily averages, ratios, remaining÷days, percent-of-total, multi-transaction sums). Every financial input must be passed in extra_context as { \"evidence_ref\": \"vN\" } using that value's current-turn ref. The runtime resolves formula_value exactly. Percent inputs are percent-scale: 20% is 20; divide by a ratio_to_percentage conversion before applying it as a ratio. An absent per_unit means a total, not a monthly rate; normalize totals with a typed calendar horizon before combining them with rates. Do not repeat display values or put unit/currency on input objects — set unit and currency on the formula row. The calculator never reads the ledger itself. Semantic constants must use a replayable typed provenance. Batch every derived number intended for the final answer into as few calls as possible, and publish only returned results. Use the months_per_year unit conversion for annual/monthly arithmetic; do not construct 12 from repeated literal 1 values. Input quantities and declared outputs are dimension-checked. Source scopes are composed automatically within one ledger, preserving each input's accounts, filters and dates. Select the intended observation periods; arithmetic validity does not establish financial comparability. an invalid formula returns a local formula error and publishes no evidence, while other formulas in the same batch can still succeed. Use this instead of mental math whenever the user needs a specific computed figure. Discovering or loading this tool only exposes its schema; it does not execute a calculation. A calculation succeeded only when this tool call returns status success/partial with an evidence ref. On failure, use row diagnostics to correct expressions or obtain missing evidence; do not repeat unchanged calls. Successful siblings remain usable. When retryable=false the tool is unavailable for this turn; do not call it again or invent the result in prose. The tool name, evidence refs, formula variables, and evaluator details are private authoring metadata and must never appear in the final answer; explain a useful method only in domain language.",
         "name": "quant_eval_formula",
         "parameters": {
           "additionalProperties": false,
@@ -5448,15 +5448,6 @@
                       "day",
                       "month",
                       "year"
-                    ],
-                    "type": "string"
-                  },
-                  "scope_relation": {
-                    "default": "same_scope",
-                    "description": "Declare comparison only when formula inputs intentionally come from different analysis scopes.",
-                    "enum": [
-                      "same_scope",
-                      "comparison"
                     ],
                     "type": "string"
                   },

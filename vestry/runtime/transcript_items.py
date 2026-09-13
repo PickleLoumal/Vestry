@@ -13,6 +13,7 @@ from typing import Annotated, Literal, TypeAlias
 
 from pydantic import Field, TypeAdapter, field_validator, model_validator
 
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AnswerBlock,
     AnswerDocument,
@@ -300,9 +301,7 @@ def contextual_user_message(
     """
 
     if not _is_valid_internal_context_source(source):
-        raise ValueError(
-            "contextual user-message source must match [a-z][a-z0-9_]*"
-        )
+        raise ValueError("contextual user-message source must match [a-z][a-z0-9_]*")
     return {
         "role": "user",
         "content": (
@@ -458,10 +457,12 @@ def _inline_markdown(
             parts.append("<br>" if table_cell else "  \n")
         elif isinstance(inline, EvidenceValueInline):
             reference = (evidence_references or {}).get(inline.evidence_id)
-            if reference is not None:
-                parts.append(_marked_markdown(f"[value:{reference}]", inline.marks))
-                continue
             value = evidence_values.get(inline.evidence_id, inline.evidence_id)
+            if reference is not None:
+                parts.append(
+                    _marked_markdown(value_anchor(reference, value), inline.marks)
+                )
+                continue
             if "code" in inline.marks:
                 rendered = _inline_code_markdown(value, table_cell=table_cell)
                 marks = tuple(mark for mark in inline.marks if mark != "code")
@@ -735,7 +736,7 @@ def provider_input_from_response_items(
                 {
                     "type": "function_call",
                     "call_id": item.call_id,
-                "name": item.wire_tool_name,
+                    "name": item.wire_tool_name,
                     "arguments": item.arguments,
                 }
             )

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import EvidenceDraft
 from vestry.attribution.posthoc_verification import verify_answer_snapshot
@@ -116,7 +117,6 @@ async def test_formula_compares_user_budget_with_same_ledger_spending_scope() ->
                         "formula": "actual_spending - user_budget",
                         "unit": "currency",
                         "currency": "HKD",
-                        "scope_relation": "comparison",
                     }
                 ],
                 "extra_context": {
@@ -143,8 +143,9 @@ async def test_formula_compares_user_budget_with_same_ledger_spending_scope() ->
 
 
 @pytest.mark.asyncio
-async def test_formula_reconciles_live_ledger_user_fact_and_historical_profile(
-) -> None:
+async def test_formula_reconciles_live_ledger_user_fact_and_historical_profile() -> (
+    None
+):
     class Repo:
         async def resolved_ledger_id(self) -> str:
             return "ledger-hotel"
@@ -244,21 +245,18 @@ async def test_formula_reconciles_live_ledger_user_fact_and_historical_profile(
                     "formula": "housing - rent_book",
                     "unit": "currency",
                     "currency": "HKD",
-                    "scope_relation": "comparison",
                 },
                 {
                     "label": "Rent discount",
                     "formula": "rent_book - rent_paid",
                     "unit": "currency",
                     "currency": "HKD",
-                    "scope_relation": "comparison",
                 },
                 {
                     "label": "Effective hotel cost",
                     "formula": "housing - rent_book - (rent_book - rent_paid)",
                     "unit": "currency",
                     "currency": "HKD",
-                    "scope_relation": "comparison",
                 },
             ],
             "extra_context": {
@@ -290,7 +288,7 @@ async def test_formula_reconciles_live_ledger_user_fact_and_historical_profile(
         "307.15",
     ]
     assert output["results"][0]["derived_scope"]["scope_kind"] == (
-        "formula_comparison"
+        "formula_composition"
     )
     assert output["results"][0]["derived_scope"]["unscoped_authorities"] == [
         "historical_profile"
@@ -826,13 +824,13 @@ async def test_subscription_annualization_passes_snapshot_verification(
             call_id="call-subscription-formula",
         )
     ).public_payload()
-    formula_alias = next(
-        item["handle"]["alias"]
+    formula_annotation = next(
+        value_anchor(item["handle"]["alias"], item["item"]["display_value"])
         for item in formula_output["evidence"]
         if item["item"]["kind"] == "calculation"
     )
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Annualized cost [value:{formula_alias}].",
+        raw_markdown=f"Annualized cost {formula_annotation}.",
         evidence=run.freeze(),
     )
 

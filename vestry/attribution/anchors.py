@@ -3,7 +3,7 @@
 Single source of truth for the authoring syntax the attribution compiler
 parses out of model/tool answer text:
 
-- inline anchors: ``[value:<alias>]`` and ``[cite:<alias>[,<alias>...]]``
+- inline anchors: ``[visible value](value:<alias>)`` and ``[cite:<alias>[,<alias>...]]``
 - block anchors:  ``[artifact:<artifact_id>]`` and ``[proposal:<group_id>]``,
   which must be the only content of their Markdown block and compile into
   ``ArtifactRefBlock`` / ``ProposalRefBlock``.
@@ -21,6 +21,16 @@ import re
 MARKER_RE = re.compile(
     r"\[(?P<kind>value|cite|artifact|proposal):(?P<ids>[^\[\]\n]+)\]",
     re.IGNORECASE,
+)
+
+# Native Markdown links carry the authored text and its evidence identity in
+# one occurrence. The compiler validates the parsed label, never nearby prose.
+VALUE_LINK_RE = re.compile(
+    r"\[(?P<label>(?:\\.|[^\[\]\\\n])*)\]\(value:(?P<reference>[^()\s]+)\)",
+    re.IGNORECASE,
+)
+AUTHORING_TOKEN_RE = re.compile(
+    f"(?:{VALUE_LINK_RE.pattern})|(?:{MARKER_RE.pattern})", re.IGNORECASE
 )
 
 # Block anchors are standalone Markdown paragraphs. Producers that emit more
@@ -54,15 +64,22 @@ def artifact_anchor(artifact_id: str) -> str:
     return f"[artifact:{_validated_reference_id(artifact_id, kind='artifact')}]"
 
 
-def value_anchor(alias: str) -> str:
-    """Author the canonical inline anchor for one evidence value."""
-    return f"[value:{_validated_reference_id(alias, kind='value')}]"
+def value_anchor(alias: str, display: str) -> str:
+    """Annotate exactly one visible value; escape Markdown without changing it."""
+    if re.fullmatch(r"[A-Za-z0-9_.-]+", alias) is None:
+        raise ValueError("Invalid value annotation reference")
+    if not display or "\n" in display or "\r" in display:
+        raise ValueError("Value annotations require a nonempty inline display")
+    label = re.sub(r"([\\`*_\[\]<>|])", r"\\\1", display)
+    return f"[{label}](value:{alias})"
 
 
 __all__ = [
+    "AUTHORING_TOKEN_RE",
     "BLOCK_ANCHOR_RENDER_CONTRACT",
     "BLOCK_ANCHOR_SEPARATOR",
     "MARKER_RE",
+    "VALUE_LINK_RE",
     "artifact_anchor",
     "proposal_anchor",
     "value_anchor",

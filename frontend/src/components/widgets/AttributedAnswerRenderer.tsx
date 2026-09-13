@@ -1622,9 +1622,11 @@ const EvidencePopover = ({
 export const LiveEvidenceInline = memo(function LiveEvidenceInline({
   kind,
   references,
+  text,
 }: {
   kind: 'value' | 'cite'
   references: MaterializedToolEvidence[]
+  text?: string
 }) {
   const evidence = useMemo(() => references.map((reference) => reference.item), [references])
   const context = useMemo<RenderContext>(
@@ -1650,10 +1652,11 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
     [evidence]
   )
 
-  if (evidence.length === 0) return null
+  if (evidence.length === 0) return <>{text}</>
   const label = evidence.map((item) => evidenceDisplayLabel(item)).join(', ')
-  if (kind === 'value') {
+  if (kind === 'value' && text !== undefined) {
     const item = evidence[0]
+    if (text !== item.display_value) return <>{text}</>
     return (
       <EvidencePopover
         evidence={[item]}
@@ -1669,7 +1672,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
         allowInitialOpen={false}
       >
         <span data-evidence-id={item.evidence_id} data-claim-status="pending">
-          {item.display_value}
+          {text}
         </span>
       </EvidencePopover>
     )
@@ -1763,12 +1766,19 @@ const previewBlocksFromNodes = (nodes: MarkdownNode[]): PreviewBlock[] =>
   })
 
 /** Preview Markdown is a display AST, never a provisional AnswerDocument. */
+export const prepareEvidencePreview = (markdown: string): string =>
+  markdown
+    .replace(/\[([^\]\n]*)\]\(value:[^)\n]*$/i, '$1')
+    .replace(/\[(?:value|cite):[^\]\n]*$/i, '')
+
 const previewBlocksFromMarkdown = (markdown: string): PreviewBlock[] => {
-  const root = markdownParser.parse(markdown) as unknown as MarkdownNode
+  const root = markdownParser.parse(prepareEvidencePreview(markdown)) as unknown as MarkdownNode
   return previewBlocksFromNodes(root.children ?? [])
 }
 
 const LIVE_EVIDENCE_MARKER = /\[(value|cite):([^\]\n]+)\]/gi
+const valueAnnotationText = (node: MarkdownNode): string =>
+  node.value ?? (node.children ?? []).map(valueAnnotationText).join('')
 
 const renderPreviewText = (
   value: string,
@@ -1796,12 +1806,10 @@ const renderPreviewText = (
         references.length > 0 ? (
           <LiveEvidenceInline
             key={`${path}.evidence.${ordinal}`}
-            kind={kind}
+            kind="cite"
             references={references}
           />
-        ) : (
-          <Fragment key={`${path}.text.${ordinal}`}>{match[0]}</Fragment>
-        )
+        ) : null
       ) : (
         <Fragment key={`${path}.text.${ordinal}`}>{match[0]}</Fragment>
       )
@@ -1834,6 +1842,18 @@ const renderPreviewInline = (
   const children = (node.children ?? []).map((child, index) =>
     renderPreviewInline(child, evidenceByReference, `${path}.inline.${index}`)
   )
+  if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
+    const reference = evidenceByReference.get(node.url.slice(6))
+    const text = valueAnnotationText(node)
+    return (
+      <LiveEvidenceInline
+        key={path}
+        kind="value"
+        text={text}
+        references={reference ? [reference] : []}
+      />
+    )
+  }
   if (node.type === 'strong')
     return (
       <strong key={path} className="font-semibold text-zinc-950">
@@ -1906,17 +1926,11 @@ const previewTextVisibleValue = (
   for (const match of value.matchAll(LIVE_EVIDENCE_MARKER)) {
     const start = match.index ?? 0
     visible += value.slice(cursor, start)
-    const kind = match[1]?.toLowerCase()
     const references = (match[2] ?? '').split(',').flatMap((reference) => {
       const evidence = evidenceByReference.get(reference.trim())
       return evidence ? [evidence] : []
     })
-    visible +=
-      references.length === 0
-        ? match[0]
-        : kind === 'value'
-          ? evidenceDisplayLabel(references[0].item)
-          : String(references.length)
+    visible += references.length === 0 ? '' : String(references.length)
     cursor = start + match[0].length
   }
   return visible + value.slice(cursor)
@@ -1926,6 +1940,9 @@ const previewInlineVisibleText = (
   node: MarkdownNode,
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>
 ): string => {
+  if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
+    return valueAnnotationText(node)
+  }
   if (node.type === 'text') {
     return previewTextVisibleValue(node.value ?? '', evidenceByReference)
   }
@@ -2077,17 +2094,11 @@ const clipPreviewText = (
     const start = match.index ?? 0
     clipped += takeVisible(value.slice(cursor, start), budget)
     if (budget.remaining <= 0) return clipped
-    const kind = match[1]?.toLowerCase()
     const references = (match[2] ?? '').split(',').flatMap((reference) => {
       const evidence = evidenceByReference.get(reference.trim())
       return evidence ? [evidence] : []
     })
-    const visible =
-      references.length === 0
-        ? match[0]
-        : kind === 'value'
-          ? evidenceDisplayLabel(references[0].item)
-          : String(references.length)
+    const visible = references.length === 0 ? '' : String(references.length)
     if (visible.length <= budget.remaining) {
       clipped += match[0]
       budget.remaining -= visible.length
@@ -2105,6 +2116,10 @@ const clipPreviewInline = (
   evidenceByReference: ReadonlyMap<string, MaterializedToolEvidence>,
   budget: RevealBudget
 ): MarkdownNode | null => {
+  if (node.type === 'link' && node.url?.toLowerCase().startsWith('value:')) {
+    const value = takeVisible(valueAnnotationText(node), budget)
+    return value ? { ...node, children: [{ type: 'text', value }] } : null
+  }
   if (node.type === 'text') {
     const value = clipPreviewText(node.value ?? '', evidenceByReference, budget)
     return value ? { ...node, value } : null

@@ -2,7 +2,10 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pytest
+
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 
 
@@ -41,147 +44,115 @@ def _snapshot_with_amounts(
     return run.freeze(), handles
 
 
-def test_does_not_guess_well_formed_unknown_alias() -> None:
+def test_unknown_annotation_reference_preserves_visible_text_without_guessing() -> None:
     snapshot, (handle,) = _snapshot_with_amounts(
         ("Balance", "HKD 10,000.00", "10000.00", "Primary account"),
     )
     replacement = "0" if handle.alias[-1] != "0" else "1"
     mistyped_alias = f"{handle.alias[:-1]}{replacement}"
 
-    raw_markdown = f"Balance: [value:{mistyped_alias}]."
-    repaired = AnswerAttributor.repair_value_references(
-        raw_markdown=raw_markdown,
-        evidence=snapshot,
-    )
-
-    assert repaired == raw_markdown
-
-
-def test_repairs_placeholder_from_unique_transaction_context() -> None:
-    snapshot, handles = _snapshot_with_amounts(
-        (
-            "Kiona Birdie dinner amount",
-            "HKD 1,000.00",
-            "1000.00",
-            "Kiona Birdie",
-        ),
-        ("Rent payment amount", "HKD 8,000.00", "8000.00", "Landlord"),
-    )
-
     compiled = AnswerAttributor.compile(
-        raw_markdown="Kiona Birdie 晚餐金额：…。",  # noqa: RUF001
+        raw_markdown=f"Balance: {value_anchor(mistyped_alias, handle.display_value)}.",
         evidence=snapshot,
     )
 
-    assert compiled.document.plain_text == "Kiona Birdie 晚餐金额：HKD 1,000.00。"  # noqa: RUF001
-    assert {item.evidence_id for item in compiled.attribution.evidence} == {
-        handles[0].evidence_id
+    assert compiled.document.plain_text == "Balance: HKD 10,000.00."
+    assert compiled.attribution.evidence == ()
+    assert {issue.code for issue in compiled.attribution.issues} == {
+        "UNKNOWN_EVIDENCE_ALIAS",
+        "BARE_QUANTITY",
     }
 
 
-def test_repairs_currency_prefixed_placeholder_without_repeating_unit() -> None:
+@pytest.mark.parametrize(
+    "draft",
+    [
+        "Dining budget: HKD 4,500.00.",
+        "Dining budget: HKD ….",
+        "Dining budget: ….",
+        "Dining … may continue rising.",
+    ],
+)
+def test_unique_evidence_context_does_not_recover_unauthored_values(draft: str) -> None:
+    # A unique source, matching number or ellipsis is not an authored binding.
     snapshot, _handles = _snapshot_with_amounts(
-        ("Primary balance", "HKD 10,000.00", "10000.00", "Primary account"),
-    )
-
-    compiled = AnswerAttributor.compile(
-        raw_markdown="Primary balance: HKD ….",
-        evidence=snapshot,
-    )
-
-    assert compiled.document.plain_text == "Primary balance: HKD 10,000.00."
-
-
-def test_repairs_placeholder_alias_from_unique_context() -> None:
-    snapshot, (handle,) = _snapshot_with_amounts(
         ("Dining budget", "HKD 4,500.00", "4500.00", "Dining"),
     )
 
-    compiled = AnswerAttributor.compile(
-        raw_markdown="Dining budget: [value:e_…].",
-        evidence=snapshot,
-    )
+    compiled = AnswerAttributor.compile(raw_markdown=draft, evidence=snapshot)
 
-    assert compiled.document.plain_text == "Dining budget: HKD 4,500.00."
-    assert compiled.attribution.evidence[0].evidence_id == handle.evidence_id
+    assert compiled.document.plain_text == draft
+    assert compiled.attribution.evidence == ()
+    assert compiled.attribution.formulas == ()
 
 
-def test_preserves_exact_handles_on_one_multi_metric_line() -> None:
+def test_visible_annotations_preserve_independent_equal_amount_mentions() -> None:
     snapshot, handles = _snapshot_with_amounts(
-        ("Dining spend", "HKD 1,000.00", "1000.00", "Dining"),
-        ("Social spend", "HKD 2,000.00", "2000.00", "Social"),
+        ("April installment", "HKD 1,184.57", "1184.57", "April"),
+        ("May installment", "HKD 1,184.57", "1184.57", "May"),
+        ("June installment", "HKD 1,184.57", "1184.57", "June"),
     )
-    raw_markdown = (
-        f"Dining [value:{handles[0].alias}], "
-        f"Social [value:{handles[1].alias}]."
+    first, second, third = (
+        value_anchor(handle.alias, handle.display_value) for handle in handles
     )
 
-    repaired = AnswerAttributor.repair_value_references(
-        raw_markdown=raw_markdown,
-        evidence=snapshot,
-    )
     compiled = AnswerAttributor.compile(
-        raw_markdown=raw_markdown,
+        raw_markdown=(
+            f"April installment is {first}.\n\nMay and June are {second}, {third}."
+        ),
         evidence=snapshot,
     )
 
-    assert repaired == raw_markdown
-    assert len(compiled.attribution.edges) == 1
-    assert {
-        inline.evidence_id
+    mentions = [
+        inline
         for block in compiled.document.blocks
         for inline in block.inlines
         if inline.type == "evidence_value"
-    } == {handle.evidence_id for handle in handles}
+    ]
+    assert compiled.document.plain_text.count("HKD 1,184.57") == 3
+    assert [mention.evidence_id for mention in mentions] == [
+        handle.evidence_id for handle in handles
+    ]
+    assert len({mention.mention_id for mention in mentions}) == 3
+    assert not compiled.attribution.issues
 
 
-def test_leaves_ambiguous_placeholder_unbound() -> None:
-    snapshot, _handles = _snapshot_with_amounts(
+def test_mismatched_annotation_does_not_switch_to_equal_value_evidence() -> None:
+    snapshot, (dining, social) = _snapshot_with_amounts(
         ("Dining spend", "HKD 1,000.00", "1000.00", "Dining"),
-        ("Dining budget", "HKD 2,000.00", "2000.00", "Dining"),
+        ("Social spend", "HKD 2,000.00", "2000.00", "Social"),
     )
 
     compiled = AnswerAttributor.compile(
-        raw_markdown="Dining: ….",
+        raw_markdown=f"Dining: {value_anchor(dining.alias, social.display_value)}.",
         evidence=snapshot,
     )
 
-    assert compiled.document.plain_text == "Dining: …."
+    assert compiled.document.plain_text == "Dining: HKD 2,000.00."
     assert compiled.attribution.evidence == ()
+    assert {issue.code for issue in compiled.attribution.issues} == {
+        "VALUE_LABEL_MISMATCH",
+        "BARE_QUANTITY",
+    }
 
 
-def test_does_not_treat_narrative_ellipsis_as_a_value_slot() -> None:
-    snapshot, _handles = _snapshot_with_amounts(
-        ("Dining spend", "HKD 1,000.00", "1000.00", "Dining"),
+def test_legacy_suffix_value_marker_cites_without_inserting_amount() -> None:
+    snapshot, (handle,) = _snapshot_with_amounts(
+        ("Monthly income", "HKD 29,513.65/月", "29513.65", "Income"),
     )
 
-    repaired = AnswerAttributor.repair_value_references(
-        raw_markdown="Dining … may continue rising.",
+    compiled = AnswerAttributor.compile(
+        raw_markdown=f"收入为 29,513.65 HKD/月 [value:{handle.alias}]。",
         evidence=snapshot,
     )
 
-    assert repaired == "Dining … may continue rising."
-
-
-def test_leaves_alias_typo_unrepaired_when_two_handles_are_equally_near() -> None:
-    snapshot, handles = _snapshot_with_amounts(
-        ("First metric", "HKD 1,000.00", "1000.00", "First"),
-        ("Second metric", "HKD 2,000.00", "2000.00", "Second"),
+    assert compiled.document.plain_text.count("29,513.65") == 1
+    assert "HKD/月" in compiled.document.plain_text
+    assert all(
+        not binding.value_mention_ids
+        for edge in compiled.attribution.edges
+        for binding in edge.bindings
     )
-    ambiguous_alias = f"e_{'0' * 20}"
-    snapshot = snapshot.model_copy(
-        update={
-            "handles": (
-                handles[0].model_copy(update={"alias": f"e_1{'0' * 19}"}),
-                handles[1].model_copy(update={"alias": f"e_01{'0' * 18}"}),
-            )
-        }
-    )
-    raw_markdown = f"Metric: [value:{ambiguous_alias}]."
-
-    repaired = AnswerAttributor.repair_value_references(
-        raw_markdown=raw_markdown,
-        evidence=snapshot,
-    )
-
-    assert repaired == raw_markdown
+    assert "LEGACY_VALUE_MARKER" in {
+        issue.code for issue in compiled.attribution.issues
+    }

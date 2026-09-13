@@ -374,9 +374,6 @@ class AttributionRun:
                     "evidence items; exactly one is required"
                 )
             input_ids.append(matches[0])
-        scope_relation = str(
-            draft.metadata.get("scope_relation") or "same_scope"
-        ).strip().lower()
         output = self._by_id[output_id]
         if output.tool_name == "quant_eval_formula":
             try:
@@ -398,7 +395,6 @@ class AttributionRun:
                             self._by_id[evidence_id] for evidence_id in input_ids
                         )
                     ],
-                    relation=scope_relation,
                 )
             except ValueError as exc:
                 raise DerivationResolutionError(str(exc)) from exc

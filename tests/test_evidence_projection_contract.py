@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import pytest
 
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.references import ModelEvidenceReferenceIndex
 from vestry.attribution.run import AttributionRun
@@ -86,7 +87,7 @@ def test_all_views_expose_the_same_evidence_identity_without_private_graph(view)
     )
     cells = result.model_output["evidence"]
     assert cells[0]["ref"] == "v1"
-    assert cells[0]["value_marker"] == "[value:v1]"
+    assert cells[0]["value_marker"] == value_anchor("v1", "HKD 100.00")
     assert cells[0]["citation_marker"] == "[cite:v1]"
     assert cells[1]["ref"] == "v2"
     assert cells[1]["citation_marker"] == "[cite:v2]"
@@ -131,6 +132,7 @@ async def test_tool_frontier_tracks_evidence_without_injecting_a_second_catalog(
         calls.append(arguments)
         return output
 
+    authored_value_1 = value_anchor("v1", "HKD 100.00")
     client = _FakeResponsesClient(
         streams=[
             [
@@ -140,7 +142,7 @@ async def test_tool_frontier_tracks_evidence_without_injecting_a_second_catalog(
                 ResponseCompleted(response_id="r1", usage={}),
             ],
             [
-                ResponseTextDelta(text="Balance [value:v1]. News [cite:v2]."),
+                ResponseTextDelta(text=f"Balance {authored_value_1}. News [cite:v2]."),
                 ResponseCompleted(response_id="r2", usage={}),
             ],
         ]

@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.runtime import RunOutput
 from vestry.runtime.loop import VestryLoop
@@ -63,7 +64,7 @@ def _completed_outcome() -> TurnOutcome:
         ],
     )[0]
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Balance is [value:{handle.alias}].",
+        raw_markdown=f"Balance is {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
     request = TurnRequest(
@@ -104,8 +105,9 @@ def _completed_outcome() -> TurnOutcome:
 
 
 @pytest.mark.asyncio
-async def test_completed_turn_runs_shadow_evaluation_when_scheduler_dispatches(
-) -> None:
+async def test_completed_turn_runs_shadow_evaluation_when_scheduler_dispatches() -> (
+    None
+):
     runner = _Runner()
     loop = VestryLoop(
         services=None,  # type: ignore[arg-type]
@@ -153,9 +155,7 @@ async def test_close_drains_shadow_work_before_provider_registry() -> None:
         provider_registry=registry,  # type: ignore[arg-type]
         shadow_evaluation_runner=_BlockingRunner(),  # type: ignore[arg-type]
     )
-    shadow_task = asyncio.create_task(
-        loop.run_shadow_evaluation(_completed_outcome())
-    )
+    shadow_task = asyncio.create_task(loop.run_shadow_evaluation(_completed_outcome()))
     await started.wait()
 
     close_task = asyncio.create_task(loop.close())

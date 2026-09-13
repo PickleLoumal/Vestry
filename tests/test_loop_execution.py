@@ -598,18 +598,18 @@ async def test_answer_verifier_returns_outcome_without_emitting_events() -> None
     ("draft", "expected_text", "expected_issue"),
     (
         (
-            "Observed count: [value:e_00000000000000000000].",
-            "Observed count: value unavailable.",
+            "Observed count: [3](value:v999).",
+            "Observed count: 3.",
             "UNKNOWN_EVIDENCE_ALIAS",
         ),
         (
-            "Observed count: [value:e_00000000000000000000",
-            "Observed count: value unavailable",
+            "Observed count: [3](value:v999",
+            "Observed count: 3",
             "MALFORMED_ATTRIBUTION_MARKER",
         ),
     ),
 )
-async def test_answer_verifier_withholds_invalid_value_markers_claim_locally(
+async def test_answer_verifier_preserves_invalid_annotation_labels_claim_locally(
     draft: str,
     expected_text: str,
     expected_issue: str,
@@ -634,9 +634,11 @@ async def test_answer_verifier_withholds_invalid_value_markers_claim_locally(
     assert result.record.status == "flagged"
     assert result.answer.document.plain_text == expected_text
     assert {issue.code for issue in result.answer.attribution.issues} == {
-        expected_issue
+        expected_issue,
+        "BARE_QUANTITY",
+        "UNCITED_VERIFIABLE_CLAIM",
     }
-    assert result.answer.attribution.assessments[0].status == "unverifiable"
+    assert result.answer.attribution.assessments[0].status == "unsupported"
     assert context.emitter.events == ()
 
 
@@ -662,11 +664,11 @@ async def test_answer_verifier_preserves_explicit_number_when_value_marker_fails
     result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
     assert result.record.status == "flagged"
-    assert result.answer.document.plain_text == "Observed count: 3."
+    assert result.answer.document.plain_text == "Observed count: 3 ."
     assert "…" not in result.answer.document.plain_text
     assert {issue.code for issue in result.answer.attribution.issues} == {
         "BARE_QUANTITY",
-        "UNKNOWN_EVIDENCE_ALIAS",
+        "LEGACY_VALUE_MARKER",
         "UNCITED_VERIFIABLE_CLAIM",
     }
     claim_id = result.answer.attribution.claims[0].claim_id

@@ -1245,7 +1245,10 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
             "possible, and publish only returned results. "
             "Use the months_per_year unit conversion for annual/monthly arithmetic; do "
             "not construct 12 from repeated literal 1 values. "
-            "Inputs, scopes, and declared outputs are dimension-checked; "
+            "Input quantities and declared outputs are dimension-checked. Source scopes "
+            "are composed automatically within one ledger, preserving each input's "
+            "accounts, filters and dates. Select the intended observation periods; "
+            "arithmetic validity does not establish financial comparability. "
             "an invalid formula returns a local formula error and publishes no evidence, while "
             "other formulas in the same batch can still succeed. Use this instead of "
             "mental math whenever the user needs a specific computed figure. "
@@ -1310,15 +1313,6 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                                 "description": (
                                     "Optional denominator for rate outputs, for example day "
                                     "for a currency-per-day daily average."
-                                ),
-                            },
-                            "scope_relation": {
-                                "type": "string",
-                                "enum": ["same_scope", "comparison"],
-                                "default": "same_scope",
-                                "description": (
-                                    "Declare comparison only when formula inputs "
-                                    "intentionally come from different analysis scopes."
                                 ),
                             },
                         },
@@ -2343,9 +2337,7 @@ def _results_spec_for(name: str) -> ToolResultSpec:
         elif name == "budget_analyze_execution":
             output_schema = budget_execution_output_schema()
             validate_output = validate_budget_execution_tool_output
-            materialized_output_schema = (
-                budget_execution_materialized_output_schema()
-            )
+            materialized_output_schema = budget_execution_materialized_output_schema()
             validate_materialized_output = (
                 validate_budget_execution_materialized_tool_output
             )
@@ -2420,23 +2412,18 @@ def _custom_tool_def(
                 "valuation_prepay_vs_invest": "2",
                 "market_macro_indicators": "2",
                 "scoring_burn_stats": "2",
-                "quant_eval_formula": "4",
+                "quant_eval_formula": "5",
                 "quant_get_expenses": "2",
-                "goal_health_series_read": "2",
+                "goal_factor_catalog_read": "2",
+                "goal_portfolio_read": "2",
+                "goal_definition_read": "2",
+                "goal_health_series_read": "3",
             }.get(name, "1"),
             open_input_schema_paths={
-                "cashflow_simulate_life_event": (
-                    "$.properties.event_params",
-                ),
-                "risk_portfolio_analysis": (
-                    "$.properties.historical_returns",
-                ),
-                "risk_optimize_allocation": (
-                    "$.properties.historical_returns",
-                ),
-                "propose_installment": (
-                    "$.properties.conversion_context",
-                ),
+                "cashflow_simulate_life_event": ("$.properties.event_params",),
+                "risk_portfolio_analysis": ("$.properties.historical_returns",),
+                "risk_optimize_allocation": ("$.properties.historical_returns",),
+                "propose_installment": ("$.properties.conversion_context",),
             }.get(name, ()),
         ),
         display=ToolDisplaySpec(
@@ -2506,8 +2493,7 @@ def _bookkeeping_suggest_tool_def(
         input_schema=dict(tool_schema.get("parameters") or {}),
         handler=handler,
         description_builder=description,
-        semantics=ToolSemanticsSpec(
-        ),
+        semantics=ToolSemanticsSpec(),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),
@@ -2587,8 +2573,7 @@ def _ledger_read_tool_def(
         input_schema=dict(tool_schema.get("parameters") or {}),
         handler=handler,
         description_builder=description,
-        semantics=ToolSemanticsSpec(
-        ),
+        semantics=ToolSemanticsSpec(),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),
@@ -2816,8 +2801,7 @@ def _proposal_lookup_tool_def(
         input_schema=dict(tool_schema.get("parameters") or {}),
         handler=handler,
         description_builder=description,
-        semantics=ToolSemanticsSpec(
-        ),
+        semantics=ToolSemanticsSpec(),
         permissions=ToolPermissionSpec(
             check_permissions=lambda _ctx: PermissionDecision.allow(),
         ),

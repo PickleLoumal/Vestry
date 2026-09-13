@@ -217,7 +217,8 @@ async def test_answer_verifier_delivers_a_flagged_answer_without_emitting() -> N
         "Lydia appears in 4 recent transactions."
     )
     assert {issue.code for issue in result.answer.attribution.issues} == {
-        "BARE_QUANTITY"
+        "BARE_QUANTITY",
+        "UNCITED_VERIFIABLE_CLAIM",
     }
     assert result.answer.attribution.issues[0].severity == "warning"
     assert result.answer.attribution.assessments[0].status == "unsupported"
@@ -266,7 +267,8 @@ async def test_answer_verifier_compiles_publication_independently_from_body() ->
         result.publication.title_document.document_id
         != result.answer.document.document_id
     )
-    assert result.publication.verification_status == "passed"
+    # The independent summary asserts an uncited financial improvement.
+    assert result.publication.verification_status == "flagged"
 
 
 @pytest.mark.asyncio
@@ -378,7 +380,7 @@ async def test_answer_verifier_resolves_short_model_value_references() -> None:
         ),
     )
     agent = AgentOutcome(
-        draft_markdown="当前净资产为 [value:v1]。",
+        draft_markdown="当前净资产为 [HKD 93,144.81](value:v1)。",
         draft_visibility="user",
         final_response_identity=_final_identity(),
         attribution_snapshot=run.freeze(),
@@ -479,8 +481,8 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
     )
     agent = AgentOutcome(
         draft_markdown=(
-            "其中健身房月费与 App 订阅等固定月初扣款合计 [value:v4]"
-            "（其中健身房月费 [value:v1]，"  # noqa: RUF001
+            "其中健身房月费与 App 订阅等固定月初扣款合计 [HKD 152.64](value:v4)"
+            "（其中健身房月费 [HKD 100.00](value:v1)，"  # noqa: RUF001
             "通过 `quant_eval_formula` 叠加 v1+v2+v3），叠加机场交通。"  # noqa: RUF001
         ),
         draft_visibility="user",
@@ -533,8 +535,7 @@ async def test_answer_verifier_removes_failed_tool_name_without_evidence() -> No
     ).freeze()
     agent = AgentOutcome(
         draft_markdown=(
-            "The result remains available "
-            "(computed by `quant_eval_formula`)."
+            "The result remains available (computed by `quant_eval_formula`)."
         ),
         draft_visibility="user",
         final_response_identity=_final_identity(),
@@ -622,7 +623,9 @@ async def test_answer_verifier_withholds_detached_values_without_legacy_binding(
     assert result.record.checked_mention_count == 0
     assert {issue.code for issue in result.answer.attribution.issues} == {
         "BARE_QUANTITY",
-        "DETACHED_VALUE_MARKER",
+        "LEGACY_VALUE_MARKER",
+        "DETACHED_CITATION_MARKER",
+        "UNCITED_VERIFIABLE_CLAIM",
     }
 
 
@@ -669,7 +672,9 @@ async def test_answer_verifier_withholds_detached_signed_value_without_guessing(
     assert result.answer.attribution.evidence == ()
     assert {issue.code for issue in result.answer.attribution.issues} == {
         "BARE_QUANTITY",
-        "DETACHED_VALUE_MARKER",
+        "LEGACY_VALUE_MARKER",
+        "DETACHED_CITATION_MARKER",
+        "UNCITED_VERIFIABLE_CLAIM",
     }
 
 
@@ -707,15 +712,12 @@ async def test_answer_verifier_binds_every_transaction_amount_by_short_reference
         ),
     )
     rows = "\n".join(
-        f"| 2026-07-{position:02d} | 交易项目 | [value:v{position}] |"
+        f"| 2026-07-{position:02d} | 交易项目 | "
+        f"[HKD {Decimal(position * 10):,.2f}](value:v{position}) |"
         for position in range(1, 16)
     )
     agent = AgentOutcome(
-        draft_markdown=(
-            "| 日期 | 描述 | 金额 |\n"
-            "| --- | --- | --- |\n"
-            f"{rows}"
-        ),
+        draft_markdown=(f"| 日期 | 描述 | 金额 |\n| --- | --- | --- |\n{rows}"),
         draft_visibility="user",
         final_response_identity=_final_identity(),
         attribution_snapshot=run.freeze(),
@@ -743,8 +745,8 @@ async def test_answer_verifier_binds_every_transaction_amount_by_short_reference
 
 @pytest.mark.parametrize(
     "cell_value",
-    ("[value:v1]", "HKD 28,479.19"),
-    ids=("short-reference", "legacy-visible-value"),
+    ("[HKD 28,479.19](value:v1)",),
+    ids=("visible-annotation",),
 )
 @pytest.mark.asyncio
 async def test_answer_verifier_unwraps_evidence_table_from_code_fence(
@@ -777,11 +779,7 @@ async def test_answer_verifier_unwraps_evidence_table_from_code_fence(
     )
     agent = AgentOutcome(
         draft_markdown=(
-            "```text\n"
-            "| 类别 | 金额 |\n"
-            "| --- | --- |\n"
-            f"| 餐饮 | {cell_value} |\n"
-            "```"
+            f"```text\n| 类别 | 金额 |\n| --- | --- |\n| 餐饮 | {cell_value} |\n```"
         ),
         draft_visibility="user",
         final_response_identity=_final_identity(),
@@ -848,10 +846,9 @@ async def test_answer_verifier_delivers_integrity_errors_as_low_confidence_flags
     assert result.answer.document.plain_text == agent.draft_markdown
     assert result.answer.attribution.assessments[0].status == "unverifiable"
     assert result.answer.attribution.assessments[0].confidence == 0
-    assert result.answer.attribution.assessments[0].reason_codes == (
-        "SEMANTIC_CHECK_PENDING",
-        "SOURCE_VALUE_HASH_MISMATCH",
-    )
+    assert "SOURCE_VALUE_HASH_MISMATCH" in {
+        issue.code for issue in result.answer.attribution.issues
+    }
 
 
 @pytest.mark.asyncio
@@ -938,12 +935,15 @@ async def test_answer_verifier_preserves_full_answer_for_strict_authoring_defect
     )
     assert client.calls == []
     assert {issue.code for issue in result.answer.attribution.issues} == {
-        "BARE_QUANTITY"
+        "BARE_QUANTITY",
+        "UNCITED_VERIFIABLE_CLAIM",
     }
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_repairs_contextual_omitted_value_without_retry() -> None:
+async def test_answer_verifier_preserves_omitted_value_without_inference_or_retry() -> (
+    None
+):
     run_id = "run-strict-placeholder"
     attribution_run = AttributionRun.open(
         run_id=run_id,
@@ -988,16 +988,14 @@ async def test_answer_verifier_repairs_contextual_omitted_value_without_retry() 
 
     assert client.calls == []
     assert result.record.status == "passed"
-    assert result.answer.document.plain_text == (
-        "Kiona Birdie 晚餐金额为HKD 1,000.00。"
-    )
+    assert result.answer.document.plain_text == ("Kiona Birdie 晚餐金额为…。")
     assert "OMITTED_EXACT_VALUE_PLACEHOLDER" not in {
         issue.code for issue in result.answer.attribution.issues
     }
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_binds_scoped_qwen_style_budget_values() -> None:
+async def test_answer_verifier_keeps_scoped_bare_budget_values_unbound() -> None:
     context = _context("run-qwen-budget-values")
     attribution_run = AttributionRun.open(
         run_id=context.request.run_id,
@@ -1055,8 +1053,7 @@ async def test_answer_verifier_binds_scoped_qwen_style_budget_values() -> None:
     )
     agent = AgentOutcome(
         draft_markdown=(
-            "2026-07 预算 HKD 20,000.00, 已花 HKD 21,634.26, "
-            "整体使用率 108.17%。"
+            "2026-07 预算 HKD 20,000.00, 已花 HKD 21,634.26, 整体使用率 108.17%。"
         ),
         draft_visibility="user",
         final_response_identity=_final_identity(),
@@ -1065,8 +1062,11 @@ async def test_answer_verifier_binds_scoped_qwen_style_budget_values() -> None:
 
     result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
-    assert result.record.status == "passed"
+    assert result.record.status == "flagged"
     assert result.answer.document.plain_text == agent.draft_markdown
-    assert result.record.checked_mention_count == 3
-    assert len(result.answer.attribution.evidence) == 3
-    assert not result.answer.attribution.issues
+    assert result.record.checked_mention_count == 0
+    assert len(result.answer.attribution.evidence) == 0
+    assert {issue.code for issue in result.answer.attribution.issues} == {
+        "BARE_QUANTITY",
+        "UNCITED_VERIFIABLE_CLAIM",
+    }

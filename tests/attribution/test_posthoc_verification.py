@@ -9,9 +9,12 @@ import pytest
 
 from vestry.application.services.posthoc_verification import PostHocVerificationService
 from vestry.attribution import AnswerAttributor, AttributionRun, ToolResultProofRef
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     CanonicalQuantity,
+    EvidenceDerivationDraft,
+    EvidenceDerivationInput,
     EvidenceDraft,
     EvidenceHandle,
 )
@@ -202,7 +205,7 @@ def test_posthoc_rejects_scope_owned_by_an_unrelated_record() -> None:
         ),
     )[0]
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Boundary [value:{handle.alias}].",
+        raw_markdown=f"Boundary {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -260,7 +263,7 @@ def test_posthoc_requires_exact_canonical_quantity_replay() -> None:
         ),
     )
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Value [value:{handle.alias}].",
+        raw_markdown=f"Value {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -314,8 +317,9 @@ def test_empty_goal_portfolio_has_recomputable_generation_time_proof() -> None:
         tool_name="goal_portfolio_read",
         drafts=(draft,),
     )[0]
+    annotation = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"The portfolio contains [value:{handle.alias}] Goals.",
+        raw_markdown=f"The portfolio contains {annotation} Goals.",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -422,15 +426,17 @@ def _answer(
             ),
         ],
     )
+    annotation_2 = value_anchor(april.alias, april.display_value)
+    annotation_3 = value_anchor(may.alias, may.display_value)
     answer = AnswerAttributor.compile(
         raw_markdown=(
             (
                 "| Month | Expense |\n| --- | ---: |\n"
-                f"| April | [value:{april.alias}] |\n"
-                f"| May | [value:{may.alias}] |"
+                f"| April | {annotation_2} |\n"
+                f"| May | {annotation_3} |"
             )
             if as_table
-            else f"App expense moved from [value:{april.alias}] to [value:{may.alias}]."
+            else f"App expense moved from {annotation_2} to {annotation_3}."
         ),
         evidence=run.freeze(),
     )
@@ -590,8 +596,9 @@ async def test_posthoc_resolves_generation_proof_for_cross_turn_evidence() -> No
         _run_snapshot_from_answer(previous_answer),
         evidence_ids=(previous_answer.attribution.evidence[0].evidence_id,),
     )
+    annotation_4 = value_anchor(previous_value.alias, previous_value.display_value)
     current_answer = AnswerAttributor.compile(
-        raw_markdown=f"Still [value:{previous_value.alias}].",
+        raw_markdown=f"Still {annotation_4}.",
         evidence=current_run.freeze(),
     )
 
@@ -652,8 +659,10 @@ def test_posthoc_distinguishes_same_call_id_across_origin_runs() -> None:
         _run_snapshot_from_answer(second_answer),
         evidence_ids=(second_answer.attribution.evidence[1].evidence_id,),
     )[0]
+    annotation_5 = value_anchor(first.alias, first.display_value)
+    annotation_6 = value_anchor(second.alias, second.display_value)
     current_answer = AnswerAttributor.compile(
-        raw_markdown=(f"First [value:{first.alias}], then [value:{second.alias}]."),
+        raw_markdown=(f"First {annotation_5}, then {annotation_6}."),
         evidence=current_run.freeze(),
     )
 
@@ -666,7 +675,7 @@ def test_posthoc_distinguishes_same_call_id_across_origin_runs() -> None:
     assert result.status == "passed"
 
 
-def test_posthoc_verifies_compiler_formula_from_its_input_proofs() -> None:
+def test_posthoc_verifies_producer_formula_from_its_input_proofs() -> None:
     payload = {"gross": "100.00", "travel": "20.00"}
     content_hash = tool_result_payload_hash(tool_name="ledger", payload=payload)
     run = AttributionRun.open(
@@ -715,8 +724,43 @@ def test_posthoc_verifies_compiler_formula_from_its_input_proofs() -> None:
             ),
         ],
     )
+    formula_payload = {"remainder": "80.00"}
+    (remainder,) = run.ingest_tool_result(
+        call_id="call-explicit-formula",
+        tool_name="quant_eval_formula",
+        drafts=[
+            EvidenceDraft(
+                source="calc",
+                kind="calculation",
+                label="Remainder",
+                display_value="HKD 80.00",
+                source_revision="formula-v1",
+                locator="remainder",
+                metadata={
+                    "source_content_hash": tool_result_payload_hash(
+                        tool_name="quant_eval_formula", payload=formula_payload
+                    ),
+                    "source_canonicalization_version": "tool-result-json-v1",
+                },
+                quantity=CanonicalQuantity(
+                    decimal_value=Decimal("80.00"),
+                    dimension="currency",
+                    canonical_unit="HKD",
+                    currency="HKD",
+                ),
+                derivation=EvidenceDerivationDraft(
+                    expression="x0 - x1",
+                    inputs=(
+                        EvidenceDerivationInput(alias=gross.alias),
+                        EvidenceDerivationInput(alias=travel.alias),
+                    ),
+                ),
+            )
+        ],
+    )
+    annotation_7 = value_anchor(remainder.alias, remainder.display_value)
     origin_answer = AnswerAttributor.compile(
-        raw_markdown=(f"Remainder is HKD 80.00. [cite:{gross.alias},{travel.alias}]"),
+        raw_markdown=f"Remainder is {annotation_7}.",
         evidence=run.freeze(),
     )
     formula_output_id = origin_answer.attribution.formulas[0].output_evidence_id
@@ -728,8 +772,9 @@ def test_posthoc_verifies_compiler_formula_from_its_input_proofs() -> None:
         _run_snapshot_from_answer(origin_answer),
         evidence_ids=(formula_output_id,),
     )
+    annotation_8 = value_anchor(imported_output.alias, imported_output.display_value)
     current_answer = AnswerAttributor.compile(
-        raw_markdown=f"Remainder is [value:{imported_output.alias}].",
+        raw_markdown=f"Remainder is {annotation_8}.",
         evidence=current_run.freeze(),
     )
     proof = ToolResultSnapshot.capture(
@@ -743,17 +788,30 @@ def test_posthoc_verifies_compiler_formula_from_its_input_proofs() -> None:
         payload=payload,
     )
 
+    formula_proof = ToolResultSnapshot.capture(
+        interaction_id="run-auto-formula",
+        user_id="user-posthoc",
+        session_id="session-posthoc",
+        run_id="run-auto-formula",
+        call_id="call-explicit-formula",
+        tool_name="quant_eval_formula",
+        arguments={},
+        payload=formula_payload,
+    )
     result = verify_answer_snapshot(
         current_answer,
         interaction_id="run-auto-formula-followup",
-        source_snapshots=(proof,),
+        source_snapshots=(proof, formula_proof),
     )
 
     assert result.status == "passed"
     assert {
         (ref.run_id, ref.call_id)
         for ref in required_tool_result_proof_refs(current_answer.attribution)
-    } == {("run-auto-formula", "call-auto-formula-inputs")}
+    } == {
+        ("run-auto-formula", "call-auto-formula-inputs"),
+        ("run-auto-formula", "call-explicit-formula"),
+    }
 
 
 def test_posthoc_fails_when_transaction_record_binding_changes() -> None:
@@ -822,8 +880,9 @@ def test_posthoc_binds_upcoming_amount_to_exact_payment_occurrence() -> None:
         tool_name="ledger_upcoming_payments_read",
         drafts=(draft,),
     )[0]
+    annotation_9 = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Spotify is due [value:{handle.alias}].",
+        raw_markdown=f"Spotify is due {annotation_9}.",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -905,8 +964,9 @@ def test_posthoc_verifies_unavailable_budget_and_generic_query_scope() -> None:
         tool_name="budget_get_plan",
         drafts=(draft,),
     )[0]
+    annotation_10 = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Budget status: [value:{handle.alias}].",
+        raw_markdown=f"Budget status: {annotation_10}.",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -998,8 +1058,9 @@ def test_posthoc_replays_budget_execution_scope_formula() -> None:
     remaining_handle = next(
         handle for handle in handles if handle.evidence_id == remaining_item.evidence_id
     )
+    annotation_11 = value_anchor(remaining_handle.alias, remaining_handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Shopping is [value:{remaining_handle.alias}].",
+        raw_markdown=f"Shopping is {annotation_11}.",
         evidence=snapshot,
     )
     source_snapshot = ToolResultSnapshot.capture(
@@ -1051,8 +1112,9 @@ def test_posthoc_replays_income_share_from_stored_decimal_formula() -> None:
         for handle, draft in zip(handles, drafts, strict=True)
         if draft.label == "Income Share: Salary"
     )
+    annotation_12 = value_anchor(share_handle.alias, share_handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Salary contributes [value:{share_handle.alias}] of income.",
+        raw_markdown=f"Salary contributes {annotation_12} of income.",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -1184,8 +1246,9 @@ async def test_posthoc_replays_quant_expense_category_with_canonical_range(
         tool_name="quant_get_expenses",
         drafts=(category_draft,),
     )[0]
+    annotation_13 = value_anchor(handle.alias, handle.display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Shopping spent [value:{handle.alias}].",
+        raw_markdown=f"Shopping spent {annotation_13}.",
         evidence=run.freeze(),
     )
     snapshot = ToolResultSnapshot.capture(
@@ -1390,20 +1453,22 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
             call_id="call-formula-runtime",
         )
     ).public_payload()
-    formula_aliases = {
-        raw["item"]["label"]: str(raw["handle"]["alias"])
+    formula_annotations = {
+        raw["item"]["label"]: value_anchor(
+            raw["handle"]["alias"], raw["item"]["display_value"]
+        )
         for raw in formula_output["evidence"]
         if raw["item"]["kind"] == "calculation"
     }
-    horizon_alias = next(
-        str(raw["handle"]["alias"])
+    horizon_annotation = next(
+        value_anchor(raw["handle"]["alias"], raw["item"]["display_value"])
         for raw in formula_output["evidence"]
         if raw["item"]["label"] == "elapsed_days"
     )
     answer = AnswerAttributor.compile(
         raw_markdown=(
-            f"Shopping pace [value:{formula_aliases['Shopping daily pace']}]; "
-            f"income pace [value:{formula_aliases['Income daily pace']}]."
+            f"Shopping pace {formula_annotations['Shopping daily pace']}; "
+            f"income pace {formula_annotations['Income daily pace']}."
         ),
         evidence=run.freeze(),
     )
@@ -1420,7 +1485,7 @@ async def test_quant_formula_runtime_persists_replayable_inputs_scopes_and_const
         assert "QUERY_SCOPE_RECOMPUTED" in codes
 
     horizon_answer = AnswerAttributor.compile(
-        raw_markdown=f"Elapsed horizon [value:{horizon_alias}].",
+        raw_markdown=f"Elapsed horizon {horizon_annotation}.",
         evidence=run.freeze(),
     )
     horizon_result = verify_answer_snapshot(

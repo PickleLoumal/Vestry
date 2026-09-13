@@ -18,6 +18,7 @@ from vestry.attribution import (
     CanonicalQuantity,
     EvidenceDraft,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import AttributionIssue
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
@@ -76,7 +77,7 @@ def _answer():
         ),
     )[0]
     return AnswerAttributor.compile(
-        raw_markdown=f"Cash is [value:{handle.alias}].",
+        raw_markdown=f"Cash is {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
 
