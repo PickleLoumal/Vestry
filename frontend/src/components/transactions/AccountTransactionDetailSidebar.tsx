@@ -16,7 +16,7 @@ import {
   sourceLinkedEntryKind,
 } from '@/components/transactions/AccountTransactionCreateForm'
 import { CategoryPicker } from '@/components/transactions/CategoryPicker'
-import { useUpdateTransaction } from '@/components/transactions/api'
+import { useDeleteTransaction, useUpdateTransaction } from '@/components/transactions/api'
 import { splitCategoryPath } from '@/components/transactions/categoryUi'
 import {
   CategoryPathPreview,
@@ -43,6 +43,7 @@ import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import {
   Calendar03Icon,
   Cash01Icon,
+  Delete02Icon,
   HashtagIcon,
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
@@ -343,7 +344,8 @@ export function AccountTransactionDetailSidebar({
   reduceMotion?: boolean
 }) {
   const updateTransaction = useUpdateTransaction()
-  const pending = updateTransaction.isPending
+  const deleteTransaction = useDeleteTransaction()
+  const pending = updateTransaction.isPending || deleteTransaction.isPending
   const readOnly = transaction ? isBalanceReconciliationTransaction(transaction) : false
   const accountingReadOnly = readOnly || Boolean(transaction?.subscription_id)
   const { data: accountsRes } = useListAccountsAccountsGet()
@@ -564,6 +566,30 @@ export function AccountTransactionDetailSidebar({
           {transaction.description?.trim() ||
             (readOnly ? 'Balance reconciliation' : 'Untitled transaction')}
         </h2>
+      }
+      headerEnd={
+        readOnly || transaction.subscription_id ? (
+          <button
+            type="button"
+            aria-label="Delete transaction"
+            title="Delete transaction"
+            disabled={pending}
+            className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900 disabled:opacity-40"
+            onClick={async () => {
+              if (!confirm('Delete this transaction?')) return
+              try {
+                await deleteTransaction.mutateAsync(transaction.id)
+                toast.success('Transaction deleted.')
+              } catch (error) {
+                toast.error(
+                  error instanceof Error ? error.message : 'Could not delete transaction.'
+                )
+              }
+            }}
+          >
+            <HugeiconsIcon icon={Delete02Icon} size={14} strokeWidth={1.7} aria-hidden />
+          </button>
+        ) : null
       }
     >
       <ReviewDetailSection id="account-tx-properties-title" title="Properties">

@@ -400,9 +400,8 @@ async def test_source_identity_cannot_change_during_revision() -> None:
 @pytest.mark.parametrize(
     ("source_type", "entry_kind"),
     [
-        ("subscription", "expense"),
+        ("installment", "installment_charge"),
         ("goal", "transfer"),
-        ("transaction", "reconciliation"),
     ],
 )
 def test_domain_owned_transactions_require_their_workflow(
@@ -410,15 +409,27 @@ def test_domain_owned_transactions_require_their_workflow(
     entry_kind: str,
 ) -> None:
     with pytest.raises(ValueError, match="managed by a domain workflow"):
-        LedgerTransactionModule()._assert_transaction_user_mutable(
+        LedgerTransactionModule()._assert_transaction_user_deletable(
             SimpleNamespace(source_type=source_type, entry_kind=entry_kind)
         )
+
+
+def test_reconciliation_can_be_deleted_but_not_revised() -> None:
+    transaction = SimpleNamespace(
+        source_type="transaction", entry_kind="reconciliation"
+    )
+    module = LedgerTransactionModule()
+
+    module._assert_transaction_user_deletable(transaction)
+    with pytest.raises(ValueError, match="cannot be edited directly"):
+        module._assert_transaction_user_revisable(transaction, {"amount": "20.00"})
 
 
 def test_posted_subscription_allows_only_metadata_revision() -> None:
     transaction = SimpleNamespace(source_type="subscription", entry_kind="expense")
     module = LedgerTransactionModule()
 
+    module._assert_transaction_user_deletable(transaction)
     module._assert_transaction_user_revisable(
         transaction,
         {

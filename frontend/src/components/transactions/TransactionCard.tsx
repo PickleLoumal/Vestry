@@ -185,7 +185,7 @@ export const TransactionCard = memo(function TransactionCard({
 }: TransactionCardProps) {
   const deleteTransaction = useDeleteTransaction()
   const readOnly = isBalanceReconciliationTransaction(transaction)
-  const canMutate = !readOnly && Boolean(onEdit)
+  const canEdit = !readOnly && Boolean(onEdit)
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
@@ -206,7 +206,6 @@ export const TransactionCard = memo(function TransactionCard({
   const hasDestinationAccount = Boolean(destinationAccount?.name || transaction.destination_account)
 
   const handleDelete = async () => {
-    if (readOnly) return
     if (!confirm('Delete this transaction?')) return
 
     try {
@@ -232,21 +231,21 @@ export const TransactionCard = memo(function TransactionCard({
   const shouldShowOriginalAmount =
     originalCurrency.toUpperCase() !== reportingCurrency.toUpperCase()
   const handleOpenEdit = () => {
-    if (canMutate) onEdit?.(transaction)
+    if (canEdit) onEdit?.(transaction)
   }
   const handleOpenEditKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!canMutate || (event.key !== 'Enter' && event.key !== ' ')) return
+    if (!canEdit || (event.key !== 'Enter' && event.key !== ' ')) return
     event.preventDefault()
     onEdit?.(transaction)
   }
 
   return (
     <div
-      role={canMutate ? 'button' : undefined}
-      tabIndex={canMutate ? 0 : undefined}
+      role={canEdit ? 'button' : undefined}
+      tabIndex={canEdit ? 0 : undefined}
       className={cn(
         'group flex items-center gap-3 py-3.5 transition-colors',
-        canMutate ? 'cursor-pointer' : 'cursor-default',
+        canEdit ? 'cursor-pointer' : 'cursor-default',
         className
       )}
       onClick={handleOpenEdit}
@@ -330,20 +329,22 @@ export const TransactionCard = memo(function TransactionCard({
 
       {/* Quiet hover actions, then signed tabular amount */}
       <div className="flex shrink-0 items-center gap-3">
-        {canMutate ? (
+        {onEdit ? (
           <div className="flex items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation()
-                onEdit?.(transaction)
-              }}
-              className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
-              aria-label="Edit transaction"
-              title="Edit transaction"
-            >
-              <Pencil className="size-3" />
-            </button>
+            {canEdit ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onEdit?.(transaction)
+                }}
+                className="inline-flex size-6 items-center justify-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
+                aria-label="Edit transaction"
+                title="Edit transaction"
+              >
+                <Pencil className="size-3" />
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={(e) => {

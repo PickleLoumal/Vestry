@@ -534,7 +534,7 @@ export function TransactionTableRow({
   onEdit?: (transaction: TransactionResponse) => void
 }) {
   const readOnly = isBalanceReconciliationTransaction(transaction)
-  const canMutate = Boolean(onEdit) && !readOnly
+  const canActivate = Boolean(onEdit)
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
@@ -583,10 +583,10 @@ export function TransactionTableRow({
     <TableRow
       className={cn(
         'border-0 transition-colors',
-        canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
+        canActivate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
       )}
       onClick={() => {
-        if (canMutate) onEdit?.(transaction)
+        if (canActivate) onEdit?.(transaction)
       }}
     >
       <TableCell className="w-[30%] min-w-0 py-1.5 pl-4 pr-3 align-middle">
@@ -730,7 +730,7 @@ function StatementActivityRow({
   onEdit?: (transaction: TransactionResponse) => void
 }) {
   const readOnly = isBalanceReconciliationTransaction(transaction)
-  const canMutate = Boolean(onEdit) && !readOnly
+  const canActivate = Boolean(onEdit)
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
@@ -754,10 +754,10 @@ function StatementActivityRow({
     <TableRow
       className={cn(
         'border-0 transition-colors',
-        canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
+        canActivate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
       )}
       onClick={() => {
-        if (canMutate) onEdit?.(transaction)
+        if (canActivate) onEdit?.(transaction)
       }}
     >
       <TableCell className="w-[30%] min-w-0 py-1.5 pl-4 pr-3 align-middle">
@@ -996,7 +996,6 @@ export function AccountDetailPage() {
   const pageSize = 50
 
   const activateTransaction = (transaction: TransactionResponse) => {
-    if (isBalanceReconciliationTransaction(transaction)) return
     if (detailSidebarOpen && activeTransaction?.id === transaction.id) {
       setDetailSidebarOpen(false)
       return

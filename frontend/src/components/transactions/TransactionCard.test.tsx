@@ -1,9 +1,11 @@
-import { render } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TransactionCard } from './TransactionCard'
 
+const deleteTransaction = vi.hoisted(() => vi.fn())
 vi.mock('./api', () => ({
-  useDeleteTransaction: () => ({ mutateAsync: vi.fn() }),
+  useDeleteTransaction: () => ({ mutateAsync: deleteTransaction }),
 }))
 
 vi.mock('../subscriptions/SubscriptionBrandMark', () => ({
@@ -11,6 +13,44 @@ vi.mock('../subscriptions/SubscriptionBrandMark', () => ({
 }))
 
 describe('TransactionCard category identity', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    deleteTransaction.mockReset()
+  })
+
+  it('deletes a reconciliation after confirmation without enabling edits', async () => {
+    const onEdit = vi.fn()
+    const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true)
+    vi.stubGlobal('confirm', confirm)
+    deleteTransaction.mockResolvedValue({ success: true })
+    render(
+      <TransactionCard
+        transaction={{
+          id: 'tx-reconciliation',
+          type: 'transfer',
+          entry_kind: 'reconciliation',
+          amount: 200,
+          currency: 'HKD',
+          amount_base: 200,
+          reporting_currency: 'HKD',
+          source_account: 'Reconciliation',
+          destination_account: 'Cash account',
+          date: '2026-09-13',
+          description: 'Balance reconciliation',
+        }}
+        onEdit={onEdit}
+      />
+    )
+
+    expect(screen.queryByRole('button', { name: 'Edit transaction' })).not.toBeInTheDocument()
+    await userEvent.click(screen.getByText('Balance reconciliation'))
+    expect(onEdit).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete transaction' }))
+    expect(deleteTransaction).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: 'Delete transaction' }))
+    expect(deleteTransaction).toHaveBeenCalledExactlyOnceWith('tx-reconciliation')
+  })
+
   it('renders the resolved category icon on the light-blue rounded-square mark', () => {
     const { container } = render(
       <TransactionCard

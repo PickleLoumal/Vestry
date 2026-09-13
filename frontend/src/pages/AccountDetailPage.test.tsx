@@ -30,6 +30,7 @@ const accountHooks = vi.hoisted(() => {
     otherAccounts: [] as Record<string, unknown>[],
     transactions: [] as Record<string, unknown>[],
     updateTransaction: { mutateAsync: vi.fn(), isPending: false },
+    deleteTransaction: { mutateAsync: vi.fn(), isPending: false },
     updateAccount: { mutateAsync: vi.fn() },
     deleteAccount: { mutateAsync: vi.fn(), isPending: false },
   }
@@ -51,6 +52,7 @@ vi.mock('@/components/transactions/api', () => ({
     isLoading: false,
   }),
   useUpdateTransaction: () => accountHooks.updateTransaction,
+  useDeleteTransaction: () => accountHooks.deleteTransaction,
 }))
 
 vi.mock('@/hooks/useProfileTimezone', () => ({
@@ -127,6 +129,7 @@ describe('AccountDetailPage', () => {
     accountHooks.updateAccount.mutateAsync.mockReset()
     accountHooks.deleteAccount.mutateAsync.mockReset()
     accountHooks.updateTransaction.mutateAsync.mockReset()
+    accountHooks.deleteTransaction.mutateAsync.mockReset()
     vi.mocked(customFetch).mockReset()
     vi.mocked(customFetch).mockResolvedValue([])
     accountHooks.otherAccounts = []
@@ -154,6 +157,50 @@ describe('AccountDetailPage', () => {
     expect(document.querySelector('[data-card-surface="vestry"]')).not.toBeNull()
     expect(document.querySelector('[data-card-surface="brand"]')).toBeNull()
   })
+
+  it.each([
+    ['reconciliation', { type: 'transfer', entry_kind: 'reconciliation' }],
+    [
+      'subscription charge',
+      {
+        type: 'expense',
+        entry_kind: 'subscription_charge',
+        subscription_id: 'sub-1',
+      },
+    ],
+  ])(
+    'opens a %s in account activity and allows deletion without editing amounts',
+    async (_label, source) => {
+      accountHooks.transactions = [
+        transactionFixture({
+          ...source,
+          description: 'Historical transaction',
+          destination_account_id: 'contra-1',
+          destination_account: 'Reconciliation',
+        }),
+      ]
+      vi.stubGlobal('confirm', vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true))
+      accountHooks.deleteTransaction.mutateAsync.mockResolvedValue({
+        success: true,
+      })
+      renderAccountDetailPage()
+
+      await userEvent.click(
+        screen.getByRole('button', {
+          name: 'Review transaction: Historical transaction',
+        })
+      )
+      expect(screen.getByRole('button', { name: 'Edit amount' })).toBeDisabled()
+      const deleteButton = screen.getByRole('button', {
+        name: 'Delete transaction',
+      })
+      await userEvent.click(deleteButton)
+      expect(accountHooks.deleteTransaction.mutateAsync).not.toHaveBeenCalled()
+      await userEvent.click(deleteButton)
+      expect(accountHooks.deleteTransaction.mutateAsync).toHaveBeenCalledExactlyOnceWith('tx-1')
+      expect(accountHooks.updateTransaction.mutateAsync).not.toHaveBeenCalled()
+    }
+  )
 
   it.each([
     [45678.9, '45,678.90 HKD'],

@@ -66,7 +66,7 @@ export interface TransactionResponse {
   tags?: string[]
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean
-  /** Journal entry kind; `"reconciliation"` = balance reconcile correction (read-only in UI). */
+  /** Journal entry kind; `"reconciliation"` corrections can be deleted but not edited. */
   entry_kind?: string | null
   /** Source subscription display fields for posted subscription charges. */
   subscription_id?: string | null
