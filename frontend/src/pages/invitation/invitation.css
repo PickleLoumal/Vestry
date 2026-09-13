@@ -1,0 +1,306 @@
+@font-face {
+  font-family: "Special Elite";
+  src: url("./assets/fonts/SpecialElite-Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@page {
+  size: A4;
+  margin: 0;
+}
+
+:root {
+  font-family: "Songti SC", "Noto Serif CJK SC", "Source Han Serif SC", "SimSun", serif;
+  color: #494840;
+  background: #e6e3dc;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  color-scheme: light;
+}
+
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+}
+button {
+  font: inherit;
+}
+::selection {
+  background: #d7dce0;
+  color: #26394e;
+}
+
+.invitation-stage {
+  display: grid;
+  place-items: center;
+  padding: 36px 24px;
+  min-height: 100svh;
+}
+
+.invitation-filter-defs {
+  position: absolute;
+  pointer-events: none;
+}
+
+.invitation-paper {
+  --paper: #f4f1e9;
+  position: relative;
+  isolation: isolate;
+  width: min(100%, 860px);
+  min-height: 1113px;
+  margin: 0 auto;
+  padding: 42px 104px 150px;
+  background: var(--paper);
+  box-shadow: 0 1px 2px #443b2b0c, 0 14px 48px -26px #443b2b40;
+}
+
+.invitation-paper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+}
+
+.invitation-paper::before {
+  background: url("./assets/cotton-paper-v1.png") center / cover no-repeat;
+  opacity: 0.14;
+  mix-blend-mode: multiply;
+}
+
+.invitation-letterhead {
+  margin-top: 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  white-space: nowrap;
+  color: #302f2a;
+}
+
+.invitation-letterhead-name {
+  flex-shrink: 0;
+  display: block;
+  font: 400 clamp(22.1px, 4.93vw, 44.2px) / 1.15 "Baskerville", "Times New Roman", serif;
+  font-variant-caps: small-caps;
+  font-synthesis: small-caps;
+  letter-spacing: 0.045em;
+  /* Shade inside the ink; the lower highlight belongs to the paper edge. */
+  filter: url("#invitation-letterpress");
+}
+
+.invitation-name-leviathan {
+  color: #002048;
+}
+
+.invitation-name-vestry {
+  color: #708090;
+}
+
+.invitation-letterhead-name sup {
+  font-size: 0.35em;
+  line-height: 0;
+  margin-left: 0.08em;
+  color: #c0b8b8;
+}
+
+.invitation-letterhead-description {
+  margin-top: 28px;
+  font: 400 12px / 1.5 "Baskerville", "Times New Roman", serif;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  filter: url("#invitation-letterpress");
+}
+
+.invitation-date {
+  align-self: flex-end;
+  margin: 24px 11% 0 0;
+  font: 400 12px / 1.6 "Special Elite", "Courier New", monospace;
+  letter-spacing: 0.02em;
+}
+
+.invitation-guest-name {
+  margin: 40px 0 12px;
+  width: min(56%, 313.6px);
+}
+
+.invitation-guest-name img {
+  display: block;
+  width: 100%;
+  height: auto;
+  filter: url("#invitation-signature-weight");
+}
+
+.invitation-content {
+  font-family: "Special Elite", "Courier New", monospace;
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.8;
+  letter-spacing: 0;
+}
+.invitation-content p {
+  margin: 0;
+}
+.invitation-body {
+  width: 78%;
+  margin: 28px auto 0;
+  word-spacing: 0.12em;
+}
+.invitation-body p + p {
+  margin-top: 19px;
+}
+
+.invitation-download {
+  display: flex;
+  justify-content: center;
+  margin: 24px 0;
+}
+
+.invitation-download-button {
+  --font-family-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --color-ring: #708090;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 8px 18px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: 0;
+  word-spacing: normal;
+  text-decoration: none;
+  white-space: nowrap;
+  transition-property: transform, opacity;
+}
+
+.invitation-download-button:hover {
+  transform: translateY(-1px);
+}
+
+.invitation-download-button:active {
+  transform: translateY(0.5px) scale(0.99);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .invitation-download-button:hover,
+  .invitation-download-button:active {
+    transform: none;
+  }
+}
+
+.invitation-marked-word {
+  position: relative;
+  display: inline-block;
+}
+
+.invitation-ink-quote {
+  position: absolute;
+  top: -0.45em;
+  width: 0.65em;
+  height: 0.8em;
+  fill: #a5cc4b;
+  opacity: 0.8;
+  mix-blend-mode: multiply;
+  pointer-events: none;
+}
+
+.invitation-ink-quote-left {
+  left: -0.65em;
+  transform: rotate(-8deg);
+}
+
+.invitation-ink-quote-right {
+  right: -0.6em;
+  transform: rotate(172deg);
+}
+
+.invitation-ink-underline {
+  position: absolute;
+  left: -5%;
+  bottom: -0.08em;
+  width: 110%;
+  height: 0.38em;
+  fill: #a5cc4b;
+  opacity: 0.8;
+  mix-blend-mode: multiply;
+  transform: rotate(-2deg);
+  pointer-events: none;
+}
+
+.invitation-signoff {
+  width: 220px;
+  margin: 44px 0 0 auto;
+}
+
+.invitation-signature-block {
+  position: relative;
+  margin-top: 18px;
+  padding: 28px 0 42px;
+}
+
+.invitation-sender-signature {
+  position: absolute;
+  width: 100%;
+  height: auto;
+  top: -16px;
+  left: 0;
+  pointer-events: none;
+}
+
+.invitation-closing,
+.invitation-sender,
+.invitation-sender-role {
+  font: 13px / 1.6 "Special Elite", "Courier New", monospace;
+  letter-spacing: 0.06em;
+}
+@media (max-width: 700px) {
+  .invitation-stage {
+    padding: 0;
+  }
+  .invitation-paper {
+    min-height: 100svh;
+    padding: 30px 32px 90px;
+    box-shadow: none;
+  }
+  .invitation-content {
+    font-size: 16px;
+    line-height: 1.8;
+    letter-spacing: 0;
+  }
+  .invitation-signoff {
+    width: 180px;
+    margin-top: 34px;
+  }
+}
+
+@media print {
+  :root {
+    background: #fff;
+  }
+  body {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+  .invitation-stage {
+    display: block;
+    min-height: 0;
+    padding: 0;
+  }
+  .invitation-paper {
+    width: 210mm;
+    min-height: 297mm;
+    padding: 14mm 25mm 25mm;
+    box-shadow: none;
+  }
+  .invitation-content {
+    font-size: 12pt;
+  }
+}
