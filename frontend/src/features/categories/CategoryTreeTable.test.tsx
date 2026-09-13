@@ -133,7 +133,7 @@ describe('CategoryTreeTable', () => {
     ).not.toHaveClass('ml-9')
     expect(screen.getByDisplayValue('Housing')).not.toHaveAttribute('size')
     expect(screen.getByDisplayValue('Housing')).toHaveClass(
-      'w-32',
+      'flex-1',
       'hover:bg-white',
       'focus:bg-white',
       'h-6',
@@ -142,9 +142,9 @@ describe('CategoryTreeTable', () => {
     )
     expect(screen.getByDisplayValue('Housing')).not.toHaveClass('group-hover:bg-white')
     for (const input of container.querySelectorAll('[data-category-name-input]')) {
-      expect(input).toHaveClass('box-border', 'h-6', 'w-32', 'leading-5')
+      expect(input).toHaveClass('box-border', 'h-6', 'flex-1', 'leading-5')
     }
-    expect(screen.getByDisplayValue('Housing')).not.toHaveClass('flex-1')
+    expect(screen.getByDisplayValue('Housing')).toHaveClass('min-w-0')
     expect(container.querySelector('[data-category-table]')).toHaveClass('overflow-visible')
     expect(screen.getByDisplayValue('Housing').closest('[data-category-row]')).toHaveClass(
       'rounded-[10px]'
