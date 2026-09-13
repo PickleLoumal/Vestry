@@ -70,7 +70,10 @@ from vestry.orchestrator.tool_pool import (
     compile_tool_execution_snapshot,
     tool_pool_request_payload,
 )
-from vestry.orchestrator.tool_result_store import FileToolResultStore
+from vestry.orchestrator.tool_result_store import (
+    FileToolResultStore,
+    project_tool_model_output,
+)
 from vestry.orchestrator.tool_runtime_state import (
     FinancialMissionBinding,
     ToolRuntimeState,
@@ -1428,6 +1431,7 @@ class ModelToolLoop:
         previous_response_id: str | None = None,
         continuation_state: dict[str, Any] | None = None,
         resume_state: Mapping[str, Any] | None = None,
+        restored_tool_results: Sequence[SchedulerToolResult] = (),
         frontier_checkpoint_sink: FrontierCheckpointSink | None = None,
         frontier_guard: FrontierGuard | None = None,
         frontier_compactor: FrontierCompactor | None = None,
@@ -1827,15 +1831,94 @@ class ModelToolLoop:
                     "Provider repeatedly returned no complete action or answer"
                 )
 
+        resumed_proposal_answer = None
+        if restored_loop_state is not None:
+            restored_by_call = {event.call_id: event for event in restored_tool_results}
+            for event in restored_tool_results:
+                if frontier_guard is not None:
+                    await frontier_guard()
+                yield _runtime_event_from_scheduler(event)
+            frontier_input = _provider_input_items(current_input)
+            if frontier_input and all(
+                item.get("type") == "function_call_output" for item in frontier_input
+            ):
+                frontier_ids = [item.get("call_id") for item in frontier_input]
+                if all(call_id in restored_by_call for call_id in frontier_ids):
+                    resumed_proposal_answer = _server_owned_proposal_answer(
+                        ScheduledTurnResult(
+                            events=tuple(
+                                restored_by_call[call_id] for call_id in frontier_ids
+                            ),
+                            pending_tool_outputs=(),
+                            pending_permission_requests=(),
+                            deferred_calls=(),
+                            turn_result_chars=0,
+                        )
+                    )
+            if resumed_proposal_answer is not None:
+                steered_input = await _drain_pending_turn_input(
+                    provider_turn=turn_index
+                )
+                if steered_input:
+                    if current_previous_response_id is None:
+                        raise RuntimeError(
+                            "A resumed proposal requires its committed response"
+                        )
+                    (
+                        current_input,
+                        current_previous_response_id,
+                        current_continuation_state,
+                    ) = await _commit_frontier(
+                        next_input=[*frontier_input, *steered_input],
+                        completed=ResponseCompleted(
+                            response_id=current_previous_response_id,
+                            usage={},
+                            continuation_state=current_continuation_state,
+                        ),
+                        next_turn_index=turn_index,
+                    )
+                    resumed_proposal_answer = None
+            if resumed_proposal_answer is None:
+                compacted_receipts = [
+                    {
+                        "tool_name": event.tool_name,
+                        "output": project_tool_model_output(
+                            event.outcome.canonical_payload(), event.tool_def
+                        ),
+                    }
+                    for event in restored_tool_results
+                    if event.call_id not in recorded_output_call_ids
+                ]
+                if compacted_receipts:
+                    current_input = [
+                        *_provider_input_items(current_input),
+                        contextual_user_message(
+                            source="runtime_completed_proposals",
+                            content=(
+                                "These proposals were already prepared in this run. "
+                                "Their tool calls were removed from model history by "
+                                "compaction. Continue from these recorded results:\n"
+                                + json.dumps(compacted_receipts, ensure_ascii=False)
+                            ),
+                        ),
+                    ]
+
         while True:
             automation_finalization = self._tool_runtime_state.automation_finalization
-            if automation_finalization is not None:
+            if (
+                automation_finalization is not None
+                or resumed_proposal_answer is not None
+            ):
                 if current_previous_response_id is None:
                     raise RuntimeError(
-                        "Automation finalization requires a committed tool frontier"
+                        "Server-owned finalization requires a committed tool frontier"
                     )
                 final_item_id = f"{rollout_scope}:assistant:{turn_index}:0"
-                final_body = automation_finalization.body_markdown.strip()
+                final_body = (
+                    automation_finalization.body_markdown.strip()
+                    if automation_finalization is not None
+                    else resumed_proposal_answer
+                )
                 yield RuntimeAssistantMessageStart(
                     item_id=final_item_id,
                     phase="final_answer",

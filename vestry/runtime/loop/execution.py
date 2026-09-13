@@ -64,6 +64,7 @@ from vestry.orchestrator.tool_display import (
     build_tool_result_display,
 )
 from vestry.orchestrator.tool_invocation import reconcile_discovery_grants
+from vestry.orchestrator.tool_outcome import ToolOutcome
 from vestry.orchestrator.tool_policy import (
     AutomationToolPolicyEngine,
     InMemoryToolPermissionStore,
@@ -78,7 +79,10 @@ from vestry.orchestrator.tool_pool import (
     tool_pool_request_from_payload,
     tool_pool_request_payload,
 )
-from vestry.orchestrator.tool_result_store import FileToolResultStore
+from vestry.orchestrator.tool_result_store import (
+    FileToolResultStore,
+    project_tool_model_output,
+)
 from vestry.orchestrator.tool_runtime_context import (
     get_active_tool_runtime_state,
     reset_active_tool_runtime_state,
@@ -93,6 +97,7 @@ from vestry.orchestrator.tool_runtime_state import (
     ToolRuntimeState,
     financial_mission_binding_from_projection,
 )
+from vestry.orchestrator.tool_scheduler import SchedulerToolResult
 from vestry.orchestrator.tool_search import tool_search_result_payload
 from vestry.runtime import (
     ArtifactPayload,
@@ -845,6 +850,102 @@ class AvailableSourceRetrievalQueryRewriter:
             }
         )
         return request.model_copy(update={"enabled_sources": enabled_sources})
+
+
+async def _restore_proposal_tool_results(
+    *,
+    loop_state: Mapping[str, Any],
+    tool_registry: ToolExecutionSnapshot,
+    checkpoint_store: DurableIntentCheckpointStore | None,
+    user_id: str,
+    session_id: str,
+    run_id: str,
+) -> tuple[SchedulerToolResult, ...]:
+    """Restore run-owned receipts even when compaction discarded their calls."""
+    definitions = {
+        definition.name: definition
+        for definition in tool_registry.tool_defs
+        if definition.display.interaction_kind == "proposal"
+    }
+    items = loop_state.get("response_items", ())
+    calls = {
+        item["call_id"]: item
+        for item in items
+        if item.get("type") == "function_call"
+        and item.get("run_id") == run_id
+        and item.get("effective_tool_name") in definitions
+    }
+    outputs = {
+        item["call_id"]: json.loads(item["output"])
+        for item in items
+        if item.get("type") == "function_call_output" and item["call_id"] in calls
+    }
+    required = {
+        call_id
+        for call_id, output in outputs.items()
+        if isinstance(output, dict)
+        and output.get("error") is not True
+        and output.get("kind") != "tool_deferred"
+    }
+    if checkpoint_store is None:
+        if required:
+            raise RuntimeError("Cannot restore a proposal without its durable receipt")
+        return ()
+    rows = await checkpoint_store.read_completed_tool_executions(
+        user_id=user_id,
+        session_id=session_id,
+        run_id=run_id,
+        tool_names=tuple(definitions),
+    )
+    restored = []
+    for row in rows:
+        definition = definitions[row["tool_name"]]
+        payload = row["output"]
+        outcome = ToolOutcome.from_durable_payload(
+            json.loads(payload) if isinstance(payload, str) else payload
+        )
+        if outcome.tool_name != definition.name:
+            raise RuntimeError("The committed proposal receipt does not match its call")
+        if not outcome.succeeded:
+            continue
+        canonical = outcome.canonical_payload()
+        if definition.results.validate_output is not None:
+            definition.results.validate_output(canonical)
+        if outcome.server_owned_answer_token(tool_def=definition) is None:
+            raise RuntimeError(
+                "The committed proposal receipt has no valid proposal identity"
+            )
+        aliases = (row["call_id"], *row["replay_call_ids"])
+        retained_calls = [calls[alias] for alias in aliases if alias in calls]
+        # The immutable journal is the source even when model history was compacted.
+        for call in retained_calls or [{"call_id": row["call_id"]}]:
+            call_id = call["call_id"]
+            if call_id in outputs and (
+                call.get("tool_ref") != definition.tool_ref
+                or call.get("provider_turn") != row["provider_turn"]
+                or project_tool_model_output(canonical, definition) != outputs[call_id]
+            ):
+                raise RuntimeError(
+                    "The proposal checkpoint differs from its committed receipt"
+                )
+            restored.append(
+                SchedulerToolResult(
+                    call_id=call_id,
+                    tool_name=definition.name,
+                    outcome=outcome,
+                    event_output=canonical,
+                    duration_ms=0,
+                    tool_def=definition,
+                    item_id=call.get("item_id"),
+                    output_index=call.get("output_index"),
+                    provider_turn=row["provider_turn"],
+                )
+            )
+    if required - {event.call_id for event in restored}:
+        raise RuntimeError(
+            "The committed proposal receipt is unavailable; no action was repeated"
+        )
+    return tuple(restored)
 
 
 class AgentTurnExecutor:
@@ -1805,6 +1906,14 @@ class AgentTurnExecutor:
             loop_kwargs["continuation_state"] = resume_continuation_state
         if resume_loop_state is not None:
             loop_kwargs["resume_state"] = resume_loop_state
+            loop_kwargs["restored_tool_results"] = await _restore_proposal_tool_results(
+                loop_state=resume_loop_state,
+                tool_registry=tool_registry,
+                checkpoint_store=checkpoint_store,
+                user_id=checkpoint_user_id or "",
+                session_id=turn_context.session_id or "",
+                run_id=context.request.run_id,
+            )
         if context.provider.capabilities.supports_reasoning_encryption:
             loop_kwargs["include"] = ["reasoning.encrypted_content"]
         if turn_context.provider_options:
