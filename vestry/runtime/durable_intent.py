@@ -143,9 +143,7 @@ class IntentFrontierCheckpoint(RuntimeModel):
                 )
             return self
         if self.frontier_index < 1 or self.loop_state is None:
-            raise ValueError(
-                "intent frontier checkpoint requires a current loop state"
-            )
+            raise ValueError("intent frontier checkpoint requires a current loop state")
         if self.contract_snapshot is None:
             raise ValueError("intent frontier checkpoint requires a turn contract")
         if self.tool_pool_request is None:
@@ -1530,7 +1528,12 @@ class DurableIntentCheckpointStore:
         session_id: str,
         run_id: str,
     ) -> bool:
-        """Terminalize an ownerless permission frontier after an exact Stop."""
+        """Retire a cancelled frontier when no executor owns a valid lease.
+
+        Expiry fences a crashed worker just as an explicit release does. Keep
+        tool execution journals intact: an interrupted run does not imply its
+        already-started side effects were rolled back.
+        """
 
         async with self._memory._connection() as conn:
             result = await conn.execute(
@@ -1540,8 +1543,13 @@ class DurableIntentCheckpointStore:
                     lease_id = NULL, lease_expires_at = NULL,
                     version = version + 1, updated_at = NOW()
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
-                  AND status = 'active' AND lease_id IS NULL
                   AND cancel_requested_at IS NOT NULL
+                  AND (
+                      (status = 'active' AND lease_id IS NULL)
+                      OR (status = 'claimed' AND (
+                          lease_expires_at IS NULL OR lease_expires_at <= NOW()
+                      ))
+                  )
                 """,
                 user_id,
                 session_id,
