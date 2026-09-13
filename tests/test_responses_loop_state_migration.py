@@ -121,7 +121,7 @@ def test_v11_hardcut_retires_v10_and_fences_current_runtime_schema() -> None:
     assert memory.index("migrate_responses_loop_state_v10") < memory.index(
         "migrate_responses_loop_state_v11"
     )
-    for source, version in ((core, 11), (memory, 12), (bootstrap, 12)):
+    for source, version in ((core, 11), (memory, 13), (bootstrap, 13)):
         lowered = source.lower()
         assert f"rag_intent_checkpoints_loop_state_v{version}_live" in lowered
         assert f"rag_tool_continuations_loop_state_v{version}_live" in lowered

@@ -85,10 +85,13 @@ Tool projections share one evidence cell contract: `ref`, `value`, and
 `citation_marker`, plus `value_marker` and `formula_ref` for typed quantities.
 This applies to full, analysis, evidence-only, and producer-specific views.
 There is no per-tool duplicate catalog message. The initial/compacted catalog
-projects only the selected working set; `ResponsesLoopState` v12 persists its
+projects only the selected working set; `ResponsesLoopState` v13 persists its
 `visible_evidence_ids` for permission resume and compaction. The startup
 migration preserves live v11 leases, approvals, tool outputs and checkpoint
-hashes while removing the two old catalog-delivery bookkeeping fields.
+hashes while removing the old catalog-delivery bookkeeping fields and the
+`proposal_text_only_closeout` / `force_final_synthesis` tool-disable flags.
+Clarification and incomplete/empty provider replies preserve available tools;
+repeated no-progress frontiers fail explicitly after checkpointing.
 
 Canonical answer documents restore their bindings for follow-ups. Retained tool
 outputs and formula arguments are rebound using their origin frontier; a
