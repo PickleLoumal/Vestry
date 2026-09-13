@@ -1,0 +1,23 @@
+{
+  "name": "leviathanvestry-launch",
+  "private": true,
+  "dependencies": {
+    "@remotion/bundler": "4.0.417",
+    "@remotion/cli": "4.0.417",
+    "@remotion/renderer": "4.0.417",
+    "remotion": "4.0.417",
+    "react": "19.2.0",
+    "react-dom": "19.2.0"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "@types/react": "19.2.3",
+    "@types/react-dom": "19.2.3"
+  },
+  "scripts": {
+    "start": "remotion studio src/index.tsx --port=3100",
+    "stills": "node scripts/render.mjs stills",
+    "render": "node scripts/render.mjs video",
+    "check": "tsc --noEmit"
+  }
+}
