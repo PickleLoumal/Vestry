@@ -1,0 +1,610 @@
+{
+  "method": "PySceneDetect AdaptiveDetector; candidates need native-frame verification, UI state changes can trigger false positives",
+  "parameters": {
+    "adaptive_threshold": 2.5,
+    "min_scene_len": 6,
+    "min_content_val": 3.0
+  },
+  "scenes": [
+    {
+      "startFrame": 0,
+      "endFrame": 192,
+      "start": 0.0,
+      "end": 6.4
+    },
+    {
+      "startFrame": 192,
+      "endFrame": 212,
+      "start": 6.4,
+      "end": 7.066667
+    },
+    {
+      "startFrame": 212,
+      "endFrame": 710,
+      "start": 7.066667,
+      "end": 23.666667
+    },
+    {
+      "startFrame": 710,
+      "endFrame": 739,
+      "start": 23.666667,
+      "end": 24.633333
+    },
+    {
+      "startFrame": 739,
+      "endFrame": 767,
+      "start": 24.633333,
+      "end": 25.566667
+    },
+    {
+      "startFrame": 767,
+      "endFrame": 799,
+      "start": 25.566667,
+      "end": 26.633333
+    },
+    {
+      "startFrame": 799,
+      "endFrame": 823,
+      "start": 26.633333,
+      "end": 27.433333
+    },
+    {
+      "startFrame": 823,
+      "endFrame": 827,
+      "start": 27.433333,
+      "end": 27.566667
+    },
+    {
+      "startFrame": 827,
+      "endFrame": 837,
+      "start": 27.566667,
+      "end": 27.9
+    },
+    {
+      "startFrame": 837,
+      "endFrame": 844,
+      "start": 27.9,
+      "end": 28.133333
+    },
+    {
+      "startFrame": 844,
+      "endFrame": 851,
+      "start": 28.133333,
+      "end": 28.366667
+    },
+    {
+      "startFrame": 851,
+      "endFrame": 858,
+      "start": 28.366667,
+      "end": 28.6
+    },
+    {
+      "startFrame": 858,
+      "endFrame": 865,
+      "start": 28.6,
+      "end": 28.833333
+    },
+    {
+      "startFrame": 865,
+      "endFrame": 872,
+      "start": 28.833333,
+      "end": 29.066667
+    },
+    {
+      "startFrame": 872,
+      "endFrame": 879,
+      "start": 29.066667,
+      "end": 29.3
+    },
+    {
+      "startFrame": 879,
+      "endFrame": 886,
+      "start": 29.3,
+      "end": 29.533333
+    },
+    {
+      "startFrame": 886,
+      "endFrame": 890,
+      "start": 29.533333,
+      "end": 29.666667
+    },
+    {
+      "startFrame": 890,
+      "endFrame": 894,
+      "start": 29.666667,
+      "end": 29.8
+    },
+    {
+      "startFrame": 894,
+      "endFrame": 898,
+      "start": 29.8,
+      "end": 29.933333
+    },
+    {
+      "startFrame": 898,
+      "endFrame": 921,
+      "start": 29.933333,
+      "end": 30.7
+    },
+    {
+      "startFrame": 921,
+      "endFrame": 998,
+      "start": 30.7,
+      "end": 33.266667
+    },
+    {
+      "startFrame": 998,
+      "endFrame": 1106,
+      "start": 33.266667,
+      "end": 36.866667
+    },
+    {
+      "startFrame": 1106,
+      "endFrame": 1131,
+      "start": 36.866667,
+      "end": 37.7
+    },
+    {
+      "startFrame": 1131,
+      "endFrame": 1135,
+      "start": 37.7,
+      "end": 37.833333
+    },
+    {
+      "startFrame": 1135,
+      "endFrame": 1202,
+      "start": 37.833333,
+      "end": 40.066667
+    },
+    {
+      "startFrame": 1202,
+      "endFrame": 1208,
+      "start": 40.066667,
+      "end": 40.266667
+    },
+    {
+      "startFrame": 1208,
+      "endFrame": 1218,
+      "start": 40.266667,
+      "end": 40.6
+    },
+    {
+      "startFrame": 1218,
+      "endFrame": 1232,
+      "start": 40.6,
+      "end": 41.066667
+    },
+    {
+      "startFrame": 1232,
+      "endFrame": 1236,
+      "start": 41.066667,
+      "end": 41.2
+    },
+    {
+      "startFrame": 1236,
+      "endFrame": 1244,
+      "start": 41.2,
+      "end": 41.466667
+    },
+    {
+      "startFrame": 1244,
+      "endFrame": 1255,
+      "start": 41.466667,
+      "end": 41.833333
+    },
+    {
+      "startFrame": 1255,
+      "endFrame": 1262,
+      "start": 41.833333,
+      "end": 42.066667
+    },
+    {
+      "startFrame": 1262,
+      "endFrame": 1279,
+      "start": 42.066667,
+      "end": 42.633333
+    },
+    {
+      "startFrame": 1279,
+      "endFrame": 1287,
+      "start": 42.633333,
+      "end": 42.9
+    },
+    {
+      "startFrame": 1287,
+      "endFrame": 1303,
+      "start": 42.9,
+      "end": 43.433333
+    },
+    {
+      "startFrame": 1303,
+      "endFrame": 1308,
+      "start": 43.433333,
+      "end": 43.6
+    },
+    {
+      "startFrame": 1308,
+      "endFrame": 1319,
+      "start": 43.6,
+      "end": 43.966667
+    },
+    {
+      "startFrame": 1319,
+      "endFrame": 1328,
+      "start": 43.966667,
+      "end": 44.266667
+    },
+    {
+      "startFrame": 1328,
+      "endFrame": 1333,
+      "start": 44.266667,
+      "end": 44.433333
+    },
+    {
+      "startFrame": 1333,
+      "endFrame": 1352,
+      "start": 44.433333,
+      "end": 45.066667
+    },
+    {
+      "startFrame": 1352,
+      "endFrame": 1356,
+      "start": 45.066667,
+      "end": 45.2
+    },
+    {
+      "startFrame": 1356,
+      "endFrame": 1374,
+      "start": 45.2,
+      "end": 45.8
+    },
+    {
+      "startFrame": 1374,
+      "endFrame": 1418,
+      "start": 45.8,
+      "end": 47.266667
+    },
+    {
+      "startFrame": 1418,
+      "endFrame": 1686,
+      "start": 47.266667,
+      "end": 56.2
+    },
+    {
+      "startFrame": 1686,
+      "endFrame": 1877,
+      "start": 56.2,
+      "end": 62.566667
+    },
+    {
+      "startFrame": 1877,
+      "endFrame": 1896,
+      "start": 62.566667,
+      "end": 63.2
+    },
+    {
+      "startFrame": 1896,
+      "endFrame": 1973,
+      "start": 63.2,
+      "end": 65.766667
+    },
+    {
+      "startFrame": 1973,
+      "endFrame": 2013,
+      "start": 65.766667,
+      "end": 67.1
+    },
+    {
+      "startFrame": 2013,
+      "endFrame": 2032,
+      "start": 67.1,
+      "end": 67.733333
+    },
+    {
+      "startFrame": 2032,
+      "endFrame": 2051,
+      "start": 67.733333,
+      "end": 68.366667
+    },
+    {
+      "startFrame": 2051,
+      "endFrame": 2071,
+      "start": 68.366667,
+      "end": 69.033333
+    },
+    {
+      "startFrame": 2071,
+      "endFrame": 2090,
+      "start": 69.033333,
+      "end": 69.666667
+    },
+    {
+      "startFrame": 2090,
+      "endFrame": 2109,
+      "start": 69.666667,
+      "end": 70.3
+    },
+    {
+      "startFrame": 2109,
+      "endFrame": 2130,
+      "start": 70.3,
+      "end": 71.0
+    },
+    {
+      "startFrame": 2130,
+      "endFrame": 2179,
+      "start": 71.0,
+      "end": 72.633333
+    },
+    {
+      "startFrame": 2179,
+      "endFrame": 2317,
+      "start": 72.633333,
+      "end": 77.233333
+    },
+    {
+      "startFrame": 2317,
+      "endFrame": 2394,
+      "start": 77.233333,
+      "end": 79.8
+    },
+    {
+      "startFrame": 2394,
+      "endFrame": 2418,
+      "start": 79.8,
+      "end": 80.6
+    },
+    {
+      "startFrame": 2418,
+      "endFrame": 2430,
+      "start": 80.6,
+      "end": 81.0
+    },
+    {
+      "startFrame": 2430,
+      "endFrame": 2434,
+      "start": 81.0,
+      "end": 81.133333
+    },
+    {
+      "startFrame": 2434,
+      "endFrame": 2457,
+      "start": 81.133333,
+      "end": 81.9
+    },
+    {
+      "startFrame": 2457,
+      "endFrame": 2476,
+      "start": 81.9,
+      "end": 82.533333
+    },
+    {
+      "startFrame": 2476,
+      "endFrame": 2506,
+      "start": 82.533333,
+      "end": 83.533333
+    },
+    {
+      "startFrame": 2506,
+      "endFrame": 2543,
+      "start": 83.533333,
+      "end": 84.766667
+    },
+    {
+      "startFrame": 2543,
+      "endFrame": 2569,
+      "start": 84.766667,
+      "end": 85.633333
+    },
+    {
+      "startFrame": 2569,
+      "endFrame": 2611,
+      "start": 85.633333,
+      "end": 87.033333
+    },
+    {
+      "startFrame": 2611,
+      "endFrame": 2663,
+      "start": 87.033333,
+      "end": 88.766667
+    },
+    {
+      "startFrame": 2663,
+      "endFrame": 2675,
+      "start": 88.766667,
+      "end": 89.166667
+    },
+    {
+      "startFrame": 2675,
+      "endFrame": 2701,
+      "start": 89.166667,
+      "end": 90.033333
+    },
+    {
+      "startFrame": 2701,
+      "endFrame": 2726,
+      "start": 90.033333,
+      "end": 90.866667
+    },
+    {
+      "startFrame": 2726,
+      "endFrame": 2760,
+      "start": 90.866667,
+      "end": 92.0
+    },
+    {
+      "startFrame": 2760,
+      "endFrame": 2929,
+      "start": 92.0,
+      "end": 97.633333
+    },
+    {
+      "startFrame": 2929,
+      "endFrame": 2942,
+      "start": 97.633333,
+      "end": 98.066667
+    },
+    {
+      "startFrame": 2942,
+      "endFrame": 2964,
+      "start": 98.066667,
+      "end": 98.8
+    },
+    {
+      "startFrame": 2964,
+      "endFrame": 2973,
+      "start": 98.8,
+      "end": 99.1
+    },
+    {
+      "startFrame": 2973,
+      "endFrame": 2981,
+      "start": 99.1,
+      "end": 99.366667
+    },
+    {
+      "startFrame": 2981,
+      "endFrame": 2992,
+      "start": 99.366667,
+      "end": 99.733333
+    },
+    {
+      "startFrame": 2992,
+      "endFrame": 2998,
+      "start": 99.733333,
+      "end": 99.933333
+    },
+    {
+      "startFrame": 2998,
+      "endFrame": 3029,
+      "start": 99.933333,
+      "end": 100.966667
+    },
+    {
+      "startFrame": 3029,
+      "endFrame": 3037,
+      "start": 100.966667,
+      "end": 101.233333
+    },
+    {
+      "startFrame": 3037,
+      "endFrame": 3044,
+      "start": 101.233333,
+      "end": 101.466667
+    },
+    {
+      "startFrame": 3044,
+      "endFrame": 3051,
+      "start": 101.466667,
+      "end": 101.7
+    },
+    {
+      "startFrame": 3051,
+      "endFrame": 3058,
+      "start": 101.7,
+      "end": 101.933333
+    },
+    {
+      "startFrame": 3058,
+      "endFrame": 3065,
+      "start": 101.933333,
+      "end": 102.166667
+    },
+    {
+      "startFrame": 3065,
+      "endFrame": 3071,
+      "start": 102.166667,
+      "end": 102.366667
+    },
+    {
+      "startFrame": 3071,
+      "endFrame": 3077,
+      "start": 102.366667,
+      "end": 102.566667
+    },
+    {
+      "startFrame": 3077,
+      "endFrame": 3083,
+      "start": 102.566667,
+      "end": 102.766667
+    },
+    {
+      "startFrame": 3083,
+      "endFrame": 3088,
+      "start": 102.766667,
+      "end": 102.933333
+    },
+    {
+      "startFrame": 3088,
+      "endFrame": 3093,
+      "start": 102.933333,
+      "end": 103.1
+    },
+    {
+      "startFrame": 3093,
+      "endFrame": 3098,
+      "start": 103.1,
+      "end": 103.266667
+    },
+    {
+      "startFrame": 3098,
+      "endFrame": 3103,
+      "start": 103.266667,
+      "end": 103.433333
+    },
+    {
+      "startFrame": 3103,
+      "endFrame": 3107,
+      "start": 103.433333,
+      "end": 103.566667
+    },
+    {
+      "startFrame": 3107,
+      "endFrame": 3111,
+      "start": 103.566667,
+      "end": 103.7
+    },
+    {
+      "startFrame": 3111,
+      "endFrame": 3117,
+      "start": 103.7,
+      "end": 103.9
+    },
+    {
+      "startFrame": 3117,
+      "endFrame": 3123,
+      "start": 103.9,
+      "end": 104.1
+    },
+    {
+      "startFrame": 3123,
+      "endFrame": 3128,
+      "start": 104.1,
+      "end": 104.266667
+    },
+    {
+      "startFrame": 3128,
+      "endFrame": 3133,
+      "start": 104.266667,
+      "end": 104.433333
+    },
+    {
+      "startFrame": 3133,
+      "endFrame": 3138,
+      "start": 104.433333,
+      "end": 104.6
+    },
+    {
+      "startFrame": 3138,
+      "endFrame": 3142,
+      "start": 104.6,
+      "end": 104.733333
+    },
+    {
+      "startFrame": 3142,
+      "endFrame": 3300,
+      "start": 104.733333,
+      "end": 110.0
+    }
+  ]
+}

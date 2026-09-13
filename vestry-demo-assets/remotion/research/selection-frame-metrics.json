@@ -1,0 +1,442 @@
+[
+  {
+    "frame": 2135,
+    "seconds": 71.1667,
+    "selectionBounds": [
+      173,
+      258,
+      185,
+      294
+    ],
+    "selectionHeight": 36
+  },
+  {
+    "frame": 2136,
+    "seconds": 71.2,
+    "selectionBounds": [
+      172,
+      256,
+      194,
+      294
+    ],
+    "selectionHeight": 38
+  },
+  {
+    "frame": 2137,
+    "seconds": 71.2333,
+    "selectionBounds": [
+      172,
+      256,
+      199,
+      294
+    ],
+    "selectionHeight": 38
+  },
+  {
+    "frame": 2138,
+    "seconds": 71.2667,
+    "selectionBounds": [
+      171,
+      256,
+      213,
+      294
+    ],
+    "selectionHeight": 38
+  },
+  {
+    "frame": 2139,
+    "seconds": 71.3,
+    "selectionBounds": [
+      170,
+      257,
+      232,
+      294
+    ],
+    "selectionHeight": 37
+  },
+  {
+    "frame": 2140,
+    "seconds": 71.3333,
+    "selectionBounds": [
+      169,
+      256,
+      256,
+      294
+    ],
+    "selectionHeight": 38
+  },
+  {
+    "frame": 2141,
+    "seconds": 71.3667,
+    "selectionBounds": [
+      168,
+      256,
+      288,
+      294
+    ],
+    "selectionHeight": 38
+  },
+  {
+    "frame": 2142,
+    "seconds": 71.4,
+    "selectionBounds": [
+      166,
+      254,
+      336,
+      294
+    ],
+    "selectionHeight": 40
+  },
+  {
+    "frame": 2143,
+    "seconds": 71.4333,
+    "selectionBounds": [
+      163,
+      254,
+      416,
+      293
+    ],
+    "selectionHeight": 39
+  },
+  {
+    "frame": 2144,
+    "seconds": 71.4667,
+    "selectionBounds": [
+      160,
+      252,
+      546,
+      294
+    ],
+    "selectionHeight": 42
+  },
+  {
+    "frame": 2145,
+    "seconds": 71.5,
+    "selectionBounds": [
+      153,
+      249,
+      676,
+      292
+    ],
+    "selectionHeight": 43
+  },
+  {
+    "frame": 2146,
+    "seconds": 71.5333,
+    "selectionBounds": [
+      145,
+      246,
+      769,
+      292
+    ],
+    "selectionHeight": 46
+  },
+  {
+    "frame": 2147,
+    "seconds": 71.5667,
+    "selectionBounds": [
+      138,
+      244,
+      844,
+      291
+    ],
+    "selectionHeight": 47
+  },
+  {
+    "frame": 2148,
+    "seconds": 71.6,
+    "selectionBounds": [
+      136,
+      242,
+      898,
+      291
+    ],
+    "selectionHeight": 49
+  },
+  {
+    "frame": 2149,
+    "seconds": 71.6333,
+    "selectionBounds": [
+      132,
+      240,
+      944,
+      290
+    ],
+    "selectionHeight": 50
+  },
+  {
+    "frame": 2150,
+    "seconds": 71.6667,
+    "selectionBounds": [
+      130,
+      240,
+      970,
+      290
+    ],
+    "selectionHeight": 50
+  },
+  {
+    "frame": 2151,
+    "seconds": 71.7,
+    "selectionBounds": [
+      129,
+      240,
+      993,
+      290
+    ],
+    "selectionHeight": 50
+  },
+  {
+    "frame": 2152,
+    "seconds": 71.7333,
+    "selectionBounds": [
+      128,
+      240,
+      1011,
+      290
+    ],
+    "selectionHeight": 50
+  },
+  {
+    "frame": 2153,
+    "seconds": 71.7667,
+    "selectionBounds": [
+      126,
+      239,
+      1024,
+      290
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2154,
+    "seconds": 71.8,
+    "selectionBounds": [
+      126,
+      238,
+      1034,
+      290
+    ],
+    "selectionHeight": 52
+  },
+  {
+    "frame": 2155,
+    "seconds": 71.8333,
+    "selectionBounds": [
+      126,
+      238,
+      1041,
+      290
+    ],
+    "selectionHeight": 52
+  },
+  {
+    "frame": 2156,
+    "seconds": 71.8667,
+    "selectionBounds": [
+      125,
+      238,
+      1046,
+      290
+    ],
+    "selectionHeight": 52
+  },
+  {
+    "frame": 2157,
+    "seconds": 71.9,
+    "selectionBounds": [
+      125,
+      238,
+      1048,
+      290
+    ],
+    "selectionHeight": 52
+  },
+  {
+    "frame": 2158,
+    "seconds": 71.9333,
+    "selectionBounds": [
+      125,
+      238,
+      1049,
+      290
+    ],
+    "selectionHeight": 52
+  },
+  {
+    "frame": 2159,
+    "seconds": 71.9667,
+    "selectionBounds": [
+      124,
+      238,
+      1049,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2160,
+    "seconds": 72.0,
+    "selectionBounds": [
+      124,
+      238,
+      1050,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2161,
+    "seconds": 72.0333,
+    "selectionBounds": [
+      124,
+      238,
+      1049,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2162,
+    "seconds": 72.0667,
+    "selectionBounds": [
+      124,
+      238,
+      1048,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2163,
+    "seconds": 72.1,
+    "selectionBounds": [
+      124,
+      238,
+      1045,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2164,
+    "seconds": 72.1333,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2165,
+    "seconds": 72.1667,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2166,
+    "seconds": 72.2,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2167,
+    "seconds": 72.2333,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2168,
+    "seconds": 72.2667,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2169,
+    "seconds": 72.3,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2170,
+    "seconds": 72.3333,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2171,
+    "seconds": 72.3667,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2172,
+    "seconds": 72.4,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2173,
+    "seconds": 72.4333,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  },
+  {
+    "frame": 2174,
+    "seconds": 72.4667,
+    "selectionBounds": [
+      124,
+      238,
+      1052,
+      289
+    ],
+    "selectionHeight": 51
+  }
+]

@@ -1,0 +1,88 @@
+{
+  "method": "PySceneDetect AdaptiveDetector; candidates need native-frame verification, UI state changes can trigger false positives",
+  "parameters": {
+    "adaptive_threshold": 2.5,
+    "min_scene_len": 6,
+    "min_content_val": 3.0
+  },
+  "scenes": [
+    {
+      "startFrame": 0,
+      "endFrame": 48,
+      "start": 0.0,
+      "end": 1.6
+    },
+    {
+      "startFrame": 48,
+      "endFrame": 64,
+      "start": 1.6,
+      "end": 2.133333
+    },
+    {
+      "startFrame": 64,
+      "endFrame": 80,
+      "start": 2.133333,
+      "end": 2.666667
+    },
+    {
+      "startFrame": 80,
+      "endFrame": 92,
+      "start": 2.666667,
+      "end": 3.066667
+    },
+    {
+      "startFrame": 92,
+      "endFrame": 97,
+      "start": 3.066667,
+      "end": 3.233333
+    },
+    {
+      "startFrame": 97,
+      "endFrame": 102,
+      "start": 3.233333,
+      "end": 3.4
+    },
+    {
+      "startFrame": 102,
+      "endFrame": 127,
+      "start": 3.4,
+      "end": 4.233333
+    },
+    {
+      "startFrame": 127,
+      "endFrame": 241,
+      "start": 4.233333,
+      "end": 8.033333
+    },
+    {
+      "startFrame": 241,
+      "endFrame": 442,
+      "start": 8.033333,
+      "end": 14.733333
+    },
+    {
+      "startFrame": 442,
+      "endFrame": 489,
+      "start": 14.733333,
+      "end": 16.3
+    },
+    {
+      "startFrame": 489,
+      "endFrame": 520,
+      "start": 16.3,
+      "end": 17.333333
+    },
+    {
+      "startFrame": 520,
+      "endFrame": 1215,
+      "start": 17.333333,
+      "end": 40.5
+    },
+    {
+      "startFrame": 1215,
+      "endFrame": 1590,
+      "start": 40.5,
+      "end": 53.0
+    }
+  ]
+}

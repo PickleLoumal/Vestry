@@ -1,0 +1,148 @@
+{
+  "method": "PySceneDetect AdaptiveDetector; candidates need native-frame verification, UI state changes can trigger false positives",
+  "parameters": {
+    "adaptive_threshold": 2.5,
+    "min_scene_len": 6,
+    "min_content_val": 3.0
+  },
+  "scenes": [
+    {
+      "startFrame": 0,
+      "endFrame": 364,
+      "start": 0.0,
+      "end": 12.133333
+    },
+    {
+      "startFrame": 364,
+      "endFrame": 841,
+      "start": 12.133333,
+      "end": 28.033333
+    },
+    {
+      "startFrame": 841,
+      "endFrame": 1512,
+      "start": 28.033333,
+      "end": 50.4
+    },
+    {
+      "startFrame": 1512,
+      "endFrame": 1541,
+      "start": 50.4,
+      "end": 51.366667
+    },
+    {
+      "startFrame": 1541,
+      "endFrame": 1550,
+      "start": 51.366667,
+      "end": 51.666667
+    },
+    {
+      "startFrame": 1550,
+      "endFrame": 1588,
+      "start": 51.666667,
+      "end": 52.933333
+    },
+    {
+      "startFrame": 1588,
+      "endFrame": 1646,
+      "start": 52.933333,
+      "end": 54.866667
+    },
+    {
+      "startFrame": 1646,
+      "endFrame": 1661,
+      "start": 54.866667,
+      "end": 55.366667
+    },
+    {
+      "startFrame": 1661,
+      "endFrame": 1665,
+      "start": 55.366667,
+      "end": 55.5
+    },
+    {
+      "startFrame": 1665,
+      "endFrame": 1671,
+      "start": 55.5,
+      "end": 55.7
+    },
+    {
+      "startFrame": 1671,
+      "endFrame": 1678,
+      "start": 55.7,
+      "end": 55.933333
+    },
+    {
+      "startFrame": 1678,
+      "endFrame": 1703,
+      "start": 55.933333,
+      "end": 56.766667
+    },
+    {
+      "startFrame": 1703,
+      "endFrame": 1722,
+      "start": 56.766667,
+      "end": 57.4
+    },
+    {
+      "startFrame": 1722,
+      "endFrame": 1741,
+      "start": 57.4,
+      "end": 58.033333
+    },
+    {
+      "startFrame": 1741,
+      "endFrame": 1760,
+      "start": 58.033333,
+      "end": 58.666667
+    },
+    {
+      "startFrame": 1760,
+      "endFrame": 1799,
+      "start": 58.666667,
+      "end": 59.966667
+    },
+    {
+      "startFrame": 1799,
+      "endFrame": 1914,
+      "start": 59.966667,
+      "end": 63.8
+    },
+    {
+      "startFrame": 1914,
+      "endFrame": 1972,
+      "start": 63.8,
+      "end": 65.733333
+    },
+    {
+      "startFrame": 1972,
+      "endFrame": 2258,
+      "start": 65.733333,
+      "end": 75.266667
+    },
+    {
+      "startFrame": 2258,
+      "endFrame": 2356,
+      "start": 75.266667,
+      "end": 78.533333
+    },
+    {
+      "startFrame": 2356,
+      "endFrame": 2362,
+      "start": 78.533333,
+      "end": 78.733333
+    },
+    {
+      "startFrame": 2362,
+      "endFrame": 2431,
+      "start": 78.733333,
+      "end": 81.033333
+    },
+    {
+      "startFrame": 2431,
+      "endFrame": 2682,
+      "start": 81.033333,
+      "end": 89.4
+    }
+  ]
+}

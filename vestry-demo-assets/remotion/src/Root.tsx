@@ -3,10 +3,11 @@ import { Opening } from './compositions/Opening';
 import { VestryLandingVideo } from './compositions/VestryLandingVideo';
 import { InputExpand } from './components/InputExpand';
 import { ThinkingChain } from './components/ThinkingChain';
+import { IntroducingVestry, filmDurationInFrames } from './compositions/IntroducingVestry';
 
 /**
  * Root - All compositions registered here
- * 
+ *
  * Compositions:
  * - VestryDemo: Full demo video (60fps, 1080p)
  * - Opening: Opening sequence only
@@ -22,6 +23,7 @@ const HEIGHT = 1080;
 export const RemotionRoot: React.FC = () => {
   return (
     <>
+      <Composition id="IntroducingVestry" component={IntroducingVestry} durationInFrames={filmDurationInFrames} fps={30} width={1920} height={1080}/>
       {/* Full Demo - 26.5 seconds total (3.5 + 3 + 6 + 14) */}
       <Composition
         id="VestryDemo"
@@ -66,7 +68,7 @@ export const RemotionRoot: React.FC = () => {
               justifyContent: 'center',
             }}
           >
-            <InputExpand 
+            <InputExpand
               delay={0}
               query="Based on my financial condition, should I buy a new apple vision pro? Consider my current savings rate, runway, and market conditions."
             />
