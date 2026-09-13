@@ -6168,6 +6168,11 @@ export interface components {
              */
             statement_credit_amount: number;
             /**
+             * Balance Correction Amount
+             * @default 0
+             */
+            balance_correction_amount: number;
+            /**
              * Signed Remainder
              * @default 0
              */

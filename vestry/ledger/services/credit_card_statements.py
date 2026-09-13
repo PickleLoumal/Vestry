@@ -39,6 +39,7 @@ class DraftStatement:
     paid_amount: Money = Decimal("0.00")
     cash_payments: Money = Decimal("0.00")
     statement_credits: Money = Decimal("0.00")
+    balance_correction_amount: Money = Decimal("0.00")
 
 
 @dataclass(frozen=True)
@@ -453,6 +454,7 @@ def build_statement_drafts(
         new_charges = Decimal("0.00")
         cash_payments = Decimal("0.00")
         statement_credits = Decimal("0.00")
+        balance_correction_amount = Decimal("0.00")
         for flow in flows:
             flow_date = flow.get("date")
             if flow_date is None:
@@ -468,15 +470,14 @@ def build_statement_drafts(
             )
             amount = abs(amount_signed)
 
-            if amount_signed < 0 and charge_cycle(flow_date) == cycle:
+            # Corrections adjust the balance on their posting date. Keep both
+            # signs separate from purchases, issuer credits, and actual cash.
+            if str(flow.get("entry_kind") or "").lower() == "reconciliation":
+                if charge_cycle(flow_date) == cycle:
+                    balance_correction_amount += amount_signed
+            elif amount_signed < 0 and charge_cycle(flow_date) == cycle:
                 new_charges += amount
             elif amount_signed > 0 and credit_cycle(flow_date) == cycle:
-                # A bookkeeping reconciliation changes the ledger balance, but
-                # it is neither cash received by the issuer nor an issuer
-                # statement credit.  Presenting it as either would make the
-                # statement history claim activity that never occurred.
-                if str(flow.get("entry_kind") or "").lower() == "reconciliation":
-                    continue
                 if is_cash_payment(flow):
                     cash_payments += amount
                 else:
@@ -484,7 +485,7 @@ def build_statement_drafts(
 
         billed_balance = _money(carried_balance + new_charges, currency=currency)
         credited_balance = _money(
-            billed_balance - statement_credits,
+            billed_balance - statement_credits - balance_correction_amount,
             currency=currency,
         )
         statement_balance = _money(
@@ -515,6 +516,9 @@ def build_statement_drafts(
             paid_amount=_money(cash_payments, currency=currency),
             cash_payments=_money(cash_payments, currency=currency),
             statement_credits=_money(statement_credits, currency=currency),
+            balance_correction_amount=_money(
+                balance_correction_amount, currency=currency
+            ),
         )
         drafts.append(draft)
         carried_balance = (

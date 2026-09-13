@@ -438,6 +438,7 @@ class CreditCardStatementModel(Base):
         kwargs.setdefault("paid_amount", Decimal("0"))
         kwargs.setdefault("cash_paid_amount", kwargs.get("paid_amount", Decimal("0")))
         kwargs.setdefault("statement_credit_amount", Decimal("0"))
+        kwargs.setdefault("balance_correction_amount", Decimal("0"))
         kwargs.setdefault("status", "closed")
         kwargs.setdefault("source", "derived")
         kwargs.setdefault("is_confirmed", False)
@@ -491,6 +492,12 @@ class CreditCardStatementModel(Base):
         server_default="0",
     )
     statement_credit_amount: Mapped[Decimal] = mapped_column(
+        Numeric(24, 4),
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+    balance_correction_amount: Mapped[Decimal] = mapped_column(
         Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),

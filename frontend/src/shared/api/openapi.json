@@ -24970,6 +24970,11 @@
             "title": "Statement Credit Amount",
             "default": 0
           },
+          "balance_correction_amount": {
+            "type": "number",
+            "title": "Balance Correction Amount",
+            "default": 0
+          },
           "signed_remainder": {
             "type": "number",
             "title": "Signed Remainder",
@@ -24999,15 +25004,15 @@
           },
           "payment_progress_paid_percent": {
             "type": "integer",
-            "maximum": 100,
-            "minimum": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
             "title": "Payment Progress Paid Percent"
           },
           "payment_progress_overpaid_percent": {
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"

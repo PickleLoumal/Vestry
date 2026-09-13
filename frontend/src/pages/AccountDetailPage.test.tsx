@@ -415,6 +415,47 @@ describe('AccountDetailPage', () => {
     expect(adjustmentPill).toHaveTextContent('265.44 HKD')
   })
 
+  it.each([200, -200])(
+    'keeps a %s balance correction visible and deletable in its open cycle',
+    async (correction) => {
+      Object.assign(accountHooks.account, {
+        name: 'Visa',
+        type: 'credit_card',
+        account_role: 'liability',
+        credit_card: { credit_limit: 10000 },
+      })
+      accountHooks.transactions = [
+        transactionFixture({
+          type: 'transfer',
+          entry_kind: 'reconciliation',
+          amount: 200,
+          date: '2026-06-02',
+          description: 'Payment balance correction',
+          source_account_id: correction > 0 ? 'contra-1' : 'acct_cash',
+          destination_account_id: correction > 0 ? 'acct_cash' : 'contra-1',
+        }),
+      ]
+      vi.mocked(customFetch).mockImplementation((url: string) =>
+        Promise.resolve(
+          url === '/accounts/acct_cash/statements'
+            ? [statementFixture({ is_open: true, balance_correction_amount: correction })]
+            : []
+        )
+      )
+      renderAccountDetailPage()
+      expect(await screen.findByText('Balance corrections')).toBeInTheDocument()
+      expect(screen.queryByText('Payments & credits')).not.toBeInTheDocument()
+      expect(screen.queryByText('Charges')).not.toBeInTheDocument()
+      await userEvent.click(screen.getByText('Payment balance correction'))
+      expect(screen.getByRole('button', { name: 'Delete transaction' })).toBeEnabled()
+      await openStatementBreakdown()
+      const line = screen.getByText('Balance correction', { selector: 'dt' })
+      expect(line.parentElement?.nextElementSibling).toHaveTextContent(
+        `${correction > 0 ? '+' : '−'}200.00 HKD`
+      )
+    }
+  )
+
   it('disables statement carry forward from the statement breakdown dialog', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',

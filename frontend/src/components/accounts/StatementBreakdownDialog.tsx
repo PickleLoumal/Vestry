@@ -143,6 +143,7 @@ export function StatementBreakdownDialog({
     ? signedStatementDisplay(statement.previous_balance, currencyCode)
     : null
   const carry = statement ? statementCarryForward(statement, currencyCode) : null
+  const correction = statement?.balance_correction_amount ?? 0
   const showDisableCarry = Boolean(
     statement && !statement.carry_forward_disabled && carry && carry.kind !== 'settled'
   )
@@ -210,6 +211,19 @@ export function StatementBreakdownDialog({
                     </span>
                   }
                 />
+                {correction !== 0 ? (
+                  <LedgerLine
+                    label="Balance correction"
+                    amount={
+                      <MoneyParts
+                        amount={Math.abs(correction)}
+                        currency={currencyCode}
+                        sign={correction > 0 ? '+' : '−'}
+                        options={moneyOptions}
+                      />
+                    }
+                  />
+                ) : null}
                 <LedgerRule />
                 <LedgerLine
                   label="Statement owed"

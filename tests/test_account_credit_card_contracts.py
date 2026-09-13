@@ -860,7 +860,7 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
     assert payload["credit_card"]["utilization_pct"] == pytest.approx(60.4669)
 
 
-def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliation() -> (
+def test_credit_card_statement_summary_applies_correction_without_changing_spend() -> (
     None
 ):
     summary = compute_credit_card_statement_summary(
@@ -901,7 +901,7 @@ def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliatio
     assert summary is not None
     assert summary["next_statement_cycle_start"] == "2026-04-16"
     assert summary["next_statement_cycle_end"] == "2026-05-16"
-    assert summary["next_statement_amount"] == pytest.approx(1962.07)
+    assert summary["next_statement_amount"] == pytest.approx(1587.77)
     assert summary["next_statement_new_charges"] == pytest.approx(1962.07)
 
 

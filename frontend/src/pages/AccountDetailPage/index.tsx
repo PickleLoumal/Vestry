@@ -819,6 +819,7 @@ function StatementActivityRow({
 function StatementActivityGroup({
   label,
   direction,
+  accountId,
   transactions,
   currencyCode,
   subtotalAmount,
@@ -827,6 +828,7 @@ function StatementActivityGroup({
 }: {
   label: string
   direction: 'in' | 'out'
+  accountId: string
   transactions: TransactionResponse[]
   currencyCode: string
   subtotalAmount?: number
@@ -892,7 +894,7 @@ function StatementActivityGroup({
               <StatementActivityRow
                 key={tx.id}
                 transaction={tx}
-                direction={direction}
+                direction={isCardCreditTransaction(tx, accountId) ? 'in' : 'out'}
                 onEdit={onEdit}
               />
             ))}
@@ -1042,41 +1044,44 @@ export function AccountDetailPage() {
       )
     const buckets = new Map<
       string,
-      { credits: TransactionResponse[]; charges: TransactionResponse[] }
+      {
+        credits: TransactionResponse[]
+        charges: TransactionResponse[]
+        corrections: TransactionResponse[]
+      }
     >()
     for (const statement of sorted) {
-      buckets.set(statementKeyFor(statement), { credits: [], charges: [] })
+      buckets.set(statementKeyFor(statement), { credits: [], charges: [], corrections: [] })
     }
 
     for (const tx of accountTransactions) {
+      const isCorrection = isBalanceReconciliationTransaction(tx)
       const isCredit = accountId ? isCardCreditTransaction(tx, accountId) : false
       const isCharge = accountId ? isCardChargeTransaction(tx, accountId) : false
-      const owner = isCredit
-        ? (creditOwningStatement(tx, sorted) ??
-          sorted.find((statement, index) =>
-            transactionFallsInCreditCycle(tx, statement, sorted[index + 1])
-          ) ??
-          null)
-        : isCharge
-          ? (sorted.find((statement, index) =>
-              transactionFallsInChargeCycle(tx, statement, sorted[index + 1])
-            ) ?? null)
+      const owner = isCorrection || isCharge
+        ? (sorted.find((statement, index) =>
+            transactionFallsInChargeCycle(tx, statement, sorted[index + 1])
+          ) ?? null)
+        : isCredit
+          ? creditOwningStatement(tx, sorted)
           : null
       if (!owner) continue
       const bucket = buckets.get(statementKeyFor(owner))
       if (!bucket) continue
-      if (isCredit) bucket.credits.push(tx)
+      if (isCorrection) bucket.corrections.push(tx)
+      else if (isCredit) bucket.credits.push(tx)
       else if (isCharge) bucket.charges.push(tx)
     }
 
     const byDateDesc = (a: TransactionResponse, b: TransactionResponse) =>
       isoDateOnly(b.date).localeCompare(isoDateOnly(a.date))
     return sorted.map((statement) => {
-      const bucket = buckets.get(statementKeyFor(statement)) ?? { credits: [], charges: [] }
+      const bucket = buckets.get(statementKeyFor(statement))!
       return {
         statement,
         credits: bucket.credits.slice().sort(byDateDesc),
         charges: bucket.charges.slice().sort(byDateDesc),
+        corrections: bucket.corrections.slice().sort(byDateDesc),
       }
     })
   }, [accountId, accountTransactions, statements])
@@ -1834,7 +1839,8 @@ export function AccountDetailPage() {
                           } as React.CSSProperties
                         }
                       >
-                        {statementGroups.map(({ statement, credits, charges }, index) => {
+                        {statementGroups.map((group, index) => {
+                          const { statement, credits, charges, corrections } = group
                           const statementDisplayStatus = resolveStatementDisplayStatus(statement)
                           const isLastStatement = index >= statementGroups.length - 1
                           const segmentClassName = isLastStatement
@@ -2007,7 +2013,9 @@ export function AccountDetailPage() {
                                   </div>
                                 )}
                                 {!isStatementCollapsed ? (
-                                  credits.length === 0 && charges.length === 0 ? (
+                                  credits.length === 0 &&
+                                  charges.length === 0 &&
+                                  corrections.length === 0 ? (
                                     <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
                                       No activity in this cycle.
                                     </div>
@@ -2016,6 +2024,7 @@ export function AccountDetailPage() {
                                       <StatementActivityGroup
                                         label="Payments & credits"
                                         direction="in"
+                                        accountId={account.id}
                                         transactions={credits}
                                         currencyCode={account.currency_code}
                                         subtotalAmount={statement.payments_credits}
@@ -2024,9 +2033,23 @@ export function AccountDetailPage() {
                                       <StatementActivityGroup
                                         label="Charges"
                                         direction="out"
+                                        accountId={account.id}
                                         transactions={charges}
                                         currencyCode={account.currency_code}
                                         subtotalAmount={statement.new_charges}
+                                        onEdit={activateTransaction}
+                                      />
+                                      <StatementActivityGroup
+                                        label="Balance corrections"
+                                        direction={
+                                          (statement.balance_correction_amount ?? 0) >= 0
+                                            ? 'in'
+                                            : 'out'
+                                        }
+                                        accountId={account.id}
+                                        transactions={corrections}
+                                        currencyCode={account.currency_code}
+                                        subtotalAmount={statement.balance_correction_amount ?? 0}
                                         onEdit={activateTransaction}
                                       />
                                     </div>

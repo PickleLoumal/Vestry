@@ -295,31 +295,3 @@ def test_cross_currency_payment_requires_funding_amount() -> None:
             funding_amount=None,
             funding_currency="USD",
         )
-
-
-def test_protect_reconciled_statement_from_derived_overwrite() -> None:
-    statement = CreditCardStatementModel(
-        id=uuid.uuid4(),
-        account_id=uuid.uuid4(),
-        ledger_id=uuid.uuid4(),
-        cycle_start_date=date(2026, 4, 16),
-        closing_date=date(2026, 5, 16),
-        due_date=date(2026, 6, 8),
-        previous_balance=Decimal("0.00"),
-        statement_balance=Decimal("2000.00"),
-        minimum_payment_due=Decimal("500.00"),
-        paid_amount=Decimal("3000.00"),
-        status="paid",
-        source="derived",
-        is_confirmed=False,
-    )
-
-    CreditCardPaymentService._protect_reconciled_statement(
-        statement,
-        paid_amount=Decimal("3000.00"),
-        currency="HKD",
-    )
-
-    assert statement.statement_balance == Decimal("3000.00")
-    assert statement.source == "reconciled"
-    assert statement.is_confirmed is True

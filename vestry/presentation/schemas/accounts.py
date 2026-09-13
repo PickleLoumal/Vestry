@@ -173,6 +173,7 @@ class CreditCardStatementResponse(BaseModel):
     cash_paid_amount: float = 0
     effective_paid_amount: float = 0
     statement_credit_amount: float = 0
+    balance_correction_amount: float = 0
     signed_remainder: float = 0
     remaining_due: float = 0
     settlement_remaining_due: float = 0
