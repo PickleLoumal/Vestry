@@ -231,7 +231,7 @@ describe('AppLayout chat session navigation', () => {
     expect(screen.getByRole('dialog', { name: 'Welcome to Vestry' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Get started' })).toHaveAttribute(
       'data-welcome-button',
-      'transparent'
+      'current'
     )
     fireEvent.click(screen.getByRole('button', { name: 'Get started' }))
 
