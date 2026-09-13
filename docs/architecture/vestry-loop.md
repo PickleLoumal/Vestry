@@ -284,3 +284,8 @@ decisions. Input rejection returns its field path, reason, and repair instructio
 to the model unchanged by success/evidence projection. Rephrasing the same invalid
 field is the same no-progress frontier; changing the invalid field or actually
 executing work advances it. Clarification answers are not proposal/ledger receipts.
+
+The final numeric/citation verifier does not prove that an action occurred. Its
+UI states the checked scope. Real proposal references are reconciled from actual
+tool results; the action authoring protocol requires proposal execution before
+claiming a draft and successful approval/posting before claiming a ledger change.

@@ -223,19 +223,21 @@ export const verificationSidecarToActivityStep = (
             ? ` across ${citationCount} citation ${citationCount === 1 ? 'group' : 'groups'}`
             : ''
         }`
-      : null
+      : citationCount > 0
+        ? `${citationCount} citation ${citationCount === 1 ? 'group' : 'groups'}`
+        : null
   return buildSidecarLog(
     event.status === 'passed'
       ? checkedSummary
-        ? `Verified ${checkedSummary}`
-        : 'Verification passed'
+        ? `Checked ${checkedSummary}`
+        : 'No numeric or citation references checked'
       : event.status === 'failed'
         ? checkedSummary
-          ? `Verification failed after checking ${checkedSummary}`
-          : 'Verification failed'
+          ? `Evidence checks failed after checking ${checkedSummary}`
+          : 'Evidence checks failed'
         : checkedSummary
-          ? `Verification flagged after checking ${checkedSummary}`
-          : 'Verification flagged',
+          ? `Evidence checks flagged after checking ${checkedSummary}`
+          : 'Evidence checks flagged',
     'guardian',
     context,
     {

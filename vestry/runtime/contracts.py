@@ -754,6 +754,7 @@ class VerificationEvent(RuntimeEventBase):
     checked_claim_count: int = Field(ge=0)
     checked_mention_count: int = Field(ge=0)
     checked_formula_count: int = Field(ge=0)
+    checked_citation_group_count: int = Field(default=0, ge=0)
 
 
 class ReasoningWindowStartedEvent(RuntimeEventBase):

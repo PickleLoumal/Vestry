@@ -440,6 +440,7 @@ export type RuntimeStreamEvent =
       checked_claim_count: number;
       checked_mention_count: number;
       checked_formula_count: number;
+      checked_citation_group_count?: number;
     })
   | (RuntimeEventBase & { event: "reasoning_delta"; delta: string; elapsed_ms?: number })
   | (RuntimeEventBase & { event: "reasoning"; reasoning_tokens: number })

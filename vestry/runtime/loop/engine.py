@@ -333,6 +333,7 @@ class VestryLoop:
                 checked_claim_count=record.checked_claim_count,
                 checked_mention_count=record.checked_mention_count,
                 checked_formula_count=record.checked_formula_count,
+                checked_citation_group_count=record.checked_citation_group_count,
             )
 
             stage = "finalize"
