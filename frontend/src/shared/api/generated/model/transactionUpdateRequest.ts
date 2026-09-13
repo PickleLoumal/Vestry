@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TransactionUpdateRequestExpectedJournalEntryId } from './transactionUpdateRequestExpectedJournalEntryId'
 import type { TransactionUpdateRequestType } from './transactionUpdateRequestType'
 import type { TransactionUpdateRequestAmount } from './transactionUpdateRequestAmount'
 import type { TransactionUpdateRequestCurrency } from './transactionUpdateRequestCurrency'
@@ -30,6 +31,7 @@ import type { TransactionUpdateRequestExcludeFromEi } from './transactionUpdateR
  * Request schema for updating a transaction.
  */
 export interface TransactionUpdateRequest {
+  expected_journal_entry_id?: TransactionUpdateRequestExpectedJournalEntryId
   type?: TransactionUpdateRequestType
   amount?: TransactionUpdateRequestAmount
   currency?: TransactionUpdateRequestCurrency

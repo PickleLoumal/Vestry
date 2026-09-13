@@ -54,6 +54,181 @@
         }
       }
     },
+    "/ai/responses": {
+      "post": {
+        "tags": [
+          "AI"
+        ],
+        "summary": "Create Response",
+        "operationId": "create_response_ai_responses_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIResponseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/sync/reference": {
+      "get": {
+        "tags": [
+          "Device sync"
+        ],
+        "summary": "Reference Snapshot",
+        "operationId": "reference_snapshot_sync_reference_get",
+        "parameters": [
+          {
+            "name": "known_revision",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Known Revision"
+            }
+          },
+          {
+            "name": "ledger_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Ledger Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": true,
+                  "title": "Response Reference Snapshot Sync Reference Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/login": {
       "post": {
         "tags": [
@@ -3001,6 +3176,81 @@
         }
       }
     },
+    "/transactions/parse": {
+      "post": {
+        "tags": [
+          "Transactions"
+        ],
+        "summary": "Parse Transaction",
+        "operationId": "parse_transaction_transactions_parse_post",
+        "parameters": [
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TransactionParseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TransactionParseResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/transactions/business-tags": {
       "get": {
         "tags": [
@@ -3811,82 +4061,6 @@
         }
       }
     },
-    "/transactions/parse": {
-      "post": {
-        "tags": [
-          "Transactions"
-        ],
-        "summary": "Parse Transaction",
-        "description": "Parse natural language into structured transaction data.\n\nUses LLM to extract type, amount, description, date, category.\nResolves account from the canonical account list.\nOutput is ready for create_transaction when source_account_id is set.",
-        "operationId": "parse_transaction_transactions_parse_post",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TransactionParseRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TransactionParseResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/transactions/suggest-defaults": {
       "post": {
         "tags": [
@@ -4145,6 +4319,24 @@
             "schema": {
               "type": "string",
               "title": "Transaction Id"
+            }
+          },
+          {
+            "name": "expected_journal_entry_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 36,
+                  "maxLength": 36
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Expected Journal Entry Id"
             }
           },
           {
@@ -6934,7 +7126,7 @@
             "schema": {
               "type": "number",
               "minimum": 0,
-              "default": 0,
+              "default": 0.0,
               "title": "Avg Monthly Expense"
             }
           },
@@ -7409,7 +7601,7 @@
               "anyOf": [
                 {
                   "type": "number",
-                  "exclusiveMinimum": 0
+                  "exclusiveMinimum": 0.0
                 },
                 {
                   "type": "string",
@@ -7585,7 +7777,7 @@
               "anyOf": [
                 {
                   "type": "number",
-                  "exclusiveMinimum": 0
+                  "exclusiveMinimum": 0.0
                 },
                 {
                   "type": "string",
@@ -10477,6 +10669,90 @@
               "title": "Installment Id"
             },
             "description": "Installment ID"
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallmentUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstallmentResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/installments/{installment_id}/preview": {
+      "post": {
+        "tags": [
+          "Installments"
+        ],
+        "summary": "Preview Installment Update",
+        "operationId": "preview_installment_update_installments__installment_id__preview_post",
+        "parameters": [
+          {
+            "name": "installment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Installment Id"
+            }
           },
           {
             "name": "authorization",
@@ -18145,94 +18421,211 @@
           }
         }
       }
-    },
-    "/installments/{installment_id}/preview": {
-      "post": {
-        "tags": [
-          "Installments"
-        ],
-        "summary": "Preview Installment Update",
-        "operationId": "preview_installment_update_installments__installment_id__preview_post",
-        "parameters": [
-          {
-            "name": "installment_id",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Installment Id"
-            }
-          },
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/InstallmentUpdateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/InstallmentResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
     "schemas": {
+      "AIImageInput": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "input_image",
+            "title": "Type",
+            "default": "input_image"
+          },
+          "image_url": {
+            "type": "string",
+            "maxLength": 27962060,
+            "title": "Image Url"
+          },
+          "detail": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "low",
+              "high",
+              "original"
+            ],
+            "title": "Detail",
+            "default": "original"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "image_url"
+        ],
+        "title": "AIImageInput"
+      },
+      "AIInputMessage": {
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "system",
+              "developer",
+              "user",
+              "assistant"
+            ],
+            "title": "Role"
+          },
+          "content": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1048576,
+                "minLength": 1
+              },
+              {
+                "items": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AITextInput"
+                    },
+                    {
+                      "$ref": "#/components/schemas/AIImageInput"
+                    }
+                  ],
+                  "discriminator": {
+                    "propertyName": "type",
+                    "mapping": {
+                      "input_image": "#/components/schemas/AIImageInput",
+                      "input_text": "#/components/schemas/AITextInput"
+                    }
+                  }
+                },
+                "type": "array"
+              }
+            ],
+            "minLength": 1,
+            "title": "Content"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "role",
+          "content"
+        ],
+        "title": "AIInputMessage"
+      },
+      "AIResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "title": "Id"
+          },
+          "status": {
+            "type": "string",
+            "const": "completed",
+            "title": "Status"
+          },
+          "output": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array",
+            "title": "Output"
+          },
+          "output_text": {
+            "type": "string",
+            "title": "Output Text"
+          },
+          "usage": {
+            "additionalProperties": true,
+            "type": "object",
+            "title": "Usage"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "status",
+          "output",
+          "output_text",
+          "usage"
+        ],
+        "title": "AIResponse"
+      },
+      "AIResponseRequest": {
+        "properties": {
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "default": "deepseek-v4-flash-vision-exp"
+          },
+          "effort": {
+            "type": "string",
+            "title": "Effort",
+            "default": "low"
+          },
+          "input": {
+            "items": {
+              "$ref": "#/components/schemas/AIInputMessage"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Input"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1048576
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions"
+          },
+          "response_format": {
+            "type": "string",
+            "enum": [
+              "text",
+              "json_object"
+            ],
+            "title": "Response Format",
+            "default": "text"
+          },
+          "max_output_tokens": {
+            "type": "integer",
+            "exclusiveMinimum": 0.0,
+            "title": "Max Output Tokens",
+            "default": 4096
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "input"
+        ],
+        "title": "AIResponseRequest"
+      },
+      "AITextInput": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "input_text",
+            "title": "Type",
+            "default": "input_text"
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 1048576,
+            "minLength": 1,
+            "title": "Text"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "text"
+        ],
+        "title": "AITextInput"
+      },
       "AccessRequestCreate": {
         "properties": {
           "email": {
@@ -18357,7 +18750,7 @@
           },
           "transaction_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Transaction Count",
             "description": "Distinct journal entries or legacy transactions counted that day"
           }
@@ -18445,6 +18838,76 @@
         "title": "AccountArchiveResponse",
         "description": "Response schema for account archive and restore operations."
       },
+      "AccountBalanceChangesResponse": {
+        "properties": {
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "since": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Since"
+          },
+          "today_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Amount"
+          },
+          "today_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Today Percent"
+          },
+          "all_time_amount": {
+            "type": "number",
+            "title": "All Time Amount"
+          },
+          "all_time_percent": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "All Time Percent"
+          }
+        },
+        "type": "object",
+        "required": [
+          "as_of",
+          "currency",
+          "all_time_amount"
+        ],
+        "title": "AccountBalanceChangesResponse",
+        "description": "Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns."
+      },
       "AccountCreateRequest": {
         "properties": {
           "name": {
@@ -18513,7 +18976,7 @@
           },
           "display_order": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Display Order",
             "default": 0
           },
@@ -18638,7 +19101,7 @@
           },
           "count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Count"
           }
         },
@@ -19016,22 +19479,20 @@
                 "type": "null"
               }
             ],
-            "default": null,
             "description": "Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline."
           },
           "purchase_count_90d": {
             "anyOf": [
               {
-                "minimum": 0,
-                "type": "integer"
+                "type": "integer",
+                "minimum": 0.0
               },
               {
                 "type": "null"
               }
             ],
-            "default": null,
-            "description": "Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.",
-            "title": "Purchase Count 90D"
+            "title": "Purchase Count 90D",
+            "description": "Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage."
           }
         },
         "type": "object",
@@ -19214,27 +19675,27 @@
         "properties": {
           "expected_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Expected Jobs"
           },
           "registered_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Registered Jobs"
           },
           "terminal_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Terminal Jobs"
           },
           "failed_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Failed Jobs"
           },
           "cancelled_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Cancelled Jobs"
           }
         },
@@ -19326,67 +19787,67 @@
         "properties": {
           "requests": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Requests",
             "default": 0
           },
           "input_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Input Tokens",
             "default": 0
           },
           "cached_input_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Cached Input Tokens",
             "default": 0
           },
           "output_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Output Tokens",
             "default": 0
           },
           "reasoning_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Reasoning Tokens",
             "default": 0
           },
           "total_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Total Tokens",
             "default": 0
           },
           "shadow_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Shadow Credit Microcredits",
             "default": 0
           },
           "shadow_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Shadow Cost Usd Ticks",
             "default": 0
           },
           "glm_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Glm Credit Microcredits",
             "default": 0
           },
           "voyage_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Voyage Credit Microcredits",
             "default": 0
           },
           "deepseek_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Deepseek Credit Microcredits",
             "default": 0
           },
@@ -19408,7 +19869,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -19488,31 +19949,31 @@
           },
           "input_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Input Tokens",
             "default": 0
           },
           "cached_input_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Cached Input Tokens",
             "default": 0
           },
           "output_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Output Tokens",
             "default": 0
           },
           "reasoning_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Reasoning Tokens",
             "default": 0
           },
           "total_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Total Tokens",
             "default": 0
           },
@@ -19520,7 +19981,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -19547,7 +20008,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -19593,7 +20054,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -19744,13 +20205,13 @@
           },
           "recent_total": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Recent Total",
             "default": 0
           },
           "page": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Page",
             "default": 1
           },
@@ -19780,67 +20241,67 @@
         "properties": {
           "requests": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Requests",
             "default": 0
           },
           "input_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Input Tokens",
             "default": 0
           },
           "cached_input_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Cached Input Tokens",
             "default": 0
           },
           "output_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Output Tokens",
             "default": 0
           },
           "reasoning_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Reasoning Tokens",
             "default": 0
           },
           "total_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Total Tokens",
             "default": 0
           },
           "shadow_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Shadow Credit Microcredits",
             "default": 0
           },
           "shadow_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Shadow Cost Usd Ticks",
             "default": 0
           },
           "glm_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Glm Credit Microcredits",
             "default": 0
           },
           "voyage_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Voyage Credit Microcredits",
             "default": 0
           },
           "deepseek_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Deepseek Credit Microcredits",
             "default": 0
           }
@@ -19917,24 +20378,24 @@
         "properties": {
           "cited_edges": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Cited Edges"
           },
           "necessary_evidence_assignments": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Necessary Evidence Assignments"
           },
           "redundant_evidence_assignments": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Redundant Evidence Assignments"
           },
           "redundant_citation_edges": {
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -19965,12 +20426,12 @@
         "properties": {
           "result_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Result Count"
           },
           "claim_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Claim Count"
           },
           "support_states": {
@@ -19991,7 +20452,7 @@
           },
           "failure_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Failure Count"
           }
         },
@@ -20019,18 +20480,18 @@
           },
           "total": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Total"
           },
           "limit": {
             "type": "integer",
-            "maximum": 200,
-            "minimum": 1,
+            "maximum": 200.0,
+            "minimum": 1.0,
             "title": "Limit"
           },
           "offset": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Offset"
           }
         },
@@ -20165,22 +20626,22 @@
         "properties": {
           "supports": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Supports"
           },
           "contradicts": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Contradicts"
           },
           "insufficient": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Insufficient"
           },
           "correctness_not_evaluated": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Correctness Not Evaluated"
           }
         },
@@ -21345,8 +21806,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -21431,15 +21892,15 @@
           },
           "count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Count"
           },
           "score": {
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -21474,15 +21935,15 @@
           },
           "count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Count"
           },
           "score": {
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -22069,7 +22530,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -22520,7 +22981,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -22570,7 +23031,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -22837,7 +23298,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -22856,7 +23317,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -22967,7 +23428,7 @@
             "type": "number",
             "title": "Mad",
             "description": "Median Absolute Deviation - robust outlier metric",
-            "default": 0
+            "default": 0.0
           },
           "volatility": {
             "type": "string",
@@ -23231,7 +23692,7 @@
           },
           "transaction_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Transaction Count",
             "description": "Posted income/expense transaction count in this period",
             "default": 0
@@ -23357,7 +23818,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -23425,13 +23886,13 @@
             "type": "number",
             "title": "Income",
             "description": "Income total for this category in the period",
-            "default": 0
+            "default": 0.0
           },
           "expense": {
             "type": "number",
             "title": "Expense",
             "description": "Expense total for this category in the period",
-            "default": 0
+            "default": 0.0
           },
           "expense_mom_pct": {
             "anyOf": [
@@ -23623,7 +24084,7 @@
           },
           "depth": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Depth",
             "description": "Depth in the category tree (0 = root)",
             "default": 0
@@ -23710,7 +24171,7 @@
           },
           "sort_order": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Sort Order"
           }
         },
@@ -24003,7 +24464,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -24215,8 +24676,8 @@
           },
           "confidence": {
             "type": "number",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Confidence",
             "default": 0.7
           },
@@ -24294,7 +24755,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -24310,8 +24771,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 31,
-                "minimum": 1
+                "maximum": 31.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -24323,8 +24784,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 31,
-                "minimum": 1
+                "maximum": 31.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -24368,7 +24829,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -24411,8 +24872,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 100,
-                "minimum": 0
+                "maximum": 100.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -24424,7 +24885,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -24458,7 +24919,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -24470,8 +24931,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 31,
-                "minimum": 1
+                "maximum": 31.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -24483,8 +24944,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 31,
-                "minimum": 1
+                "maximum": 31.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -24528,7 +24989,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -24567,8 +25028,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 100,
-                "minimum": 0
+                "maximum": 100.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -24580,7 +25041,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "null"
@@ -24694,7 +25155,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -24717,7 +25178,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -24813,7 +25274,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -24833,7 +25294,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -25389,8 +25850,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 31,
-                "minimum": 1
+                "maximum": 31.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -25402,8 +25863,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 31,
-                "minimum": 1
+                "maximum": 31.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -25422,7 +25883,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "accounts": {
@@ -25445,7 +25906,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "idempotency_key": {
@@ -25594,7 +26055,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "source": {
@@ -26168,7 +26629,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "classification": {
@@ -26297,7 +26758,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "mapping": {
@@ -26435,7 +26896,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "classification": {
@@ -26618,7 +27079,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "currency": {
@@ -26663,7 +27124,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "decisions": {
@@ -26687,7 +27148,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "row_ids": {
@@ -27430,14 +27891,14 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "settled_amount": {
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -27466,7 +27927,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "description": {
@@ -27510,7 +27971,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "row_ids": {
@@ -28021,7 +28482,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "classification": {
@@ -28057,7 +28518,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           }
         },
@@ -28071,7 +28532,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "item_ids": {
@@ -28720,7 +29181,7 @@
         "properties": {
           "version": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Version"
           },
           "row_ids": {
@@ -29068,7 +29529,7 @@
           },
           "base_revision_no": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Base Revision No"
           },
           "decision": {
@@ -29245,7 +29706,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -29323,7 +29784,7 @@
           },
           "revision_no": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Revision No"
           },
           "title": {
@@ -29446,7 +29907,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -29470,7 +29931,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -29570,8 +30031,8 @@
           },
           "confidence": {
             "type": "number",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Confidence"
           },
           "disposition": {
@@ -29640,8 +30101,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -29980,8 +30441,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -30473,31 +30934,31 @@
             "type": "number",
             "title": "One Month Daily",
             "description": "Mean of the 30 daily expense points (1M tab)",
-            "default": 0
+            "default": 0.0
           },
           "three_month": {
             "type": "number",
             "title": "Three Month",
             "description": "Mean monthly expense over the last 3 cash-flow months",
-            "default": 0
+            "default": 0.0
           },
           "six_month": {
             "type": "number",
             "title": "Six Month",
             "description": "Mean monthly expense over the last 6 cash-flow months",
-            "default": 0
+            "default": 0.0
           },
           "one_year": {
             "type": "number",
             "title": "One Year",
             "description": "Mean monthly expense over the last 12 cash-flow months",
-            "default": 0
+            "default": 0.0
           },
           "all_months": {
             "type": "number",
             "title": "All Months",
             "description": "Mean monthly expense across all months in the cash-flow series",
-            "default": 0
+            "default": 0.0
           }
         },
         "type": "object",
@@ -30510,13 +30971,13 @@
             "type": "number",
             "title": "Current Mtd Expense",
             "description": "Sum of expenses from month-start through today (reporting currency)",
-            "default": 0
+            "default": 0.0
           },
           "prior_mtd_expense": {
             "type": "number",
             "title": "Prior Mtd Expense",
             "description": "Sum of expenses from prior month 1st through the matching calendar day (clamped to that month's length)",
-            "default": 0
+            "default": 0.0
           }
         },
         "type": "object",
@@ -30624,19 +31085,19 @@
             "type": "number",
             "title": "Daily Average Expense",
             "description": "Mean daily expense across the 30-day window",
-            "default": 0
+            "default": 0.0
           },
           "current_window_total_expense": {
             "type": "number",
             "title": "Current Window Total Expense",
             "description": "Sum of daily expenses in the current 30-day window",
-            "default": 0
+            "default": 0.0
           },
           "prior_window_total_expense": {
             "type": "number",
             "title": "Prior Window Total Expense",
             "description": "Sum of daily expenses in the immediately preceding 30-day window",
-            "default": 0
+            "default": 0.0
           }
         },
         "type": "object",
@@ -31389,7 +31850,7 @@
           },
           "next_after_seq": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Next After Seq"
           },
           "has_more": {
@@ -31950,10 +32411,10 @@
           },
           "installment_commitments": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Installment Commitments",
             "description": "Remaining installment commitments not yet posted into account balances",
-            "default": 0
+            "default": 0.0
           },
           "liquid_assets": {
             "type": "number",
@@ -32016,22 +32477,22 @@
         "properties": {
           "installments_paid": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Installments Paid"
           },
           "installments_total": {
             "type": "integer",
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Installments Total"
           },
           "paid_amount": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Paid Amount"
           },
           "remaining_amount": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Remaining Amount"
           },
           "currency": {
@@ -32131,7 +32592,7 @@
           },
           "score": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Score"
           }
         },
@@ -32267,7 +32728,7 @@
           },
           "binding_revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Binding Revision"
           },
           "funding_account_id": {
@@ -32574,7 +33035,7 @@
           },
           "expected_binding_revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Expected Binding Revision"
           },
           "expected_funding_amount": {
@@ -33160,7 +33621,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -33707,8 +34168,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 24,
-                "minimum": 1
+                "maximum": 24.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -33951,7 +34412,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 1
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -34644,22 +35105,22 @@
         "properties": {
           "healthy": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Healthy"
           },
           "at_risk": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "At Risk"
           },
           "critical": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Critical"
           },
           "unknown": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Unknown"
           }
         },
@@ -34932,7 +35393,7 @@
           },
           "point_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Point Count"
           },
           "points": {
@@ -35729,7 +36190,7 @@
           },
           "binding_revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Binding Revision"
           },
           "funding_account_id": {
@@ -35957,7 +36418,7 @@
           },
           "expected_binding_revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Expected Binding Revision"
           },
           "expected_funding_amount": {
@@ -36097,19 +36558,19 @@
           },
           "scenario_duration_months": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Scenario Duration Months",
             "description": "Duration of crisis in months"
           },
           "current_net_worth": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Current Net Worth",
             "description": "Current net worth"
           },
           "current_liquid_assets": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Current Liquid Assets",
             "description": "Current liquid assets"
           },
@@ -36123,58 +36584,58 @@
           },
           "portfolio_value_at_peak": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Portfolio Value At Peak",
             "description": "Portfolio value at pre-crisis peak"
           },
           "portfolio_value_at_trough": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Portfolio Value At Trough",
             "description": "Portfolio value at crisis bottom"
           },
           "peak_to_trough_loss_pct": {
             "type": "number",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Peak To Trough Loss Pct",
             "description": "Peak-to-trough loss ratio (0.35 = 35%)"
           },
           "peak_to_trough_loss_amount": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Peak To Trough Loss Amount",
             "description": "Peak-to-trough loss in absolute amount"
           },
           "worst_month_return_pct": {
             "type": "number",
-            "maximum": 1,
-            "minimum": -1,
+            "maximum": 1.0,
+            "minimum": -1.0,
             "title": "Worst Month Return Pct",
             "description": "Worst month return ratio (for example, -0.20)"
           },
           "worst_month_loss_amount": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Worst Month Loss Amount",
             "description": "Worst month loss in absolute amount"
           },
           "liquid_assets_at_trough": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Liquid Assets At Trough",
             "description": "Remaining liquid assets at crisis bottom"
           },
           "liquidity_evaporated_amount": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Liquidity Evaporated Amount",
             "description": "Liquidity evaporated in absolute amount"
           },
           "liquidity_evaporated_pct": {
             "type": "number",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Liquidity Evaporated Pct",
             "description": "Liquidity evaporated ratio"
           },
@@ -36182,7 +36643,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -36199,14 +36660,14 @@
           },
           "max_drawdown": {
             "type": "number",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Max Drawdown",
             "description": "Maximum drawdown ratio from Riskfolio"
           },
           "volatility_annualized": {
             "type": "number",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Volatility Annualized",
             "description": "Annualized volatility ratio during crisis"
           },
@@ -36385,13 +36846,13 @@
             "type": "number",
             "title": "Current Mtd Income",
             "description": "Sum of income from month-start through today (reporting currency)",
-            "default": 0
+            "default": 0.0
           },
           "prior_mtd_income": {
             "type": "number",
             "title": "Prior Mtd Income",
             "description": "Sum of income from prior month 1st through the matching calendar day (clamped to that month's length)",
-            "default": 0
+            "default": 0.0
           }
         },
         "type": "object",
@@ -36454,19 +36915,19 @@
             "type": "number",
             "title": "Daily Average Income",
             "description": "Mean daily income across the 30-day window",
-            "default": 0
+            "default": 0.0
           },
           "current_window_total_income": {
             "type": "number",
             "title": "Current Window Total Income",
             "description": "Sum of daily income in the current 30-day window",
-            "default": 0
+            "default": 0.0
           },
           "prior_window_total_income": {
             "type": "number",
             "title": "Prior Window Total Income",
             "description": "Sum of daily income in the immediately preceding 30-day window",
-            "default": 0
+            "default": 0.0
           }
         },
         "type": "object",
@@ -36497,7 +36958,7 @@
           },
           "amount": {
             "type": "number",
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Amount"
           },
           "fee_basis": {
@@ -36508,7 +36969,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -36520,7 +36981,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "null"
@@ -36550,7 +37011,7 @@
           },
           "installments_paid": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Installments Paid",
             "default": 0
           },
@@ -36726,7 +37187,7 @@
         "properties": {
           "expected_payment_number": {
             "type": "integer",
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Expected Payment Number"
           },
           "idempotency_key": {
@@ -36802,7 +37263,7 @@
           },
           "amount": {
             "type": "number",
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Amount"
           },
           "fee_basis": {
@@ -36813,7 +37274,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -36825,7 +37286,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "null"
@@ -36855,7 +37316,7 @@
           },
           "installments_paid": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Installments Paid",
             "default": 0
           },
@@ -37291,7 +37752,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 2
+                "minimum": 2.0
               },
               {
                 "type": "null"
@@ -37303,7 +37764,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -37692,7 +38153,7 @@
         "properties": {
           "statement_amount": {
             "type": "number",
-            "exclusiveMinimum": 0,
+            "exclusiveMinimum": 0.0,
             "title": "Statement Amount"
           },
           "statement_period_start": {
@@ -37737,6 +38198,194 @@
           "statement_amount"
         ],
         "title": "InstallmentStatementConversionContextRequest"
+      },
+      "InstallmentTermsRequest": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "amount_basis": {
+            "$ref": "#/components/schemas/InstallmentAmountBasis"
+          },
+          "amount": {
+            "type": "number",
+            "exclusiveMinimum": 0.0,
+            "title": "Amount"
+          },
+          "fee_basis": {
+            "$ref": "#/components/schemas/InstallmentFeeBasis",
+            "default": "none"
+          },
+          "fee_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "minimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fee Amount"
+          },
+          "regular_payment_amount": {
+            "anyOf": [
+              {
+                "type": "number",
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Regular Payment Amount",
+            "description": "Optional assertion, never an independent accounting input"
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "minLength": 3,
+            "title": "Currency"
+          },
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "installments_total": {
+            "type": "integer",
+            "title": "Installments Total"
+          },
+          "installments_paid": {
+            "type": "integer",
+            "minimum": 0.0,
+            "title": "Installments Paid",
+            "default": 0
+          },
+          "start_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Start Date"
+          },
+          "next_due_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due Date"
+          },
+          "first_payment_date": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Payment Date"
+          },
+          "account_id": {
+            "type": "string",
+            "title": "Account Id"
+          },
+          "category_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category Id"
+          },
+          "source_transaction_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Transaction Id"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Tags"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/InstallmentOrigin",
+            "default": "manual"
+          },
+          "conversion_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_post": {
+            "type": "boolean",
+            "title": "Auto Post",
+            "default": false
+          },
+          "exclude_from_budget": {
+            "type": "boolean",
+            "title": "Exclude From Budget",
+            "default": false
+          },
+          "exclude_from_ei": {
+            "type": "boolean",
+            "title": "Exclude From Ei",
+            "default": false
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name",
+          "amount_basis",
+          "amount",
+          "currency",
+          "frequency",
+          "installments_total",
+          "start_date",
+          "account_id"
+        ],
+        "title": "InstallmentTermsRequest",
+        "description": "User intent; derived accounting fields are deliberately absent."
       },
       "InstallmentUpdateRequest": {
         "properties": {
@@ -37789,7 +38438,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -37801,7 +38450,7 @@
             "anyOf": [
               {
                 "type": "integer",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -37878,7 +38527,7 @@
         "properties": {
           "count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Count"
           },
           "p50_ms": {
@@ -39969,6 +40618,46 @@
         ],
         "title": "LedgerSubscriptionObligationDetail"
       },
+      "LedgerSubscriptionQueryScope": {
+        "properties": {
+          "ledger_id": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Ledger Id"
+          },
+          "entity_scope": {
+            "type": "string",
+            "title": "Entity Scope"
+          },
+          "as_of": {
+            "type": "string",
+            "title": "As Of"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "active_only": {
+            "type": "boolean",
+            "title": "Active Only"
+          },
+          "scope_fingerprint": {
+            "type": "string",
+            "title": "Scope Fingerprint"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "ledger_id",
+          "entity_scope",
+          "as_of",
+          "timezone",
+          "active_only",
+          "scope_fingerprint"
+        ],
+        "title": "LedgerSubscriptionQueryScope"
+      },
       "LedgerSubscriptionReadItem": {
         "properties": {
           "account_id": {
@@ -40982,7 +41671,7 @@
         "properties": {
           "expected_version": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Expected Version"
           }
         },
@@ -41038,7 +41727,7 @@
           },
           "expected_version": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Expected Version"
           }
         },
@@ -41067,7 +41756,7 @@
           },
           "version": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Version"
           },
           "draft": {
@@ -41167,6 +41856,85 @@
         "title": "OnboardingStep",
         "description": "Recoverable screens in the production onboarding flow."
       },
+      "ParseAccount": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "currency": {
+            "type": "string",
+            "title": "Currency"
+          },
+          "card_last4": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9]{4}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Card Last4"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "currency"
+        ],
+        "title": "ParseAccount"
+      },
+      "ParseCategory": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "full_path": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1,
+            "title": "Full Path"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "expense",
+              "income"
+            ],
+            "title": "Type"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "full_path",
+          "type"
+        ],
+        "title": "ParseCategory"
+      },
       "PendingAccountReference": {
         "properties": {
           "reference_kind": {
@@ -41225,8 +41993,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 31,
-                "minimum": 1
+                "maximum": 31.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -41238,8 +42006,8 @@
             "anyOf": [
               {
                 "type": "integer",
-                "maximum": 31,
-                "minimum": 1
+                "maximum": 31.0,
+                "minimum": 1.0
               },
               {
                 "type": "null"
@@ -41322,8 +42090,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -41335,8 +42103,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -41390,8 +42158,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -41404,8 +42172,8 @@
               {
                 "type": "number",
                 "enum": [
-                  0,
-                  1
+                  0.0,
+                  1.0
                 ]
               },
               {
@@ -41547,7 +42315,7 @@
           },
           "document_revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Document Revision"
           },
           "algorithm_version": {
@@ -41575,8 +42343,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -41588,8 +42356,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -41599,12 +42367,12 @@
           },
           "checked_citation_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Checked Citation Count"
           },
           "checked_numeric_evidence_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Checked Numeric Evidence Count"
           },
           "citations": {
@@ -41785,52 +42553,52 @@
           },
           "receipt_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Receipt Count"
           },
           "statement_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Statement Count"
           },
           "pending_attempt_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Pending Attempt Count"
           },
           "uncertain_attempt_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Uncertain Attempt Count"
           },
           "total_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Total Tokens"
           },
           "shadow_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Shadow Credit Microcredits"
           },
           "metered_gross_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Metered Gross Cost Usd Ticks"
           },
           "statement_gross_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Statement Gross Cost Usd Ticks"
           },
           "provider_credit_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Provider Credit Usd Ticks"
           },
           "statement_net_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Statement Net Cost Usd Ticks"
           },
           "gross_delta_usd_ticks": {
@@ -41839,7 +42607,7 @@
           },
           "tolerance_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Tolerance Usd Ticks"
           },
           "metered_gross_cost_usd": {
@@ -42033,7 +42801,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -42046,7 +42814,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -42060,7 +42828,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -42143,17 +42911,17 @@
           },
           "gross_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Gross Cost Usd Ticks"
           },
           "provider_credit_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Provider Credit Usd Ticks"
           },
           "net_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Net Cost Usd Ticks"
           },
           "metadata": {
@@ -42234,7 +43002,7 @@
           },
           "revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Revision",
             "default": 1
           },
@@ -42329,7 +43097,7 @@
           },
           "revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Revision"
           },
           "source_digest": {
@@ -42460,40 +43228,40 @@
         "properties": {
           "limit": {
             "type": "integer",
-            "maximum": 1000,
-            "minimum": 1,
+            "maximum": 1000.0,
+            "minimum": 1.0,
             "title": "Limit",
             "description": "Number of transactions per page to fetch",
             "default": 500
           },
           "max_pages": {
             "type": "integer",
-            "maximum": 50,
-            "minimum": 1,
+            "maximum": 50.0,
+            "minimum": 1.0,
             "title": "Max Pages",
             "description": "Maximum number of pages to fetch",
             "default": 10
           },
           "cash_flow_months": {
             "type": "integer",
-            "maximum": 60,
-            "minimum": 1,
+            "maximum": 60.0,
+            "minimum": 1.0,
             "title": "Cash Flow Months",
             "description": "Number of months to analyze for cash flow",
             "default": 3
           },
           "shock_income_drop_pct": {
             "type": "number",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Shock Income Drop Pct",
             "description": "Income drop percentage for stress test (0-1)",
             "default": 0.2
           },
           "shock_expense_increase_pct": {
             "type": "number",
-            "maximum": 1,
-            "minimum": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
             "title": "Shock Expense Increase Pct",
             "description": "Expense increase percentage for stress test (0-1)",
             "default": 0.15
@@ -42527,8 +43295,8 @@
           },
           "account_activity_days": {
             "type": "integer",
-            "maximum": 365,
-            "minimum": 7,
+            "maximum": 365.0,
+            "minimum": 7.0,
             "title": "Account Activity Days",
             "description": "Calendar days of daily account_activity when account_id is set",
             "default": 30
@@ -43313,7 +44081,7 @@
           },
           "revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Revision"
           },
           "source_digest": {
@@ -43334,17 +44102,17 @@
           },
           "gross_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Gross Cost Usd Ticks"
           },
           "provider_credit_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Provider Credit Usd Ticks"
           },
           "net_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Net Cost Usd Ticks"
           },
           "imported_by": {
@@ -43423,22 +44191,22 @@
           },
           "receipt_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Receipt Count"
           },
           "total_tokens": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Total Tokens"
           },
           "gross_cost_usd_ticks": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Gross Cost Usd Ticks"
           },
           "shadow_credit_microcredits": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Shadow Credit Microcredits"
           }
         },
@@ -44150,27 +44918,27 @@
           },
           "expected_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Expected Jobs"
           },
           "registered_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Registered Jobs"
           },
           "terminal_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Terminal Jobs"
           },
           "failed_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Failed Jobs"
           },
           "cancelled_jobs": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Cancelled Jobs"
           },
           "manifest_fingerprint": {
@@ -44309,7 +45077,7 @@
         "properties": {
           "deleted": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Deleted",
             "description": "Rows removed from rag_conversations"
           }
@@ -44395,12 +45163,12 @@
           },
           "last_read_global_seq": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Last Read Global Seq"
           },
           "latest_attention_global_seq": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Latest Attention Global Seq"
           },
           "is_unread": {
@@ -44422,7 +45190,7 @@
         "properties": {
           "through_global_seq": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Through Global Seq"
           }
         },
@@ -44835,7 +45603,7 @@
           },
           "document_revision": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 1.0,
             "title": "Document Revision"
           },
           "evaluator_version": {
@@ -45735,6 +46503,38 @@
         ],
         "title": "SubscriptionResponse"
       },
+      "SubscriptionScheduleInput": {
+        "properties": {
+          "frequency": {
+            "type": "string",
+            "enum": [
+              "weekly",
+              "monthly",
+              "quarterly",
+              "yearly"
+            ],
+            "title": "Frequency"
+          },
+          "subscription_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Subscription Date"
+          },
+          "timezone": {
+            "type": "string",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Timezone"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "frequency",
+          "timezone"
+        ],
+        "title": "SubscriptionScheduleInput"
+      },
       "SubscriptionScheduleRevisionResponse": {
         "properties": {
           "revision_id": {
@@ -46236,7 +47036,7 @@
           },
           "duration_ms": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Duration Ms"
           },
           "summary": {
@@ -46301,7 +47101,7 @@
           },
           "attempts": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Attempts"
           },
           "last_error_type": {
@@ -46522,7 +47322,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -46562,7 +47362,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -46592,7 +47392,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -46622,7 +47422,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -46639,7 +47439,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -46820,7 +47620,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -46890,7 +47690,7 @@
           },
           "match_count": {
             "type": "integer",
-            "minimum": 0,
+            "minimum": 0.0,
             "title": "Match Count"
           },
           "match_basis": {
@@ -47003,8 +47803,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -47016,8 +47816,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -47029,8 +47829,8 @@
             "anyOf": [
               {
                 "type": "number",
-                "maximum": 1,
-                "minimum": 0
+                "maximum": 1.0,
+                "minimum": 0.0
               },
               {
                 "type": "null"
@@ -47171,21 +47971,94 @@
         "title": "TransactionListResponse",
         "description": "Response schema for transaction list."
       },
+      "TransactionParseContext": {
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/ParseAccount"
+            },
+            "type": "array",
+            "maxItems": 200,
+            "title": "Accounts"
+          },
+          "categories": {
+            "items": {
+              "$ref": "#/components/schemas/ParseCategory"
+            },
+            "type": "array",
+            "maxItems": 1000,
+            "title": "Categories"
+          },
+          "timezone": {
+            "type": "string",
+            "title": "Timezone"
+          },
+          "as_of": {
+            "type": "string",
+            "format": "date",
+            "title": "As Of"
+          },
+          "default_currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Currency"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "accounts",
+          "categories",
+          "timezone",
+          "as_of"
+        ],
+        "title": "TransactionParseContext",
+        "description": "Caller-owned reference snapshots; never written to the cloud ledger."
+      },
       "TransactionParseRequest": {
         "properties": {
           "text": {
-            "type": "string",
-            "maxLength": 200,
-            "minLength": 1,
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 4000
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Text"
+          },
+          "images": {
+            "items": {
+              "type": "string",
+              "maxLength": 27962060
+            },
+            "type": "array",
+            "maxItems": 4,
+            "title": "Images"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TransactionParseContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
+        "additionalProperties": false,
         "type": "object",
-        "required": [
-          "text"
-        ],
         "title": "TransactionParseRequest",
-        "description": "Request for AI-powered transaction parsing from natural language."
+        "description": "Images are inline data URLs; text may accompany them or stand alone."
       },
       "TransactionParseResponse": {
         "properties": {
@@ -47200,7 +48073,24 @@
           },
           "amount": {
             "type": "number",
-            "title": "Amount"
+            "title": "Amount",
+            "description": "Legacy numeric projection; new clients use amount_decimal.",
+            "deprecated": true
+          },
+          "amount_decimal": {
+            "type": "string",
+            "title": "Amount Decimal"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
           },
           "description": {
             "type": "string",
@@ -47266,22 +48156,46 @@
             "title": "Category Path"
           },
           "confidence": {
-            "type": "number",
-            "maximum": 1,
-            "minimum": 0,
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Confidence",
-            "default": 1
+            "description": "Uncalibrated; use issues to present missing fields.",
+            "deprecated": true
+          },
+          "issues": {
+            "items": {
+              "type": "string",
+              "enum": [
+                "source_account_unresolved",
+                "destination_account_unresolved",
+                "category_unresolved",
+                "currency_missing",
+                "date_assumed",
+                "cross_currency",
+                "payment_status_unknown"
+              ]
+            },
+            "type": "array",
+            "title": "Issues"
           }
         },
+        "additionalProperties": false,
         "type": "object",
         "required": [
           "type",
           "amount",
+          "amount_decimal",
+          "currency",
           "description",
           "date"
         ],
-        "title": "TransactionParseResponse",
-        "description": "Parsed transaction, ready for the create API."
+        "title": "TransactionParseResponse"
       },
       "TransactionResponse": {
         "properties": {
@@ -47711,6 +48625,19 @@
       },
       "TransactionUpdateRequest": {
         "properties": {
+          "expected_journal_entry_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 36,
+                "minLength": 36
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expected Journal Entry Id"
+          },
           "type": {
             "anyOf": [
               {
@@ -47731,7 +48658,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -47771,7 +48698,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -47800,7 +48727,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -47829,7 +48756,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0.0
               },
               {
                 "type": "string",
@@ -47845,7 +48772,7 @@
             "anyOf": [
               {
                 "type": "number",
-                "minimum": 0
+                "minimum": 0.0
               },
               {
                 "type": "string",
@@ -48345,340 +49272,6 @@
         ],
         "title": "VerifiableDerivationObservation",
         "description": "Machine-readable derivation emitted only when every input is localizable.\n\nA prose calculation description is deliberately not a derivation contract.\nThe runtime may promote an observation to ``EvidenceDraft.kind='calculation'``\nonly when this record is complete and can later be bound to concrete input\nevidence IDs."
-      },
-      "AccountBalanceChangesResponse": {
-        "description": "Account-currency balance deltas, including installment exposure.\n\nThese changes are not investment returns.",
-        "properties": {
-          "as_of": {
-            "format": "date",
-            "title": "As Of",
-            "type": "string"
-          },
-          "currency": {
-            "title": "Currency",
-            "type": "string"
-          },
-          "since": {
-            "anyOf": [
-              {
-                "format": "date",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Since"
-          },
-          "today_amount": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Today Amount"
-          },
-          "today_percent": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "Today Percent"
-          },
-          "all_time_amount": {
-            "title": "All Time Amount",
-            "type": "number"
-          },
-          "all_time_percent": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "default": null,
-            "title": "All Time Percent"
-          }
-        },
-        "required": [
-          "as_of",
-          "currency",
-          "all_time_amount"
-        ],
-        "title": "AccountBalanceChangesResponse",
-        "type": "object"
-      },
-      "InstallmentTermsRequest": {
-        "properties": {
-          "name": {
-            "type": "string",
-            "maxLength": 255,
-            "minLength": 1,
-            "title": "Name"
-          },
-          "amount_basis": {
-            "$ref": "#/components/schemas/InstallmentAmountBasis"
-          },
-          "amount": {
-            "type": "number",
-            "exclusiveMinimum": 0,
-            "title": "Amount"
-          },
-          "fee_basis": {
-            "$ref": "#/components/schemas/InstallmentFeeBasis",
-            "default": "none"
-          },
-          "fee_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "minimum": 0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Fee Amount"
-          },
-          "regular_payment_amount": {
-            "anyOf": [
-              {
-                "type": "number",
-                "exclusiveMinimum": 0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Regular Payment Amount",
-            "description": "Optional assertion, never an independent accounting input"
-          },
-          "currency": {
-            "type": "string",
-            "maxLength": 3,
-            "minLength": 3,
-            "title": "Currency"
-          },
-          "frequency": {
-            "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "yearly"
-            ],
-            "title": "Frequency"
-          },
-          "installments_total": {
-            "type": "integer",
-            "title": "Installments Total"
-          },
-          "installments_paid": {
-            "type": "integer",
-            "minimum": 0,
-            "title": "Installments Paid",
-            "default": 0
-          },
-          "start_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Start Date"
-          },
-          "next_due_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next Due Date"
-          },
-          "first_payment_date": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Payment Date"
-          },
-          "account_id": {
-            "type": "string",
-            "title": "Account Id"
-          },
-          "category_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Category Id"
-          },
-          "source_transaction_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Transaction Id"
-          },
-          "tags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Tags"
-          },
-          "origin": {
-            "$ref": "#/components/schemas/InstallmentOrigin",
-            "default": "manual"
-          },
-          "conversion_context": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/InstallmentStatementConversionContextRequest"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "auto_post": {
-            "type": "boolean",
-            "title": "Auto Post",
-            "default": false
-          },
-          "exclude_from_budget": {
-            "type": "boolean",
-            "title": "Exclude From Budget",
-            "default": false
-          },
-          "exclude_from_ei": {
-            "type": "boolean",
-            "title": "Exclude From Ei",
-            "default": false
-          },
-          "notes": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Notes"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "name",
-          "amount_basis",
-          "amount",
-          "currency",
-          "frequency",
-          "installments_total",
-          "start_date",
-          "account_id"
-        ],
-        "title": "InstallmentTermsRequest",
-        "description": "User intent; derived accounting fields are deliberately absent."
-      },
-      "SubscriptionScheduleInput": {
-        "properties": {
-          "frequency": {
-            "type": "string",
-            "enum": [
-              "weekly",
-              "monthly",
-              "quarterly",
-              "yearly"
-            ],
-            "title": "Frequency"
-          },
-          "subscription_date": {
-            "type": "string",
-            "format": "date",
-            "title": "Subscription Date"
-          },
-          "timezone": {
-            "type": "string",
-            "maxLength": 64,
-            "minLength": 1,
-            "title": "Timezone"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "frequency",
-          "timezone"
-        ],
-        "title": "SubscriptionScheduleInput"
-      },
-      "LedgerSubscriptionQueryScope": {
-        "properties": {
-          "ledger_id": {
-            "type": "string",
-            "minLength": 1,
-            "title": "Ledger Id"
-          },
-          "entity_scope": {
-            "type": "string",
-            "title": "Entity Scope"
-          },
-          "as_of": {
-            "type": "string",
-            "title": "As Of"
-          },
-          "timezone": {
-            "type": "string",
-            "title": "Timezone"
-          },
-          "active_only": {
-            "type": "boolean",
-            "title": "Active Only"
-          },
-          "scope_fingerprint": {
-            "type": "string",
-            "title": "Scope Fingerprint"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "required": [
-          "ledger_id",
-          "entity_scope",
-          "as_of",
-          "timezone",
-          "active_only",
-          "scope_fingerprint"
-        ],
-        "title": "LedgerSubscriptionQueryScope"
       }
     }
   }
