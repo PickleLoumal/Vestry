@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -82,6 +84,56 @@ async def test_registry_prewarms_only_enabled_provider_transports() -> None:
     assert glm.warmed is True
     assert deepseek.warmed is True
     assert qwen.warmed is True
+
+
+@pytest.mark.asyncio
+async def test_registry_prewarm_isolates_client_initialization_failure(
+    tmp_path: Path,
+) -> None:
+    from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
+
+    xai = _Client("xai")
+    gemini = _Client("gemini")
+    glm = _Client("glm")
+    deepseek = _Client("deepseek")
+    registry = ProviderRegistry(
+        xai_factory=lambda: xai,
+        gemini_factory=lambda: gemini,
+        glm_factory=lambda: glm,
+        deepseek_factory=lambda: deepseek,
+        qwen_factory=lambda: QwenResponsesClient(
+            api_key="test-key", verify=str(tmp_path / "missing-ca.pem")
+        ),
+    )
+
+    statuses = await registry.prewarm_transports()
+
+    assert statuses == {
+        "xai": "warmed",
+        "gemini": "warmed",
+        "glm": "warmed",
+        "deepseek": "warmed",
+        "qwen": "failed:FileNotFoundError",
+    }
+    assert all(client.warmed for client in (xai, gemini, glm, deepseek))
+    assert registry.resolve(provider=ProviderName.XAI).client is xai
+    # Best-effort warmup must not hide misconfiguration on real resolution.
+    with pytest.raises(FileNotFoundError):
+        registry.resolve(provider=ProviderName.QWEN)
+    await registry.close()
+
+
+@pytest.mark.asyncio
+async def test_registry_prewarm_propagates_cancellation() -> None:
+    class _CancelledClient(_Client):
+        async def prewarm_transport(self) -> None:
+            raise asyncio.CancelledError
+
+    registry = _registry(xai=_CancelledClient("xai"))
+
+    with pytest.raises(asyncio.CancelledError):
+        await registry.prewarm_transports()
+    await registry.close()
 
 
 @pytest.mark.parametrize(
