@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -58,13 +59,28 @@ class MetricAvailability(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
+def liquid_asset_total(
+    positions: Iterable[tuple[Decimal, bool | None]],
+) -> Decimal | None:
+    """Sum explicitly liquid positive assets; an unclassified asset is unknown."""
+    total = Decimal("0")
+    for amount, is_liquid in positions:
+        if amount <= 0:
+            continue
+        if is_liquid is None:
+            return None
+        if is_liquid:
+            total += amount
+    return total
+
+
 @dataclass(frozen=True, slots=True)
 class LiquidityCoverage:
     """Liquid assets divided by an explicit monthly-expense basis."""
 
     state: MetricAvailability
     months: Decimal | None
-    liquid_assets: Decimal
+    liquid_assets: Decimal | None
     average_monthly_expense: Decimal | None
     reason: str | None = None
 
@@ -72,10 +88,22 @@ class LiquidityCoverage:
     def calculate(
         cls,
         *,
-        liquid_assets: Decimal | int | float | str,
+        liquid_assets: Decimal | int | float | str | None,
         average_monthly_expense: Decimal | int | float | str | None,
     ) -> LiquidityCoverage:
-        assets = _decimal(liquid_assets)
+        assets = _decimal(liquid_assets) if liquid_assets is not None else None
+        if assets is None:
+            return cls(
+                state=MetricAvailability.UNAVAILABLE,
+                months=None,
+                liquid_assets=None,
+                average_monthly_expense=(
+                    _decimal(average_monthly_expense)
+                    if average_monthly_expense is not None
+                    else None
+                ),
+                reason="unclassified_account_liquidity",
+            )
         if average_monthly_expense is None:
             return cls(
                 state=MetricAvailability.UNAVAILABLE,
@@ -104,7 +132,9 @@ class LiquidityCoverage:
         return {
             "state": self.state.value,
             "months": float(self.months) if self.months is not None else None,
-            "liquid_assets": float(self.liquid_assets),
+            "liquid_assets": (
+                float(self.liquid_assets) if self.liquid_assets is not None else None
+            ),
             "average_monthly_expense": (
                 float(self.average_monthly_expense)
                 if self.average_monthly_expense is not None

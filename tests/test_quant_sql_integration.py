@@ -22,6 +22,21 @@ def mock_sql_repo():
         "net_worth": 1000000.0,
         "assets_breakdown": [],
         "reporting_currency": "HKD",
+        "financial_structure": {
+            "operational_net_worth": 1000000,
+            "liquid_assets": 1000000,
+            "liquidity_coverage": {
+                "state": "available",
+                "months": 50,
+                "liquid_assets": 1000000,
+                "average_monthly_expense": 20000,
+                "reason": None,
+            },
+            "debt_quality_score": 100,
+            "mortgage_debt": 0,
+            "other_debt": 0,
+            "diagnosis_tags": [],
+        },
     }
     repo.get_monthly_cashflow.return_value = [
         {"period": "2024-01", "income": 50000.0, "expense": 20000.0, "net": 30000.0}
@@ -82,6 +97,35 @@ async def test_deep_scan_sql_mode(mock_sql_repo):
     assert report.metrics.net_worth.net_worth == 1000000.0
     assert len(report.metrics.cash_flow) == 1
     assert report.metrics.cash_flow[0].net == 30000.0
+
+
+@pytest.mark.asyncio
+async def test_deep_scan_unknown_liquidity_retains_net_worth_and_flows(mock_sql_repo):
+    mock_sql_repo.get_net_worth.return_value["financial_structure"] = {
+        "operational_net_worth": 1000000,
+        "liquid_assets": None,
+        "liquidity_coverage": {
+            "state": "unavailable",
+            "months": None,
+            "liquid_assets": None,
+            "average_monthly_expense": 20000,
+            "reason": "unclassified_account_liquidity",
+        },
+        "debt_quality_score": 100,
+        "mortgage_debt": 0,
+        "other_debt": 0,
+        "diagnosis_tags": [],
+    }
+    agent = QuantAgent()
+    agent.sql_repo = mock_sql_repo
+    report, health = await agent._deep_scan_with_health()
+    assert report.metrics.net_worth.net_worth == 1000000
+    assert report.metrics.cash_flow[0].income == 50000
+    assert report.metrics.survival_runway.state.value == "unavailable"
+    assert report.metrics.shock_case.recovery_months is None
+    assert report.metrics.monte_carlo is None
+    assert health.status == DataHealthStatus.PARTIAL
+    assert "account_liquidity" in health.missing_data_types
 
 
 @pytest.mark.asyncio

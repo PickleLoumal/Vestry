@@ -7,6 +7,7 @@
  */
 import type { MetricAvailability } from './metricAvailability'
 import type { LiquidityCoverageMetricMonths } from './liquidityCoverageMetricMonths'
+import type { LiquidityCoverageMetricLiquidAssets } from './liquidityCoverageMetricLiquidAssets'
 import type { LiquidityCoverageMetricAverageMonthlyExpense } from './liquidityCoverageMetricAverageMonthlyExpense'
 import type { LiquidityCoverageMetricReason } from './liquidityCoverageMetricReason'
 
@@ -16,7 +17,7 @@ import type { LiquidityCoverageMetricReason } from './liquidityCoverageMetricRea
 export interface LiquidityCoverageMetric {
   state: MetricAvailability
   months: LiquidityCoverageMetricMonths
-  liquid_assets: number
+  liquid_assets: LiquidityCoverageMetricLiquidAssets
   average_monthly_expense: LiquidityCoverageMetricAverageMonthlyExpense
   reason?: LiquidityCoverageMetricReason
 }

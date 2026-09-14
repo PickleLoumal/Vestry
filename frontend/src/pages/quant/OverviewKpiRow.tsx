@@ -135,7 +135,10 @@ function KpiPctParts({ pct, sign, className }: { pct: string; sign?: string; cla
  */
 export type MomDisplay =
   | { mode: 'dash' }
-  | { mode: 'unavailable'; reason: 'zero_baseline' | 'crosses_zero' | null }
+  | {
+      mode: 'unavailable'
+      reason: 'zero_baseline' | 'crosses_zero' | 'missing_position' | null
+    }
   | { mode: 'flat'; pct: string }
   | { mode: 'trend'; direction: 'up' | 'down'; sentiment: 'up' | 'down'; pct: string }
 
@@ -219,7 +222,11 @@ function KpiMomRow({
   if (mom.mode === 'unavailable') {
     return (
       <span className="text-muted-foreground">
-        {mom.reason === 'crosses_zero' ? 'Crossed zero' : 'No baseline'}
+        {mom.reason === 'missing_position'
+          ? 'Unclassified'
+          : mom.reason === 'crosses_zero'
+            ? 'Crossed zero'
+            : 'No baseline'}
       </span>
     )
   }
@@ -947,7 +954,9 @@ export function OverviewKpiRow({
       momIncome: period ? periodComparison(period.income) : ({ mode: 'dash' } as const),
       momExpense: period ? periodComparison(period.expense, true) : ({ mode: 'dash' } as const),
       netWorthTrend: period?.positions.map((point) => point.net_worth) ?? [],
-      cashTrend: period?.positions.map((point) => point.liquid_assets) ?? [],
+      cashTrend: period?.positions.some((point) => point.liquid_assets == null)
+        ? []
+        : (period?.positions.map((point) => point.liquid_assets as number) ?? []),
       incomeTrend: period?.flows.map((bucket) => bucket.income) ?? [],
       expenseTrend: period?.flows.map((bucket) => bucket.expense) ?? [],
     }

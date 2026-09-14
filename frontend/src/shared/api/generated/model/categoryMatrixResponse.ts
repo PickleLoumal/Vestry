@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { CategoryMatrixResponseCashSeriesItem } from './categoryMatrixResponseCashSeriesItem'
 import type { CategoryMatrixResponseExpenseMomPctSeriesItem } from './categoryMatrixResponseExpenseMomPctSeriesItem'
 import type { CategoryMatrixResponseGrossRunwaySeriesItem } from './categoryMatrixResponseGrossRunwaySeriesItem'
 import type { CategoryMatrixResponseNetRunwaySeriesItem } from './categoryMatrixResponseNetRunwaySeriesItem'
@@ -20,7 +21,7 @@ export interface CategoryMatrixResponse {
   /** Reporting currency */
   currency: string
   /** Approx. liquid cash at each month-end, aligned to months[] */
-  cash_series?: number[]
+  cash_series?: CategoryMatrixResponseCashSeriesItem[]
   /** Net flow (income - expense) per month, aligned to months[] */
   net_series?: number[]
   /** Trailing-window avg net burn per month (mean of per-month max(expense - income, 0)), aligned to months[] */

@@ -66,7 +66,11 @@ function formatCompactNumber(value: number, signed = false): string {
  * computed in the ledger (cash / trailing-avg consumption); ``null`` means the
  * runway is infinite (no consumption that window), shown as ∞.
  */
-function formatRunwayMonths(value: number | null | undefined): { text: string; className: string } {
+function formatRunwayMonths(
+  value: number | null | undefined,
+  hasLiquidity: boolean
+): { text: string; className: string } {
+  if (!hasLiquidity) return { text: '—', className: 'text-zinc-400' }
   if (value == null) return { text: '∞', className: 'text-zinc-400' }
   if (value <= 0) return { text: '0m', className: 'text-zinc-300' }
   if (value >= 100) return { text: `${value.toFixed(0)}m`, className: 'text-zinc-700' }
@@ -225,17 +229,33 @@ export function CategoryMatrixTable({
   )
   const grossRunwayCells = useMemo(
     () =>
-      visibleIndices.map((monthIdx) => formatRunwayMonths(data?.gross_runway_series?.[monthIdx])),
-    [visibleIndices, data?.gross_runway_series]
+      visibleIndices.map((monthIdx) =>
+        formatRunwayMonths(
+          data?.gross_runway_series?.[monthIdx],
+          data?.cash_series?.[monthIdx] != null
+        )
+      ),
+    [visibleIndices, data?.gross_runway_series, data?.cash_series]
   )
   const netRunwayCells = useMemo(
-    () => visibleIndices.map((monthIdx) => formatRunwayMonths(data?.net_runway_series?.[monthIdx])),
-    [visibleIndices, data?.net_runway_series]
+    () =>
+      visibleIndices.map((monthIdx) =>
+        formatRunwayMonths(
+          data?.net_runway_series?.[monthIdx],
+          data?.cash_series?.[monthIdx] != null
+        )
+      ),
+    [visibleIndices, data?.net_runway_series, data?.cash_series]
   )
   const stableRunwayCells = useMemo(
     () =>
-      visibleIndices.map((monthIdx) => formatRunwayMonths(data?.stable_runway_series?.[monthIdx])),
-    [visibleIndices, data?.stable_runway_series]
+      visibleIndices.map((monthIdx) =>
+        formatRunwayMonths(
+          data?.stable_runway_series?.[monthIdx],
+          data?.cash_series?.[monthIdx] != null
+        )
+      ),
+    [visibleIndices, data?.stable_runway_series, data?.cash_series]
   )
 
   const toggle = (key: string) => {
@@ -501,7 +521,7 @@ function SummarySeriesRow({
   signed = false,
 }: {
   label: string
-  values: number[]
+  values: (number | null)[]
   visibleIndices: number[]
   currency: string
   signed?: boolean
@@ -510,9 +530,9 @@ function SummarySeriesRow({
     <tr className="border-b border-zinc-100">
       <td className="px-4 py-2.5 text-left text-sm font-normal text-zinc-700">{label}</td>
       {visibleIndices.map((monthIdx, i) => {
-        const value = values[monthIdx] ?? 0
+        const value = values[monthIdx]
         const tone =
-          signed && value !== 0
+          signed && value != null && value !== 0
             ? value > 0
               ? 'text-emerald-600'
               : 'text-rose-600'
@@ -523,12 +543,16 @@ function SummarySeriesRow({
             key={`${label}-${monthIdx}-${i}`}
             className="px-3 py-2.5 text-right tabular-nums"
           >
-            <AccountingAmount
-              value={value}
-              currency={currency}
-              signed={signed}
-              amountClassName={tone}
-            />
+            {value == null ? (
+              <AccountValueDash />
+            ) : (
+              <AccountingAmount
+                value={value}
+                currency={currency}
+                signed={signed}
+                amountClassName={tone}
+              />
+            )}
           </td>
         )
       })}

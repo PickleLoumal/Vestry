@@ -855,8 +855,9 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "type": "boolean",
                     "default": False,
                     "description": (
-                        "Include per-account asset/liability breakdown. Aggregate "
-                        "financial structure is returned whenever available."
+                        "Include per-account positive asset balances, account IDs and "
+                        "explicit is_liquid flags. Null means unclassified; liquidity "
+                        "cannot be inferred from account names or account types."
                     ),
                 },
                 "as_of": {

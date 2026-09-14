@@ -275,6 +275,10 @@ class AccountUpdateRequest(BaseModel):
     include_net_worth: bool | None = Field(
         None, description="Whether to include this account in net worth calculation"
     )
+    is_liquid: bool | None = Field(
+        None,
+        description="Whether positive funds are available for spending; null is unclassified",
+    )
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork | None = Field(
         None,
@@ -328,6 +332,10 @@ class AccountCreateRequest(BaseModel):
     )
     opening_balance_as_of: date | None = Field(default=None)
     include_net_worth: bool = Field(default=True)
+    is_liquid: bool | None = Field(
+        None,
+        description="Whether positive funds are available for spending; null is unclassified",
+    )
     notes: str | None = Field(default=None)
     display_order: int = Field(default=0, ge=0)
     card_network: CardNetwork = Field(
@@ -445,6 +453,9 @@ class AccountResponse(BaseModel):
     )
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")
+    is_liquid: bool | None = Field(
+        None, description="Explicit account liquidity; null is unclassified"
+    )
     is_system: bool = Field(
         default=False,
         description="Whether this account is managed by a Vestry system workflow",

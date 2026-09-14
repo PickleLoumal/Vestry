@@ -23,8 +23,10 @@ if TYPE_CHECKING:
 
 
 def _runway_value(
-    assets: float, monthly_depletion: float
+    assets: float | None, monthly_depletion: float
 ) -> tuple[float | None, RunwayState]:
+    if assets is None:
+        return None, RunwayState.UNAVAILABLE
     if assets <= 0:
         return 0.0, RunwayState.DEPLETED
     if monthly_depletion <= 0:
@@ -66,7 +68,7 @@ class CashFlowEngine:
 
     def project_runway(
         self,
-        liquid_assets: float,
+        liquid_assets: float | None,
         monthly_income: float,
         monthly_expense: float,
         monthly_burn: float | None = None,
@@ -91,7 +93,7 @@ class CashFlowEngine:
 
     def _project_runway_deterministic(
         self,
-        liquid_assets: float,
+        liquid_assets: float | None,
         monthly_income: float,
         monthly_expense: float,
         monthly_burn: float | None = None,
@@ -111,6 +113,17 @@ class CashFlowEngine:
         burn_rate = monthly_burn if monthly_burn is not None else max(-net_flow, 0.0)
         months, runway_state = _runway_value(liquid_assets, burn_rate)
 
+        if runway_state is RunwayState.UNAVAILABLE:
+            return RunwayProjection(
+                base_scenario_months=None,
+                base_scenario_state=RunwayState.UNAVAILABLE,
+                optimistic_scenario_months=None,
+                optimistic_scenario_state=RunwayState.UNAVAILABLE,
+                pessimistic_scenario_months=None,
+                pessimistic_scenario_state=RunwayState.UNAVAILABLE,
+                status="UNAVAILABLE",
+                recommendation="Classify account liquidity before calculating runway.",
+            )
         if months is None:
             # Positive cash flow: under the income-stable assumption, assets do
             # not deplete. Emergency coverage is reported separately by spending
@@ -154,7 +167,7 @@ class CashFlowEngine:
     def simulate_life_event(
         self,
         event_type: str,
-        liquid_assets: float,
+        liquid_assets: float | None,
         monthly_income: float,
         monthly_expense: float,
         event_params: dict[str, float] | None = None,
@@ -193,7 +206,9 @@ class CashFlowEngine:
         runway_after, runway_after_state = _runway_value(liquid_assets, shocked_burn)
 
         # Calculate recovery months (when would the user recover to normal)
-        if shocked_net < 0:
+        if liquid_assets is None:
+            recovery_months = None
+        elif shocked_net < 0:
             recovery_months = int(
                 max(0, (liquid_assets * 0.5) / abs(shocked_net))
             )  # Time to half liquidity
@@ -527,7 +542,9 @@ class CashFlowEngine:
             SpendingRiskAssessment with complete risk profile
         """
         # === Extract data from snapshot ===
-        liquid_assets = financial_snapshot.get("liquid_assets", 0.0)
+        liquid_assets = financial_snapshot.get("liquid_assets")
+        if liquid_assets is None:
+            raise ValueError("Account liquidity is unclassified")
         avg_income = financial_snapshot.get("avg_income", 0.0)
         avg_expense = financial_snapshot.get("avg_expense", 0.0)
         avg_net = financial_snapshot.get("avg_net", 0.0)

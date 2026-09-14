@@ -1,3 +1,4 @@
+import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { CardNetworkLogo } from '@/components/accounts/CardNetworkLogo'
 import { resolveCardNetwork } from '@/components/accounts/cardNetwork'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
@@ -104,6 +105,7 @@ export interface CreateAccountMorphingSubmitData {
   openingBalance?: number
   openingBalanceAsOf?: string
   includeNetWorth?: boolean
+  isLiquid?: boolean | null
   notes?: string
   cardNetwork: CreateAccountCardNetwork
   cardLast4?: string | null
@@ -325,6 +327,7 @@ export function CreateAccountMorphingFormSurface({
         : formatGroupedAmountInput(String(initialData.openingBalance))
   )
   const [notes, setNotes] = useState(initialData?.notes ?? '')
+  const [isLiquid, setIsLiquid] = useState<boolean | null>(initialData?.isLiquid ?? null)
   const [creditLimit, setCreditLimit] = useState(
     initialData?.creditCard?.credit_limit == null
       ? ''
@@ -556,6 +559,7 @@ export function CreateAccountMorphingFormSurface({
         openingBalance: normalizeOpeningBalanceForAccountType(accountKind, parsedOpeningBalance),
         openingBalanceAsOf: getLocalDateKey(new Date(), timezone),
         includeNetWorth: initialData?.includeNetWorth ?? true,
+        isLiquid,
         notes: notes.trim() || undefined,
         cardNetwork,
         cardLast4: cardLast4 || null,
@@ -1018,6 +1022,7 @@ export function CreateAccountMorphingFormSurface({
           ) : null}
 
           <StepChild i={2} cascade={cascade}>
+            <AccountLiquidityField value={isLiquid} onChange={setIsLiquid} />
             <StepField label="Notes" htmlFor={id(notesId)}>
               <textarea
                 id={id(notesId)}
@@ -1046,6 +1051,9 @@ export function CreateAccountMorphingFormSurface({
               {cardLast4}
             </SummaryRow>
             <SummaryRow label="Currency">{currencyCode}</SummaryRow>
+            <SummaryRow label="Liquidity">
+              {isLiquid === null ? 'Unclassified' : isLiquid ? 'Liquid' : 'Non-liquid'}
+            </SummaryRow>
             <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
               <span className="tabular-nums">
                 {openingBalance || '0'} {currencyCode}

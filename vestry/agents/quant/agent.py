@@ -557,6 +557,11 @@ class QuantAgent:
                 missing_types.append("expenses")
             if avg_income == 0:
                 missing_types.append("income")
+            if net_worth and (
+                net_worth.financial_structure is None
+                or net_worth.financial_structure.liquid_assets is None
+            ):
+                missing_types.append("account_liquidity")
 
             if missing_types:
                 health = DataHealthReport.partial(
@@ -596,7 +601,14 @@ class QuantAgent:
                 expense_currency=currency,
                 fx_rate=fx_rate,
             )
-            health = DataHealthReport.healthy(sources=["ledger_sql"])
+            health = (
+                DataHealthReport.unavailable(
+                    failed_sources=["ledger_sql"],
+                    error=str(report.metrics["error"]),
+                )
+                if report.metrics.get("error")
+                else DataHealthReport.healthy(sources=["ledger_sql"])
+            )
             return report, health
         except Exception as e:
             logger.error("quant_simulation_with_health_failed", error=str(e))
@@ -610,8 +622,8 @@ class QuantAgent:
                     expense_reporting_amount=amount * fx_rate,
                     expense_buffered_reporting_amount=amount * fx_rate * 1.05,
                     safety_margin_pct=0.05,
-                    liquid_assets_pre=0,
-                    liquid_assets_post=0,
+                    liquid_assets_pre=None,
+                    liquid_assets_post=None,
                     emergency_coverage_pre_months=None,
                     emergency_coverage_post_months=None,
                     emergency_coverage_pre_state=RunwayState.UNAVAILABLE,
@@ -678,7 +690,15 @@ class QuantAgent:
                     "simulated_paths": [],
                 },
             )
-            health = DataHealthReport.healthy(sources=["ledger_sql"])
+            health = (
+                DataHealthReport.partial(
+                    available=["ledger_sql"],
+                    failed=[],
+                    missing_types=["account_liquidity"],
+                )
+                if extract_liquid_assets_from_net_worth(net_worth) is None
+                else DataHealthReport.healthy(sources=["ledger_sql"])
+            )
             return report, health
 
         except Exception as e:
@@ -916,32 +936,6 @@ class QuantAgent:
                 "simulated_paths": [],
             },
             historical_drawdown=None,
-        )
-
-    def _extract_liquid_assets_from_net_worth(
-        self, net_worth: dict[str, Any], fallback_value: float = 0.0
-    ) -> float:
-        """
-        Extract liquid assets from net_worth data structure.
-
-        Priority order (most accurate to least accurate):
-        1. financial_structure.liquid_assets (most accurate - excludes illiquid assets)
-        2. total_assets (fallback - includes all assets)
-        3. fallback_value (default fallback)
-
-        This method ensures we always use the most accurate liquidity data available
-        from the user's actual account balances, avoiding hardcoded values.
-
-        Args:
-            net_worth: Net worth dictionary from query_net_worth() or SQL repo
-            fallback_value: Value to return if no liquid assets found
-
-        Returns:
-            Liquid assets amount in reporting currency
-        """
-        return extract_liquid_assets_from_net_worth(
-            net_worth,
-            fallback_value=fallback_value,
         )
 
     def _extract_portfolio_holdings_from_net_worth(
@@ -1289,9 +1283,10 @@ class QuantAgent:
                 net_worth
             )
             current_net_worth = float(net_worth.get("net_worth", 0))
-            current_liquid_assets = self._extract_liquid_assets_from_net_worth(
-                net_worth, fallback_value=0.0
-            )
+            current_liquid_assets = extract_liquid_assets_from_net_worth(net_worth)
+
+            if current_liquid_assets is None:
+                raise ValueError("Account liquidity is unclassified")
 
             # Delegate to RiskModelEngine
             analysis = await self.risk_model_engine.analyze_historical_drawdown(
@@ -1601,10 +1596,8 @@ class QuantAgent:
                 # household look like it has finite income-stable runway.
                 current_burn = abs(avg_net) if avg_net < 0 else 0.0
 
-                # Extract liquid assets from net_worth (prioritizes financial_structure.liquid_assets)
-                liquid_assets = self._extract_liquid_assets_from_net_worth(
-                    net_worth, fallback_value=0.0
-                )
+                # The ledger owns liquidity classification and availability.
+                liquid_assets = extract_liquid_assets_from_net_worth(net_worth)
                 cash_for_runway = current_cash if current_cash > 0 else liquid_assets
 
                 # Delegate to CashFlowEngine for runway projection
@@ -1653,33 +1646,31 @@ class QuantAgent:
                     total_assets=net_worth.get("total_assets", 0.0),
                 )
 
-                # Delegate to CashFlowEngine for Monte Carlo simulation
-                liquid_assets_for_mc = self._extract_liquid_assets_from_net_worth(
-                    net_worth, fallback_value=0.0
-                )
-                mc_result = self.cashflow_engine.calculate_bankruptcy_probability(
-                    liquid_assets=liquid_assets_for_mc,
-                    monthly_income=avg_income,
-                    monthly_expense=avg_expense,
-                    num_simulations=1000,
-                    months=60,
-                )
-                # Convert to MonteCarloResult format
-                mc_success_rate = round(
-                    (1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1
-                )
-                monte_carlo = {
-                    "iterations": mc_result.get("num_simulations", 1000),
-                    "confidence_interval_95": (
-                        mc_result.get("percentile_5", 0.0),
-                        mc_result.get("percentile_95", 0.0),
-                    ),
-                    "median_outcome": mc_result.get("median_final_assets", 0.0),
-                    "success_rate": mc_success_rate,
-                    "simulated_paths": mc_result.get(
-                        "yearly_paths", []
-                    ),  # Yearly percentile paths for chart
-                }
+                monte_carlo = None
+                if liquid_assets is not None:
+                    mc_result = self.cashflow_engine.calculate_bankruptcy_probability(
+                        liquid_assets=liquid_assets,
+                        monthly_income=avg_income,
+                        monthly_expense=avg_expense,
+                        num_simulations=1000,
+                        months=60,
+                    )
+                    # Convert to MonteCarloResult format
+                    mc_success_rate = round(
+                        (1 - mc_result.get("bankruptcy_probability", 0)) * 100, 1
+                    )
+                    monte_carlo = {
+                        "iterations": mc_result.get("num_simulations", 1000),
+                        "confidence_interval_95": (
+                            mc_result.get("percentile_5", 0.0),
+                            mc_result.get("percentile_95", 0.0),
+                        ),
+                        "median_outcome": mc_result.get("median_final_assets", 0.0),
+                        "success_rate": mc_success_rate,
+                        "simulated_paths": mc_result.get(
+                            "yearly_paths", []
+                        ),  # Yearly percentile paths for chart
+                    }
 
                 duplicate_transactions = [
                     ExistingTransaction(
@@ -1768,12 +1759,16 @@ class QuantAgent:
                     portfolio_holdings = (
                         self._extract_portfolio_holdings_from_net_worth(net_worth)
                     )
-                    current_liquid_assets = self._extract_liquid_assets_from_net_worth(
-                        net_worth, fallback_value=0.0
+                    current_liquid_assets = extract_liquid_assets_from_net_worth(
+                        net_worth
                     )
                     current_total_net_worth = float(net_worth.get("net_worth", 0))
 
-                    if portfolio_holdings and current_total_net_worth > 0:
+                    if (
+                        portfolio_holdings
+                        and current_total_net_worth > 0
+                        and current_liquid_assets is not None
+                    ):
                         if background_historical_drawdown:
                             historical_drawdown = (
                                 self._cached_historical_drawdown_or_schedule(
@@ -1966,6 +1961,8 @@ class QuantAgent:
             from vestry.agents.quant.analytics import get_financial_snapshot
 
             snapshot = await get_financial_snapshot(months=12)
+            if snapshot.get("liquid_assets") is None:
+                raise ValueError("Account liquidity is unclassified")
             snapshot_reporting_currency = (
                 str(
                     (snapshot.get("net_worth_data") or {}).get("reporting_currency")
@@ -2000,8 +1997,8 @@ class QuantAgent:
                     * fx_rate
                     * (1 + safety_margin_pct),
                     safety_margin_pct=safety_margin_pct,
-                    liquid_assets_pre=0,
-                    liquid_assets_post=0,
+                    liquid_assets_pre=None,
+                    liquid_assets_post=None,
                     emergency_coverage_pre_months=None,
                     emergency_coverage_post_months=None,
                     emergency_coverage_pre_state=RunwayState.UNAVAILABLE,
@@ -2071,10 +2068,14 @@ class QuantAgent:
 
         metrics = {
             "liquid_assets_breakdown": {
-                "liquid_assets": snapshot.get("liquid_assets", 0),
-                "breakdown": snapshot.get("net_worth_data", {}).get(
-                    "assets_breakdown", []
-                ),
+                "liquid_assets": snapshot.get("liquid_assets"),
+                "breakdown": [
+                    row
+                    for row in snapshot.get("net_worth_data", {}).get(
+                        "assets_breakdown", []
+                    )
+                    if row.get("is_liquid") is True
+                ],
             },
             "avg_monthly_income": snapshot.get("avg_income", 0),
             "avg_monthly_expense": snapshot.get("avg_expense", 0),

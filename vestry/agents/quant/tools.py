@@ -269,9 +269,7 @@ async def _resolve_base_financials(
         monthly_income = float(baseline["monthly_income"])
 
     return {
-        "liquid_assets": _required_financial_float(
-            fs, "liquid_assets", context="financial structure"
-        ),
+        "liquid_assets": fs.get("liquid_assets"),
         "monthly_income": monthly_income,
         "monthly_expense": monthly_expense,
         "net_worth": _required_financial_float(
@@ -294,7 +292,7 @@ async def _resolve_position_financials(
     agent: "QuantAgent",
     *,
     as_of: date,
-) -> dict[str, float | str]:
+) -> dict[str, float | str | None]:
     """Resolve point-in-time balance metrics without querying cash-flow history."""
 
     net_worth_data = await agent.sql_repo.get_net_worth(as_of=as_of)
@@ -307,11 +305,7 @@ async def _resolve_position_financials(
             "net_worth",
             context="net worth",
         ),
-        "liquid_assets": _required_financial_float(
-            financial_structure,
-            "liquid_assets",
-            context="financial structure",
-        ),
+        "liquid_assets": financial_structure.get("liquid_assets"),
         "reporting_currency": _required_currency(
             net_worth_data.get("reporting_currency"),
             context="ledger reporting",
@@ -319,7 +313,7 @@ async def _resolve_position_financials(
     }
 
 
-def _resolve(given: float | None, auto: float, name: str) -> float:
+def _resolve(given: float | None, auto: float | None, name: str) -> float | None:
     """Use the LLM-provided value if present, otherwise fall back to auto-resolved."""
     if given is not None:
         return given
@@ -640,17 +634,16 @@ async def quant_get_balance_impl(
             net_worth.get("reporting_currency"), context="ledger reporting"
         ),
     }
-    if (
-        isinstance(raw_financial_structure, dict)
-        and financial_structure.get("liquid_assets") is not None
-    ):
+    if isinstance(raw_financial_structure, dict):
         balance_summary["financial_structure"] = financial_structure
     if include_breakdown:
         balance_summary["assets_breakdown"] = net_worth.get("assets_breakdown", [])
 
     report = _build_light_report(
         agent=agent,
-        net_worth=net_worth if not missing_fields else None,
+        net_worth=net_worth
+        if all(net_worth.get(field) is not None for field in required_balance_fields)
+        else None,
         tx_count=-1,
         meta={"query_type": "balance"},
     )
@@ -1405,6 +1398,7 @@ async def quant_account_snapshot_impl(
         "current_balance": balance,
         "account_role": account.get("account_role"),
         "include_net_worth": bool(account.get("include_net_worth")),
+        "is_liquid": account.get("is_liquid"),
         "card_network": str(account.get("card_network") or "generic"),
         "last_activity_date": account.get("last_activity_date"),
     }
@@ -1565,13 +1559,13 @@ async def cashflow_project_runway_impl(
             context="runway position",
         )
         uses_ledger = True
-        liquid_assets = float(position["liquid_assets"])
+        liquid_assets = position["liquid_assets"]
 
     if monthly_burn is not None:
         monthly_income = 0.0
         monthly_expense = 0.0
     if any(
-        not math.isfinite(float(value)) or float(value) < 0
+        value is not None and (not math.isfinite(float(value)) or float(value) < 0)
         for value in (liquid_assets, monthly_income, monthly_expense)
     ):
         raise ValueError("resolved runway inputs must be non-negative finite numbers")
@@ -1638,7 +1632,13 @@ async def cashflow_project_runway_impl(
     if has_explicit_assumptions:
         available_sources.append("explicit_assumptions")
     normalized["health"] = _health_to_dict(
-        DataHealthReport.healthy(sources=available_sources)
+        DataHealthReport.partial(
+            available=available_sources,
+            failed=[],
+            missing_types=["account_liquidity"],
+        )
+        if liquid_assets is None
+        else DataHealthReport.healthy(sources=available_sources)
     )
     return normalized
 
@@ -1690,6 +1690,10 @@ async def cashflow_bankruptcy_prob_impl(
         )
         monthly_expense = _resolve(
             monthly_expense, base["monthly_expense"], "monthly_expense"
+        )
+    if liquid_assets is None:
+        raise ValueError(
+            "Classify account liquidity before calculating bankruptcy risk"
         )
     result = agent.cashflow_engine.calculate_bankruptcy_probability(
         liquid_assets=liquid_assets,
@@ -1805,6 +1809,8 @@ async def risk_analyze_drawdown_impl(
         current_liquid_assets = _resolve(
             current_liquid_assets, base["liquid_assets"], "liquid_assets"
         )
+    if current_liquid_assets is None:
+        raise ValueError("Classify account liquidity before calculating drawdown risk")
     if any(
         not math.isfinite(float(value)) or float(value) < 0
         for value in (current_net_worth, current_liquid_assets)

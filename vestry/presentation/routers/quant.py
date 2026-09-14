@@ -61,7 +61,7 @@ async def quant_position(
         return QuantPositionResponse(
             as_of=as_of,
             net_worth=float(position["net_worth"]),
-            liquid_assets=float(structure.get("liquid_assets", 0.0)),
+            liquid_assets=structure.get("liquid_assets"),
             reporting_currency=str(position["reporting_currency"]),
         )
     except MissingFxRatesError as exc:

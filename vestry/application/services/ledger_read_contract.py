@@ -249,6 +249,7 @@ class LedgerAccountReadItem(BaseModel):
     opening_balance_as_of: str | None = None
     account_role: str | None = None
     include_net_worth: bool
+    is_liquid: bool | None = None
     is_system: bool = False
     system_purpose: Literal["goal_funding"] | None = None
     managed_by_goal_id: str | None = None

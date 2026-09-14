@@ -195,7 +195,7 @@ class LifeEventImpact(BaseModel):
         ..., description="Finite runway change; null when either side is non-finite"
     )
     monthly_impact: float = Field(0.0, description="Monthly cash flow impact (negative = loss)")
-    recovery_months: int = Field(0, description="Estimated months to recover")
+    recovery_months: int | None = Field(0, description="Estimated months to recover")
     status_change: str | None = Field(None, description="Status change (e.g., 'SAFE -> WARNING')")
 
 

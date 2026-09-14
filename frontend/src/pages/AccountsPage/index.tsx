@@ -1,3 +1,5 @@
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
+import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
@@ -644,6 +646,7 @@ export function AccountsPage() {
                       opening_balance: data.openingBalance,
                       opening_balance_as_of: data.openingBalanceAsOf,
                       include_net_worth: data.includeNetWorth,
+                      is_liquid: data.isLiquid,
                       notes: data.notes,
                       card_network: data.cardNetwork,
                       card_last4: data.cardLast4,
@@ -661,6 +664,7 @@ export function AccountsPage() {
                       account_type: data.accountType,
                       currency_code: data.currencyCode,
                       include_net_worth: data.includeNetWorth,
+                      is_liquid: data.isLiquid,
                       notes: data.notes,
                       card_network: data.cardNetwork,
                       card_last4: data.cardLast4,
@@ -672,7 +676,7 @@ export function AccountsPage() {
                       data: updatePayload,
                     })
                   }
-                  queryClient.invalidateQueries({ queryKey: ['/accounts/'] })
+                  await invalidateLedgerDerivedQueries(queryClient)
                   setAccountModal(null)
                 } catch (error) {
                   alert(getErrorMessage(error))
@@ -744,6 +748,7 @@ export function AccountForm({
     openingBalance?: number
     openingBalanceAsOf?: string
     includeNetWorth?: boolean
+    isLiquid?: boolean | null
     notes?: string
     cardNetwork: CardNetworkOption
     cardLast4?: string | null
@@ -772,6 +777,7 @@ export function AccountForm({
   )
   const [includeNetWorth, setIncludeNetWorth] = useState(account?.include_net_worth ?? true)
   const [notes, setNotes] = useState(account?.notes ?? '')
+  const [isLiquid, setIsLiquid] = useState<boolean | null>(account?.is_liquid ?? null)
   const [creditLimit, setCreditLimit] = useState(
     account?.credit_card?.credit_limit != null
       ? formatCurrencyAmountForWire(account.credit_card.credit_limit, account.currency_code)
@@ -948,6 +954,7 @@ export function AccountForm({
           ),
           openingBalanceAsOf: !account ? openingBalanceAsOf : undefined,
           includeNetWorth,
+          isLiquid,
           notes: notes || undefined,
           cardNetwork,
           cardLast4: normalizedCardLast4,
@@ -1490,6 +1497,8 @@ export function AccountForm({
             {moneyError}
           </p>
         ) : null}
+
+        <AccountLiquidityField value={isLiquid} onChange={setIsLiquid} />
 
         <div className="flex items-center gap-2">
           <Checkbox

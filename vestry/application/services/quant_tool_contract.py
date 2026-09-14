@@ -223,7 +223,7 @@ class QuantLiquidityCoverage(_StrictQuantModel):
 
 
 class QuantFinancialStructure(_StrictQuantModel):
-    liquid_assets: FiniteNumber
+    liquid_assets: FiniteNumber | None
     liquidity_coverage: QuantLiquidityCoverage | None = None
     operational_net_worth: FiniteNumber | None = None
     debt_quality_score: FiniteNumber | None = None
@@ -234,6 +234,8 @@ class QuantFinancialStructure(_StrictQuantModel):
 
 
 class QuantAssetBreakdown(_StrictQuantModel):
+    account_id: str | None = None
+    is_liquid: bool | None = None
     name: str
     value: FiniteNumber
     allocation: FiniteNumber
@@ -432,6 +434,7 @@ class QuantAccountSnapshot(_StrictQuantModel):
     current_balance: FiniteNumber
     account_role: str
     include_net_worth: bool
+    is_liquid: bool | None = None
     card_network: str
     last_activity_date: str | None = None
 
@@ -546,8 +549,8 @@ class QuantSimulationState(_StrictQuantModel):
     expense_reporting_amount: FiniteNumber
     expense_buffered_reporting_amount: FiniteNumber
     safety_margin_pct: FiniteNumber
-    liquid_assets_pre: FiniteNumber
-    liquid_assets_post: FiniteNumber
+    liquid_assets_pre: FiniteNumber | None
+    liquid_assets_post: FiniteNumber | None
     emergency_coverage_pre_months: FiniteNumber | None
     emergency_coverage_post_months: FiniteNumber | None
     emergency_coverage_pre_state: RunwayState
@@ -561,7 +564,7 @@ class QuantSimulationState(_StrictQuantModel):
 
 
 class QuantLiquidAssetsBreakdown(_StrictQuantModel):
-    liquid_assets: FiniteNumber
+    liquid_assets: FiniteNumber | None
     breakdown: list[QuantAssetBreakdown]
 
 
@@ -631,7 +634,7 @@ class QuantFormulaResults(QuantToolResultEnvelope):
 
 
 class QuantRunwayInputValue(_StrictQuantModel):
-    value: FiniteNumber = Field(ge=0)
+    value: FiniteNumber | None = Field(ge=0)
     source: Literal["explicit", "ledger", "onboarding_baseline", "derived"]
 
 
@@ -658,8 +661,10 @@ class QuantRunwayProjectionResult(QuantToolResultEnvelope, RunwayProjection):
             raise ValueError("healthy runway projections cannot be unavailable")
         if self.health.status == "empty" and self.status != "UNAVAILABLE":
             raise ValueError("empty runway projections must be unavailable")
-        if self.health.status not in {"healthy", "empty"}:
-            raise ValueError("runway projections support healthy or empty states")
+        if self.health.status not in {"healthy", "empty", "partial"}:
+            raise ValueError(
+                "runway projections support healthy, partial or empty states"
+            )
         return self
 
 

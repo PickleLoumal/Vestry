@@ -1482,6 +1482,7 @@ class LedgerReadService:
             "opening_balance_as_of": account.get("opening_balance_as_of"),
             "account_role": account.get("account_role"),
             "include_net_worth": bool(account.get("include_net_worth", True)),
+            "is_liquid": account.get("is_liquid"),
             "is_system": bool(account.get("is_system", False)),
             "system_purpose": account.get("system_purpose"),
             "managed_by_goal_id": account.get("managed_by_goal_id"),

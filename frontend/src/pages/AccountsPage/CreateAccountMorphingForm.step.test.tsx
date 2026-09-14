@@ -14,6 +14,45 @@ vi.mock('@/hooks/useProfileTimezone', () => ({
 }))
 
 describe('CreateAccountMorphingForm step advance', () => {
+  it.each([
+    ['Liquid — available for spending', true],
+    ['Non-liquid — restricted or not readily available', false],
+    ['Unclassified', null],
+  ] as const)(
+    'persists the explicit liquidity choice %s while renaming',
+    async (label, expected) => {
+      const onSubmit = vi.fn()
+      render(
+        <CreateAccountMorphingForm
+          accounts={[]}
+          initialData={{
+            name: 'Cash',
+            accountType: 'asset',
+            currencyCode: 'HKD',
+            openingBalance: 100,
+            cardLast4: '1234',
+            isLiquid: false,
+          }}
+          onSubmit={onSubmit}
+        />
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      expect(screen.getByRole('combobox', { name: 'Liquidity' })).toHaveTextContent('Non-liquid')
+      await userEvent.clear(screen.getByLabelText('Account name'))
+      await userEvent.type(screen.getByLabelText('Account name'), 'Unlocked time deposit')
+      await userEvent.click(screen.getByRole('combobox', { name: 'Liquidity' }))
+      await userEvent.click(screen.getByRole('option', { name: label }))
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Unlocked time deposit',
+          isLiquid: expected,
+        })
+      )
+    }
+  )
+
   it('advances Card → Details → Confirm via Continue clicks', async () => {
     render(<AccountForm account={null} accounts={[]} onSubmit={vi.fn()} onCancel={vi.fn()} />)
 

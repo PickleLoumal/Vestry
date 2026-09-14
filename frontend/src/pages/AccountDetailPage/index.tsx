@@ -1,3 +1,4 @@
+import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
   Archive03Icon,
@@ -1243,6 +1244,7 @@ export function AccountDetailPage() {
       ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
       ...(data.currencyCode !== account.currency_code ? { currency_code: data.currencyCode } : {}),
       include_net_worth: data.includeNetWorth,
+      is_liquid: data.isLiquid,
       notes: data.notes,
       card_network: data.cardNetwork,
       card_last4: data.cardLast4 ?? null,
@@ -1259,7 +1261,7 @@ export function AccountDetailPage() {
         accountId: account.id,
         data: updatePayload,
       })
-      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await invalidateLedgerDerivedQueries(queryClient)
       toast.success('Card settings updated.')
       setSettingsEditOpen(false)
     } catch (error) {
@@ -1655,6 +1657,27 @@ export function AccountDetailPage() {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
+          {isSystemAccount ? (
+            <div className="mb-4 max-w-sm">
+              <AccountLiquidityField
+                value={account.is_liquid ?? null}
+                disabled={updateAccount.isPending}
+                onChange={async (isLiquid) => {
+                  try {
+                    await updateAccount.mutateAsync({
+                      accountId: account.id,
+                      data: { is_liquid: isLiquid },
+                    })
+                    await invalidateLedgerDerivedQueries(queryClient)
+                  } catch (error) {
+                    toast.error(
+                      error instanceof Error ? error.message : 'Failed to update liquidity.'
+                    )
+                  }
+                }}
+              />
+            </div>
+          ) : null}
           <div className="flex shrink-0 flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex flex-col">
               <h2 className="text-sm font-medium tracking-[-0.02em] text-zinc-950">
@@ -2357,6 +2380,7 @@ export function AccountDetailPage() {
                       ? Math.max(-account.current_balance, 0)
                       : account.current_balance,
                   includeNetWorth: account.include_net_worth,
+                  isLiquid: account.is_liquid ?? null,
                   notes: account.notes ?? undefined,
                   cardNetwork: isCardNetworkOption(account.card_network)
                     ? account.card_network

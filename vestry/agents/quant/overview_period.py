@@ -19,16 +19,18 @@ from vestry.ledger.series_granularity import (
 _MAX_OVERVIEW_DAYS = 3660
 
 ComparisonBasis = Literal["range_start", "prior_period"]
-PercentageUnavailableReason = Literal["zero_baseline", "crosses_zero"]
+PercentageUnavailableReason = Literal[
+    "zero_baseline", "crosses_zero", "missing_position"
+]
 
 
 @dataclass(frozen=True, slots=True)
 class OverviewMetricComparison:
     """Availability-aware comparison for one Overview metric."""
 
-    current: float
-    baseline: float
-    absolute_change: float
+    current: float | None
+    baseline: float | None
+    absolute_change: float | None
     percentage_change: float | None
     percentage_state: MetricAvailability
     percentage_unavailable_reason: PercentageUnavailableReason | None
@@ -41,7 +43,7 @@ class OverviewPositionPoint:
 
     date: date
     net_worth: float
-    liquid_assets: float
+    liquid_assets: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -76,10 +78,20 @@ class OverviewPeriodSeries:
 
 def _comparison(
     *,
-    current: float,
-    baseline: float,
+    current: float | None,
+    baseline: float | None,
     basis: ComparisonBasis,
 ) -> OverviewMetricComparison:
+    if current is None or baseline is None:
+        return OverviewMetricComparison(
+            current=current,
+            baseline=baseline,
+            absolute_change=None,
+            percentage_change=None,
+            percentage_state=MetricAvailability.UNAVAILABLE,
+            percentage_unavailable_reason="missing_position",
+            basis=basis,
+        )
     absolute_change = current - baseline
     reason: PercentageUnavailableReason | None = None
     if abs(baseline) < 1e-9:
@@ -209,15 +221,11 @@ class QuantOverviewPeriodReader:
             OverviewPositionPoint(
                 date=as_of,
                 net_worth=float(position["net_worth"]),
-                liquid_assets=float(
-                    (position.get("financial_structure") or {}).get(
-                        "liquid_assets", 0.0
-                    )
+                liquid_assets=(position.get("financial_structure") or {}).get(
+                    "liquid_assets"
                 ),
             )
-            for as_of, position in zip(
-                position_dates, raw_positions, strict=True
-            )
+            for as_of, position in zip(position_dates, raw_positions, strict=True)
         )
         flows = tuple(
             OverviewFlowBucket(

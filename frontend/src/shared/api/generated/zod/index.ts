@@ -4124,6 +4124,10 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
+        is_liquid: zod
+          .union([zod.boolean(), zod.null()])
+          .optional()
+          .describe('Explicit account liquidity; null is unclassified'),
         is_system: zod
           .boolean()
           .optional()
@@ -4354,6 +4358,7 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       opening_balance_as_of: zod.union([zod.string(), zod.null()]).optional(),
       account_role: zod.union([zod.string(), zod.null()]).optional(),
       include_net_worth: zod.boolean(),
+      is_liquid: zod.union([zod.boolean(), zod.null()]).optional(),
       is_system: zod.boolean().optional(),
       system_purpose: zod.union([zod.literal('goal_funding'), zod.null()]).optional(),
       managed_by_goal_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -5154,6 +5159,10 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .describe('When this account was archived; null for active accounts.'),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
     include_net_worth: zod.boolean().describe('Include in net worth'),
+    is_liquid: zod
+      .union([zod.boolean(), zod.null()])
+      .optional()
+      .describe('Explicit account liquidity; null is unclassified'),
     is_system: zod
       .boolean()
       .optional()
@@ -5384,6 +5393,10 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .union([zod.boolean(), zod.null()])
       .optional()
       .describe('Whether to include this account in net worth calculation'),
+    is_liquid: zod
+      .union([zod.boolean(), zod.null()])
+      .optional()
+      .describe('Whether positive funds are available for spending; null is unclassified'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
       .union([zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']), zod.null()])
@@ -5532,6 +5545,10 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
+            is_liquid: zod
+              .union([zod.boolean(), zod.null()])
+              .optional()
+              .describe('Explicit account liquidity; null is unclassified'),
             is_system: zod
               .boolean()
               .optional()
@@ -5810,6 +5827,10 @@ export const listAccountsAccountsGetResponse = zod
             .describe('When this account was archived; null for active accounts.'),
           account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
           include_net_worth: zod.boolean().describe('Include in net worth'),
+          is_liquid: zod
+            .union([zod.boolean(), zod.null()])
+            .optional()
+            .describe('Explicit account liquidity; null is unclassified'),
           is_system: zod
             .boolean()
             .optional()
@@ -6059,6 +6080,10 @@ export const createAccountAccountsPostBody = zod
       .default(createAccountAccountsPostBodyOpeningBalanceDefault),
     opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
     include_net_worth: zod.boolean().default(createAccountAccountsPostBodyIncludeNetWorthDefault),
+    is_liquid: zod
+      .union([zod.boolean(), zod.null()])
+      .optional()
+      .describe('Whether positive funds are available for spending; null is unclassified'),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     display_order: zod.number().min(createAccountAccountsPostBodyDisplayOrderMin).optional(),
     card_network: zod
@@ -6212,6 +6237,10 @@ export const createAccountAccountsPostResponse = zod
               .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
+            is_liquid: zod
+              .union([zod.boolean(), zod.null()])
+              .optional()
+              .describe('Explicit account liquidity; null is unclassified'),
             is_system: zod
               .boolean()
               .optional()
@@ -6450,6 +6479,10 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
+        is_liquid: zod
+          .union([zod.boolean(), zod.null()])
+          .optional()
+          .describe('Explicit account liquidity; null is unclassified'),
         is_system: zod
           .boolean()
           .optional()
@@ -6696,6 +6729,10 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
+        is_liquid: zod
+          .union([zod.boolean(), zod.null()])
+          .optional()
+          .describe('Explicit account liquidity; null is unclassified'),
         is_system: zod
           .boolean()
           .optional()
@@ -17221,7 +17258,7 @@ export const quantPositionQuantPositionGetResponse = zod
   .object({
     as_of: zod.string().date(),
     net_worth: zod.number(),
-    liquid_assets: zod.number(),
+    liquid_assets: zod.union([zod.number(), zod.null()]),
     reporting_currency: zod.string(),
   })
   .describe('Net-worth and liquid-cash position at one business-date boundary.')
@@ -17253,7 +17290,7 @@ export const quantOverviewPeriodQuantOverviewPeriodGetResponse = zod
         .object({
           date: zod.string().date(),
           net_worth: zod.number(),
-          liquid_assets: zod.number(),
+          liquid_assets: zod.union([zod.number(), zod.null()]),
         })
         .describe('Actual end-of-day position used by the Overview stock chart.')
     ),
@@ -17270,13 +17307,13 @@ export const quantOverviewPeriodQuantOverviewPeriodGetResponse = zod
     ),
     net_worth: zod
       .object({
-        current: zod.number(),
-        baseline: zod.number(),
-        absolute_change: zod.number(),
+        current: zod.union([zod.number(), zod.null()]),
+        baseline: zod.union([zod.number(), zod.null()]),
+        absolute_change: zod.union([zod.number(), zod.null()]),
         percentage_change: zod.union([zod.number(), zod.null()]),
         percentage_state: zod.enum(['available', 'unavailable']),
         percentage_unavailable_reason: zod.union([
-          zod.enum(['zero_baseline', 'crosses_zero']),
+          zod.enum(['zero_baseline', 'crosses_zero', 'missing_position']),
           zod.null(),
         ]),
         basis: zod.enum(['range_start', 'prior_period']),
@@ -17284,13 +17321,13 @@ export const quantOverviewPeriodQuantOverviewPeriodGetResponse = zod
       .describe('Availability-aware comparison for one Overview period metric.'),
     liquid_assets: zod
       .object({
-        current: zod.number(),
-        baseline: zod.number(),
-        absolute_change: zod.number(),
+        current: zod.union([zod.number(), zod.null()]),
+        baseline: zod.union([zod.number(), zod.null()]),
+        absolute_change: zod.union([zod.number(), zod.null()]),
         percentage_change: zod.union([zod.number(), zod.null()]),
         percentage_state: zod.enum(['available', 'unavailable']),
         percentage_unavailable_reason: zod.union([
-          zod.enum(['zero_baseline', 'crosses_zero']),
+          zod.enum(['zero_baseline', 'crosses_zero', 'missing_position']),
           zod.null(),
         ]),
         basis: zod.enum(['range_start', 'prior_period']),
@@ -17298,13 +17335,13 @@ export const quantOverviewPeriodQuantOverviewPeriodGetResponse = zod
       .describe('Availability-aware comparison for one Overview period metric.'),
     income: zod
       .object({
-        current: zod.number(),
-        baseline: zod.number(),
-        absolute_change: zod.number(),
+        current: zod.union([zod.number(), zod.null()]),
+        baseline: zod.union([zod.number(), zod.null()]),
+        absolute_change: zod.union([zod.number(), zod.null()]),
         percentage_change: zod.union([zod.number(), zod.null()]),
         percentage_state: zod.enum(['available', 'unavailable']),
         percentage_unavailable_reason: zod.union([
-          zod.enum(['zero_baseline', 'crosses_zero']),
+          zod.enum(['zero_baseline', 'crosses_zero', 'missing_position']),
           zod.null(),
         ]),
         basis: zod.enum(['range_start', 'prior_period']),
@@ -17312,13 +17349,13 @@ export const quantOverviewPeriodQuantOverviewPeriodGetResponse = zod
       .describe('Availability-aware comparison for one Overview period metric.'),
     expense: zod
       .object({
-        current: zod.number(),
-        baseline: zod.number(),
-        absolute_change: zod.number(),
+        current: zod.union([zod.number(), zod.null()]),
+        baseline: zod.union([zod.number(), zod.null()]),
+        absolute_change: zod.union([zod.number(), zod.null()]),
         percentage_change: zod.union([zod.number(), zod.null()]),
         percentage_state: zod.enum(['available', 'unavailable']),
         percentage_unavailable_reason: zod.union([
-          zod.enum(['zero_baseline', 'crosses_zero']),
+          zod.enum(['zero_baseline', 'crosses_zero', 'missing_position']),
           zod.null(),
         ]),
         basis: zod.enum(['range_start', 'prior_period']),
@@ -17445,7 +17482,6 @@ export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemIsPartialD
 export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsCashFlowItemTransactionCountMin = 0
 
-export const quantDeepscanQuantDeepscanPostResponseMetricsShockCaseRecoveryMonthsDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureInstallmentCommitmentsDefault = 0
 export const quantDeepscanQuantDeepscanPostResponseMetricsNetWorthFinancialStructureInstallmentCommitmentsMin = 0
 
@@ -17581,7 +17617,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
             shock_burn: zod.number(),
             income_drop_pct: zod.number(),
             expense_increase_pct: zod.number(),
-            recovery_months: zod.number().optional(),
+            recovery_months: zod.union([zod.number(), zod.null()]).optional(),
           })
           .describe('Stress test simulation results.'),
         top_expenses: zod.array(
@@ -17620,6 +17656,8 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
               mom_change: zod.union([zod.number(), zod.null()]).optional(),
               assets_breakdown: zod.array(
                 zod.object({
+                  account_id: zod.union([zod.string(), zod.null()]).optional(),
+                  is_liquid: zod.union([zod.boolean(), zod.null()]).optional(),
                   name: zod.string(),
                   value: zod.number(),
                   allocation: zod.number(),
@@ -17634,7 +17672,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                         .object({
                           state: zod.enum(['available', 'unavailable']),
                           months: zod.union([zod.number(), zod.null()]),
-                          liquid_assets: zod.number(),
+                          liquid_assets: zod.union([zod.number(), zod.null()]),
                           average_monthly_expense: zod.union([zod.number(), zod.null()]),
                           reason: zod.union([zod.string(), zod.null()]).optional(),
                         })
@@ -17651,7 +17689,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
                         .describe(
                           'Remaining installment commitments not yet posted into account balances'
                         ),
-                      liquid_assets: zod.number(),
+                      liquid_assets: zod.union([zod.number(), zod.null()]),
                       diagnosis_tags: zod.array(zod.string()),
                     })
                     .describe('Financial structure analysis from ledger-derived metrics.'),
@@ -18306,7 +18344,7 @@ export const quantCategoryMatrixQuantCategoryMatrixGetResponse = zod
     months: zod.array(zod.string()).optional().describe('Ordered month labels (YYYY-MM)'),
     currency: zod.string().describe('Reporting currency'),
     cash_series: zod
-      .array(zod.number())
+      .array(zod.union([zod.number(), zod.null()]))
       .optional()
       .describe('Approx. liquid cash at each month-end, aligned to months[]'),
     net_series: zod

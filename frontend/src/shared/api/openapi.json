@@ -18963,6 +18963,18 @@
             "title": "Include Net Worth",
             "default": true
           },
+          "is_liquid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Liquid",
+            "description": "Whether positive funds are available for spending; null is unclassified"
+          },
           "notes": {
             "anyOf": [
               {
@@ -19379,6 +19391,18 @@
             "title": "Include Net Worth",
             "description": "Include in net worth"
           },
+          "is_liquid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Liquid",
+            "description": "Explicit account liquidity; null is unclassified"
+          },
           "is_system": {
             "type": "boolean",
             "title": "Is System",
@@ -19578,6 +19602,18 @@
             ],
             "title": "Include Net Worth",
             "description": "Whether to include this account in net worth calculation"
+          },
+          "is_liquid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Liquid",
+            "description": "Whether positive funds are available for spending; null is unclassified"
           },
           "notes": {
             "anyOf": [
@@ -20353,6 +20389,28 @@
       },
       "AssetBreakdownItem": {
         "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "is_liquid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Liquid"
+          },
           "name": {
             "type": "string",
             "title": "Name"
@@ -23931,7 +23989,14 @@
           },
           "cash_series": {
             "items": {
-              "type": "number"
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ]
             },
             "type": "array",
             "title": "Cash Series",
@@ -32417,7 +32482,14 @@
             "default": 0.0
           },
           "liquid_assets": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Liquid Assets"
           },
           "diagnosis_tags": {
@@ -38610,6 +38682,17 @@
             "type": "boolean",
             "title": "Include Net Worth"
           },
+          "is_liquid": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Is Liquid"
+          },
           "is_system": {
             "type": "boolean",
             "title": "Is System",
@@ -41110,7 +41193,14 @@
             "title": "Months"
           },
           "liquid_assets": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Liquid Assets"
           },
           "average_monthly_expense": {
@@ -43629,15 +43719,36 @@
       "QuantOverviewMetricComparison": {
         "properties": {
           "current": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Current"
           },
           "baseline": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Baseline"
           },
           "absolute_change": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Absolute Change"
           },
           "percentage_change": {
@@ -43660,7 +43771,8 @@
                 "type": "string",
                 "enum": [
                   "zero_baseline",
-                  "crosses_zero"
+                  "crosses_zero",
+                  "missing_position"
                 ]
               },
               {
@@ -43791,7 +43903,14 @@
             "title": "Net Worth"
           },
           "liquid_assets": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Liquid Assets"
           }
         },
@@ -43816,7 +43935,14 @@
             "title": "Net Worth"
           },
           "liquid_assets": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Liquid Assets"
           },
           "reporting_currency": {
@@ -45728,9 +45854,15 @@
             "title": "Expense Increase Pct"
           },
           "recovery_months": {
-            "type": "integer",
-            "title": "Recovery Months",
-            "default": 0
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Months"
           }
         },
         "type": "object",

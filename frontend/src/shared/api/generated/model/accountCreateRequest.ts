@@ -8,6 +8,7 @@
 import type { AccountCreateRequestAccountType } from './accountCreateRequestAccountType'
 import type { AccountCreateRequestOpeningBalance } from './accountCreateRequestOpeningBalance'
 import type { AccountCreateRequestOpeningBalanceAsOf } from './accountCreateRequestOpeningBalanceAsOf'
+import type { AccountCreateRequestIsLiquid } from './accountCreateRequestIsLiquid'
 import type { AccountCreateRequestNotes } from './accountCreateRequestNotes'
 import type { AccountCreateRequestCardNetwork } from './accountCreateRequestCardNetwork'
 import type { AccountCreateRequestCardLast4 } from './accountCreateRequestCardLast4'
@@ -33,6 +34,8 @@ export interface AccountCreateRequest {
   opening_balance?: AccountCreateRequestOpeningBalance
   opening_balance_as_of?: AccountCreateRequestOpeningBalanceAsOf
   include_net_worth?: boolean
+  /** Whether positive funds are available for spending; null is unclassified */
+  is_liquid?: AccountCreateRequestIsLiquid
   notes?: AccountCreateRequestNotes
   /** @minimum 0 */
   display_order?: number

@@ -51,6 +51,7 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                     "reporting_currency": "HKD",
                     "account_role": "asset",
                     "include_net_worth": True,
+                    "is_liquid": None,
                     "is_system": False,
                     "managed_by_goal_id": None,
                     "notes": None,
@@ -84,6 +85,7 @@ def test_accounts_list_projects_decimal_balances_through_typed_response() -> Non
                 "archived_at": None,
                 "account_role": "asset",
                 "include_net_worth": True,
+                "is_liquid": None,
                 "is_system": False,
                 "system_purpose": None,
                 "managed_by_goal_id": None,
@@ -127,3 +129,40 @@ def test_accounts_list_openapi_exposes_account_list_response() -> None:
     ]["application/json"]["schema"]
 
     assert response_schema == {"$ref": "#/components/schemas/AccountListResponse"}
+
+
+def test_account_liquidity_update_distinguishes_omission_false_and_clear() -> None:
+    from vestry.ledger.repositories.account import _UNSET
+
+    class Repo:
+        account = {
+            "id": "asset-1",
+            "name": "Cash",
+            "type": "asset",
+            "currency_code": "HKD",
+            "current_balance": 100,
+            "current_balance_reporting": 100,
+            "reporting_currency": "HKD",
+            "is_liquid": True,
+        }
+
+        async def get_account_by_id(self, account_id):
+            return self.account
+
+        async def update_account(self, **values):
+            if values["is_liquid"] is not _UNSET:
+                self.account["is_liquid"] = values["is_liquid"]
+            return self.account
+
+    client = TestClient(_app(Repo()))
+    for payload, expected in [
+        ({"name": "Time deposit"}, True),
+        ({"is_liquid": False}, False),
+        ({"name": "Unlocked savings"}, False),
+        ({"is_liquid": None}, None),
+        ({"is_liquid": True}, True),
+    ]:
+        response = client.put("/accounts/asset-1", json=payload)
+        assert response.status_code == 200, response.text
+        assert response.json()["account"]["is_liquid"] is expected
+        assert client.get("/accounts/asset-1").json()["is_liquid"] is expected

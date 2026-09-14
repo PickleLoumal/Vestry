@@ -10,6 +10,7 @@ import type { AccountUpdateRequestCurrencyCode } from './accountUpdateRequestCur
 import type { AccountUpdateRequestAccountType } from './accountUpdateRequestAccountType'
 import type { AccountUpdateRequestOpeningBalance } from './accountUpdateRequestOpeningBalance'
 import type { AccountUpdateRequestIncludeNetWorth } from './accountUpdateRequestIncludeNetWorth'
+import type { AccountUpdateRequestIsLiquid } from './accountUpdateRequestIsLiquid'
 import type { AccountUpdateRequestNotes } from './accountUpdateRequestNotes'
 import type { AccountUpdateRequestCardNetwork } from './accountUpdateRequestCardNetwork'
 import type { AccountUpdateRequestCardLast4 } from './accountUpdateRequestCardLast4'
@@ -29,6 +30,8 @@ export interface AccountUpdateRequest {
   opening_balance?: AccountUpdateRequestOpeningBalance
   /** Whether to include this account in net worth calculation */
   include_net_worth?: AccountUpdateRequestIncludeNetWorth
+  /** Whether positive funds are available for spending; null is unclassified */
+  is_liquid?: AccountUpdateRequestIsLiquid
   /** Account notes */
   notes?: AccountUpdateRequestNotes
   /** Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic) */

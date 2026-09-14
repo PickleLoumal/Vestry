@@ -215,6 +215,33 @@ describe('Overview period panels', () => {
     )
   })
 
+  it('shows unclassified liquidity without plotting zero cash', () => {
+    const period = periodFixture({
+      positions: [{ date: '2026-07-30', net_worth: 93144.81, liquid_assets: null }],
+      liquid_assets: {
+        current: null,
+        baseline: null,
+        absolute_change: null,
+        percentage_change: null,
+        percentage_state: 'unavailable',
+        percentage_unavailable_reason: 'missing_position',
+        basis: 'range_start',
+      },
+    })
+    renderWithRouter(
+      <OverviewWealthTrendPanel
+        period={period}
+        isLoading={false}
+        baseCurrency="HKD"
+        metric="cash"
+        showMetricToggle={false}
+      />
+    )
+    expect(screen.getByLabelText('Liquidity unclassified')).toHaveTextContent('—')
+    expect(chartMock.props?.data).toEqual([])
+    expect(screen.queryByLabelText('0.00 HKD')).not.toBeInTheDocument()
+  })
+
   it('uses the canonical expense total while category labels use the identical page range', () => {
     dataMocks.useTransactionCategoryBreakdown.mockReturnValue({
       data: {

@@ -3799,6 +3799,11 @@ export interface components {
              * @default true
              */
             include_net_worth: boolean;
+            /**
+             * Is Liquid
+             * @description Whether positive funds are available for spending; null is unclassified
+             */
+            is_liquid?: boolean | null;
             /** Notes */
             notes?: string | null;
             /**
@@ -4003,6 +4008,11 @@ export interface components {
              */
             include_net_worth: boolean;
             /**
+             * Is Liquid
+             * @description Explicit account liquidity; null is unclassified
+             */
+            is_liquid?: boolean | null;
+            /**
              * Is System
              * @description Whether this account is managed by a Vestry system workflow
              * @default false
@@ -4079,6 +4089,11 @@ export interface components {
              * @description Whether to include this account in net worth calculation
              */
             include_net_worth?: boolean | null;
+            /**
+             * Is Liquid
+             * @description Whether positive funds are available for spending; null is unclassified
+             */
+            is_liquid?: boolean | null;
             /**
              * Notes
              * @description Account notes
@@ -4396,6 +4411,10 @@ export interface components {
         };
         /** AssetBreakdownItem */
         AssetBreakdownItem: {
+            /** Account Id */
+            account_id?: string | null;
+            /** Is Liquid */
+            is_liquid?: boolean | null;
             /** Name */
             name: string;
             /** Value */
@@ -5798,7 +5817,7 @@ export interface components {
              * Cash Series
              * @description Approx. liquid cash at each month-end, aligned to months[]
              */
-            cash_series?: number[];
+            cash_series?: (number | null)[];
             /**
              * Net Series
              * @description Net flow (income - expense) per month, aligned to months[]
@@ -8646,7 +8665,7 @@ export interface components {
              */
             installment_commitments: number;
             /** Liquid Assets */
-            liquid_assets: number;
+            liquid_assets: number | null;
             /** Diagnosis Tags */
             diagnosis_tags: string[];
         };
@@ -10910,6 +10929,8 @@ export interface components {
             account_role?: string | null;
             /** Include Net Worth */
             include_net_worth: boolean;
+            /** Is Liquid */
+            is_liquid?: boolean | null;
             /**
              * Is System
              * @default false
@@ -11718,7 +11739,7 @@ export interface components {
             /** Months */
             months: number | null;
             /** Liquid Assets */
-            liquid_assets: number;
+            liquid_assets: number | null;
             /** Average Monthly Expense */
             average_monthly_expense: number | null;
             /** Reason */
@@ -12653,16 +12674,16 @@ export interface components {
          */
         QuantOverviewMetricComparison: {
             /** Current */
-            current: number;
+            current: number | null;
             /** Baseline */
-            baseline: number;
+            baseline: number | null;
             /** Absolute Change */
-            absolute_change: number;
+            absolute_change: number | null;
             /** Percentage Change */
             percentage_change: number | null;
             percentage_state: components["schemas"]["MetricAvailability"];
             /** Percentage Unavailable Reason */
-            percentage_unavailable_reason: ("zero_baseline" | "crosses_zero") | null;
+            percentage_unavailable_reason: ("zero_baseline" | "crosses_zero" | "missing_position") | null;
             /**
              * Basis
              * @enum {string}
@@ -12728,7 +12749,7 @@ export interface components {
             /** Net Worth */
             net_worth: number;
             /** Liquid Assets */
-            liquid_assets: number;
+            liquid_assets: number | null;
         };
         /**
          * QuantPositionResponse
@@ -12743,7 +12764,7 @@ export interface components {
             /** Net Worth */
             net_worth: number;
             /** Liquid Assets */
-            liquid_assets: number;
+            liquid_assets: number | null;
             /** Reporting Currency */
             reporting_currency: string;
         };
@@ -13551,11 +13572,8 @@ export interface components {
             income_drop_pct: number;
             /** Expense Increase Pct */
             expense_increase_pct: number;
-            /**
-             * Recovery Months
-             * @default 0
-             */
-            recovery_months: number;
+            /** Recovery Months */
+            recovery_months?: number | null;
         };
         /** SkillCatalogItem */
         SkillCatalogItem: {

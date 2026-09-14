@@ -168,6 +168,36 @@ def extract_balance_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
             }
         )
 
+    for index, account in enumerate(bal.get("assets_breakdown") or []):
+        amount = _coerce_decimal(account.get("value"))
+        if amount is None:
+            continue
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": f"{account['name']} asset balance",
+                "numeric_value": amount,
+                "display_value": _fmt_currency(amount, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "user_financial",
+                "locator": f"balance.assets_breakdown.{index}.value",
+                "api_endpoint": "ledger_sql/get_net_worth",
+                "group": "balance",
+                "metadata": {
+                    "metric_type": "account_asset_balance",
+                    "account_id": account.get("account_id"),
+                    "entity_scope": (
+                        f"account:{account['account_id']}"
+                        if account.get("account_id")
+                        else None
+                    ),
+                    "is_liquid": account.get("is_liquid"),
+                },
+            }
+        )
+
     structure = bal.get("financial_structure")
     commitments = _coerce_decimal(
         structure.get("installment_commitments")
