@@ -5258,4 +5258,131 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.92',
+    'Sep 16, 2026',
+    ['Onboarding', 'Accounts', 'Credit Cards', 'Chat', 'Diagnostics'],
+    'Set up with confidence and continue from what is already done',
+    'Vestry 0.2.92 connects a more recoverable setup experience with more dependable financial work. Verify your provider keys, preview category templates and create accounts with live card previews. Continue Chat after a clarification or approval without repeating completed writes, keep unread activity consistent, and reconcile an open credit-card cycle without freezing later charges. Financial answers preserve explicit figures and source context, while improved diagnostics make beta failures easier to investigate.',
+    [
+      group('Highlights', [
+        item(
+          'Resume setup where you left off',
+          'Move through your profile, provider keys, category choices and account setup with saved progress. A failed key check or account correction stays available for repair instead of restarting the whole journey.'
+        ),
+        item(
+          'Verify provider keys before saving',
+          'Settings and onboarding share the same key verification. Invalid keys receive an actionable result, failed replacements preserve an existing saved key, and retrying an incomplete setup does not resave keys that already succeeded.'
+        ),
+        item(
+          'Continue from completed financial actions',
+          'After answering a clarification, approving a proposal or reconnecting, Chat resumes unfinished work from the recorded result. Already completed writes and their review cards are restored without applying the same action again.'
+        ),
+        item(
+          'Reconcile an open card cycle and keep using the card',
+          'Record a payment and balance correction together, then continue adding charges. The open statement refreshes from the journal and carries the remaining amount into the next cycle without freezing the statement prematurely.'
+        ),
+      ]),
+      group('Added', [
+        item(
+          'Preview a complete category template',
+          'Choosing a category template shows its full tree beside the selector. Change the selection to compare structures before confirmation, with a stacked layout on narrower windows.'
+        ),
+        item(
+          'Create accounts with live card previews',
+          'Account creation and details share interactive card previews, card colors and changing balance displays. Your selected color follows the account after creation.'
+        ),
+        item(
+          'Create another account without losing the first',
+          'Continue adding accounts during manual setup or skip an unfinished extra account. Previously created accounts stay saved, and corrected review drafts are checkpointed before setup finishes.'
+        ),
+        item(
+          'A welcome you advance yourself',
+          'Continue moves through the brand background, workspace preview and privacy explanation. The first two views keep the same introduction, and welcome completes only when you choose Get Started.'
+        ),
+      ]),
+      group('Changed', [
+        item(
+          'Two clear liquidity choices',
+          'Accounts use Liquid or Non-liquid. Existing unclassified accounts and setup drafts become Liquid during this update; explicit Non-liquid choices stay unchanged. New accounts start as Liquid, and changing a name never changes the classification used by Quant and Goal analysis.'
+        ),
+        item(
+          'One read position for Chat and Automation',
+          'History, badges and unread counts use the same saved conversation position. Only displayed events are acknowledged, so opening a view before it finishes loading does not silently mark unseen work as read.'
+        ),
+        item(
+          'Financial references keep their authored meaning',
+          'Visible numbers remain attached to the evidence explicitly selected for them, including after streaming and replay. Similar amounts are no longer guessed to refer to the same fact.'
+        ),
+        item(
+          'Combine compatible sources within one ledger',
+          'Financial answers can compose authenticated source scopes from the same ledger while preserving the original query, time period and typed calculation inputs.'
+        ),
+        item(
+          'See what the evidence check covered',
+          'Chat reports checked numeric references and citation groups, or clearly identifies an empty check scope. This description does not claim that a financial action was executed.'
+        ),
+        item(
+          'Sign in with another account on the same Mac',
+          'A local installation can serve more than one authenticated account. Profiles, ledgers and paired-device grants remain owned by their account, and deployment environment keys are no longer copied into a user profile.'
+        ),
+        item(
+          'More consistent setup and account controls',
+          'Profile, account and category setup share the established typography. Category name inputs use the available column, and guidance previews use more restrained corner shapes.'
+        ),
+      ]),
+      group('Fixed', [
+        item(
+          'Stop survives ownership recovery',
+          'Stopping Chat remains effective when a run is waiting for permission or recovering an expired worker lease. Restarting or reconnecting cannot silently revive the stopped work.'
+        ),
+        item(
+          'Clarifications leave actionable repair details',
+          'Malformed clarification fields and recoverable tool inputs retain structured repair information. Answering a question can continue the requested action instead of leaving tools disabled for the rest of the conversation.'
+        ),
+        item(
+          'Remove a balance correction deliberately',
+          'Correction records can be deleted from transaction cards and account activity through their accounting boundary. Their matching journal is voided while direct amount editing remains unavailable.'
+        ),
+        item(
+          'Delete a posted subscription charge without recreating it',
+          'A posted subscription transaction can be deleted while its occurrence identity stays recorded, preventing a later scheduler retry from adding the same charge again.'
+        ),
+        item(
+          'Depleted assets take precedence in runway',
+          'Zero or negative available assets report depletion and zero runway consistently in projections, stress scenarios and spending simulations, including when the income branch would otherwise appear stable.'
+        ),
+        item(
+          'Provider startup failures stay isolated',
+          'A provider that cannot initialize its client no longer prevents other configured providers from warming up. The original error remains available and cancellation still propagates.'
+        ),
+        item(
+          'Reported usage survives a failed attempt',
+          'Authoritative provider usage is counted even when an attempt later fails or is cancelled. Missing usage is not estimated into existence, and failed benchmark attempts do not become successful samples.'
+        ),
+        item(
+          'xAI continuations retain the complete response',
+          'Encrypted and unencrypted reasoning fields survive streamed completion and a resumed adapter, preserving the provider context needed to continue the same conversation.'
+        ),
+        item(
+          'Unusually nested CSV metadata does not abort an import',
+          'Metadata that exceeds the decoder depth is treated as invalid metadata. The original external identifier and transaction amount remain available to the normal import path.'
+        ),
+        item(
+          'Category failures are diagnosable',
+          'A failed category request returns a stable error response while the diagnostic event retains its exception chain, rather than exposing raw internal error text in the interface.'
+        ),
+        item(
+          'Local reset removes dependent state consistently',
+          'Resetting a local test workspace clears goal revision references and orphaned Automation events within the owning transaction while preserving other accounts. The development reset entry remains restricted to its designated local test account.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'Useful diagnostics with less duplicated filtering',
+          'Opt-in error diagnostics retain provider status, error causes, canonical request routes and source locations through one reporting boundary per runtime. Raw credentials, prompts, request bodies, SQL values and local variables remain excluded.'
+        ),
+      ]),
+    ]
+  ),
 ]
