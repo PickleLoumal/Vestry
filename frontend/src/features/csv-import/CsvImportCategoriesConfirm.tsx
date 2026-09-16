@@ -17,6 +17,7 @@ import type { CategoryRecord, CategoryType } from '@/features/categories/types'
 import { cn } from '@/lib/utils'
 import { CheckmarkCircle01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useMemo, useState } from 'react'
 import { CsvImportConfirmPill, csvImportCountLabel } from './CsvImportConfirmPill'
 import { listCsvImportCategoryStrategies } from './api'
@@ -74,9 +75,7 @@ function matchCategoryType(match: CsvImportEntityMatch): CategoryType {
   return match.entity_type === 'income' ? 'income' : 'expense'
 }
 
-export function buildCsvCategoryTree(
-  matches: CsvImportEntityMatch[]
-): EditableCategoryNode[] {
+export function buildCsvCategoryTree(matches: CsvImportEntityMatch[]): EditableCategoryNode[] {
   const roots: EditableCategoryNode[] = []
   for (const match of matches) {
     const path = match.path?.length ? match.path : [match.source_value]
@@ -122,15 +121,10 @@ function editableNodeToStrategy(node: EditableCategoryNode): CsvImportCategorySt
 }
 
 function strategyCategoryCount(nodes: CsvImportCategoryStrategyNode[]): number {
-  return nodes.reduce(
-    (count, node) => count + 1 + strategyCategoryCount(node.children),
-    0
-  )
+  return nodes.reduce((count, node) => count + 1 + strategyCategoryCount(node.children), 0)
 }
 
-export function toCategoryRequestTree(
-  nodes: EditableCategoryNode[]
-): CsvImportCategoryTreeNode[] {
+export function toCategoryRequestTree(nodes: EditableCategoryNode[]): CsvImportCategoryTreeNode[] {
   return nodes.map((node) => ({
     name: node.name.trim(),
     category_type: node.categoryType,
@@ -145,15 +139,10 @@ function mapNodes(
   nodes: EditableCategoryNode[],
   transform: (node: EditableCategoryNode) => EditableCategoryNode
 ): EditableCategoryNode[] {
-  return nodes.map((node) =>
-    transform({ ...node, children: mapNodes(node.children, transform) })
-  )
+  return nodes.map((node) => transform({ ...node, children: mapNodes(node.children, transform) }))
 }
 
-function findNode(
-  nodes: EditableCategoryNode[],
-  id: string
-): EditableCategoryNode | null {
+function findNode(nodes: EditableCategoryNode[], id: string): EditableCategoryNode | null {
   for (const node of nodes) {
     if (node.id === id) return node
     const found = findNode(node.children, id)
@@ -162,10 +151,7 @@ function findNode(
   return null
 }
 
-function removeNode(
-  nodes: EditableCategoryNode[],
-  id: string
-): EditableCategoryNode[] {
+function removeNode(nodes: EditableCategoryNode[], id: string): EditableCategoryNode[] {
   return nodes.flatMap((node) => {
     if (node.id === id) return []
     return [{ ...node, children: removeNode(node.children, id) }]
@@ -283,7 +269,13 @@ function CategoryTypeSection({
   )
 }
 
-function StrategyPreviewTree({ nodes }: { nodes: CsvImportCategoryStrategyNode[] }) {
+function StrategyPreviewTree({
+  nodes,
+  onboarding = false,
+}: {
+  nodes: CsvImportCategoryStrategyNode[]
+  onboarding?: boolean
+}) {
   return (
     <div role="tree" aria-label="Strategy preview" className="space-y-1.5">
       {nodes.map((node, index) => (
@@ -294,14 +286,26 @@ function StrategyPreviewTree({ nodes }: { nodes: CsvImportCategoryStrategyNode[]
           getChildren={(item) => item.children}
           isLast={index === nodes.length - 1}
           renderNode={(item, depth) => (
-            <div className="flex min-h-6 items-center gap-2 text-[12px] text-zinc-700">
+            <div
+              className={cn(
+                'flex min-h-6 items-center gap-2 text-zinc-700',
+                onboarding ? 'onboarding-detail' : 'text-[12px]'
+              )}
+            >
               <span className="flex size-4 shrink-0 items-center justify-center">
                 <CategoryTreeMarker
                   color={defaultColorForName(item.name)}
                   group={depth === 0 && item.children.length > 0}
                 />
               </span>
-              <span className="min-w-0 truncate font-medium text-zinc-900">{item.name}</span>
+              <span
+                className={cn(
+                  'min-w-0 text-zinc-900',
+                  onboarding ? 'break-words font-normal' : 'truncate font-medium'
+                )}
+              >
+                {item.name}
+              </span>
             </div>
           )}
         />
@@ -337,6 +341,7 @@ export function CsvImportCategoriesConfirm({
   onBack,
   onConfirm,
 }: CsvImportCategoriesConfirmProps) {
+  const reduceMotion = useReducedMotion()
   const csvMatches = session.category_matches ?? []
   const csvMode = csvMatches.length > 0
 
@@ -509,99 +514,110 @@ export function CsvImportCategoriesConfirm({
 
   if (appearance === 'onboarding') {
     return (
-      <div className="onboarding-typography w-full" data-testid="csv-categories-confirm">
-        <div className="mb-6">
-          <h2 className="onboarding-title text-zinc-950">
-            {csvMode ? 'Review your categories' : 'Choose a category template'}
-          </h2>
-          <p className="onboarding-copy mt-2 text-zinc-500">
-            {csvMode
-              ? 'We matched these categories from your file. You can refine them later.'
-              : 'Choose a ready-made setup. You can change it later.'}
-          </p>
-        </div>
+      <div
+        className="onboarding-typography mx-auto grid w-full grid-cols-1 items-center gap-y-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,24rem)_minmax(0,1fr)]"
+        data-testid="csv-categories-confirm"
+      >
+        <div className="mx-auto w-full min-w-0 max-w-sm lg:col-start-2 lg:row-start-1">
+          <div className="mb-6">
+            <h2 className="onboarding-title text-zinc-950">
+              {csvMode ? 'Review your categories' : 'Choose a category template'}
+            </h2>
+            <p className="onboarding-detail mt-2 text-zinc-500">
+              {csvMode
+                ? 'We matched these categories from your file. You can refine them later.'
+                : 'Choose a ready-made setup. You can change it later.'}
+            </p>
+          </div>
 
-        {csvMode ? (
-          <div className="max-h-64 overflow-y-auto rounded-[14px] border border-zinc-200 bg-white px-4 py-3 scrollbar-hide">
-            <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} />
-          </div>
-        ) : strategies === null ? (
-          <div className="grid grid-cols-1 gap-2" data-testid="csv-strategies-skeleton">
-            {[0, 1].map((item) => (
-              <Skeleton key={item} className="h-14 rounded-[12px]" />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 gap-2" aria-label="Suggested category strategies">
-            {strategies.map((strategy) => {
-              const selected = selectedStrategyId === strategy.id
-              return (
-                <button
-                  key={strategy.id}
-                  type="button"
-                  disabled={pending}
-                  aria-pressed={selected}
-                  onClick={() => handleSelectStrategy(strategy)}
-                  className={cn(
-                    'flex min-h-14 w-full items-center gap-3 rounded-[12px] border border-zinc-300 bg-white px-3 py-2.5 text-left outline-none transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.99] focus-visible:bg-zinc-50',
-                    selected && 'bg-zinc-50'
-                  )}
-                >
-                  <span
-                    className="flex size-4 items-center justify-center rounded-full border border-zinc-400"
-                    aria-hidden
-                  >
-                    {selected ? <span className="size-2.5 rounded-full bg-zinc-950" /> : null}
-                  </span>
-                  <span className="onboarding-section-title min-w-0 flex-1 truncate text-zinc-950">
-                    {strategy.name}
-                  </span>
-                  <span className="onboarding-detail shrink-0 text-zinc-500">
-                    {strategyCategoryCount(strategy.tree)} categories
-                  </span>
-                </button>
-              )
-            })}
-          </div>
-        )}
-
-        {!csvMode && selectedStrategyId && tree.length > 0 ? (
-          <div className="mt-4">
-            <p className="onboarding-label mb-2 text-zinc-700">Template preview</p>
-            <div className="max-h-44 overflow-y-auto rounded-[14px] border border-zinc-200 bg-white px-4 py-3 scrollbar-hide">
-              <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} />
+          {csvMode ? (
+            <div className="max-h-64 overflow-y-auto rounded-[14px] border border-zinc-200 bg-white px-4 py-3 scrollbar-hide">
+              <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} onboarding />
             </div>
-          </div>
-        ) : null}
-
-        {error || strategiesError ? (
-          <p role="alert" className="onboarding-detail mt-3 text-red-600">
-            {error ?? strategiesError}
-          </p>
-        ) : null}
-
-        <div className="mt-6 flex items-center justify-between">
-          {onBack ? (
-            <Button type="button" variant="ghost" className="-ml-2" onClick={onBack}>
-              <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.7} aria-hidden />
-              Back
-            </Button>
+          ) : strategies === null ? (
+            <div className="grid grid-cols-1 gap-2" data-testid="csv-strategies-skeleton">
+              {[0, 1].map((item) => (
+                <Skeleton key={item} className="h-14 rounded-[12px]" />
+              ))}
+            </div>
           ) : (
-            <span />
+            <div className="grid grid-cols-1 gap-2" aria-label="Suggested category strategies">
+              {strategies.map((strategy) => {
+                const selected = selectedStrategyId === strategy.id
+                return (
+                  <button
+                    key={strategy.id}
+                    type="button"
+                    disabled={pending}
+                    aria-pressed={selected}
+                    onClick={() => handleSelectStrategy(strategy)}
+                    className={cn(
+                      'flex min-h-14 w-full items-center gap-3 rounded-[12px] border border-zinc-300 bg-white px-3 py-2.5 text-left outline-none transition-[background-color,transform] hover:bg-zinc-50 active:scale-[0.99] focus-visible:bg-zinc-50',
+                      selected && 'bg-zinc-50'
+                    )}
+                  >
+                    <span
+                      className="flex size-4 items-center justify-center rounded-full border border-zinc-400"
+                      aria-hidden
+                    >
+                      {selected ? <span className="size-2.5 rounded-full bg-zinc-950" /> : null}
+                    </span>
+                    <span className="onboarding-detail min-w-0 flex-1 truncate text-zinc-950">
+                      {strategy.name}
+                    </span>
+                    <span className="onboarding-detail shrink-0 text-zinc-500">
+                      {strategyCategoryCount(strategy.tree)} categories
+                    </span>
+                  </button>
+                )
+              })}
+            </div>
           )}
-          <Button type="button" disabled={pending || !canConfirm} onClick={handleConfirm}>
-            {pending ? 'Confirming…' : strategyActionLabel}
-          </Button>
+
+          {error || strategiesError ? (
+            <p role="alert" className="onboarding-detail mt-3 text-red-600">
+              {error ?? strategiesError}
+            </p>
+          ) : null}
+
+          <div className="mt-6 flex items-center justify-between">
+            {onBack ? (
+              <Button type="button" variant="ghost" className="-ml-2" onClick={onBack}>
+                <HugeiconsIcon icon={ArrowLeft01Icon} size={15} strokeWidth={1.7} aria-hidden />
+                Back
+              </Button>
+            ) : (
+              <span />
+            )}
+            <Button type="button" disabled={pending || !canConfirm} onClick={handleConfirm}>
+              {pending ? 'Confirming…' : strategyActionLabel}
+            </Button>
+          </div>
         </div>
+        {!csvMode && selectedStrategyId && tree.length > 0 ? (
+          <aside
+            aria-label="Template preview"
+            className="mx-auto w-full min-w-0 max-w-sm lg:col-start-3 lg:row-start-1 lg:ml-[26%] lg:mr-0 lg:max-h-[calc(100dvh-14rem)] lg:w-[68%] lg:max-w-[22rem] lg:overflow-y-auto"
+          >
+            <motion.div
+              key={selectedStrategyId}
+              initial={reduceMotion ? false : { opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
+            >
+              <h3 className="onboarding-label mb-5 text-zinc-900">
+                {strategies?.find((strategy) => strategy.id === selectedStrategyId)?.name}
+              </h3>
+              <StrategyPreviewTree nodes={tree.map(editableNodeToStrategy)} onboarding />
+            </motion.div>
+          </aside>
+        ) : null}
       </div>
     )
   }
 
   return (
-    <div
-      className="relative flex min-h-0 flex-1 flex-col"
-      data-testid="csv-categories-confirm"
-    >
+    <div className="relative flex min-h-0 flex-1 flex-col" data-testid="csv-categories-confirm">
       <div className="min-h-0 flex-1 overflow-y-auto px-6 py-8 pb-24 lg:px-8">
         <div className="mx-auto w-full max-w-4xl">
           <p className="text-[11px] font-normal text-zinc-500">Step 2 of 2 · Categories</p>
@@ -660,9 +676,7 @@ export function CsvImportCategoriesConfirm({
                             aria-pressed={selected}
                             className="min-w-0 flex-1 text-left"
                           >
-                            <p className="text-[13px] font-medium text-zinc-900">
-                              {strategy.name}
-                            </p>
+                            <p className="text-[13px] font-medium text-zinc-900">{strategy.name}</p>
                             <p className="mt-1 text-[11px] leading-4 text-zinc-500">
                               {strategy.description}
                             </p>
@@ -671,9 +685,7 @@ export function CsvImportCategoriesConfirm({
                             type="button"
                             aria-expanded={expanded}
                             aria-label={`${expanded ? 'Hide' : 'Preview'} ${strategy.name} tree`}
-                            onClick={() =>
-                              setExpandedStrategyId(expanded ? null : strategy.id)
-                            }
+                            onClick={() => setExpandedStrategyId(expanded ? null : strategy.id)}
                             className="mt-0.5 grid size-6 shrink-0 place-items-center rounded-md text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-800"
                           >
                             <HugeiconsIcon

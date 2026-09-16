@@ -643,13 +643,15 @@ export function CsvOnboardingFlow({
             transition={{ duration: reduceMotion ? 0 : 0.32, ease: [0.22, 1, 0.36, 1] }}
             className={cn(
               'w-full',
-              step === 'accounts' || step === 'complete'
-                ? 'max-w-3xl'
-                : step === 'source'
-                  ? 'max-w-2xl'
-                  : step === 'review'
-                    ? 'max-w-xl'
-                    : 'max-w-sm'
+              step === 'categories'
+                ? 'max-w-none'
+                : step === 'accounts' || step === 'complete'
+                  ? 'max-w-3xl'
+                  : step === 'source'
+                    ? 'max-w-2xl'
+                    : step === 'review'
+                      ? 'max-w-xl'
+                      : 'max-w-sm'
             )}
           >
             {step === 'api-keys' ? (

@@ -203,8 +203,10 @@ describe('CsvOnboardingFlow', () => {
     expect(screen.getByRole('button', { name: /Detailed lifestyle.*categories/ })).toBeVisible()
 
     await user.click(screen.getByRole('button', { name: /Essentials.*categories/ }))
-    expect(screen.getByText('Template preview')).toBeVisible()
-    expect(screen.getByRole('tree', { name: 'Strategy preview' })).toBeVisible()
+    expect(screen.getByRole('complementary', { name: 'Template preview' })).toBeVisible()
+    await waitFor(() => {
+      expect(screen.getByRole('tree', { name: 'Strategy preview' })).toBeVisible()
+    })
     expect(screen.getByText('Employment income')).toBeVisible()
     await user.click(screen.getByRole('button', { name: 'Use template' }))
 

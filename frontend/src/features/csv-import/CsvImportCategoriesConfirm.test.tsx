@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -134,6 +134,55 @@ describe('CsvImportCategoriesConfirm', () => {
         }),
       ],
     })
+  })
+
+  it('previews the full onboarding template beside its selector without a dialog', async () => {
+    const onConfirm = vi.fn()
+    render(
+      <CsvImportCategoriesConfirm
+        session={makeSession({ category_matches: [] })}
+        appearance="onboarding"
+        pending={false}
+        error={null}
+        onConfirm={onConfirm}
+        strategiesOverride={[
+          {
+            id: 'first',
+            name: 'First template',
+            description: '',
+            tree: [
+              {
+                name: 'Housing',
+                category_type: 'expense',
+                children: [{ name: 'Rent', category_type: 'expense', children: [] }],
+              },
+            ],
+          },
+          {
+            id: 'second',
+            name: 'Second template',
+            description: '',
+            tree: [
+              {
+                name: 'Income',
+                category_type: 'income',
+                children: [{ name: 'Salary', category_type: 'income', children: [] }],
+              },
+            ],
+          },
+        ]}
+      />
+    )
+    fireEvent.click(screen.getByRole('button', { name: /First template/ }))
+    const panel = await screen.findByRole('complementary', { name: 'Template preview' })
+    await waitFor(() => expect(within(panel).getByText('Rent')).toBeVisible())
+    expect(screen.getByTestId('csv-categories-confirm')).toContainElement(panel)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Second template/ }))
+    await waitFor(() => expect(within(panel).getByText('Salary')).toBeVisible())
+    expect(within(panel).queryByText('Rent')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm categories' }))
+    expect(onConfirm).toHaveBeenCalledWith(expect.objectContaining({ strategyId: 'second' }))
   })
 
   it('loads strategy presets when the file has no category column', async () => {
