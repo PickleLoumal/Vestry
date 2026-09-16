@@ -544,7 +544,7 @@ class CashFlowEngine:
         # === Extract data from snapshot ===
         liquid_assets = financial_snapshot.get("liquid_assets")
         if liquid_assets is None:
-            raise ValueError("Account liquidity is unclassified")
+            raise ValueError("Liquidity data is unavailable")
         avg_income = financial_snapshot.get("avg_income", 0.0)
         avg_expense = financial_snapshot.get("avg_expense", 0.0)
         avg_net = financial_snapshot.get("avg_net", 0.0)

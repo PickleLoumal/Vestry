@@ -215,7 +215,7 @@ describe('Overview period panels', () => {
     )
   })
 
-  it('shows unclassified liquidity without plotting zero cash', () => {
+  it('shows unavailable liquidity without plotting zero cash', () => {
     const period = periodFixture({
       positions: [{ date: '2026-07-30', net_worth: 93144.81, liquid_assets: null }],
       liquid_assets: {
@@ -237,7 +237,7 @@ describe('Overview period panels', () => {
         showMetricToggle={false}
       />
     )
-    expect(screen.getByLabelText('Liquidity unclassified')).toHaveTextContent('—')
+    expect(screen.getByLabelText('Liquidity unavailable')).toHaveTextContent('—')
     expect(chartMock.props?.data).toEqual([])
     expect(screen.queryByLabelText('0.00 HKD')).not.toBeInTheDocument()
   })

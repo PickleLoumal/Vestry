@@ -856,7 +856,7 @@ _QUANT_TOOLS: list[dict[str, Any]] = [
                     "default": False,
                     "description": (
                         "Include per-account positive asset balances, account IDs and "
-                        "explicit is_liquid flags. Null means unclassified; liquidity "
+                        "explicit boolean is_liquid flags. Liquidity "
                         "cannot be inferred from account names or account types."
                     ),
                 },

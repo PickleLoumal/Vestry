@@ -23,9 +23,8 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('CreateAccountMorphingForm step advance', () => {
   it.each([
-    ['Liquid — available for spending', true],
-    ['Non-liquid — restricted or not readily available', false],
-    ['Unclassified', null],
+    ['Liquid', true],
+    ['Non-liquid', false],
   ] as const)(
     'persists the explicit liquidity choice %s while renaming',
     async (label, expected) => {
@@ -50,11 +49,11 @@ describe('CreateAccountMorphingForm step advance', () => {
         'pine'
       )
       await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-      expect(screen.getByRole('combobox', { name: 'Liquidity' })).toHaveTextContent('Non-liquid')
+      expect(screen.getByRole('switch', { name: 'Liquidity' })).not.toBeChecked()
       await userEvent.clear(screen.getByLabelText('Account name'))
       await userEvent.type(screen.getByLabelText('Account name'), 'Unlocked time deposit')
-      await userEvent.click(screen.getByRole('combobox', { name: 'Liquidity' }))
-      await userEvent.click(screen.getByRole('option', { name: label }))
+      if (expected) await userEvent.click(screen.getByRole('switch', { name: 'Liquidity' }))
+      expect(screen.getByText(label)).toBeVisible()
       await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
       await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
       expect(onSubmit).toHaveBeenCalledWith(

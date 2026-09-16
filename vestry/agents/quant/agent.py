@@ -1286,7 +1286,7 @@ class QuantAgent:
             current_liquid_assets = extract_liquid_assets_from_net_worth(net_worth)
 
             if current_liquid_assets is None:
-                raise ValueError("Account liquidity is unclassified")
+                raise ValueError("Liquidity data is unavailable")
 
             # Delegate to RiskModelEngine
             analysis = await self.risk_model_engine.analyze_historical_drawdown(
@@ -1962,7 +1962,7 @@ class QuantAgent:
 
             snapshot = await get_financial_snapshot(months=12)
             if snapshot.get("liquid_assets") is None:
-                raise ValueError("Account liquidity is unclassified")
+                raise ValueError("Liquidity data is unavailable")
             snapshot_reporting_currency = (
                 str(
                     (snapshot.get("net_worth_data") or {}).get("reporting_currency")

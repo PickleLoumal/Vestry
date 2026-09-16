@@ -491,8 +491,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         seed_statement: dict[str, Any] | None = None,
         business_date: date | None = None,
     ) -> dict[str, Any]:
-        if is_liquid is not None and not isinstance(is_liquid, bool):
-            raise ValueError("is_liquid must be a boolean or null")
+        if not isinstance(is_liquid, bool):
+            raise ValueError("is_liquid must be a boolean")
         account_type = _normalize_account_type(account_type)
         currency_code = normalize_currency_code(currency_code)
         normalized_opening_balance = self._validated_opening_balance(
@@ -811,7 +811,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         name: str | None = None,
         currency_code: str | None = None,
         include_net_worth: bool | None = None,
-        is_liquid: bool | None | object = _UNSET,
+        is_liquid: bool | object = _UNSET,
         notes: str | None = None,
         opening_balance: Decimal | None = None,
         account_type: str | None = None,
@@ -821,10 +821,9 @@ class LedgerAccountRepository(LedgerRepositoryBase):
     ) -> dict[str, Any] | None:
         if (
             is_liquid is not _UNSET
-            and is_liquid is not None
             and not isinstance(is_liquid, bool)
         ):
-            raise ValueError("is_liquid must be a boolean or null")
+            raise ValueError("is_liquid must be a boolean")
         async with session_scope() as session:
             stmt = (
                 select(AccountModel)

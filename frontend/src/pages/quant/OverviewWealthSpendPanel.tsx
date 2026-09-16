@@ -292,7 +292,7 @@ function WealthTrendHeader({
             animated
           />
         ) : comparison ? (
-          <span aria-label="Liquidity unclassified">—</span>
+          <span aria-label="Liquidity unavailable">—</span>
         ) : (
           <Skeleton className="inline-block h-8 w-36 rounded-md bg-zinc-100 align-baseline" />
         )}

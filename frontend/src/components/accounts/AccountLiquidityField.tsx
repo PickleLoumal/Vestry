@@ -1,15 +1,6 @@
+import { ElasticSwitch } from '@/components/ui/elastic-switch'
 import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/Select'
-import {
-  workspaceAccountFormSelectTriggerClassName,
-  workspaceFormLabelClassName,
-} from '@/components/ui/workspace-form-dialog'
+import { workspaceFormLabelClassName } from '@/components/ui/workspace-form-dialog'
 import { useId } from 'react'
 
 export function AccountLiquidityField({
@@ -17,33 +8,23 @@ export function AccountLiquidityField({
   onChange,
   disabled = false,
 }: {
-  value: boolean | null
-  onChange: (value: boolean | null) => void
+  value: boolean
+  onChange: (value: boolean) => void
   disabled?: boolean
 }) {
   const id = useId()
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex min-h-8 items-center justify-between gap-3">
       <Label htmlFor={id} className={workspaceFormLabelClassName}>
-        Liquidity
+        {value ? 'Liquid' : 'Non-liquid'}
       </Label>
-      <Select
+      <ElasticSwitch
+        id={id}
+        ariaLabel="Liquidity"
+        checked={value}
+        onChange={onChange}
         disabled={disabled}
-        value={value === null ? 'unknown' : value ? 'liquid' : 'illiquid'}
-        onValueChange={(next) => onChange(next === 'unknown' ? null : next === 'liquid')}
-      >
-        <SelectTrigger id={id} className={workspaceAccountFormSelectTriggerClassName}>
-          <SelectValue />
-        </SelectTrigger>
-        <SelectContent>
-          <SelectItem value="unknown">Unclassified</SelectItem>
-          <SelectItem value="liquid">Liquid — available for spending</SelectItem>
-          <SelectItem value="illiquid">Non-liquid — restricted or not readily available</SelectItem>
-        </SelectContent>
-      </Select>
-      <p className="text-xs text-muted-foreground">
-        Applies to positive balances. Classify all assets to calculate liquidity and runway.
-      </p>
+      />
     </div>
   )
 }

@@ -60,15 +60,13 @@ class MetricAvailability(StrEnum):
 
 
 def liquid_asset_total(
-    positions: Iterable[tuple[Decimal, bool | None]],
-) -> Decimal | None:
-    """Sum explicitly liquid positive assets; an unclassified asset is unknown."""
+    positions: Iterable[tuple[Decimal, bool]],
+) -> Decimal:
+    """Sum liquid positive assets using the persisted two-state classification."""
     total = Decimal("0")
     for amount, is_liquid in positions:
         if amount <= 0:
             continue
-        if is_liquid is None:
-            return None
         if is_liquid:
             total += amount
     return total
@@ -102,7 +100,7 @@ class LiquidityCoverage:
                     if average_monthly_expense is not None
                     else None
                 ),
-                reason="unclassified_account_liquidity",
+                reason="missing_liquidity_data",
             )
         if average_monthly_expense is None:
             return cls(

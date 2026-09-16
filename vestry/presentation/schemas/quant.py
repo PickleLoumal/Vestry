@@ -71,7 +71,7 @@ class FinancialStructure(BaseModel):
     )
     liquid_assets: float | None = Field(
         ...,
-        description="Explicitly liquid positive balances; null if any included asset is unclassified",
+        description="Liquid positive balances; null when position data is unavailable",
     )
     diagnosis_tags: list[str] = Field(
         default_factory=list,
