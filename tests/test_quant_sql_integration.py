@@ -109,7 +109,7 @@ async def test_deep_scan_unknown_liquidity_retains_net_worth_and_flows(mock_sql_
             "months": None,
             "liquid_assets": None,
             "average_monthly_expense": 20000,
-            "reason": "unclassified_account_liquidity",
+            "reason": "missing_liquidity_data",
         },
         "debt_quality_score": 100,
         "mortgage_debt": 0,
@@ -173,7 +173,12 @@ async def test_dashboard_deep_scan_returns_before_background_drawdown(
     agent = QuantAgent()
     agent.sql_repo = mock_sql_repo
     mock_sql_repo.get_net_worth.return_value["assets_breakdown"] = [
-        {"name": "Brokerage (SPY)", "value": 500000.0, "allocation": 0.5}
+        {
+            "name": "Brokerage (SPY)",
+            "is_liquid": True,
+            "value": 500000.0,
+            "allocation": 0.5,
+        }
     ]
     drawdown_started = asyncio.Event()
 

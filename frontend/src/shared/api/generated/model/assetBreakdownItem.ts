@@ -6,11 +6,10 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { AssetBreakdownItemAccountId } from './assetBreakdownItemAccountId'
-import type { AssetBreakdownItemIsLiquid } from './assetBreakdownItemIsLiquid'
 
 export interface AssetBreakdownItem {
   account_id?: AssetBreakdownItemAccountId
-  is_liquid?: AssetBreakdownItemIsLiquid
+  is_liquid: boolean
   name: string
   value: number
   allocation: number

@@ -18964,16 +18964,10 @@
             "default": true
           },
           "is_liquid": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "boolean",
             "title": "Is Liquid",
-            "description": "Whether positive funds are available for spending; null is unclassified"
+            "description": "Whether positive funds are available for spending",
+            "default": true
           },
           "notes": {
             "anyOf": [
@@ -19392,16 +19386,9 @@
             "description": "Include in net worth"
           },
           "is_liquid": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "boolean",
             "title": "Is Liquid",
-            "description": "Explicit account liquidity; null is unclassified"
+            "description": "Whether positive funds are available for spending"
           },
           "is_system": {
             "type": "boolean",
@@ -19527,6 +19514,7 @@
           "currency_code",
           "current_balance",
           "include_net_worth",
+          "is_liquid",
           "card_network"
         ],
         "title": "AccountResponse",
@@ -19604,16 +19592,10 @@
             "description": "Whether to include this account in net worth calculation"
           },
           "is_liquid": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "boolean",
             "title": "Is Liquid",
-            "description": "Whether positive funds are available for spending; null is unclassified"
+            "description": "Whether positive funds are available for spending",
+            "default": true
           },
           "notes": {
             "anyOf": [
@@ -20401,14 +20383,7 @@
             "title": "Account Id"
           },
           "is_liquid": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "boolean",
             "title": "Is Liquid"
           },
           "name": {
@@ -20426,6 +20401,7 @@
         },
         "type": "object",
         "required": [
+          "is_liquid",
           "name",
           "value",
           "allocation"
@@ -38683,14 +38659,7 @@
             "title": "Include Net Worth"
           },
           "is_liquid": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
+            "type": "boolean",
             "title": "Is Liquid"
           },
           "is_system": {
@@ -38775,7 +38744,8 @@
           "type",
           "currency_code",
           "current_balance",
-          "include_net_worth"
+          "include_net_worth",
+          "is_liquid"
         ],
         "title": "LedgerAccountReadItem"
       },

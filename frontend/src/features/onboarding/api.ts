@@ -18,7 +18,7 @@ function normalizeAccount(raw: Record<string, unknown>): CreateAccountMorphingSu
     openingBalance: raw.opening_balance as number | undefined,
     openingBalanceAsOf: raw.opening_balance_as_of as string | undefined,
     includeNetWorth: raw.include_net_worth as boolean | undefined,
-    isLiquid: (raw.is_liquid as boolean | null | undefined) ?? null,
+    isLiquid: raw.is_liquid as boolean,
     notes: raw.notes as string | undefined,
     cardNetwork: (raw.card_network ?? 'generic') as
       | 'generic'

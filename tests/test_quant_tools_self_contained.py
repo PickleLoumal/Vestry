@@ -597,7 +597,7 @@ async def test_unknown_liquidity_keeps_balance_and_account_evidence_available():
             value = await super().get_net_worth(**kwargs)
             value["financial_structure"]["liquid_assets"] = None
             value["financial_structure"]["liquidity_coverage"].update(
-                liquid_assets=None, reason="unclassified_account_liquidity"
+                liquid_assets=None, reason="missing_liquidity_data"
             )
             value["assets_breakdown"] = [
                 {
@@ -612,7 +612,7 @@ async def test_unknown_liquidity_keeps_balance_and_account_evidence_available():
                     "name": "Cash",
                     "value": 80000,
                     "allocation": 2 / 3,
-                    "is_liquid": None,
+                    "is_liquid": False,
                 },
             ]
             return value
@@ -633,7 +633,7 @@ async def test_unknown_liquidity_keeps_balance_and_account_evidence_available():
         if item["locator"].startswith("balance.assets_breakdown.")
     ]
     assert [row["metadata"]["account_id"] for row in rows] == ["cash-1", "cash-2"]
-    assert [row["metadata"]["is_liquid"] for row in rows] == [True, None]
+    assert [row["metadata"]["is_liquid"] for row in rows] == [True, False]
     assert [row["quantity"]["entity_scope"] for row in rows] == [
         "account:cash-1",
         "account:cash-2",

@@ -3801,9 +3801,10 @@ export interface components {
             include_net_worth: boolean;
             /**
              * Is Liquid
-             * @description Whether positive funds are available for spending; null is unclassified
+             * @description Whether positive funds are available for spending
+             * @default true
              */
-            is_liquid?: boolean | null;
+            is_liquid: boolean;
             /** Notes */
             notes?: string | null;
             /**
@@ -4009,9 +4010,9 @@ export interface components {
             include_net_worth: boolean;
             /**
              * Is Liquid
-             * @description Explicit account liquidity; null is unclassified
+             * @description Whether positive funds are available for spending
              */
-            is_liquid?: boolean | null;
+            is_liquid: boolean;
             /**
              * Is System
              * @description Whether this account is managed by a Vestry system workflow
@@ -4091,9 +4092,10 @@ export interface components {
             include_net_worth?: boolean | null;
             /**
              * Is Liquid
-             * @description Whether positive funds are available for spending; null is unclassified
+             * @description Whether positive funds are available for spending
+             * @default true
              */
-            is_liquid?: boolean | null;
+            is_liquid: boolean;
             /**
              * Notes
              * @description Account notes
@@ -4414,7 +4416,7 @@ export interface components {
             /** Account Id */
             account_id?: string | null;
             /** Is Liquid */
-            is_liquid?: boolean | null;
+            is_liquid: boolean;
             /** Name */
             name: string;
             /** Value */
@@ -10930,7 +10932,7 @@ export interface components {
             /** Include Net Worth */
             include_net_worth: boolean;
             /** Is Liquid */
-            is_liquid?: boolean | null;
+            is_liquid: boolean;
             /**
              * Is System
              * @default false

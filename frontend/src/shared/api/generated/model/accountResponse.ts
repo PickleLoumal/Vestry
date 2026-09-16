@@ -10,7 +10,6 @@ import type { AccountResponseReportingCurrency } from './accountResponseReportin
 import type { AccountResponseOpeningBalanceAsOf } from './accountResponseOpeningBalanceAsOf'
 import type { AccountResponseArchivedAt } from './accountResponseArchivedAt'
 import type { AccountResponseAccountRole } from './accountResponseAccountRole'
-import type { AccountResponseIsLiquid } from './accountResponseIsLiquid'
 import type { AccountResponseSystemPurpose } from './accountResponseSystemPurpose'
 import type { AccountResponseManagedByGoalId } from './accountResponseManagedByGoalId'
 import type { AccountResponseNotes } from './accountResponseNotes'
@@ -46,8 +45,8 @@ export interface AccountResponse {
   account_role?: AccountResponseAccountRole
   /** Include in net worth */
   include_net_worth: boolean
-  /** Explicit account liquidity; null is unclassified */
-  is_liquid?: AccountResponseIsLiquid
+  /** Whether positive funds are available for spending */
+  is_liquid: boolean
   /** Whether this account is managed by a Vestry system workflow */
   is_system?: boolean
   /** System workflow that owns this account, when applicable */

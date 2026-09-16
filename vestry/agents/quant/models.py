@@ -269,7 +269,7 @@ class SimulationResult(BaseModel):
 
 class AssetBreakdownItem(BaseModel):
     account_id: str | None = None
-    is_liquid: bool | None = None
+    is_liquid: bool
     name: str
     value: float
     allocation: float

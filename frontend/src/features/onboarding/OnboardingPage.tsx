@@ -77,7 +77,7 @@ function serializeAccount(account: CsvOnboardingValues['accounts'][number]) {
     opening_balance: account.openingBalance ?? 0,
     opening_balance_as_of: account.openingBalanceAsOf ?? null,
     include_net_worth: account.includeNetWorth ?? true,
-    is_liquid: account.isLiquid ?? null,
+    is_liquid: account.isLiquid ?? true,
     notes: account.notes ?? null,
     card_network: account.cardNetwork,
     card_last4: account.cardLast4 ?? null,

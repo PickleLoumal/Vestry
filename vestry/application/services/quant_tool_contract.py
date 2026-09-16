@@ -235,7 +235,7 @@ class QuantFinancialStructure(_StrictQuantModel):
 
 class QuantAssetBreakdown(_StrictQuantModel):
     account_id: str | None = None
-    is_liquid: bool | None = None
+    is_liquid: bool
     name: str
     value: FiniteNumber
     allocation: FiniteNumber
@@ -434,7 +434,7 @@ class QuantAccountSnapshot(_StrictQuantModel):
     current_balance: FiniteNumber
     account_role: str
     include_net_worth: bool
-    is_liquid: bool | None = None
+    is_liquid: bool
     card_network: str
     last_activity_date: str | None = None
 

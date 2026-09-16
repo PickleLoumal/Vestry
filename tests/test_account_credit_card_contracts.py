@@ -64,6 +64,7 @@ async def test_account_create_router_forwards_opening_balance_date() -> None:
                 "opening_balance_as_of": kwargs["opening_balance_as_of"],
                 "account_role": kwargs["account_type"],
                 "include_net_worth": kwargs["include_net_worth"],
+                "is_liquid": kwargs["is_liquid"],
                 "notes": kwargs["notes"],
                 "card_network": kwargs["card_network"],
                 "card_last4": kwargs["card_last4"],

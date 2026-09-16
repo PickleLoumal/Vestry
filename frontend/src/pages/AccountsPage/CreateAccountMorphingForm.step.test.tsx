@@ -73,6 +73,8 @@ describe('CreateAccountMorphingForm step advance', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByLabelText('Account name')).toBeInTheDocument()
     expect(screen.getByText('Step 2 of 3: Details')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Liquidity' })).toBeChecked()
+    expect(screen.queryByText('Unclassified')).not.toBeInTheDocument()
 
     await userEvent.type(screen.getByLabelText('Account name'), 'HSBC')
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))

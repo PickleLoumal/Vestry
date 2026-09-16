@@ -109,9 +109,9 @@ async def test_persisted_liquidity_survives_rename_and_replaces_both_old_rules()
                                 ("香港滙豐定期存款", "asset", "31000", False, True),
                                 ("OKX", "asset", "1000", True, True),
                                 ("Card surplus", "credit_card", "500", True, True),
-                                ("Debt", "credit_card", "-100", None, True),
-                                ("Excluded", "asset", "250", None, False),
-                                ("Empty", "asset", "0", None, True),
+                                ("Debt", "credit_card", "-100", True, True),
+                                ("Excluded", "asset", "250", True, False),
+                                ("Empty", "asset", "0", True, True),
                             ]
                         ]
                         session.add_all(accounts)
@@ -185,41 +185,21 @@ async def test_persisted_liquidity_survives_rename_and_replaces_both_old_rules()
                                 "liquid_assets"
                             ] == Decimal("1500")
 
-                        await writes.update_account(str(accounts[0].id), is_liquid=None)
-                        result = await capture("classification_cleared")
-                        assert result["financial_structure"]["liquid_assets"] is None
-                        goal = await repo.get_goal_assessment_basis(
-                            position_dates=[DAY],
-                            flow_start_date=None,
-                            flow_end_date=None,
-                            flow_buckets=(),
-                        )
-                        assert (
-                            goal["positions"][DAY]["financial_structure"][
-                                "liquid_assets"
-                            ]
-                            is None
-                        )
-                        assert (
-                            result["financial_structure"]["liquidity_coverage"]["state"]
-                            == "unavailable"
-                        )
+                        with pytest.raises(ValueError, match="must be a boolean"):
+                            await writes.update_account(str(accounts[0].id), is_liquid=None)
                         await writes.update_account(
                             str(accounts[0].id), name="Renamed only"
                         )
                         assert (await writes.get_account_by_id(str(accounts[0].id)))[
                             "is_liquid"
-                        ] is None
-                        await writes.update_account(
-                            str(accounts[0].id), is_liquid=False
-                        )
-                        assert (await capture("classification_restored"))[
+                        ] is False
+                        await writes.update_account(str(accounts[0].id), is_liquid=True)
+                        assert (await capture("classification_changed"))[
                             "financial_structure"
-                        ]["liquid_assets"] == Decimal("1500")
+                        ]["liquid_assets"] == Decimal("32500")
+                        await writes.update_account(str(accounts[0].id), is_liquid=False)
 
-                        # Creation and read-back persist all three values. Zero
-                        # balances do not disturb the ablation's asset totals.
-                        for flag in (True, False, None):
+                        for flag in (True, False):
                             created = await writes.create_account(
                                 name=f"Created {flag}",
                                 currency_code="HKD",
@@ -230,6 +210,14 @@ async def test_persisted_liquidity_survives_rename_and_replaces_both_old_rules()
                             assert (await writes.get_account_by_id(created["id"]))[
                                 "is_liquid"
                             ] is flag
+                        created = await writes.create_account(
+                            name="Default liquid", currency_code="HKD", business_date=DAY,
+                        )
+                        assert created["is_liquid"] is True
+                        with pytest.raises(ValueError, match="must be a boolean"):
+                            await writes.create_account(
+                                name="Invalid", currency_code="HKD", is_liquid=None,
+                            )
 
                         # Goal-managed/system accounts need an explicit field too;
                         # classifying them must not unlock their other metadata.

@@ -1660,7 +1660,7 @@ export function AccountDetailPage() {
           {isSystemAccount ? (
             <div className="mb-4 max-w-sm">
               <AccountLiquidityField
-                value={account.is_liquid ?? null}
+                value={account.is_liquid}
                 disabled={updateAccount.isPending}
                 onChange={async (isLiquid) => {
                   try {
@@ -2380,7 +2380,7 @@ export function AccountDetailPage() {
                       ? Math.max(-account.current_balance, 0)
                       : account.current_balance,
                   includeNetWorth: account.include_net_worth,
-                  isLiquid: account.is_liquid ?? null,
+                  isLiquid: account.is_liquid,
                   notes: account.notes ?? undefined,
                   cardNetwork: isCardNetworkOption(account.card_network)
                     ? account.card_network

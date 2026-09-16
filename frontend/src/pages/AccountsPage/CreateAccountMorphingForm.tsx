@@ -106,7 +106,7 @@ export interface CreateAccountMorphingSubmitData {
   openingBalance?: number
   openingBalanceAsOf?: string
   includeNetWorth?: boolean
-  isLiquid?: boolean | null
+  isLiquid?: boolean
   notes?: string
   cardNetwork: CreateAccountCardNetwork
   cardLast4?: string | null
@@ -304,7 +304,7 @@ export function CreateAccountMorphingFormSurface({
         : formatGroupedAmountInput(String(initialData.openingBalance))
   )
   const [notes, setNotes] = useState(initialData?.notes ?? '')
-  const [isLiquid, setIsLiquid] = useState<boolean | null>(initialData?.isLiquid ?? null)
+  const [isLiquid, setIsLiquid] = useState<boolean>(initialData?.isLiquid ?? true)
   const [creditLimit, setCreditLimit] = useState(
     initialData?.creditCard?.credit_limit == null
       ? ''
@@ -1012,7 +1012,7 @@ export function CreateAccountMorphingFormSurface({
             </SummaryRow>
             <SummaryRow label="Currency">{currencyCode}</SummaryRow>
             <SummaryRow label="Liquidity">
-              {isLiquid === null ? 'Unclassified' : isLiquid ? 'Liquid' : 'Non-liquid'}
+              {isLiquid ? 'Liquid' : 'Non-liquid'}
             </SummaryRow>
             <SummaryRow label={isCreditCard ? 'Current owed' : 'Balance'} emphasized>
               <span className="tabular-nums">
@@ -1057,6 +1057,7 @@ export function CreateAccountMorphingFormSurface({
                     parseMoney(openingBalance, currencyCode || 'XXX') ?? 0
                   ),
                   include_net_worth: initialData?.includeNetWorth ?? true,
+                  is_liquid: isLiquid,
                   card_network: cardNetwork,
                   card_last4: cardLast4.padEnd(4, '•'),
                 }}

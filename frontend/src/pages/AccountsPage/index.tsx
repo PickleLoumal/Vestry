@@ -752,7 +752,7 @@ export function AccountForm({
     openingBalance?: number
     openingBalanceAsOf?: string
     includeNetWorth?: boolean
-    isLiquid?: boolean | null
+    isLiquid?: boolean
     notes?: string
     cardNetwork: CardNetworkOption
     cardLast4?: string | null
@@ -782,7 +782,7 @@ export function AccountForm({
   )
   const [includeNetWorth, setIncludeNetWorth] = useState(account?.include_net_worth ?? true)
   const [notes, setNotes] = useState(account?.notes ?? '')
-  const [isLiquid, setIsLiquid] = useState<boolean | null>(account?.is_liquid ?? null)
+  const [isLiquid, setIsLiquid] = useState<boolean>(account?.is_liquid ?? true)
   const [creditLimit, setCreditLimit] = useState(
     account?.credit_card?.credit_limit != null
       ? formatCurrencyAmountForWire(account.credit_card.credit_limit, account.currency_code)

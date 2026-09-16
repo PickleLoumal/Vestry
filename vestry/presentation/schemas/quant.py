@@ -21,7 +21,7 @@ class AssetClass(BaseModel):
     model_config = ConfigDict(strict=True)
 
     account_id: str | None = None
-    is_liquid: bool | None = None
+    is_liquid: bool
 
     name: str = Field(..., description="Asset class name (e.g., 'Equities', 'Bonds')")
     value: float = Field(..., description="Total value in reporting currency")

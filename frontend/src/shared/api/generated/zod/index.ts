@@ -4124,10 +4124,7 @@ export const getAccountPreviewAccountsAccountIdPreviewGetResponse = zod
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
-        is_liquid: zod
-          .union([zod.boolean(), zod.null()])
-          .optional()
-          .describe('Explicit account liquidity; null is unclassified'),
+        is_liquid: zod.boolean().describe('Whether positive funds are available for spending'),
         is_system: zod
           .boolean()
           .optional()
@@ -4358,7 +4355,7 @@ export const readAccountsSummaryAccountsReadSummaryGetResponse = zod.object({
       opening_balance_as_of: zod.union([zod.string(), zod.null()]).optional(),
       account_role: zod.union([zod.string(), zod.null()]).optional(),
       include_net_worth: zod.boolean(),
-      is_liquid: zod.union([zod.boolean(), zod.null()]).optional(),
+      is_liquid: zod.boolean(),
       is_system: zod.boolean().optional(),
       system_purpose: zod.union([zod.literal('goal_funding'), zod.null()]).optional(),
       managed_by_goal_id: zod.union([zod.string(), zod.null()]).optional(),
@@ -5163,10 +5160,7 @@ export const getAccountAccountsAccountIdGetResponse = zod
       .describe('When this account was archived; null for active accounts.'),
     account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
     include_net_worth: zod.boolean().describe('Include in net worth'),
-    is_liquid: zod
-      .union([zod.boolean(), zod.null()])
-      .optional()
-      .describe('Explicit account liquidity; null is unclassified'),
+    is_liquid: zod.boolean().describe('Whether positive funds are available for spending'),
     is_system: zod
       .boolean()
       .optional()
@@ -5398,9 +5392,9 @@ export const updateAccountAccountsAccountIdPutBody = zod
       .optional()
       .describe('Whether to include this account in net worth calculation'),
     is_liquid: zod
-      .union([zod.boolean(), zod.null()])
+      .boolean()
       .optional()
-      .describe('Whether positive funds are available for spending; null is unclassified'),
+      .describe('Whether positive funds are available for spending'),
     notes: zod.union([zod.string(), zod.null()]).optional().describe('Account notes'),
     card_network: zod
       .union([zod.enum(['generic', 'visa', 'mastercard', 'amex', 'unionpay', 'jcb']), zod.null()])
@@ -5549,10 +5543,7 @@ export const updateAccountAccountsAccountIdPutResponse = zod
               .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
-            is_liquid: zod
-              .union([zod.boolean(), zod.null()])
-              .optional()
-              .describe('Explicit account liquidity; null is unclassified'),
+            is_liquid: zod.boolean().describe('Whether positive funds are available for spending'),
             is_system: zod
               .boolean()
               .optional()
@@ -5831,10 +5822,7 @@ export const listAccountsAccountsGetResponse = zod
             .describe('When this account was archived; null for active accounts.'),
           account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
           include_net_worth: zod.boolean().describe('Include in net worth'),
-          is_liquid: zod
-            .union([zod.boolean(), zod.null()])
-            .optional()
-            .describe('Explicit account liquidity; null is unclassified'),
+          is_liquid: zod.boolean().describe('Whether positive funds are available for spending'),
           is_system: zod
             .boolean()
             .optional()
@@ -6085,9 +6073,9 @@ export const createAccountAccountsPostBody = zod
     opening_balance_as_of: zod.union([zod.string().date(), zod.null()]).optional(),
     include_net_worth: zod.boolean().default(createAccountAccountsPostBodyIncludeNetWorthDefault),
     is_liquid: zod
-      .union([zod.boolean(), zod.null()])
-      .optional()
-      .describe('Whether positive funds are available for spending; null is unclassified'),
+      .boolean()
+      .default(true)
+      .describe('Whether positive funds are available for spending'),
     notes: zod.union([zod.string(), zod.null()]).optional(),
     display_order: zod.number().min(createAccountAccountsPostBodyDisplayOrderMin).optional(),
     card_network: zod
@@ -6241,10 +6229,7 @@ export const createAccountAccountsPostResponse = zod
               .describe('When this account was archived; null for active accounts.'),
             account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
             include_net_worth: zod.boolean().describe('Include in net worth'),
-            is_liquid: zod
-              .union([zod.boolean(), zod.null()])
-              .optional()
-              .describe('Explicit account liquidity; null is unclassified'),
+            is_liquid: zod.boolean().describe('Whether positive funds are available for spending'),
             is_system: zod
               .boolean()
               .optional()
@@ -6483,10 +6468,7 @@ export const archiveAccountAccountsAccountIdArchivePostResponse = zod
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
-        is_liquid: zod
-          .union([zod.boolean(), zod.null()])
-          .optional()
-          .describe('Explicit account liquidity; null is unclassified'),
+        is_liquid: zod.boolean().describe('Whether positive funds are available for spending'),
         is_system: zod
           .boolean()
           .optional()
@@ -6733,10 +6715,7 @@ export const restoreAccountAccountsAccountIdRestorePostResponse = zod
           .describe('When this account was archived; null for active accounts.'),
         account_role: zod.union([zod.string(), zod.null()]).optional().describe('Account role'),
         include_net_worth: zod.boolean().describe('Include in net worth'),
-        is_liquid: zod
-          .union([zod.boolean(), zod.null()])
-          .optional()
-          .describe('Explicit account liquidity; null is unclassified'),
+        is_liquid: zod.boolean().describe('Whether positive funds are available for spending'),
         is_system: zod
           .boolean()
           .optional()
@@ -17661,7 +17640,7 @@ export const quantDeepscanQuantDeepscanPostResponse = zod
               assets_breakdown: zod.array(
                 zod.object({
                   account_id: zod.union([zod.string(), zod.null()]).optional(),
-                  is_liquid: zod.union([zod.boolean(), zod.null()]).optional(),
+                  is_liquid: zod.boolean(),
                   name: zod.string(),
                   value: zod.number(),
                   allocation: zod.number(),

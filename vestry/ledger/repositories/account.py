@@ -482,7 +482,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         opening_balance: Decimal = Decimal("0"),
         opening_balance_as_of: date | None = None,
         include_net_worth: bool = True,
-        is_liquid: bool | None = None,
+        is_liquid: bool = True,
         notes: str | None = None,
         display_order: int = 0,
         card_network: str = "generic",

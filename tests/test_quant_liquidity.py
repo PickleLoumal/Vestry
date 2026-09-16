@@ -72,11 +72,10 @@ def test_missing_liquidity_never_becomes_total_assets_or_zero(payload) -> None:
         ([], "0"),
         ([("100", True), ("300", False)], "100"),
         ([("100", False)], "0"),
-        ([("100", True), ("0", None), ("-50", None)], "100"),
-        ([("100", True), ("1", None)], None),
+        ([("100", True), ("0", True), ("-50", False)], "100"),
     ],
 )
-def test_liquidity_total_requires_only_positive_asset_classification(
+def test_liquidity_total_includes_only_liquid_positive_assets(
     positions, expected
 ):
     from decimal import Decimal
@@ -87,7 +86,7 @@ def test_liquidity_total_requires_only_positive_asset_classification(
     assert result == (Decimal(expected) if expected is not None else None)
 
 
-def test_unclassified_assets_have_no_emergency_coverage_or_safe_runway():
+def test_missing_position_has_no_emergency_coverage_or_safe_runway():
     from vestry.agents.quant.engines.cashflow import CashFlowEngine
     from vestry.agents.quant.engines.models import RunwayState
     from vestry.domain.financial_metrics import LiquidityCoverage, MetricAvailability
@@ -109,7 +108,7 @@ def test_unclassified_assets_have_no_emergency_coverage_or_safe_runway():
 
 
 @pytest.mark.asyncio
-async def test_unclassified_spending_simulation_does_not_report_healthy(monkeypatch):
+async def test_missing_position_spending_simulation_does_not_report_healthy(monkeypatch):
     from unittest.mock import AsyncMock
 
     from vestry.agents.quant import agent as agent_module, analytics
@@ -140,4 +139,4 @@ async def test_unclassified_spending_simulation_does_not_report_healthy(monkeypa
     assert report.simulation.liquid_assets_post is None
     assert report.risk_assessment is None
     assert health.status is DataHealthStatus.UNAVAILABLE
-    assert "unclassified" in report.metrics["error"].lower()
+    assert "unavailable" in report.metrics["error"].lower()
