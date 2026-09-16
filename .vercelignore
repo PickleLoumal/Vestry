@@ -1,6 +1,12 @@
 *
 !frontend
 !frontend/**
+!packages
+!packages/telemetry
+!packages/telemetry/sentry.ts
+!vestry
+!vestry/desktop
+!vestry/desktop/sentry_routes.json
 frontend/.env
 frontend/.env.*
 frontend/.vercel
