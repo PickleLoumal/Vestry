@@ -33,6 +33,8 @@ export interface AccountCreateRequest {
   opening_balance?: AccountCreateRequestOpeningBalance
   opening_balance_as_of?: AccountCreateRequestOpeningBalanceAsOf
   include_net_worth?: boolean
+  /** Whether positive funds are available for spending */
+  is_liquid?: boolean
   notes?: AccountCreateRequestNotes
   /** @minimum 0 */
   display_order?: number

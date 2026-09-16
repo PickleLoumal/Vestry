@@ -420,7 +420,7 @@ class SessionReadStateUpdate(BaseModel):
 class SessionReadStateResponse(BaseModel):
     """Durable read state for one event-sourced session."""
 
-    model_config = ConfigDict(strict=True)
+    model_config = ConfigDict(strict=True, from_attributes=True)
 
     session_id: str
     last_read_global_seq: int = Field(..., ge=0)

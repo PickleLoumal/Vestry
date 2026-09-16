@@ -174,11 +174,11 @@ describe('customFetch', () => {
         })
     )
 
-    await expect(customFetch('/automation-runs?review=unread')).rejects.toMatchObject({
+    await expect(customFetch('/automation-runs/unread-count')).rejects.toMatchObject({
       name: 'ApiError',
       status: 200,
       message:
-        'Expected a JSON API response from /automation-runs?review=unread but received text/html; charset=utf-8',
+        'Expected a JSON API response from /automation-runs/unread-count but received text/html; charset=utf-8',
       body: {
         contentType: 'text/html; charset=utf-8',
         responseExcerpt: '<!doctype html><title>Vestry</title>',

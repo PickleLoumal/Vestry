@@ -455,7 +455,7 @@ async def test_glm_failed_followup_does_not_consume_previous_response_state() ->
         previous_response_id=completed.response_id,
         stream=True,
     )
-    with pytest.raises(RuntimeError, match="503"):
+    with pytest.raises(httpx.HTTPStatusError, match="503"):
         _ = [event async for event in failed]
 
     retried = await client.create(

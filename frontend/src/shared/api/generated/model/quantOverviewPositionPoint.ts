@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { QuantOverviewPositionPointLiquidAssets } from './quantOverviewPositionPointLiquidAssets'
 
 /**
  * Actual end-of-day position used by the Overview stock chart.
@@ -12,5 +13,5 @@
 export interface QuantOverviewPositionPoint {
   date: string
   net_worth: number
-  liquid_assets: number
+  liquid_assets: QuantOverviewPositionPointLiquidAssets
 }

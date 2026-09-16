@@ -45,6 +45,8 @@ export interface AccountResponse {
   account_role?: AccountResponseAccountRole
   /** Include in net worth */
   include_net_worth: boolean
+  /** Whether positive funds are available for spending */
+  is_liquid: boolean
   /** Whether this account is managed by a Vestry system workflow */
   is_system?: boolean
   /** System workflow that owns this account, when applicable */

@@ -5,8 +5,11 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AssetBreakdownItemAccountId } from './assetBreakdownItemAccountId'
 
 export interface AssetBreakdownItem {
+  account_id?: AssetBreakdownItemAccountId
+  is_liquid: boolean
   name: string
   value: number
   allocation: number

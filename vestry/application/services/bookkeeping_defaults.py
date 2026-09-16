@@ -43,9 +43,7 @@ def _coerce_amount(value: object) -> Decimal | None:
 
 def _normalize_tag_set(tags: list[str] | None) -> frozenset[str]:
     return frozenset(
-        normalized
-        for tag in tags or []
-        if (normalized := str(tag).strip().lower())
+        normalized for tag in tags or [] if (normalized := str(tag).strip().lower())
     )
 
 
@@ -741,9 +739,7 @@ class BookkeepingDefaultsService:
             for item in candidates:
                 stored_tag = extract_business_tag_from_stored(item.tx.tags)
                 if stored_tag is not None:
-                    tag_counter[stored_tag] += (
-                        item.score * item.recency_weight
-                    )
+                    tag_counter[stored_tag] += item.score * item.recency_weight
             tag_ranked = tag_counter.most_common()
             tag_confidence = _confidence_from_weighted_votes(
                 tag_ranked,

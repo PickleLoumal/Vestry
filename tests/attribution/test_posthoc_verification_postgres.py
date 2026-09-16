@@ -12,6 +12,7 @@ import pytest
 
 from vestry.application.services.posthoc_verification import PostHocVerificationService
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AttributionRunSnapshot,
     CanonicalQuantity,
@@ -109,8 +110,9 @@ async def test_postgres_resolves_cross_turn_proof_with_owner_isolation() -> None
                 )
             ],
         )
+        annotation = value_anchor(balance.alias, balance.display_value)
         origin_answer = AnswerAttributor.compile(
-            raw_markdown=f"Balance [value:{balance.alias}].",
+            raw_markdown=f"Balance {annotation}.",
             evidence=origin_run.freeze(),
         )
         current_run = AttributionRun.open(
@@ -121,8 +123,11 @@ async def test_postgres_resolves_cross_turn_proof_with_owner_isolation() -> None
             _run_snapshot_from_answer(origin_answer),
             evidence_ids=(origin_answer.attribution.evidence[0].evidence_id,),
         )
+        annotation_2 = value_anchor(
+            imported_balance.alias, imported_balance.display_value
+        )
         current_answer = AnswerAttributor.compile(
-            raw_markdown=f"Still [value:{imported_balance.alias}].",
+            raw_markdown=f"Still {annotation_2}.",
             evidence=current_run.freeze(),
         )
 

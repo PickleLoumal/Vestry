@@ -35,7 +35,6 @@ from fastapi import Cookie, Header, HTTPException, Request
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
 from vestry.application.services.profiles import (
-    LocalWorkspaceUserConflictError,
     ProfileService,
     UserProfile,
 )
@@ -343,21 +342,10 @@ async def _get_current_user_from_supabase(authorization: str | None) -> CurrentU
     from vestry.ledger.tenancy import set_ledger_owner_user_id
 
     set_ledger_owner_user_id(str(auth_user_id))
-    try:
-        profile = await ProfileService().get_or_create_from_supabase_claims(
-            auth_user_id=identity.actor,
-            email=identity.email,
-        )
-    except LocalWorkspaceUserConflictError as exc:
-        set_ledger_owner_user_id(None)
-        set_actor_timezone(None)
-        logger.warning(
-            "supabase_auth_409",
-            reason="local_workspace_user_conflict",
-            auth_user_id=str(auth_user_id),
-            existing_auth_user_id=exc.existing_auth_user_id,
-        )
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    profile = await ProfileService().get_or_create_from_supabase_claims(
+        auth_user_id=identity.actor,
+        email=identity.email,
+    )
     if profile is None or not profile.is_active:
         set_ledger_owner_user_id(None)
         set_actor_timezone(None)

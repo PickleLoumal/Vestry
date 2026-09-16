@@ -310,7 +310,13 @@ def decode_base64_json_metadata(value: str) -> dict[str, Any] | None:
     try:
         decoded = base64.b64decode(value, validate=True).decode("utf-8")
         payload = json.loads(decoded)
-    except (binascii.Error, UnicodeDecodeError, json.JSONDecodeError, ValueError):
+    except (
+        binascii.Error,
+        UnicodeDecodeError,
+        json.JSONDecodeError,
+        ValueError,
+        RecursionError,
+    ):
         return None
     if not isinstance(payload, dict):
         return None

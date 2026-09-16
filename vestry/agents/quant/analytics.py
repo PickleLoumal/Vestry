@@ -21,22 +21,13 @@ from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 
 def extract_liquid_assets_from_net_worth(
     net_worth: dict[str, Any] | None,
-    *,
-    fallback_value: float = 0.0,
-) -> float:
-    """Return canonical liquidity, falling back only when the field is absent."""
-
+) -> float | None:
+    """Read canonical liquidity without replacing missing classification."""
     if not isinstance(net_worth, dict):
-        return fallback_value
-    financial_structure = net_worth.get("financial_structure")
-    if isinstance(financial_structure, dict):
-        liquid_assets = financial_structure.get("liquid_assets")
-        if liquid_assets is not None:
-            return float(liquid_assets)
-    total_assets = net_worth.get("total_assets")
-    if total_assets is not None:
-        return float(total_assets)
-    return fallback_value
+        return None
+    structure = net_worth.get("financial_structure")
+    value = structure.get("liquid_assets") if isinstance(structure, dict) else None
+    return float(value) if value is not None else None
 
 
 def cash_flow_has_activity(cash_flow: list[dict[str, Any]]) -> bool:
@@ -243,30 +234,10 @@ async def query_net_worth(
     return await repo.get_net_worth(avg_monthly_expense=avg_monthly_expense)
 
 
-async def query_liquid_assets(
-    entries,
-    options_map,
-    rates: dict[str, float] | None = None,
-    base_currency: str | None = None,
-) -> dict[str, float]:
-    _ = entries, options_map, rates, base_currency
-    repo = LedgerAnalyticsRepository()
-    net_worth = await repo.get_net_worth()
-    financial_structure = net_worth.get("financial_structure", {})
-    liquid_assets = float(financial_structure.get("liquid_assets", 0.0))
-    total_assets = float(net_worth.get("total_assets", 0.0))
-    return {
-        "liquid_assets": liquid_assets,
-        "illiquid_assets": max(0.0, total_assets - liquid_assets),
-        "total_assets": total_assets,
-        "reporting_currency": str(net_worth.get("reporting_currency") or ""),
-    }
-
-
 async def get_financial_snapshot(
     months: int = 12,
     rates: dict[str, float] | None = None,
-) -> dict[str, float | dict | list]:
+) -> dict[str, float | dict | list | str | None]:
     _ = rates
     repo = LedgerAnalyticsRepository()
     window = CashFlowWindow.resolve(

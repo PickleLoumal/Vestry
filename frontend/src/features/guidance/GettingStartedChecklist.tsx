@@ -134,7 +134,7 @@ function ChecklistRow({
     <li>
       <button
         type="button"
-        className="group -mx-3 flex h-9 w-[calc(100%+1.5rem)] items-center gap-3 rounded-[14px] px-3 text-left text-[14px] font-normal tracking-[-0.01em] outline-none transition-colors hover:bg-zinc-100/90 focus-visible:bg-zinc-100/90 focus-visible:ring-2 focus-visible:ring-zinc-300"
+        className="group -mx-3 flex h-9 w-[calc(100%+1.5rem)] items-center gap-3 rounded-[8px] px-3 text-left text-[14px] font-normal tracking-[-0.01em] outline-none transition-colors hover:bg-zinc-100/90 focus-visible:bg-zinc-100/90 focus-visible:ring-2 focus-visible:ring-zinc-300"
         onClick={onToggle}
         onMouseEnter={complete ? undefined : onPreview}
         onFocus={complete ? undefined : onPreview}
@@ -208,7 +208,7 @@ function ChecklistPreview({
       transition={{ duration: prefersReducedMotion ? 0 : 0.18, ease: [0.22, 1, 0.36, 1] }}
     >
       <aside
-        className="rounded-[22px] bg-white p-4 text-zinc-950 shadow-[0_0_0_1px_rgba(0,0,0,0.045),0_22px_60px_-28px_rgba(0,0,0,0.28)]"
+        className="rounded-[18px] bg-white p-4 text-zinc-950 shadow-[0_0_0_1px_rgba(0,0,0,0.045),0_22px_60px_-28px_rgba(0,0,0,0.28)]"
         aria-label={`${item.title} preview`}
       >
         <div

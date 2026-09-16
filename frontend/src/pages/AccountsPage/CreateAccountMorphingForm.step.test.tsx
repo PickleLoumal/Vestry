@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CreateAccountMorphingForm } from './CreateAccountMorphingForm'
 import { AccountForm } from './index'
@@ -13,7 +13,59 @@ vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
 }))
 
+beforeEach(() => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
+
 describe('CreateAccountMorphingForm step advance', () => {
+  it.each([
+    ['Liquid', true],
+    ['Non-liquid', false],
+  ] as const)(
+    'persists the explicit liquidity choice %s while renaming',
+    async (label, expected) => {
+      const onSubmit = vi.fn()
+      render(
+        <CreateAccountMorphingForm
+          accounts={[]}
+          initialData={{
+            name: 'Cash',
+            accountType: 'asset',
+            currencyCode: 'HKD',
+            openingBalance: 100,
+            cardLast4: '1234',
+            isLiquid: false,
+          }}
+          onSubmit={onSubmit}
+        />
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Deep pine' }))
+      expect(document.querySelector('[data-card-side="front"]')).toHaveAttribute(
+        'data-card-color',
+        'pine'
+      )
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      expect(screen.getByRole('switch', { name: 'Liquidity' })).not.toBeChecked()
+      await userEvent.clear(screen.getByLabelText('Account name'))
+      await userEvent.type(screen.getByLabelText('Account name'), 'Unlocked time deposit')
+      if (expected) await userEvent.click(screen.getByRole('switch', { name: 'Liquidity' }))
+      expect(screen.getByText(label)).toBeVisible()
+      await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
+      await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'Unlocked time deposit',
+          isLiquid: expected,
+          cardColor: 'pine',
+        })
+      )
+    }
+  )
+
   it('advances Card → Details → Confirm via Continue clicks', async () => {
     render(<AccountForm account={null} accounts={[]} onSubmit={vi.fn()} onCancel={vi.fn()} />)
 
@@ -21,6 +73,8 @@ describe('CreateAccountMorphingForm step advance', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByLabelText('Account name')).toBeInTheDocument()
     expect(screen.getByText('Step 2 of 3: Details')).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Liquidity' })).toBeChecked()
+    expect(screen.queryByText('Unclassified')).not.toBeInTheDocument()
 
     await userEvent.type(screen.getByLabelText('Account name'), 'HSBC')
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))

@@ -25,6 +25,7 @@ type RosterFilter = 'all' | 'active' | 'paused'
 
 type AutomationRosterProps = {
   automations: Automation[]
+  unreadCounts?: Record<string, number>
   loading?: boolean
   selectedId?: string
   compact?: boolean
@@ -41,9 +42,10 @@ type AutomationRosterProps = {
 
 type AutomationRosterRowProps = Omit<
   AutomationRosterProps,
-  'automations' | 'loading' | 'compact' | 'headerAction' | 'onCreateAutomation'
+  'automations' | 'unreadCounts' | 'loading' | 'compact' | 'headerAction' | 'onCreateAutomation'
 > & {
   automation: Automation
+  unreadCount?: number
 }
 
 function relativeNextRun(value: string | null) {
@@ -169,6 +171,7 @@ function AutomationRosterRow({
   automation,
   selectedId,
   onSelect,
+  unreadCount = 0,
   ...actionProps
 }: AutomationRosterRowProps) {
   const nextRun = relativeNextRun(automation.next_run_at)
@@ -190,8 +193,16 @@ function AutomationRosterRow({
           <TaskMarker status={automation.status} />
         </span>
         <span className="min-w-0">
-          <span className="block truncate text-[13px] font-medium leading-5 text-zinc-900">
-            {automation.name}
+          <span className="flex items-center gap-2 text-[13px] font-medium leading-5 text-zinc-900">
+            <span className="truncate">{automation.name}</span>
+            {unreadCount > 0 ? (
+              <span
+                aria-label={`${unreadCount} unread ${unreadCount === 1 ? 'run' : 'runs'}`}
+                className="shrink-0 rounded-full bg-blue-50 px-1.5 text-[11px] font-medium text-blue-600"
+              >
+                {unreadCount} unread
+              </span>
+            ) : null}
           </span>
           <span className="mt-0.5 block truncate text-[12px] leading-4 text-zinc-400">
             {automation.trigger_summary}
@@ -206,6 +217,7 @@ function AutomationRosterRow({
 
 export function AutomationRoster({
   automations,
+  unreadCounts,
   loading = false,
   selectedId,
   compact = false,
@@ -283,6 +295,7 @@ export function AutomationRoster({
             <AutomationRosterRow
               key={automation.id}
               automation={automation}
+              unreadCount={unreadCounts?.[automation.id]}
               selectedId={selectedId}
               onSelect={onSelect}
               onEdit={onEdit}

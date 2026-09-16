@@ -143,9 +143,7 @@ class IntentFrontierCheckpoint(RuntimeModel):
                 )
             return self
         if self.frontier_index < 1 or self.loop_state is None:
-            raise ValueError(
-                "intent frontier checkpoint requires a current loop state"
-            )
+            raise ValueError("intent frontier checkpoint requires a current loop state")
         if self.contract_snapshot is None:
             raise ValueError("intent frontier checkpoint requires a turn contract")
         if self.tool_pool_request is None:
@@ -950,6 +948,42 @@ class DurableIntentCheckpointStore:
                 journal_call_id=journal_call_id,
             )
 
+    async def read_completed_tool_executions(
+        self,
+        *,
+        user_id: str,
+        session_id: str,
+        run_id: str,
+        tool_names: tuple[str, ...],
+    ) -> tuple[dict[str, Any], ...]:
+        """Read current-run receipts independently of compacted model history."""
+        async with self._memory._connection() as conn:
+            rows = await conn.fetch(
+                """
+                SELECT execution.call_id, execution.tool_name,
+                       execution.provider_turn, execution.output,
+                       ARRAY(
+                           SELECT DISTINCT attempt.provider_call_id
+                           FROM rag_intent_tool_execution_attempts attempt
+                           WHERE attempt.user_id = execution.user_id
+                             AND attempt.session_id = execution.session_id
+                             AND attempt.run_id = execution.run_id
+                             AND attempt.journal_call_id = execution.call_id
+                             AND attempt.stage = 'replay'
+                       ) AS replay_call_ids
+                FROM rag_intent_tool_executions execution
+                WHERE execution.user_id = $1 AND execution.session_id = $2
+                  AND execution.run_id = $3 AND execution.status = 'completed'
+                  AND execution.tool_name = ANY($4::text[])
+                ORDER BY execution.provider_turn, execution.call_id
+                """,
+                user_id,
+                session_id,
+                run_id,
+                list(tool_names),
+            )
+        return tuple(dict(row) for row in rows)
+
     async def complete_tool_execution(
         self,
         *,
@@ -1530,7 +1564,12 @@ class DurableIntentCheckpointStore:
         session_id: str,
         run_id: str,
     ) -> bool:
-        """Terminalize an ownerless permission frontier after an exact Stop."""
+        """Retire a cancelled frontier when no executor owns a valid lease.
+
+        Expiry fences a crashed worker just as an explicit release does. Keep
+        tool execution journals intact: an interrupted run does not imply its
+        already-started side effects were rolled back.
+        """
 
         async with self._memory._connection() as conn:
             result = await conn.execute(
@@ -1540,8 +1579,13 @@ class DurableIntentCheckpointStore:
                     lease_id = NULL, lease_expires_at = NULL,
                     version = version + 1, updated_at = NOW()
                 WHERE user_id = $1 AND session_id = $2 AND run_id = $3
-                  AND status = 'active' AND lease_id IS NULL
                   AND cancel_requested_at IS NOT NULL
+                  AND (
+                      (status = 'active' AND lease_id IS NULL)
+                      OR (status = 'claimed' AND (
+                          lease_expires_at IS NULL OR lease_expires_at <= NOW()
+                      ))
+                  )
                 """,
                 user_id,
                 session_id,

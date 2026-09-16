@@ -2960,7 +2960,10 @@ async def test_reconcile_serializes_multiple_recoverable_continuations() -> None
 
 
 @pytest.mark.asyncio
-async def test_shutdown_preserves_an_unresolved_permission_turn() -> None:
+@pytest.mark.parametrize("has_checkpoint", [False, True])
+async def test_shutdown_preserves_permission_only_with_durable_intent(
+    has_checkpoint: bool,
+) -> None:
     store = _FakeStore()
     coordinator = _PendingPermissionCoordinator()
     actor = SessionActor(
@@ -2968,6 +2971,9 @@ async def test_shutdown_preserves_an_unresolved_permission_turn() -> None:
         owner_user_id="tenant-1",
         coordinator=coordinator,  # type: ignore[arg-type]
         event_store=store,  # type: ignore[arg-type]
+        intent_checkpoint_store=(
+            _FakeContinuationIntentStore() if has_checkpoint else None
+        ),  # type: ignore[arg-type]
     )
     op = TurnStartOp(
         kind="turn/start",
@@ -2990,7 +2996,10 @@ async def test_shutdown_preserves_an_unresolved_permission_turn() -> None:
     persisted_events = [
         event for _run_id, _session_id, batch in store.batches for event in batch
     ]
-    assert [event.event for event in persisted_events] == [
+    expected = [
         "run_started",
         "tool_permission_request",
     ]
+    if not has_checkpoint:
+        expected.append("run_interrupted")
+    assert [event.event for event in persisted_events] == expected

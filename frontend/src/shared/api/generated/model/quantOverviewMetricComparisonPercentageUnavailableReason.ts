@@ -9,4 +9,5 @@
 export type QuantOverviewMetricComparisonPercentageUnavailableReason =
   | 'zero_baseline'
   | 'crosses_zero'
+  | 'missing_position'
   | null

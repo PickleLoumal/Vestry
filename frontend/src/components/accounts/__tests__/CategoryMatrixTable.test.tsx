@@ -72,9 +72,31 @@ function buildData(): CategoryMatrixResponse {
 }
 
 describe('CategoryMatrixTable', () => {
+  it('does not present unclassified cash as infinite runway', () => {
+    const data = buildData()
+    data.cash_series = [null, null, null]
+    data.gross_runway_series = [null, null, null]
+    data.net_runway_series = [null, null, null]
+    data.stable_runway_series = [null, null, null]
+    render(
+      <CategoryMatrixTable
+        data={data}
+        reportingCurrency="HKD"
+        isLoading={false}
+        isError={false}
+        selectedCell={null}
+        onSelectCell={vi.fn()}
+      />
+    )
+    expect(screen.queryByText('∞')).not.toBeInTheDocument()
+    expect(screen.getAllByText('–').length).toBeGreaterThan(3)
+    expect(screen.getByText('Total income')).toBeInTheDocument()
+  })
+
   it('renders summary rows, sections and top-level categories', () => {
     render(
       <CategoryMatrixTable
+        reportingCurrency="HKD"
         data={buildData()}
         isLoading={false}
         isError={false}
@@ -106,6 +128,7 @@ describe('CategoryMatrixTable', () => {
     // net_runway_series all null => ∞ in every month.
     render(
       <CategoryMatrixTable
+        reportingCurrency="HKD"
         data={buildData()}
         isLoading={false}
         isError={false}
@@ -124,6 +147,7 @@ describe('CategoryMatrixTable', () => {
   it('hides backend-computed MoM percentages in the matrix', () => {
     render(
       <CategoryMatrixTable
+        reportingCurrency="HKD"
         data={buildData()}
         isLoading={false}
         isError={false}
@@ -142,6 +166,7 @@ describe('CategoryMatrixTable', () => {
   it('expands a category row to reveal its children', () => {
     render(
       <CategoryMatrixTable
+        reportingCurrency="HKD"
         data={buildData()}
         isLoading={false}
         isError={false}
@@ -159,6 +184,7 @@ describe('CategoryMatrixTable', () => {
     const onSelectCell = vi.fn<(cell: SelectedMatrixCell | null) => void>()
     render(
       <CategoryMatrixTable
+        reportingCurrency="HKD"
         data={buildData()}
         isLoading={false}
         isError={false}
@@ -181,6 +207,7 @@ describe('CategoryMatrixTable', () => {
   it('renders the error state', () => {
     render(
       <CategoryMatrixTable
+        reportingCurrency="HKD"
         data={null}
         isLoading={false}
         isError

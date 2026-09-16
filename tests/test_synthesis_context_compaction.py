@@ -396,9 +396,7 @@ async def test_transcript_compaction_fails_if_checkpoint_cannot_commit(
         await service._compact_transcript_if_needed(
             context=_context(context_window=10_000, auto_compact_token_limit=20),
             transcript_store=MessageTranscriptStore(
-                messages=(
-                    {"role": "user", "content": "historical message " * 20},
-                )
+                messages=({"role": "user", "content": "historical message " * 20},)
             ),
             session_id="session-compact",
             system_prompt="System prompt.",
@@ -538,9 +536,7 @@ async def test_intent_frontier_compaction_rewrites_oversized_tool_payload(
         for item in compact_input
     )
     compacted_output = next(
-        item
-        for item in compact_input
-        if item.get("type") == "function_call_output"
+        item for item in compact_input if item.get("type") == "function_call_output"
     )
     assert compacted_output["output"] != "x" * 600_000
     assert "context-window compaction" in compacted_output["output"]
@@ -675,7 +671,7 @@ async def test_intent_frontier_rebuild_installs_one_clean_replacement_history(
     assert "LATEST_EVIDENCE_SENTINEL" not in serialized
     assert "Last 90 days merchant spend" in serialized
     assert serialized.count("Last 90 days merchant spend") == 1
-    assert "[value:v1]" in serialized
+    assert "](value:v1)" in serialized
     assert attribution_run.freeze().evidence[0].source_revision == "ledger-revision-1"
     assert len(serialized) < 10_000
     assert [item.get("role") for item in result.next_input] == [
@@ -758,8 +754,7 @@ async def test_intent_frontier_compaction_preserves_exact_active_request(
     ]
     assert len(active_request_items) == 1
     assert not any(
-        "tokens truncated" in str(item.get("content", ""))
-        for item in result.next_input
+        "tokens truncated" in str(item.get("content", "")) for item in result.next_input
     )
 
 
@@ -839,6 +834,7 @@ async def test_intent_frontier_compaction_reinjects_canonical_discovered_tool(
             context_compaction_enabled=True,
         ),
     )
+
     async def _handler(_arguments):
         return {"summary": "rates"}
 

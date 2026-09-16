@@ -69,8 +69,7 @@ Vestry adds only its product-owned boundaries: the immutable active user
 request is integrity-bound to the durable turn contract; the full Evidence
 ledger remains canonical while only current-run or explicitly projected refs
 form the model working set; the exact initial provider input is retained in the
-strict schema-10 loop frontier until the first compaction, including the
-durable tool-free final-synthesis intent; and the private
+strict schema-13 loop frontier until the first compaction; and the private
 durable frontier plus public context checkpoint commit in one database
 transaction. Already-committed tool outputs are not copied into the replacement
 prompt.
@@ -267,3 +266,26 @@ append-only observations would otherwise bias latency against the old arm.
 LangGraph package imports, graph state types, graph-named composition helpers,
 and graph-specific tests are deletion-contract failures, not supported legacy
 surfaces.
+
+## Action continuation and clarification
+
+Tool availability comes from the active tool pool and caller policy. A proposal,
+clarification answer, empty response, or truncated response does not globally
+disable tools. A successful proposal can publish its server-owned card directly;
+accepted new user input continues with the same available capabilities. Empty
+responses retry from the committed frontier. The existing provider-turn and
+no-progress limits fail explicitly without manufacturing a final success answer.
+The v13 startup migration removes both old tool-disable fields from live v12
+frontiers while preserving execution and approval facts.
+
+Clarification validates interaction shape and answer identity. Natural-language
+keywords, numbers, and punctuation do not determine whether a question combines
+decisions. Input rejection returns its field path, reason, and repair instruction
+to the model unchanged by success/evidence projection. Rephrasing the same invalid
+field is the same no-progress frontier; changing the invalid field or actually
+executing work advances it. Clarification answers are not proposal/ledger receipts.
+
+The final numeric/citation verifier does not prove that an action occurred. Its
+UI states the checked scope. Real proposal references are reconciled from actual
+tool results; the action authoring protocol requires proposal execution before
+claiming a draft and successful approval/posting before claiming a ledger change.

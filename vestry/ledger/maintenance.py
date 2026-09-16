@@ -12,7 +12,7 @@ import uuid
 from collections.abc import Iterable
 from typing import Any
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select, text, update
 
 # Import every Ledger-DB model family before inspecting Base.metadata.  The
 # maintenance topology must never depend on whichever endpoint happened to be
@@ -35,6 +35,7 @@ from vestry.ledger.models import (
     CreditCardStatementPaymentModel,
     FxExecutionContextModel,
     FxRateModel,
+    GoalModel,
     JournalEntryModel,
     LedgerMutationFrontierModel,
     MissionLedgerEventOutboxModel,
@@ -384,6 +385,14 @@ async def purge_ledger_contents(
         counts,
     )
 
+    # ON DELETE RESTRICT is immediate even on a deferrable FK. Break the
+    # Goal/current-definition cycle inside the authorized purge transaction;
+    # the deferred required-definition check runs after both rows are gone.
+    await session.execute(
+        update(GoalModel.__table__)
+        .where(GoalModel.ledger_id == target)
+        .values(current_definition_revision_id=None)
+    )
     await _delete_tables(
         session,
         (

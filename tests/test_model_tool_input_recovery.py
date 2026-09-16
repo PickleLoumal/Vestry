@@ -142,18 +142,18 @@ async def test_repeated_invalid_arguments_use_existing_progress_bound() -> None:
             ],
         ]
     )
-    events = [
-        event
+    events = []
+    with pytest.raises(RuntimeError, match="repeated invalid tool requests"):
         async for event in ModelToolLoop(
             client=client,
             tool_registry=_tool_snapshot({"calculate": calculate}),
             progress_policy=LoopProgressPolicy(max_repeated_frontiers=2),
-        ).run(model="test", input=[{"role": "user", "content": "Calculate."}])
-    ]
+        ).run(model="test", input=[{"role": "user", "content": "Calculate."}]):
+            events.append(event)
     assert executed == []
-    assert len(client.create_calls) == 3
-    assert client.create_calls[-1]["tool_choice"] == "none"
-    assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1
+    assert len(client.create_calls) == 2
+    assert all(call["tool_choice"] != "none" for call in client.create_calls)
+    assert not any(isinstance(event, RuntimeCompleted) for event in events)
 
 
 @pytest.mark.asyncio

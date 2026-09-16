@@ -8,6 +8,10 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, Field
 
 from vestry.presentation.dependencies.auth import CurrentUser, get_current_user
+from vestry.runtime.credential_verification import (
+    CredentialVerificationError,
+    verify_provider_credential,
+)
 from vestry.runtime.provider_credentials import (
     USER_MANAGED_PROVIDERS,
     clear_credential,
@@ -64,13 +68,20 @@ async def put_provider_credential(
     if len(api_key) > MAX_PROVIDER_API_KEY_LENGTH:
         raise HTTPException(
             status_code=422,
-            detail=(
-                f"API key exceeds {MAX_PROVIDER_API_KEY_LENGTH} characters"
-            ),
+            detail=(f"API key exceeds {MAX_PROVIDER_API_KEY_LENGTH} characters"),
         )
     try:
+        await verify_provider_credential(
+            normalized, api_key, owner_user_id=current_user.actor
+        )
         await store_credential(current_user.actor, normalized, api_key)
         configured = await credential_status(current_user.actor)
+    except CredentialVerificationError as exc:
+        # Upstream 401 is not a Vestry login failure. Never forward it as 401.
+        raise HTTPException(
+            status_code=503 if exc.retryable else 422,
+            detail={"code": exc.code, "retryable": exc.retryable},
+        ) from None
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
     except ValueError as exc:

@@ -6,6 +6,7 @@ import json
 
 from tests.test_evidence_projection_contract import _result
 from vestry.attribution import AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.references import (
     ModelEvidenceReferenceIndex,
     model_references_in,
@@ -44,8 +45,11 @@ def _record(kind, event, index=0):
 
 def _store(*, cite=True):
     origin, output = _result()
+    authored_value_1 = value_anchor("v1", origin.evidence[0].display_value)
     answer, _ = _compile_answer_for_delivery(
-        draft="Account balance: [value:v1]. The service has reopened. [cite:v2]"
+        draft=(
+            f"Account balance: {authored_value_1}. The service has reopened. [cite:v2]"
+        )
         if cite
         else "The service has reopened.",
         snapshot=origin,
@@ -131,7 +135,7 @@ def test_followup_restores_answer_citations_and_remaps_tool_refs_by_identity():
     final = next(
         item["content"] for item in history if item.get("phase") == "final_answer"
     )
-    assert f"[value:{amount_ref}]" in final
+    assert value_anchor(amount_ref, origin.evidence[0].display_value) in final
     assert f"[cite:{source_ref}]" in final
     tool = json.loads(
         next(
@@ -180,7 +184,8 @@ def test_compaction_summary_and_capsule_keep_evidence_after_final_graph_is_empty
         omitted_tool_output_bytes=100,
         removed_history_groups=0,
     )
-    summary = "Earlier account value [value:v1]. Source [cite:v2]."
+    authored_value_1 = value_anchor("v1", origin.evidence[0].display_value)
+    summary = f"Earlier account value {authored_value_1}. Source [cite:v2]."
     checkpoint = ContextCheckpointItem(
         message=summary,
         replacement_history=[
@@ -203,9 +208,9 @@ def test_compaction_summary_and_capsule_keep_evidence_after_final_graph_is_empty
     snapshots = store.attribution_snapshots_for_replay()
     assert len(snapshots) == 1
     target = _target(origin)
-    assert (
-        store.history_messages_for_attribution(target)[0]["content"]
-        == "Earlier account value [value:v2]. Source [cite:v1]."
+    authored_value_2 = value_anchor("v2", origin.evidence[0].display_value)
+    assert store.history_messages_for_attribution(target)[0]["content"] == (
+        f"Earlier account value {authored_value_2}. Source [cite:v1]."
     )
     assert select_initial_evidence_ids(
         target, historical_evidence_ids=store.checkpoint_evidence_ids()
@@ -256,8 +261,11 @@ def test_live_compiler_never_guesses_provenance_from_matching_raw_numbers():
         document=plain.document, attribution=plain.attribution
     )
     assert "UNCITED_VERIFIABLE_CLAIM" in {issue.code for issue in validated.issues}
+    authored_value_1 = value_anchor("v1", origin.evidence[0].display_value)
     bound, _ = _compile_answer_for_delivery(
-        draft="Account balance: [value:v1].", snapshot=origin, visibility="user"
+        draft=f"Account balance: {authored_value_1}.",
+        snapshot=origin,
+        visibility="user",
     )
     assert bound.document.plain_text == plain.document.plain_text
     assert bound.attribution.edges

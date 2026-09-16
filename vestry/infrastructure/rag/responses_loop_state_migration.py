@@ -138,8 +138,6 @@ _V12_MIGRATION_NAME = "20260910-responses-loop-state-v12-evidence-working-set"
 
 def _upgrade_evidence_working_set(payload: dict) -> dict:
     """Rename delivery bookkeeping without losing a resumable frontier."""
-    from vestry.runtime.loop_state import ResponsesLoopState
-
     state = dict(payload["loop_state"])
     if state.get("schema_version") != 11:
         raise ValueError("Evidence working-set migration requires v11 state")
@@ -148,11 +146,56 @@ def _upgrade_evidence_working_set(payload: dict) -> dict:
         set(state.pop("catalog_seen_evidence_ids"))
         | set(state.pop("catalog_delivered_risk_evidence_ids"))
     )
+    upgraded = {**payload, "loop_state": state}
+    # Validate the complete retained state using the current contract, while
+    # this historical migration still commits its own v12 wire version.
+    _upgrade_proposal_completion(upgraded)
+    return upgraded
+
+
+_V13_MIGRATION_NAME = "20260913-responses-loop-state-v13-proposal-completion"
+
+
+def _upgrade_proposal_completion(payload: dict) -> dict:
+    """Remove retired tool-disable latches without replaying committed work."""
+    from vestry.runtime.loop_state import ResponsesLoopState
+
+    state = dict(payload["loop_state"])
+    if state.get("schema_version") != 12:
+        raise ValueError("Proposal completion migration requires v12 state")
+    for field in ("proposal_text_only_closeout", "force_final_synthesis"):
+        if not isinstance(state.pop(field), bool):
+            raise ValueError(f"Legacy {field} state must be boolean")
+    state["schema_version"] = 13
     validated = ResponsesLoopState.model_validate(state)
     return {**payload, "loop_state": validated.to_payload()}
 
 
 async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
+    return await _migrate_live_loop_state(
+        memory,
+        version=12,
+        migration_name=_V12_MIGRATION_NAME,
+        upgrade=_upgrade_evidence_working_set,
+    )
+
+
+async def migrate_responses_loop_state_v13(memory: MemoryService) -> bool:
+    return await _migrate_live_loop_state(
+        memory,
+        version=13,
+        migration_name=_V13_MIGRATION_NAME,
+        upgrade=_upgrade_proposal_completion,
+    )
+
+
+async def _migrate_live_loop_state(
+    memory: MemoryService,
+    *,
+    version: int,
+    migration_name: str,
+    upgrade: Callable[[dict], dict],
+) -> bool:
     """Upgrade live states atomically; preserve leases, decisions and tool outputs.
 
     Both local and hosted stores run this through MemoryService initialization.
@@ -169,11 +212,13 @@ async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
         )
         await conn.execute(
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-            "vestry:responses-loop-state-v12:evidence-working-set",
+            "vestry:responses-loop-state-v12:evidence-working-set"
+            if version == 12
+            else "vestry:responses-loop-state-v13:proposal-completion",
         )
         if await conn.fetchval(
             "SELECT EXISTS (SELECT 1 FROM chat_schema_migrations WHERE name = $1)",
-            _V12_MIGRATION_NAME,
+            migration_name,
         ):
             return False
         # A migration is a startup operation. Table locks fence old writers
@@ -183,10 +228,10 @@ async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
             "IN ACCESS EXCLUSIVE MODE"
         )
         for table in ("rag_intent_checkpoints", "rag_tool_continuations"):
-            for version in (11, 12):
+            for constraint_version in (11, 12, 13):
                 await conn.execute(
                     f"ALTER TABLE {table} DROP CONSTRAINT IF EXISTS "
-                    f"{table}_loop_state_v{version}_live"
+                    f"{table}_loop_state_v{constraint_version}_live"
                 )
         for table, column, key, statuses in (
             ("rag_intent_checkpoints", "checkpoint", "run_id", "'active', 'claimed'"),
@@ -199,7 +244,8 @@ async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
         ):
             rows = await conn.fetch(
                 f"SELECT * FROM {table} WHERE status IN ({statuses}) "
-                f"AND {column} #> '{{loop_state,schema_version}}' = '11'::jsonb"
+                f"AND {column} #> '{{loop_state,schema_version}}' "
+                f"= '{version - 1}'::jsonb"
             )
             for row in rows:
                 payload = row[column]
@@ -209,7 +255,7 @@ async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
                     "checkpoint_hash"
                 ] != stable_payload_sha256(payload):
                     raise ValueError("Cannot migrate a corrupt intent checkpoint")
-                upgraded = _upgrade_evidence_working_set(payload)
+                upgraded = upgrade(payload)
                 serialized = json.dumps(
                     upgraded, ensure_ascii=False, separators=(",", ":")
                 )
@@ -233,12 +279,16 @@ async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
                         row[key],
                         serialized,
                     )
+            closeout_check = (
+                f"AND jsonb_typeof({column} #> "
+                "'{loop_state,force_final_synthesis}') = 'boolean'"
+                if version == 12
+                else f"AND NOT ({column}->'loop_state' ?| ARRAY["
+                "'proposal_text_only_closeout', 'force_final_synthesis'])"
+            )
             state_check = f"""(
                 jsonb_typeof({column}->'loop_state') = 'object'
-                AND {column} #> '{{loop_state,schema_version}}' = '12'::jsonb
-                AND jsonb_typeof(
-                    {column} #> '{{loop_state,force_final_synthesis}}'
-                ) = 'boolean'
+                AND {column} #> '{{loop_state,schema_version}}' = '{version}'::jsonb
                 AND jsonb_typeof(
                     {column} #> '{{loop_state,visible_evidence_ids}}'
                 ) = 'array'
@@ -246,6 +296,7 @@ async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
                     'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids',
                     'emitted_source_urls', 'onboarding_text_only_closeout'
                 ])
+                {closeout_check}
             ) IS TRUE"""
             admitted = (
                 f""" OR (
@@ -258,11 +309,12 @@ async def migrate_responses_loop_state_v12(memory: MemoryService) -> bool:
                 else ""
             )
             await conn.execute(
-                f"ALTER TABLE {table} ADD CONSTRAINT {table}_loop_state_v12_live "
+                f"ALTER TABLE {table} ADD CONSTRAINT "
+                f"{table}_loop_state_v{version}_live "
                 f"CHECK (status NOT IN ({statuses}) OR ({state_check}{admitted}))"
             )
         await conn.execute(
-            "INSERT INTO chat_schema_migrations (name) VALUES ($1)", _V12_MIGRATION_NAME
+            "INSERT INTO chat_schema_migrations (name) VALUES ($1)", migration_name
         )
         return True
 
@@ -271,6 +323,7 @@ __all__ = [
     "migrate_responses_loop_state_v10",
     "migrate_responses_loop_state_v11",
     "migrate_responses_loop_state_v12",
+    "migrate_responses_loop_state_v13",
     "responses_loop_state_hardcut_sql",
     "responses_loop_state_v11_hardcut_sql",
 ]

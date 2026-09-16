@@ -105,6 +105,14 @@
       "src/shared/api/schema.ts"
     ]
   },
+  "overrides": [
+    {
+      "include": ["src/components/ui/wealthsimple/AppearanceSliderParts.jsx"],
+      "formatter": { "enabled": false },
+      "linter": { "enabled": false },
+      "organizeImports": { "enabled": false }
+    }
+  ],
   "vcs": {
     "enabled": true,
     "clientKind": "git",

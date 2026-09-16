@@ -158,9 +158,7 @@ class _ScriptedResponsesClient:
                 ResponseToolCall(
                     call_id=CALL_ID,
                     tool_name="quant_get_balance",
-                    arguments=(
-                        '{"as_of":"2026-07-28","include_breakdown":false}'
-                    ),
+                    arguments=('{"as_of":"2026-07-28","include_breakdown":false}'),
                 ),
                 ResponseCompleted(
                     response_id="stage5-tool-response",
@@ -398,9 +396,7 @@ def _assert_pipeline_outcome(
     assert repository.balance_reads == 1
     assert len(client.create_calls) == 2
     system_messages = [
-        item
-        for item in client.create_calls[0]["input"]
-        if item.get("role") == "system"
+        item for item in client.create_calls[0]["input"] if item.get("role") == "system"
     ]
     assert len(system_messages) == 1
     assert f"Date: {FIXTURE_AS_OF}" in str(system_messages[0].get("content"))
@@ -434,9 +430,7 @@ def _assert_pipeline_outcome(
 
     continuation = client.create_calls[1]["input"]
     function_output = next(
-        item
-        for item in continuation
-        if item.get("type") == "function_call_output"
+        item for item in continuation if item.get("type") == "function_call_output"
     )
     model_output = json.loads(function_output["output"])
     assert set(model_output) == {
@@ -479,9 +473,7 @@ def _assert_pipeline_outcome(
     assert [event.sequence for event in outcome.events] == list(
         range(len(outcome.events))
     )
-    indices = {
-        type(event): index for index, event in enumerate(outcome.events)
-    }
+    indices = {type(event): index for index, event in enumerate(outcome.events)}
     assert (
         indices[ToolResultEvent]
         < indices[EvidenceFrontierUpdatedEvent]
@@ -792,10 +784,12 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
             user_id=USER_ID,
             item_kind=None,
         )
-        assert sum(
-            record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER
-            for record in rollout
-        ) == 1
+        assert (
+            sum(
+                record.item_kind == ITEM_KIND_ATTRIBUTION_FRONTIER for record in rollout
+            )
+            == 1
+        )
         response_items = [
             record.event
             for record in rollout
@@ -820,14 +814,20 @@ async def test_postgres_persists_canonical_events_frontier_and_tool_proof(
         assert interaction.attribution is not None
         assert interaction.document.plain_text == FINAL_TEXT
         assert interaction.attribution.graph_hash == live_answer.attribution.graph_hash
-        assert interaction.document.model_dump(
-            mode="json",
-            exclude_none=True,
-        ) == canonical_answer["document"]
-        assert interaction.attribution.model_dump(
-            mode="json",
-            exclude_none=True,
-        ) == canonical_answer["attribution"]
+        assert (
+            interaction.document.model_dump(
+                mode="json",
+                exclude_none=True,
+            )
+            == canonical_answer["document"]
+        )
+        assert (
+            interaction.attribution.model_dump(
+                mode="json",
+                exclude_none=True,
+            )
+            == canonical_answer["attribution"]
+        )
 
         async with memory._connection() as conn:
             row = await conn.fetchrow(

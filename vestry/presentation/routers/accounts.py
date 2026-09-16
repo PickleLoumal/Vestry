@@ -78,6 +78,7 @@ def _account_response_from_dict(account_data: dict[str, Any]) -> AccountResponse
         reporting_currency=account_data.get("reporting_currency"),
         account_role=account_data.get("account_role"),
         include_net_worth=account_data.get("include_net_worth", True),
+        is_liquid=account_data.get("is_liquid"),
         is_system=bool(account_data.get("is_system", False)),
         system_purpose=account_data.get("system_purpose"),
         managed_by_goal_id=account_data.get("managed_by_goal_id"),
@@ -413,6 +414,9 @@ async def update_account(
             account_type=request.account_type,
             opening_balance=request.opening_balance,
             include_net_worth=request.include_net_worth,
+            is_liquid=(
+                request.is_liquid if "is_liquid" in request.model_fields_set else _UNSET
+            ),
             notes=request.notes,
             card_network=request.card_network,
             card_last4=(
@@ -565,6 +569,7 @@ async def create_account(
             opening_balance=request.opening_balance,
             opening_balance_as_of=request.opening_balance_as_of,
             include_net_worth=request.include_net_worth,
+            is_liquid=request.is_liquid,
             notes=request.notes,
             display_order=request.display_order,
             card_network=request.card_network,

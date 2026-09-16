@@ -168,6 +168,36 @@ def extract_balance_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
             }
         )
 
+    for index, account in enumerate(bal.get("assets_breakdown") or []):
+        amount = _coerce_decimal(account.get("value"))
+        if amount is None:
+            continue
+        rows.append(
+            {
+                "source": "quant",
+                "kind": "metric",
+                "label": f"{account['name']} asset balance",
+                "numeric_value": amount,
+                "display_value": _fmt_currency(amount, currency),
+                "unit": "currency",
+                "currency": currency,
+                "scope": "user_financial",
+                "locator": f"balance.assets_breakdown.{index}.value",
+                "api_endpoint": "ledger_sql/get_net_worth",
+                "group": "balance",
+                "metadata": {
+                    "metric_type": "account_asset_balance",
+                    "account_id": account.get("account_id"),
+                    "entity_scope": (
+                        f"account:{account['account_id']}"
+                        if account.get("account_id")
+                        else None
+                    ),
+                    "is_liquid": account.get("is_liquid"),
+                },
+            }
+        )
+
     structure = bal.get("financial_structure")
     commitments = _coerce_decimal(
         structure.get("installment_commitments")
@@ -521,8 +551,7 @@ def extract_runway_projection_evidence(
     )
 
     calculation_method = (
-        "Deterministic liquid-assets / observed-burn runway "
-        "with sensitivity bands"
+        "Deterministic liquid-assets / observed-burn runway with sensitivity bands"
     )
     scenario_specs = (
         (
@@ -1115,9 +1144,7 @@ def extract_drawdown_evidence(payload: dict[str, Any]) -> list[EvidenceObservati
     scenario_start = str(payload.get("scenario_start_date") or "").strip()
     scenario_end = str(payload.get("scenario_end_date") or "").strip()
     scenario_temporal_scope = (
-        f"{scenario_start}/{scenario_end}"
-        if scenario_start and scenario_end
-        else None
+        f"{scenario_start}/{scenario_end}" if scenario_start and scenario_end else None
     )
     calculation_method = str(payload["calculation_method"])
     for row in rows:
@@ -1339,9 +1366,7 @@ def extract_macro_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]
             continue
         metric_id = str(observation.get("metric_id") or "").strip()
         value_ratio = _coerce_decimal(observation.get("value_ratio"))
-        observation_date = str(
-            observation.get("observation_date") or ""
-        ).strip()
+        observation_date = str(observation.get("observation_date") or "").strip()
         entity_id = str(observation.get("entity_id") or "").strip()
         provider = str(observation.get("provider") or "").strip()
         source_key = str(observation.get("source_key") or "").strip()
@@ -1399,12 +1424,8 @@ def extract_fx_rate_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
             continue
         normalized_pair = str(pair).strip().upper()
         pair_parts = normalized_pair.split("_", 1)
-        directional_pair = (
-            len(pair_parts) == 2
-            and all(
-                len(currency) == 3 and currency.isalpha()
-                for currency in pair_parts
-            )
+        directional_pair = len(pair_parts) == 2 and all(
+            len(currency) == 3 and currency.isalpha() for currency in pair_parts
         )
         source_currency = pair_parts[0] if directional_pair else None
         target_currency = pair_parts[1] if directional_pair else None
@@ -1595,14 +1616,18 @@ def extract_burn_stats_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                 if len(deviation_members) % 2
                 else deviation_members[midpoint - 1 : midpoint + 1]
             )
-        deviation_terms = [
-            (
-                f"x{len(deviation_members)} - x{index}"
-                if value <= median_value
-                else f"x{index} - x{len(deviation_members)}"
-            )
-            for index, (_observation_index, value) in enumerate(deviation_members)
-        ] if median_value is not None else []
+        deviation_terms = (
+            [
+                (
+                    f"x{len(deviation_members)} - x{index}"
+                    if value <= median_value
+                    else f"x{index} - x{len(deviation_members)}"
+                )
+                for index, (_observation_index, value) in enumerate(deviation_members)
+            ]
+            if median_value is not None
+            else []
+        )
         if len(deviation_terms) == 1:
             mad_expression = deviation_terms[0]
         elif len(deviation_terms) == 2:
@@ -1631,9 +1656,7 @@ def extract_burn_stats_evidence(payload: dict[str, Any]) -> list[EvidenceObserva
                         "evaluator_version": "decimal-expression-v1",
                         "inputs": (
                             *(
-                                {
-                                    "locator": f"observations.{observation_index}.burn"
-                                }
+                                {"locator": f"observations.{observation_index}.burn"}
                                 for observation_index, _value in deviation_members
                             ),
                             {"locator": "median"},
@@ -1777,7 +1800,7 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
                         "label": input_name,
                         "numeric_value": input_value,
                         "display_value": input_display,
-                        "unit": input_unit,
+                        "unit": input_quantity.get("canonical_unit") or input_unit,
                         "currency": input_currency or None,
                         "scope": "formula_input",
                         "locator": input_locator,
@@ -1820,11 +1843,7 @@ def extract_formula_evidence(payload: dict[str, Any]) -> list[EvidenceObservatio
         derived_scope = (
             raw_derived_scope if isinstance(raw_derived_scope, dict) else None
         )
-        result_metadata: dict[str, Any] = {
-            "scope_relation": str(entry.get("scope_relation") or "same_scope")
-            .strip()
-            .lower()
-        }
+        result_metadata: dict[str, Any] = {}
         if derived_scope is not None:
             result_metadata.update(
                 {

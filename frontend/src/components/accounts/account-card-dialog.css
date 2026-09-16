@@ -153,48 +153,6 @@
   font-feature-settings: "lnum" 1, "tnum" 0, "pnum" 1;
 }
 
-.account-card-drawer-archive {
-  display: flex;
-  align-items: center;
-  border: none;
-  width: 40px;
-  height: 22px;
-  padding: 2px;
-  border-radius: 11px;
-  background: rgb(0 0 0 / 12%);
-  outline: 1px solid #a8a8a8;
-  outline-offset: -0.5px;
-  cursor: pointer;
-  transition: background 0.3s, outline-color 0.3s;
-}
-
-.account-card-drawer-archive[aria-checked="true"] {
-  background: #409652;
-  outline-color: #409652;
-}
-
-.account-card-drawer-archive[aria-checked="false"]:hover:not(:disabled) {
-  background: rgb(0 0 0 / 16%);
-  outline-color: #8f8f8f;
-}
-
-.account-card-drawer-archive:disabled {
-  cursor: wait;
-}
-
-.account-card-drawer-archive:focus-visible {
-  outline: 2px solid var(--color-primary);
-  outline-offset: 3px;
-}
-
-.account-card-drawer-archive span {
-  display: block;
-  width: 18px;
-  height: 18px;
-  border-radius: 50%;
-  background: #f6f6f6;
-}
-
 @container (max-width: 330px) {
   .account-card-drawer-header {
     font-size: 12px;

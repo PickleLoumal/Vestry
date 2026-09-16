@@ -461,21 +461,23 @@ def project_tool_model_output(output: Any, tool_def: ToolDef | None) -> Any:
         # Scheduler control results describe non-execution, so projecting them
         # as a successful proposal/reference would corrupt the next frontier.
         return output
+    if (
+        isinstance(output, dict)
+        and output.get("kind") == "tool_error"
+        and output.get("error") is True
+    ):
+        # Scheduler-authored failures are already bounded control envelopes.
+        # An evidence projection destroys repair locations and conflates invalid
+        # input with unavailable data. Keep the authoritative error intact.
+        return output
     results = tool_def.results if tool_def is not None else None
     has_projector = results is not None and results.model_projector is not None
-    # Runtime failure envelopes are published as `kind == "tool_error"` (see
-    # ToolOutcome.public_payload) and never satisfy a tool's success schema, so
-    # they must not reach the tool-owned projector. A completed typed failure
-    # keeps error=True plus its domain payload and uses the tool-owned
-    # projector when one exists.
+    # Completed typed failures retain their domain payload and use their own
+    # projector. Unstructured legacy failures still use the generic error view.
     if (
         isinstance(output, dict)
         and output.get("error") is True
-        and (
-            output.get("kind") == "tool_error"
-            or output.get("error_type") is not None
-            or not has_projector
-        )
+        and (output.get("error_type") is not None or not has_projector)
     ):
         return project_model_output(output, "evidence_only")
     if has_projector:

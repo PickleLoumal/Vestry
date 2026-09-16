@@ -9,7 +9,7 @@ from datetime import datetime, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 
 from vestry.application.services.journal import (
@@ -22,6 +22,7 @@ from vestry.ledger.currencies import quantize_currency_amount
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import (
     AccountModel,
+    AccountReconciliationModel,
     AutomationEventOutboxModel,
     CategoryModel,
     CurrentTransactionModel,
@@ -525,7 +526,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             ledger_id=ledger_id,
             transaction_id=aggregate.id,
         )
-        self._assert_transaction_user_mutable(current)
+        self._assert_transaction_user_deletable(current)
         journal = await session.get(JournalEntryModel, current.journal_entry_id)
         if journal is None:
             raise RuntimeError("current transaction journal is missing")
@@ -533,6 +534,18 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         journal.status = "voided"
         journal.status_changed_at = datetime.now(timezone.utc)
         journal.status_change_reason = "transaction_deleted"
+        # Keep subscription occurrence bindings and source identities: deleting a
+        # posted charge must not make the scheduler post that occurrence again.
+        if current.entry_kind == "reconciliation":
+            await session.execute(
+                update(AccountReconciliationModel)
+                .where(
+                    AccountReconciliationModel.ledger_id == ledger_id,
+                    AccountReconciliationModel.correction_transaction_id
+                    == aggregate.id,
+                )
+                .values(status="voided")
+            )
         await self._record_automation_event(
             session,
             event_type="ledger.transaction.deleted",
@@ -1281,13 +1294,12 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         next_payload["entry_kind"] = self._default_entry_kind(transaction_type)
         return next_payload
 
-    def _assert_transaction_user_mutable(
+    def _assert_transaction_user_deletable(
         self,
         transaction: CurrentTransactionModel,
     ) -> None:
         source_type = str(transaction.source_type or "").lower()
-        entry_kind = str(transaction.entry_kind or "").lower()
-        if source_type in DOMAIN_MANAGED_SOURCE_TYPES or entry_kind == "reconciliation":
+        if source_type in DOMAIN_MANAGED_SOURCE_TYPES - {"subscription"}:
             raise ValueError(
                 "This transaction is managed by a domain workflow and cannot be "
                 "edited or deleted directly"
@@ -1301,8 +1313,10 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         source_type = str(transaction.source_type or "").lower()
         entry_kind = str(transaction.entry_kind or "").lower()
         if entry_kind == "reconciliation":
-            self._assert_transaction_user_mutable(transaction)
-            return
+            raise ValueError(
+                "This transaction is managed by a domain workflow and cannot be "
+                "edited directly; delete it and reconcile the balance again"
+            )
         if source_type == "subscription":
             accounting_fields = sorted(
                 set(payload) - POSTED_SUBSCRIPTION_EDITABLE_METADATA_FIELDS
@@ -1314,7 +1328,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 )
             return
         if source_type in DOMAIN_MANAGED_SOURCE_TYPES:
-            self._assert_transaction_user_mutable(transaction)
+            self._assert_transaction_user_deletable(transaction)
 
     async def _assert_not_installment_contract_source(
         self,

@@ -6,18 +6,24 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { TransactionParseResponseType } from './transactionParseResponseType'
+import type { TransactionParseResponseCurrency } from './transactionParseResponseCurrency'
 import type { TransactionParseResponseSourceAccountId } from './transactionParseResponseSourceAccountId'
 import type { TransactionParseResponseDestinationAccountId } from './transactionParseResponseDestinationAccountId'
 import type { TransactionParseResponseCategoryId } from './transactionParseResponseCategoryId'
 import type { TransactionParseResponseCategoryName } from './transactionParseResponseCategoryName'
 import type { TransactionParseResponseCategoryPath } from './transactionParseResponseCategoryPath'
+import type { TransactionParseResponseConfidence } from './transactionParseResponseConfidence'
+import type { TransactionParseResponseIssuesItem } from './transactionParseResponseIssuesItem'
 
-/**
- * Parsed transaction, ready for the create API.
- */
 export interface TransactionParseResponse {
   type: TransactionParseResponseType
+  /**
+   * Legacy numeric projection; new clients use amount_decimal.
+   * @deprecated
+   */
   amount: number
+  amount_decimal: string
+  currency: TransactionParseResponseCurrency
   description: string
   date: string
   source_account_id?: TransactionParseResponseSourceAccountId
@@ -26,8 +32,9 @@ export interface TransactionParseResponse {
   category_name?: TransactionParseResponseCategoryName
   category_path?: TransactionParseResponseCategoryPath
   /**
-   * @minimum 0
-   * @maximum 1
+   * Uncalibrated; use issues to present missing fields.
+   * @deprecated
    */
-  confidence?: number
+  confidence?: TransactionParseResponseConfidence
+  issues?: TransactionParseResponseIssuesItem[]
 }

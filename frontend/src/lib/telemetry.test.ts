@@ -60,7 +60,7 @@ describe('desktop telemetry', () => {
     expect(sentryMock.init).toHaveBeenCalledOnce()
   })
 
-  it('reconciles an accepted renderer choice with a fresh Electron profile', async () => {
+  it('does not migrate cached renderer consent into a fresh Electron profile', async () => {
     localStorage.setItem('vestry_privacy_notice_v1', 'accepted')
     localStorage.setItem(
       'vestry_telemetry_preferences_v1',
@@ -92,12 +92,56 @@ describe('desktop telemetry', () => {
 
     await telemetry.initializeTelemetry()
 
-    expect(setDesktopPreferences).toHaveBeenCalledWith({
-      productAnalytics: true,
-      crashReports: true,
-      consentGranted: true,
+    expect(setDesktopPreferences).not.toHaveBeenCalled()
+    expect(sentryMock.init).not.toHaveBeenCalled()
+    expect(telemetry.hasTelemetryConsent()).toBe(false)
+  })
+
+  it('does not fall back to cached consent when Electron IPC fails', async () => {
+    localStorage.setItem('vestry_privacy_notice_v1', 'accepted')
+    localStorage.setItem(
+      'vestry_telemetry_preferences_v1',
+      JSON.stringify({ productAnalytics: true, crashReports: true })
+    )
+    Object.defineProperty(window, 'vestryDesktop', {
+      configurable: true,
+      value: {
+        getTelemetryPreferences: vi.fn(async () => {
+          throw new Error('IPC unavailable')
+        }),
+      },
     })
-    expect(sentryMock.init).toHaveBeenCalledOnce()
+    const telemetry = await import('./telemetry')
+    await telemetry.initializeTelemetry()
+    expect(sentryMock.init).not.toHaveBeenCalled()
+    expect(telemetry.captureTelemetryError(new Error('private'), 'test')).toBeNull()
+  })
+
+  it('passes live API errors to the shared diagnostics boundary', async () => {
+    localStorage.setItem('vestry_privacy_notice_v1', 'accepted')
+    localStorage.setItem('vestry_telemetry_preferences_v1', JSON.stringify({ crashReports: true }))
+    const telemetry = await import('./telemetry')
+    await telemetry.initializeTelemetry()
+    const options = sentryMock.init.mock.calls[0][0] as {
+      beforeSend: (
+        event: Record<string, unknown>,
+        hint: Record<string, unknown>
+      ) => Record<string, unknown>
+    }
+    const originalException = Object.assign(new Error('private account'), {
+      name: 'ApiError',
+      status: 429,
+      body: 'private account',
+    })
+    const result = options.beforeSend(
+      { exception: { values: [{ type: 'ApiError', value: originalException.message }] } },
+      { originalException }
+    )
+    expect(result).toMatchObject({
+      tags: { http_status: 429 },
+      exception: { values: [{ value: 'HTTP 429 (rate_limited)' }] },
+    })
+    expect(JSON.stringify(result)).not.toContain('private account')
   })
 
   it('rotates the pseudonymous installation id in Sentry', async () => {
@@ -175,7 +219,7 @@ describe('desktop telemetry', () => {
         values: [
           {
             type: 'Error',
-            value: 'Application error',
+            value: 'Error in loadPrivateFile',
             stacktrace: {
               frames: [
                 {

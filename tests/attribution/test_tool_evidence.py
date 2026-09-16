@@ -14,6 +14,7 @@ from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
 )
 from vestry.attribution import AnswerAttributor
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     EvidenceDerivationDraft,
     EvidenceDerivationInput,
@@ -71,7 +72,10 @@ def _formula_issue_codes(
         handle for handle in snapshot.handles if handle.evidence_id in output_ids
     ]
     answer = AnswerAttributor.compile(
-        raw_markdown="; ".join(f"Result [value:{handle.alias}]" for handle in handles),
+        raw_markdown="; ".join(
+            f"Result {value_anchor(handle.alias, handle.display_value)}"
+            for handle in handles
+        ),
         evidence=snapshot,
     )
     return {issue.code for issue in GuardianAgent().validate(answer).issues}
@@ -222,7 +226,7 @@ def test_unresolvable_derivation_is_rejected_without_partial_run_mutation() -> N
     assert run.freeze().formulas == ()
 
 
-def test_formula_requires_explicit_comparison_for_mixed_analysis_scopes() -> None:
+def test_formula_requires_inherited_source_scopes_for_mixed_analysis() -> None:
     run = AttributionRun.open(run_id="run-scope", session_id="session-tool")
 
     def scoped_draft(
@@ -294,23 +298,14 @@ def test_formula_requires_explicit_comparison_for_mixed_analysis_scopes() -> Non
         ),
     )
 
-    with pytest.raises(DerivationResolutionError, match="multiple financial"):
+    with pytest.raises(DerivationResolutionError, match="does not inherit"):
         run.ingest_tool_result(
             call_id="call-formula",
             tool_name="quant_eval_formula",
             drafts=[output],
         )
 
-    with pytest.raises(DerivationResolutionError, match="does not inherit"):
-        run.ingest_tool_result(
-            call_id="call-comparison-missing-scope",
-            tool_name="quant_eval_formula",
-            drafts=[
-                output.model_copy(update={"metadata": {"scope_relation": "comparison"}})
-            ],
-        )
-
-    comparison_scope = formula_scope_payload([scope_a, scope_b], relation="comparison")
+    comparison_scope = formula_scope_payload([scope_a, scope_b])
     assert comparison_scope is not None
     run.ingest_tool_result(
         call_id="call-comparison",
@@ -319,7 +314,6 @@ def test_formula_requires_explicit_comparison_for_mixed_analysis_scopes() -> Non
             output.model_copy(
                 update={
                     "metadata": {
-                        "scope_relation": "comparison",
                         "scope_payload": canonical_scope_payload(comparison_scope),
                         "scope_fingerprint": comparison_scope["scope_fingerprint"],
                     }
@@ -664,8 +658,9 @@ def test_category_period_comparison_materializes_ranked_change_evidence() -> Non
     )
 
 
-def test_category_trailing_average_materializes_replayable_comparison_evidence(
-) -> None:
+def test_category_trailing_average_materializes_replayable_comparison_evidence() -> (
+    None
+):
     observations = extract_quant_evidence(
         {
             "expense_breakdown": {
@@ -764,9 +759,9 @@ def test_category_trailing_average_materializes_replayable_comparison_evidence(
         "expense_breakdown.comparison.change_from_trailing_average"
     ].numeric_value == Decimal("210")
     assert by_locator[f"{base}.trailing_average"].numeric_value == Decimal("130")
-    assert by_locator[
-        f"{base}.change_from_trailing_average"
-    ].numeric_value == Decimal("170")
+    assert by_locator[f"{base}.change_from_trailing_average"].numeric_value == Decimal(
+        "170"
+    )
     assert "FORMULA_QUANTITY_IDENTITY_MISMATCH" not in _formula_issue_codes(
         observations,
         run_id="category-trailing-average-quantity-identity",
@@ -1101,7 +1096,8 @@ async def test_growth_batch_survives_evidence_and_guardian_pipeline() -> None:
     )
     answer = AnswerAttributor.compile(
         raw_markdown="; ".join(
-            f"结果 [value:{handle.alias}]" for handle in output_handles
+            f"结果 {value_anchor(handle.alias, handle.display_value)}"
+            for handle in output_handles
         ),
         evidence=run.freeze(),
     )
@@ -1495,9 +1491,7 @@ async def test_formula_tool_applies_source_bound_threshold_to_scoped_observation
 
     assert payload["batch_status"] == "success"
     assert payload["results"][0]["computed"] == "6000"
-    assert payload["results"][0]["derived_scope"]["ledger_id"] == (
-        "ledger-threshold"
-    )
+    assert payload["results"][0]["derived_scope"]["ledger_id"] == ("ledger-threshold")
     attached = _attach_evidence("quant_eval_formula", payload)
     handles = run.ingest_tool_result(
         call_id="call-threshold-formula",
@@ -2128,17 +2122,23 @@ async def test_runtime_handler_materializes_stable_evidence_without_value_dedupe
 
     first = (
         await handlers["ledger_accounts_read"](
-            {}, call_id="call-7", _singleflight=False  # type: ignore[call-arg]
+            {},
+            call_id="call-7",
+            _singleflight=False,  # type: ignore[call-arg]
         )
     ).public_payload()
     retry = (
         await handlers["ledger_accounts_read"](
-            {}, call_id="call-7", _singleflight=False  # type: ignore[call-arg]
+            {},
+            call_id="call-7",
+            _singleflight=False,  # type: ignore[call-arg]
         )
     ).public_payload()
     other_call = (
         await handlers["ledger_accounts_read"](
-            {}, call_id="call-8", _singleflight=False  # type: ignore[call-arg]
+            {},
+            call_id="call-8",
+            _singleflight=False,  # type: ignore[call-arg]
         )
     ).public_payload()
 
@@ -2287,13 +2287,17 @@ async def test_same_call_identity_rejects_changed_evidence_on_retry() -> None:
         attribution_run=run,
     )
     await handlers["balance"](
-        {}, call_id="same-call", _singleflight=False  # type: ignore[call-arg]
+        {},
+        call_id="same-call",
+        _singleflight=False,  # type: ignore[call-arg]
     )
     amount = "2.00"
 
     output = (
         await handlers["balance"](
-            {}, call_id="same-call", _singleflight=False  # type: ignore[call-arg]
+            {},
+            call_id="same-call",
+            _singleflight=False,  # type: ignore[call-arg]
         )
     ).public_payload()
 

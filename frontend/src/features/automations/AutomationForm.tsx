@@ -800,8 +800,8 @@ function TransactionFilterChip({
         : null
   const selectedCategoryPaths =
     filter.eventField === 'category' ? parseCategoryEventValues(filter.eventValue) : []
-  const selectedCategories = categories.filter(
-    (category) => selectedCategoryPaths.includes(category.full_path || category.name)
+  const selectedCategories = categories.filter((category) =>
+    selectedCategoryPaths.includes(category.full_path || category.name)
   )
   const selectedCategoryIds = selectedCategories.map((category) => category.id)
 

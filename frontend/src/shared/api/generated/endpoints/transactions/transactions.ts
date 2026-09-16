@@ -25,16 +25,17 @@ import type {
   AccountsForTypeResponse,
   AllAccountsResponse,
   BusinessTagsResponse,
+  DeleteTransactionTransactionsTransactionIdDeleteParams,
   GetAccountsForTypeTransactionsAccountsForTypeGetParams,
   HTTPValidationError,
   LedgerRecentSpendingReadResponse,
   ListTransactionsTransactionsListGetParams,
   RecentSpendingReadTransactionsRecentSpendingGetParams,
+  SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams,
   TransactionCategoryBreakdownResponse,
   TransactionCategoryBreakdownTransactionsCategoryBreakdownGetParams,
   TransactionCreateRequest,
   TransactionCreateResponse,
-  SuggestTransactionDefaultsTransactionsSuggestDefaultsPostParams,
   TransactionDefaultsSuggestionRequest,
   TransactionDefaultsSuggestionResponse,
   TransactionDeleteResponse,
@@ -49,6 +50,92 @@ import type {
 
 import { customFetch } from '../../../fetcher'
 
+/**
+ * @summary Parse Transaction
+ */
+export const getParseTransactionTransactionsParsePostUrl = () => {
+  return `/transactions/parse`
+}
+
+export const parseTransactionTransactionsParsePost = async (
+  transactionParseRequest: TransactionParseRequest,
+  options?: RequestInit
+): Promise<TransactionParseResponse> => {
+  return customFetch<TransactionParseResponse>(getParseTransactionTransactionsParsePostUrl(), {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...options?.headers },
+    body: JSON.stringify(transactionParseRequest),
+  })
+}
+
+export const getParseTransactionTransactionsParsePostMutationOptions = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(options?: {
+  mutation?: UseMutationOptions<
+    Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+    TError,
+    { data: TransactionParseRequest },
+    TContext
+  >
+}): UseMutationOptions<
+  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+  TError,
+  { data: TransactionParseRequest },
+  TContext
+> => {
+  const mutationKey = ['parseTransactionTransactionsParsePost']
+  const { mutation: mutationOptions } = options
+    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
+      ? options
+      : { ...options, mutation: { ...options.mutation, mutationKey } }
+    : { mutation: { mutationKey } }
+
+  const mutationFn: MutationFunction<
+    Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+    { data: TransactionParseRequest }
+  > = (props) => {
+    const { data } = props ?? {}
+
+    return parseTransactionTransactionsParsePost(data)
+  }
+
+  return { mutationFn, ...mutationOptions }
+}
+
+export type ParseTransactionTransactionsParsePostMutationResult = NonNullable<
+  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>
+>
+export type ParseTransactionTransactionsParsePostMutationBody = TransactionParseRequest
+export type ParseTransactionTransactionsParsePostMutationError = HTTPValidationError
+
+/**
+ * @summary Parse Transaction
+ */
+export const useParseTransactionTransactionsParsePost = <
+  TError = HTTPValidationError,
+  TContext = unknown,
+>(
+  options?: {
+    mutation?: UseMutationOptions<
+      Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+      TError,
+      { data: TransactionParseRequest },
+      TContext
+    >
+  },
+  queryClient?: QueryClient
+): UseMutationResult<
+  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
+  TError,
+  { data: TransactionParseRequest },
+  TContext
+> => {
+  const mutationOptions = getParseTransactionTransactionsParsePostMutationOptions(options)
+
+  return useMutation(mutationOptions, queryClient)
+}
 /**
  * Distinct business budget tags from stored transactions, with counts.
  * @summary List Business Tags
@@ -897,98 +984,6 @@ export function useTransactionCategoryBreakdownTransactionsCategoryBreakdownGet<
 }
 
 /**
- * Parse natural language into structured transaction data.
-
-Uses LLM to extract type, amount, description, date, category.
-Resolves account from the canonical account list.
-Output is ready for create_transaction when source_account_id is set.
- * @summary Parse Transaction
- */
-export const getParseTransactionTransactionsParsePostUrl = () => {
-  return `/transactions/parse`
-}
-
-export const parseTransactionTransactionsParsePost = async (
-  transactionParseRequest: TransactionParseRequest,
-  options?: RequestInit
-): Promise<TransactionParseResponse> => {
-  return customFetch<TransactionParseResponse>(getParseTransactionTransactionsParsePostUrl(), {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...options?.headers },
-    body: JSON.stringify(transactionParseRequest),
-  })
-}
-
-export const getParseTransactionTransactionsParsePostMutationOptions = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(options?: {
-  mutation?: UseMutationOptions<
-    Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
-    TError,
-    { data: TransactionParseRequest },
-    TContext
-  >
-}): UseMutationOptions<
-  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
-  TError,
-  { data: TransactionParseRequest },
-  TContext
-> => {
-  const mutationKey = ['parseTransactionTransactionsParsePost']
-  const { mutation: mutationOptions } = options
-    ? options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey
-      ? options
-      : { ...options, mutation: { ...options.mutation, mutationKey } }
-    : { mutation: { mutationKey } }
-
-  const mutationFn: MutationFunction<
-    Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
-    { data: TransactionParseRequest }
-  > = (props) => {
-    const { data } = props ?? {}
-
-    return parseTransactionTransactionsParsePost(data)
-  }
-
-  return { mutationFn, ...mutationOptions }
-}
-
-export type ParseTransactionTransactionsParsePostMutationResult = NonNullable<
-  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>
->
-export type ParseTransactionTransactionsParsePostMutationBody = TransactionParseRequest
-export type ParseTransactionTransactionsParsePostMutationError = HTTPValidationError
-
-/**
- * @summary Parse Transaction
- */
-export const useParseTransactionTransactionsParsePost = <
-  TError = HTTPValidationError,
-  TContext = unknown,
->(
-  options?: {
-    mutation?: UseMutationOptions<
-      Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
-      TError,
-      { data: TransactionParseRequest },
-      TContext
-    >
-  },
-  queryClient?: QueryClient
-): UseMutationResult<
-  Awaited<ReturnType<typeof parseTransactionTransactionsParsePost>>,
-  TError,
-  { data: TransactionParseRequest },
-  TContext
-> => {
-  const mutationOptions = getParseTransactionTransactionsParsePostMutationOptions(options)
-
-  return useMutation(mutationOptions, queryClient)
-}
-
-/**
  * Suggest validated defaults through the transaction_defaults model slot.
  * @summary Suggest Transaction Defaults
  */
@@ -1378,16 +1373,32 @@ Returns:
     Deletion status.
  * @summary Delete Transaction
  */
-export const getDeleteTransactionTransactionsTransactionIdDeleteUrl = (transactionId: string) => {
-  return `/transactions/${transactionId}`
+export const getDeleteTransactionTransactionsTransactionIdDeleteUrl = (
+  transactionId: string,
+  params?: DeleteTransactionTransactionsTransactionIdDeleteParams
+) => {
+  const normalizedParams = new URLSearchParams()
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : value.toString())
+    }
+  })
+
+  const stringifiedParams = normalizedParams.toString()
+
+  return stringifiedParams.length > 0
+    ? `/transactions/${transactionId}?${stringifiedParams}`
+    : `/transactions/${transactionId}`
 }
 
 export const deleteTransactionTransactionsTransactionIdDelete = async (
   transactionId: string,
+  params?: DeleteTransactionTransactionsTransactionIdDeleteParams,
   options?: RequestInit
 ): Promise<TransactionDeleteResponse> => {
   return customFetch<TransactionDeleteResponse>(
-    getDeleteTransactionTransactionsTransactionIdDeleteUrl(transactionId),
+    getDeleteTransactionTransactionsTransactionIdDeleteUrl(transactionId, params),
     {
       ...options,
       method: 'DELETE',
@@ -1402,13 +1413,13 @@ export const getDeleteTransactionTransactionsTransactionIdDeleteMutationOptions 
   mutation?: UseMutationOptions<
     Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
     TError,
-    { transactionId: string },
+    { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams },
     TContext
   >
 }): UseMutationOptions<
   Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
   TError,
-  { transactionId: string },
+  { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams },
   TContext
 > => {
   const mutationKey = ['deleteTransactionTransactionsTransactionIdDelete']
@@ -1420,11 +1431,11 @@ export const getDeleteTransactionTransactionsTransactionIdDeleteMutationOptions 
 
   const mutationFn: MutationFunction<
     Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
-    { transactionId: string }
+    { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams }
   > = (props) => {
-    const { transactionId } = props ?? {}
+    const { transactionId, params } = props ?? {}
 
-    return deleteTransactionTransactionsTransactionIdDelete(transactionId)
+    return deleteTransactionTransactionsTransactionIdDelete(transactionId, params)
   }
 
   return { mutationFn, ...mutationOptions }
@@ -1447,7 +1458,7 @@ export const useDeleteTransactionTransactionsTransactionIdDelete = <
     mutation?: UseMutationOptions<
       Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
       TError,
-      { transactionId: string },
+      { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams },
       TContext
     >
   },
@@ -1455,7 +1466,7 @@ export const useDeleteTransactionTransactionsTransactionIdDelete = <
 ): UseMutationResult<
   Awaited<ReturnType<typeof deleteTransactionTransactionsTransactionIdDelete>>,
   TError,
-  { transactionId: string },
+  { transactionId: string; params?: DeleteTransactionTransactionsTransactionIdDeleteParams },
   TContext
 > => {
   const mutationOptions =

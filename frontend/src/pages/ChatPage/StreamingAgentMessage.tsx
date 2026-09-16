@@ -1,4 +1,7 @@
-import { LiveEvidenceInline } from '@/components/widgets/AttributedAnswerRenderer'
+import {
+  LiveEvidenceInline,
+  prepareEvidencePreview,
+} from '@/components/widgets/AttributedAnswerRenderer'
 import { answerPresentation } from '@/components/widgets/answerPresentation'
 import type { MaterializedToolEvidence } from '@/shared/api/attribution'
 import {
@@ -182,6 +185,13 @@ const MARKDOWN_COMPONENTS: Components = {
   a: ({ children, href, node }) => {
     const liveEvidence = useContext(LiveEvidenceContext)
     const chunkKey = useContext(MarkdownChunkKeyContext)
+    if (href?.toLowerCase().startsWith('value:')) {
+      const reference = liveEvidence.get(href.slice(6))
+      const text = Children.toArray(children).join('')
+      return (
+        <LiveEvidenceInline kind="value" text={text} references={reference ? [reference] : []} />
+      )
+    }
     if (href?.startsWith(LIVE_EVIDENCE_PROTOCOL)) {
       const [kind, rawReferences] = href.slice(LIVE_EVIDENCE_PROTOCOL.length).split(':', 2)
       const references = (rawReferences ?? '').split(',').flatMap((reference) => {
@@ -191,7 +201,7 @@ const MARKDOWN_COMPONENTS: Components = {
       if ((kind === 'value' || kind === 'cite') && references.length > 0) {
         return (
           <FadeSegment segmentId={`${chunkKey}:${markdownNodeKey(`evidence-${kind}`, node)}`}>
-            <LiveEvidenceInline kind={kind} references={references} />
+            <LiveEvidenceInline kind="cite" references={references} />
           </FadeSegment>
         )
       }
@@ -258,10 +268,12 @@ const MarkdownChunk = memo(({ markdown, chunkKey }: { markdown: string; chunkKey
       components={MARKDOWN_COMPONENTS}
       skipHtml
       urlTransform={(url) =>
-        url.startsWith(LIVE_EVIDENCE_PROTOCOL) ? url : defaultUrlTransform(url)
+        url.startsWith(LIVE_EVIDENCE_PROTOCOL) || url.toLowerCase().startsWith('value:')
+          ? url
+          : defaultUrlTransform(url)
       }
     >
-      {markdown}
+      {prepareEvidencePreview(markdown)}
     </ReactMarkdown>
   </MarkdownChunkKeyContext.Provider>
 ))

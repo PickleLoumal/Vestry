@@ -579,7 +579,7 @@ describe('AttributedAnswerRenderer', () => {
     const preview = [
       '## Cash runway',
       '',
-      `Available cash is **[value:v1]**.[cite:${citationReferences}]`,
+      `Available cash is **[HKD 40,000](value:v1)**.[cite:${citationReferences}]`,
       '',
       '> - [Keep six months liquid.](https://example.com/market)',
     ].join('\n')
@@ -664,7 +664,7 @@ describe('AttributedAnswerRenderer', () => {
           kind: 'preview',
           itemId: 'assistant-1',
           revealOrigin: 'live',
-          markdown: 'Available cash is [value:v1].',
+          markdown: 'Available cash is [HKD 40,000](value:v1).',
           liveEvidence,
         }}
       />
@@ -693,6 +693,44 @@ describe('AttributedAnswerRenderer', () => {
 
     expect(container.querySelector('article')).toHaveAttribute('data-answer-source', 'canonical')
     expect(screen.getByRole('heading', { name: 'Cash runway' })).toBeVisible()
+  })
+
+  it.each([
+    ['Monthly income is 40,000 HKD/月 [value:v1].', '40,000', 1],
+    ['April [HKD 40,000](value:v1), May [HKD 40,000](value:v1).', '40,000', 2],
+    ['Income [HKD 99](value:v1).', '99', 1],
+    ['Income [HKD 99](value:v999).', '99', 1],
+    ['Income [HKD 40,000](value:v', '40,000', 1],
+  ])('preserves authored quantities in preview: %s', (markdown, amount, count) => {
+    const item = (answer as unknown as AttributedAnswer).attribution.evidence[0]
+    const { container } = render(
+      <AttributedAnswerRenderer
+        source={{
+          kind: 'preview',
+          itemId: 'placement',
+          revealOrigin: 'immediate',
+          markdown,
+          liveEvidence: [
+            {
+              model_ref: 'v1',
+              item,
+              handle: {
+                alias: `e_${'a'.repeat(20)}`,
+                evidence_id: item.evidence_id,
+                display_value: item.display_value,
+              },
+            },
+          ],
+        }}
+      />
+    )
+    const text = container.querySelector('article')?.textContent ?? ''
+    expect(text.split(amount).length - 1).toBe(count)
+    expect(text).not.toContain('value:')
+    if (amount === '99') {
+      expect(container.querySelector('[data-evidence-id]')).toBeNull()
+      expect(text).not.toContain('40,000')
+    }
   })
 
   it('can initially open the production evidence inspector for an embedded demo', () => {

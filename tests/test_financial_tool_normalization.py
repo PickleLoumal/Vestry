@@ -519,9 +519,11 @@ async def test_formula_handler_keeps_ledger_and_result_currencies_distinct() -> 
     scoped_validated = _validate_and_materialize(tool, scoped_output)
 
     assert scoped_validated["reporting_currency"] == "HKD"
-    assert scoped_validated["batch_status"] == "failed"
-    assert scoped_validated["results"][0]["error_code"] == "formula_scope_mismatch"
-    assert scoped_validated.get("evidence", []) == []
+    assert scoped_validated["batch_status"] == "success"
+    assert scoped_validated["results"][0]["ok"] is True
+    composed = scoped_validated["results"][0]["derived_scope"]
+    assert {scope["text_query"] for scope in composed["input_scopes"]} == {"FG", "gyx"}
+    assert scoped_validated["evidence"]
 
 
 @pytest.mark.asyncio
@@ -1079,9 +1081,10 @@ async def test_burn_stats_carries_observation_window_and_currency() -> None:
     )
     assert mean_evidence["kind"] == "calculation"
     assert mean_evidence["derivation"]["expression"] == "(x0 + x1) / 2"
-    assert [
-        item["locator"] for item in mean_evidence["derivation"]["inputs"]
-    ] == ["observations.0.burn", "observations.1.burn"]
+    assert [item["locator"] for item in mean_evidence["derivation"]["inputs"]] == [
+        "observations.0.burn",
+        "observations.1.burn",
+    ]
     mad_evidence = next(
         item for item in validated["evidence"] if item["label"] == "Burn MAD"
     )

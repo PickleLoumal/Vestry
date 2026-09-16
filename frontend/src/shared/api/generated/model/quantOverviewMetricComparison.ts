@@ -5,6 +5,9 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { QuantOverviewMetricComparisonCurrent } from './quantOverviewMetricComparisonCurrent'
+import type { QuantOverviewMetricComparisonBaseline } from './quantOverviewMetricComparisonBaseline'
+import type { QuantOverviewMetricComparisonAbsoluteChange } from './quantOverviewMetricComparisonAbsoluteChange'
 import type { QuantOverviewMetricComparisonPercentageChange } from './quantOverviewMetricComparisonPercentageChange'
 import type { MetricAvailability } from './metricAvailability'
 import type { QuantOverviewMetricComparisonPercentageUnavailableReason } from './quantOverviewMetricComparisonPercentageUnavailableReason'
@@ -14,9 +17,9 @@ import type { QuantOverviewMetricComparisonBasis } from './quantOverviewMetricCo
  * Availability-aware comparison for one Overview period metric.
  */
 export interface QuantOverviewMetricComparison {
-  current: number
-  baseline: number
-  absolute_change: number
+  current: QuantOverviewMetricComparisonCurrent
+  baseline: QuantOverviewMetricComparisonBaseline
+  absolute_change: QuantOverviewMetricComparisonAbsoluteChange
   percentage_change: QuantOverviewMetricComparisonPercentageChange
   percentage_state: MetricAvailability
   percentage_unavailable_reason: QuantOverviewMetricComparisonPercentageUnavailableReason

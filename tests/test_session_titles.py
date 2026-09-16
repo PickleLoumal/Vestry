@@ -29,7 +29,7 @@ from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
     get_current_user,
-    get_session_read_state_service,
+    get_session_read_state_store,
 )
 from vestry.presentation.routers import agents
 from vestry.presentation.schemas.agents import SessionTitleLookupResponse
@@ -522,7 +522,7 @@ def test_session_read_state_route_advances_only_the_authenticated_owner() -> Non
         avatar_url=None,
         is_admin=True,
     )
-    app.dependency_overrides[get_session_read_state_service] = lambda: ReadStates()
+    app.dependency_overrides[get_session_read_state_store] = lambda: ReadStates()
     app.include_router(agents.router, prefix="/agents")
 
     response = TestClient(app).put(
@@ -625,7 +625,7 @@ async def test_analysis_session_summaries_merge_durable_read_state() -> None:
 
     service = AnalysisService(
         history_service=History(),  # type: ignore[arg-type]
-        session_read_service=ReadStates(),  # type: ignore[arg-type]
+        session_read_store=ReadStates(),  # type: ignore[arg-type]
     )
 
     summaries = await service.get_session_summaries(limit=25, user_id="user-1")

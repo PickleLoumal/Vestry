@@ -186,43 +186,6 @@ async def _prewarm_provider_transports() -> None:
         logger.warning("provider_transport_prewarm_failed", error=str(exc))
 
 
-async def _register_local_env_provider_credentials() -> None:
-    """Local app only: seed the workspace owner's credentials from env keys.
-
-    Runtime credential resolution has one rule — a bound actor scope uses only
-    stored credentials. Desktop installs that configured keys through the
-    environment get those keys registered as the owner's stored credentials so
-    the model picker and the runtime agree. Fresh installs without an owner yet
-    are seeded when the owner claims the workspace on first login.
-    """
-
-    if not settings.is_local_app_runtime:
-        return
-    try:
-        from sqlalchemy import text
-
-        from vestry.ledger.db import session_scope
-        from vestry.runtime.provider_credentials import (
-            seed_env_credentials_for_owner,
-        )
-
-        async with session_scope() as session:
-            row = await session.execute(
-                text("SELECT auth_user_id FROM local_workspace_owner WHERE id = 1")
-            )
-            owner_user_id = row.scalar_one_or_none()
-    except Exception as exc:
-        logger.warning(
-            "local_env_provider_credentials_failed",
-            error=str(exc),
-            stage="startup_owner_lookup",
-        )
-        return
-    if owner_user_id is None:
-        return
-    await seed_env_credentials_for_owner(str(owner_user_id), stage="startup")
-
-
 async def _recover_durable_intents_after_ready(session_manager) -> None:
     """Recover interrupted Chat work without delaying workspace readiness."""
 
@@ -532,7 +495,6 @@ def create_app() -> FastAPI:
 
             await initialize_required_rag_services()
             app.state.rag_schema_ok = True
-            await _register_local_env_provider_credentials()
             from vestry.presentation.dependencies.providers import (
                 get_automation_update_bus,
             )

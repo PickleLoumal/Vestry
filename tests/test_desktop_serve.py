@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from vestry.desktop import serve
 from vestry.desktop.embedded_pg import PostgresRuntime, pick_port
+from vestry.desktop.sentry import scrub_sentry_event
 from vestry.desktop.spa import mount_spa
 
 
@@ -65,7 +66,7 @@ def test_sentry_scrubber_removes_local_and_free_form_data(
         "message": "failed for Alice at /Users/alice/Documents/accounts.csv",
         "user": {"id": "installation-123", "email": "alice@example.com"},
         "request": {
-            "url": "https://api.example.com/users/Alice-private-profile?token=secret",
+            "url": "https://api.example.com/accounts/Alice-private-profile?token=secret",
             "data": {"account": "secret"},
             "headers": {"authorization": "Bearer secret"},
         },
@@ -95,13 +96,13 @@ def test_sentry_scrubber_removes_local_and_free_form_data(
         "breadcrumbs": [{"message": "Alice opened accounts.csv", "category": "ui"}],
     }
 
-    scrubbed = serve._scrub_sentry_event(event, {})
+    scrubbed = scrub_sentry_event(event, {})
 
     assert scrubbed is not None
     assert scrubbed["message"] == "Application error"
     assert scrubbed["user"] == {"id": "installation-123"}
-    assert scrubbed["request"] == {"url": "https://api.example.com/users/:id"}
-    assert scrubbed["exception"]["values"][0]["value"] == "Application error"
+    assert scrubbed["request"] == {"url": "https://api.example.com/accounts/{account_id}"}
+    assert scrubbed["exception"]["values"][0]["value"] == "RuntimeError in run"
     frame = scrubbed["exception"]["values"][0]["stacktrace"]["frames"][0]
     assert frame == {
         "filename": "app:///service.py",
@@ -122,7 +123,7 @@ def test_sentry_scrubber_labels_log_events_without_an_exception(
         "vestry.infrastructure.telemetry_consent.crash_reports_enabled",
         lambda: True,
     )
-    scrubbed = serve._scrub_sentry_event(
+    scrubbed = scrub_sentry_event(
         {
             "logentry": {
                 "message": "Sensitive local failure details",

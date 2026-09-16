@@ -1,19 +1,19 @@
 import { defineConfig } from 'tsup'
 
 export default defineConfig({
-  entry: [
-    'src/main.ts',
-    'src/menu-bar-content.ts',
-    'src/preload.ts',
-    'src/csp.ts',
-    'src/desktop-preferences.ts',
-    'src/navigation.ts',
-    'src/security.ts',
-    'src/sentry-scrub.ts',
-    'src/sidecar.ts',
-    'src/update-policy.ts',
-    'src/updater.ts',
-  ],
+  entry: {
+    main: 'src/main.ts',
+    'menu-bar-content': 'src/menu-bar-content.ts',
+    preload: 'src/preload.ts',
+    csp: 'src/csp.ts',
+    'desktop-preferences': 'src/desktop-preferences.ts',
+    navigation: 'src/navigation.ts',
+    security: 'src/security.ts',
+    sentry: '../packages/telemetry/sentry.ts',
+    sidecar: 'src/sidecar.ts',
+    'update-policy': 'src/update-policy.ts',
+    updater: 'src/updater.ts',
+  },
   format: ['cjs'],
   target: 'node20',
   external: ['electron'],

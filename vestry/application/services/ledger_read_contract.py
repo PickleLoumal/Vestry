@@ -249,6 +249,7 @@ class LedgerAccountReadItem(BaseModel):
     opening_balance_as_of: str | None = None
     account_role: str | None = None
     include_net_worth: bool
+    is_liquid: bool
     is_system: bool = False
     system_purpose: Literal["goal_funding"] | None = None
     managed_by_goal_id: str | None = None
@@ -746,8 +747,10 @@ def validate_ledger_tool_result_model(
     if evidence is not None and not isinstance(evidence, list):
         raise TypeError("Ledger read tool evidence must be an array")
     summary = payload.get("summary")
-    if "summary" not in model.model_fields and summary is not None and not isinstance(
-        summary, str
+    if (
+        "summary" not in model.model_fields
+        and summary is not None
+        and not isinstance(summary, str)
     ):
         raise TypeError("Ledger read tool summary must be a string")
     return {

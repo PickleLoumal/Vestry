@@ -1,6 +1,6 @@
+import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { Button } from '@/components/ui/Button'
 import { VestryStatusPill } from '@/components/ui/VestryStatusPill'
-import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -22,6 +22,7 @@ import {
   usePauseAutomation,
   useResumeAutomation,
   useRunAutomationNow,
+  useUnreadAutomationRunCount,
 } from '@/features/automations/hooks'
 import type { Automation } from '@/features/automations/types'
 import {
@@ -87,6 +88,7 @@ const SUGGESTIONS = [
 export function AutomationsPage() {
   const navigate = useNavigate()
   const automations = useAutomations()
+  const unreadCounts = useUnreadAutomationRunCount()
   const runNow = useRunAutomationNow()
   const pause = usePauseAutomation()
   const resume = useResumeAutomation()
@@ -171,6 +173,7 @@ export function AutomationsPage() {
             />
             <AutomationRoster
               automations={items}
+              unreadCounts={unreadCounts.data?.by_automation}
               loading={automations.isLoading}
               onSelect={(automation) =>
                 navigate(`/automations/${encodeURIComponent(automation.id)}`)

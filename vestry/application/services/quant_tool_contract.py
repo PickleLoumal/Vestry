@@ -223,7 +223,7 @@ class QuantLiquidityCoverage(_StrictQuantModel):
 
 
 class QuantFinancialStructure(_StrictQuantModel):
-    liquid_assets: FiniteNumber
+    liquid_assets: FiniteNumber | None
     liquidity_coverage: QuantLiquidityCoverage | None = None
     operational_net_worth: FiniteNumber | None = None
     debt_quality_score: FiniteNumber | None = None
@@ -234,6 +234,8 @@ class QuantFinancialStructure(_StrictQuantModel):
 
 
 class QuantAssetBreakdown(_StrictQuantModel):
+    account_id: str | None = None
+    is_liquid: bool
     name: str
     value: FiniteNumber
     allocation: FiniteNumber
@@ -432,6 +434,7 @@ class QuantAccountSnapshot(_StrictQuantModel):
     current_balance: FiniteNumber
     account_role: str
     include_net_worth: bool
+    is_liquid: bool
     card_network: str
     last_activity_date: str | None = None
 
@@ -501,7 +504,6 @@ class QuantFormulaResult(_StrictQuantModel):
     currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     per_unit: str | None = None
     measure: str | None = None
-    scope_relation: str | None = None
     derived_scope: dict[str, Any] | None = None
     inputs: list[QuantFormulaInput] = Field(default_factory=list)
     error_code: str | None = None
@@ -547,8 +549,8 @@ class QuantSimulationState(_StrictQuantModel):
     expense_reporting_amount: FiniteNumber
     expense_buffered_reporting_amount: FiniteNumber
     safety_margin_pct: FiniteNumber
-    liquid_assets_pre: FiniteNumber
-    liquid_assets_post: FiniteNumber
+    liquid_assets_pre: FiniteNumber | None
+    liquid_assets_post: FiniteNumber | None
     emergency_coverage_pre_months: FiniteNumber | None
     emergency_coverage_post_months: FiniteNumber | None
     emergency_coverage_pre_state: RunwayState
@@ -562,7 +564,7 @@ class QuantSimulationState(_StrictQuantModel):
 
 
 class QuantLiquidAssetsBreakdown(_StrictQuantModel):
-    liquid_assets: FiniteNumber
+    liquid_assets: FiniteNumber | None
     breakdown: list[QuantAssetBreakdown]
 
 
@@ -632,7 +634,7 @@ class QuantFormulaResults(QuantToolResultEnvelope):
 
 
 class QuantRunwayInputValue(_StrictQuantModel):
-    value: FiniteNumber = Field(ge=0)
+    value: FiniteNumber | None = Field(ge=0)
     source: Literal["explicit", "ledger", "onboarding_baseline", "derived"]
 
 
@@ -656,13 +658,13 @@ class QuantRunwayProjectionResult(QuantToolResultEnvelope, RunwayProjection):
     @model_validator(mode="after")
     def validate_runway_health(self) -> QuantRunwayProjectionResult:
         if self.health.status == "healthy" and self.status == "UNAVAILABLE":
-            raise ValueError(
-                "healthy runway projections cannot be unavailable"
-            )
+            raise ValueError("healthy runway projections cannot be unavailable")
         if self.health.status == "empty" and self.status != "UNAVAILABLE":
             raise ValueError("empty runway projections must be unavailable")
-        if self.health.status not in {"healthy", "empty"}:
-            raise ValueError("runway projections support healthy or empty states")
+        if self.health.status not in {"healthy", "empty", "partial"}:
+            raise ValueError(
+                "runway projections support healthy, partial or empty states"
+            )
         return self
 
 
@@ -796,9 +798,7 @@ class QuantBurnStatsResult(QuantToolResultEnvelope):
             observation.transaction_count for observation in self.observations
         ):
             raise ValueError("burn transaction count differs from source series")
-        expected_status = (
-            "empty" if self.source_transaction_count == 0 else "healthy"
-        )
+        expected_status = "empty" if self.source_transaction_count == 0 else "healthy"
         if self.health.status != expected_status:
             raise ValueError("ledger burn health differs from source activity")
         for name in ("mean", "median", "std", "mad"):

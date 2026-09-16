@@ -1,3 +1,4 @@
+import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { ArrowRight01Icon } from '@/components/common/sharpArrowIcons'
 import {
   Archive03Icon,
@@ -534,7 +535,7 @@ export function TransactionTableRow({
   onEdit?: (transaction: TransactionResponse) => void
 }) {
   const readOnly = isBalanceReconciliationTransaction(transaction)
-  const canMutate = Boolean(onEdit) && !readOnly
+  const canActivate = Boolean(onEdit)
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
@@ -583,10 +584,10 @@ export function TransactionTableRow({
     <TableRow
       className={cn(
         'border-0 transition-colors',
-        canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
+        canActivate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
       )}
       onClick={() => {
-        if (canMutate) onEdit?.(transaction)
+        if (canActivate) onEdit?.(transaction)
       }}
     >
       <TableCell className="w-[30%] min-w-0 py-1.5 pl-4 pr-3 align-middle">
@@ -730,7 +731,7 @@ function StatementActivityRow({
   onEdit?: (transaction: TransactionResponse) => void
 }) {
   const readOnly = isBalanceReconciliationTransaction(transaction)
-  const canMutate = Boolean(onEdit) && !readOnly
+  const canActivate = Boolean(onEdit)
   const categoryDisplay =
     transaction.category_path ?? transaction.category_name ?? transaction.category
   const categoryMeta = splitCategoryPath(categoryDisplay)
@@ -754,10 +755,10 @@ function StatementActivityRow({
     <TableRow
       className={cn(
         'border-0 transition-colors',
-        canMutate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
+        canActivate ? 'cursor-pointer hover:bg-zinc-50/60' : 'cursor-default'
       )}
       onClick={() => {
-        if (canMutate) onEdit?.(transaction)
+        if (canActivate) onEdit?.(transaction)
       }}
     >
       <TableCell className="w-[30%] min-w-0 py-1.5 pl-4 pr-3 align-middle">
@@ -819,6 +820,7 @@ function StatementActivityRow({
 function StatementActivityGroup({
   label,
   direction,
+  accountId,
   transactions,
   currencyCode,
   subtotalAmount,
@@ -827,6 +829,7 @@ function StatementActivityGroup({
 }: {
   label: string
   direction: 'in' | 'out'
+  accountId: string
   transactions: TransactionResponse[]
   currencyCode: string
   subtotalAmount?: number
@@ -892,7 +895,7 @@ function StatementActivityGroup({
               <StatementActivityRow
                 key={tx.id}
                 transaction={tx}
-                direction={direction}
+                direction={isCardCreditTransaction(tx, accountId) ? 'in' : 'out'}
                 onEdit={onEdit}
               />
             ))}
@@ -996,7 +999,6 @@ export function AccountDetailPage() {
   const pageSize = 50
 
   const activateTransaction = (transaction: TransactionResponse) => {
-    if (isBalanceReconciliationTransaction(transaction)) return
     if (detailSidebarOpen && activeTransaction?.id === transaction.id) {
       setDetailSidebarOpen(false)
       return
@@ -1043,41 +1045,44 @@ export function AccountDetailPage() {
       )
     const buckets = new Map<
       string,
-      { credits: TransactionResponse[]; charges: TransactionResponse[] }
+      {
+        credits: TransactionResponse[]
+        charges: TransactionResponse[]
+        corrections: TransactionResponse[]
+      }
     >()
     for (const statement of sorted) {
-      buckets.set(statementKeyFor(statement), { credits: [], charges: [] })
+      buckets.set(statementKeyFor(statement), { credits: [], charges: [], corrections: [] })
     }
 
     for (const tx of accountTransactions) {
+      const isCorrection = isBalanceReconciliationTransaction(tx)
       const isCredit = accountId ? isCardCreditTransaction(tx, accountId) : false
       const isCharge = accountId ? isCardChargeTransaction(tx, accountId) : false
-      const owner = isCredit
-        ? (creditOwningStatement(tx, sorted) ??
-          sorted.find((statement, index) =>
-            transactionFallsInCreditCycle(tx, statement, sorted[index + 1])
-          ) ??
-          null)
-        : isCharge
-          ? (sorted.find((statement, index) =>
-              transactionFallsInChargeCycle(tx, statement, sorted[index + 1])
-            ) ?? null)
+      const owner = isCorrection || isCharge
+        ? (sorted.find((statement, index) =>
+            transactionFallsInChargeCycle(tx, statement, sorted[index + 1])
+          ) ?? null)
+        : isCredit
+          ? creditOwningStatement(tx, sorted)
           : null
       if (!owner) continue
       const bucket = buckets.get(statementKeyFor(owner))
       if (!bucket) continue
-      if (isCredit) bucket.credits.push(tx)
+      if (isCorrection) bucket.corrections.push(tx)
+      else if (isCredit) bucket.credits.push(tx)
       else if (isCharge) bucket.charges.push(tx)
     }
 
     const byDateDesc = (a: TransactionResponse, b: TransactionResponse) =>
       isoDateOnly(b.date).localeCompare(isoDateOnly(a.date))
     return sorted.map((statement) => {
-      const bucket = buckets.get(statementKeyFor(statement)) ?? { credits: [], charges: [] }
+      const bucket = buckets.get(statementKeyFor(statement))!
       return {
         statement,
         credits: bucket.credits.slice().sort(byDateDesc),
         charges: bucket.charges.slice().sort(byDateDesc),
+        corrections: bucket.corrections.slice().sort(byDateDesc),
       }
     })
   }, [accountId, accountTransactions, statements])
@@ -1239,6 +1244,7 @@ export function AccountDetailPage() {
       ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
       ...(data.currencyCode !== account.currency_code ? { currency_code: data.currencyCode } : {}),
       include_net_worth: data.includeNetWorth,
+      is_liquid: data.isLiquid,
       notes: data.notes,
       card_network: data.cardNetwork,
       card_last4: data.cardLast4 ?? null,
@@ -1255,7 +1261,7 @@ export function AccountDetailPage() {
         accountId: account.id,
         data: updatePayload,
       })
-      await queryClient.invalidateQueries({ queryKey: getListAccountsAccountsGetQueryKey() })
+      await invalidateLedgerDerivedQueries(queryClient)
       toast.success('Card settings updated.')
       setSettingsEditOpen(false)
     } catch (error) {
@@ -1651,6 +1657,27 @@ export function AccountDetailPage() {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
+          {isSystemAccount ? (
+            <div className="mb-4 max-w-sm">
+              <AccountLiquidityField
+                value={account.is_liquid}
+                disabled={updateAccount.isPending}
+                onChange={async (isLiquid) => {
+                  try {
+                    await updateAccount.mutateAsync({
+                      accountId: account.id,
+                      data: { is_liquid: isLiquid },
+                    })
+                    await invalidateLedgerDerivedQueries(queryClient)
+                  } catch (error) {
+                    toast.error(
+                      error instanceof Error ? error.message : 'Failed to update liquidity.'
+                    )
+                  }
+                }}
+              />
+            </div>
+          ) : null}
           <div className="flex shrink-0 flex-col gap-1 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
             <div className="flex flex-col">
               <h2 className="text-sm font-medium tracking-[-0.02em] text-zinc-950">
@@ -1835,7 +1862,8 @@ export function AccountDetailPage() {
                           } as React.CSSProperties
                         }
                       >
-                        {statementGroups.map(({ statement, credits, charges }, index) => {
+                        {statementGroups.map((group, index) => {
+                          const { statement, credits, charges, corrections } = group
                           const statementDisplayStatus = resolveStatementDisplayStatus(statement)
                           const isLastStatement = index >= statementGroups.length - 1
                           const segmentClassName = isLastStatement
@@ -2008,7 +2036,9 @@ export function AccountDetailPage() {
                                   </div>
                                 )}
                                 {!isStatementCollapsed ? (
-                                  credits.length === 0 && charges.length === 0 ? (
+                                  credits.length === 0 &&
+                                  charges.length === 0 &&
+                                  corrections.length === 0 ? (
                                     <div className="px-5 py-8 text-center text-[13px] text-zinc-400">
                                       No activity in this cycle.
                                     </div>
@@ -2017,6 +2047,7 @@ export function AccountDetailPage() {
                                       <StatementActivityGroup
                                         label="Payments & credits"
                                         direction="in"
+                                        accountId={account.id}
                                         transactions={credits}
                                         currencyCode={account.currency_code}
                                         subtotalAmount={statement.payments_credits}
@@ -2025,9 +2056,23 @@ export function AccountDetailPage() {
                                       <StatementActivityGroup
                                         label="Charges"
                                         direction="out"
+                                        accountId={account.id}
                                         transactions={charges}
                                         currencyCode={account.currency_code}
                                         subtotalAmount={statement.new_charges}
+                                        onEdit={activateTransaction}
+                                      />
+                                      <StatementActivityGroup
+                                        label="Balance corrections"
+                                        direction={
+                                          (statement.balance_correction_amount ?? 0) >= 0
+                                            ? 'in'
+                                            : 'out'
+                                        }
+                                        accountId={account.id}
+                                        transactions={corrections}
+                                        currencyCode={account.currency_code}
+                                        subtotalAmount={statement.balance_correction_amount ?? 0}
                                         onEdit={activateTransaction}
                                       />
                                     </div>
@@ -2335,6 +2380,7 @@ export function AccountDetailPage() {
                       ? Math.max(-account.current_balance, 0)
                       : account.current_balance,
                   includeNetWorth: account.include_net_worth,
+                  isLiquid: account.is_liquid,
                   notes: account.notes ?? undefined,
                   cardNetwork: isCardNetworkOption(account.card_network)
                     ? account.card_network

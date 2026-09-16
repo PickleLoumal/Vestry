@@ -243,9 +243,7 @@ async def _resolve_base_financials(
         for row in cash_flow
     ]
     avg_expense = (
-        sum(cash_flow_expenses) / len(cash_flow_expenses)
-        if cash_flow_expenses
-        else 0.0
+        sum(cash_flow_expenses) / len(cash_flow_expenses) if cash_flow_expenses else 0.0
     )
     if baseline is not None:
         avg_expense = float(baseline["monthly_expense"])
@@ -264,18 +262,14 @@ async def _resolve_base_financials(
         raise RuntimeError("ledger financial structure is missing")
 
     monthly_income = (
-        sum(cash_flow_incomes) / len(cash_flow_incomes)
-        if cash_flow_incomes
-        else 0.0
+        sum(cash_flow_incomes) / len(cash_flow_incomes) if cash_flow_incomes else 0.0
     )
     monthly_expense = avg_expense
     if baseline is not None:
         monthly_income = float(baseline["monthly_income"])
 
     return {
-        "liquid_assets": _required_financial_float(
-            fs, "liquid_assets", context="financial structure"
-        ),
+        "liquid_assets": fs.get("liquid_assets"),
         "monthly_income": monthly_income,
         "monthly_expense": monthly_expense,
         "net_worth": _required_financial_float(
@@ -298,7 +292,7 @@ async def _resolve_position_financials(
     agent: "QuantAgent",
     *,
     as_of: date,
-) -> dict[str, float | str]:
+) -> dict[str, float | str | None]:
     """Resolve point-in-time balance metrics without querying cash-flow history."""
 
     net_worth_data = await agent.sql_repo.get_net_worth(as_of=as_of)
@@ -311,11 +305,7 @@ async def _resolve_position_financials(
             "net_worth",
             context="net worth",
         ),
-        "liquid_assets": _required_financial_float(
-            financial_structure,
-            "liquid_assets",
-            context="financial structure",
-        ),
+        "liquid_assets": financial_structure.get("liquid_assets"),
         "reporting_currency": _required_currency(
             net_worth_data.get("reporting_currency"),
             context="ledger reporting",
@@ -323,7 +313,7 @@ async def _resolve_position_financials(
     }
 
 
-def _resolve(given: float | None, auto: float, name: str) -> float:
+def _resolve(given: float | None, auto: float | None, name: str) -> float | None:
     """Use the LLM-provided value if present, otherwise fall back to auto-resolved."""
     if given is not None:
         return given
@@ -625,9 +615,7 @@ async def quant_get_balance_impl(
     )
     raw_financial_structure = net_worth.get("financial_structure")
     financial_structure = (
-        raw_financial_structure
-        if isinstance(raw_financial_structure, dict)
-        else {}
+        raw_financial_structure if isinstance(raw_financial_structure, dict) else {}
     )
     required_balance_fields = ("total_assets", "total_liabilities", "net_worth")
     missing_fields = [
@@ -646,17 +634,16 @@ async def quant_get_balance_impl(
             net_worth.get("reporting_currency"), context="ledger reporting"
         ),
     }
-    if (
-        isinstance(raw_financial_structure, dict)
-        and financial_structure.get("liquid_assets") is not None
-    ):
+    if isinstance(raw_financial_structure, dict):
         balance_summary["financial_structure"] = financial_structure
     if include_breakdown:
         balance_summary["assets_breakdown"] = net_worth.get("assets_breakdown", [])
 
     report = _build_light_report(
         agent=agent,
-        net_worth=net_worth if not missing_fields else None,
+        net_worth=net_worth
+        if all(net_worth.get(field) is not None for field in required_balance_fields)
+        else None,
         tx_count=-1,
         meta={"query_type": "balance"},
     )
@@ -956,10 +943,7 @@ def _category_period_comparison(
             if not isinstance(item, dict):
                 continue
             identity = str(
-                item.get("category_id")
-                or item.get("path")
-                or item.get("name")
-                or ""
+                item.get("category_id") or item.get("path") or item.get("name") or ""
             ).strip()
             if identity:
                 rows[identity] = item
@@ -994,9 +978,7 @@ def _category_period_comparison(
             "category_id": descriptor.get("category_id"),
             "root_category_id": descriptor.get("root_category_id"),
             "name": str(descriptor.get("name") or identity),
-            "path": str(
-                descriptor.get("path") or descriptor.get("name") or identity
-            ),
+            "path": str(descriptor.get("path") or descriptor.get("name") or identity),
             "category_view": str(descriptor.get("category_view") or "full_path"),
             "current_amount": float(current_amount),
             "previous_amount": float(previous_amount),
@@ -1028,9 +1010,7 @@ def _category_period_comparison(
                     "change_from_trailing_average_pct": (
                         float(
                             (
-                                change_from_average
-                                / trailing_average
-                                * Decimal("100")
+                                change_from_average / trailing_average * Decimal("100")
                             ).quantize(Decimal("0.01"))
                         )
                         if trailing_average > 0
@@ -1250,18 +1230,27 @@ async def quant_get_budget_diagnostics_impl(
             "summary_text": _qualitative_summary_text("budget"),
         }
     count = len(cash_flow)
-    avg_income = sum(
-        _required_financial_float(row, "income", context="cash-flow row")
-        for row in cash_flow
-    ) / count
-    avg_expense = sum(
-        _required_financial_float(row, "expense", context="cash-flow row")
-        for row in cash_flow
-    ) / count
-    avg_net = sum(
-        _required_financial_float(row, "net", context="cash-flow row")
-        for row in cash_flow
-    ) / count
+    avg_income = (
+        sum(
+            _required_financial_float(row, "income", context="cash-flow row")
+            for row in cash_flow
+        )
+        / count
+    )
+    avg_expense = (
+        sum(
+            _required_financial_float(row, "expense", context="cash-flow row")
+            for row in cash_flow
+        )
+        / count
+    )
+    avg_net = (
+        sum(
+            _required_financial_float(row, "net", context="cash-flow row")
+            for row in cash_flow
+        )
+        / count
+    )
     savings_rate = SavingsRate.from_flows(net=avg_net, income=avg_income)
     net_worth = await agent.sql_repo.get_net_worth(avg_monthly_expense=avg_expense)
     financial_structure = net_worth.get("financial_structure") or {}
@@ -1338,9 +1327,7 @@ async def quant_simulate_spending_impl(
         report_payload.get("simulation") if isinstance(report_payload, dict) else None
     )
     reporting_currency = _required_currency(
-        simulation.get("reporting_currency")
-        if isinstance(simulation, dict)
-        else None,
+        simulation.get("reporting_currency") if isinstance(simulation, dict) else None,
         context="spending simulation",
     )
     failed = (isinstance(metrics, dict) and bool(metrics.get("error"))) or (
@@ -1400,12 +1387,8 @@ async def quant_account_snapshot_impl(
         }
 
     account = preview["account"]
-    currency = _required_currency(
-        account.get("currency_code"), context="account"
-    )
-    balance = _required_financial_float(
-        account, "current_balance", context="account"
-    )
+    currency = _required_currency(account.get("currency_code"), context="account")
+    balance = _required_financial_float(account, "current_balance", context="account")
     name = str(account.get("name") or normalized_account_id)
     account_snapshot = {
         "id": account.get("id"),
@@ -1415,6 +1398,7 @@ async def quant_account_snapshot_impl(
         "current_balance": balance,
         "account_role": account.get("account_role"),
         "include_net_worth": bool(account.get("include_net_worth")),
+        "is_liquid": account.get("is_liquid"),
         "card_network": str(account.get("card_network") or "generic"),
         "last_activity_date": account.get("last_activity_date"),
     }
@@ -1545,15 +1529,11 @@ async def cashflow_project_runway_impl(
             normalized["input_snapshot"] = {
                 "liquid_assets": {
                     "value": liquid_assets,
-                    "source": (
-                        "explicit" if liquid_assets_was_explicit else "ledger"
-                    ),
+                    "source": ("explicit" if liquid_assets_was_explicit else "ledger"),
                 },
                 "monthly_income": {
                     "value": monthly_income,
-                    "source": (
-                        "explicit" if monthly_income_was_explicit else "ledger"
-                    ),
+                    "source": ("explicit" if monthly_income_was_explicit else "ledger"),
                 },
                 "monthly_expense": {
                     "value": monthly_expense,
@@ -1579,13 +1559,13 @@ async def cashflow_project_runway_impl(
             context="runway position",
         )
         uses_ledger = True
-        liquid_assets = float(position["liquid_assets"])
+        liquid_assets = position["liquid_assets"]
 
     if monthly_burn is not None:
         monthly_income = 0.0
         monthly_expense = 0.0
     if any(
-        not math.isfinite(float(value)) or float(value) < 0
+        value is not None and (not math.isfinite(float(value)) or float(value) < 0)
         for value in (liquid_assets, monthly_income, monthly_expense)
     ):
         raise ValueError("resolved runway inputs must be non-negative finite numbers")
@@ -1652,7 +1632,13 @@ async def cashflow_project_runway_impl(
     if has_explicit_assumptions:
         available_sources.append("explicit_assumptions")
     normalized["health"] = _health_to_dict(
-        DataHealthReport.healthy(sources=available_sources)
+        DataHealthReport.partial(
+            available=available_sources,
+            failed=[],
+            missing_types=["account_liquidity"],
+        )
+        if liquid_assets is None
+        else DataHealthReport.healthy(sources=available_sources)
     )
     return normalized
 
@@ -1704,6 +1690,10 @@ async def cashflow_bankruptcy_prob_impl(
         )
         monthly_expense = _resolve(
             monthly_expense, base["monthly_expense"], "monthly_expense"
+        )
+    if liquid_assets is None:
+        raise ValueError(
+            "Classify account liquidity before calculating bankruptcy risk"
         )
     result = agent.cashflow_engine.calculate_bankruptcy_probability(
         liquid_assets=liquid_assets,
@@ -1781,9 +1771,7 @@ async def risk_analyze_drawdown_impl(
 ) -> Any:
     if not portfolio_holdings:
         raise ValueError("portfolio_holdings must contain at least one position")
-    if _normalize_market_tickers(list(portfolio_holdings)) != list(
-        portfolio_holdings
-    ):
+    if _normalize_market_tickers(list(portfolio_holdings)) != list(portfolio_holdings):
         raise ValueError(
             "portfolio holding symbols must use canonical uppercase market symbols"
         )
@@ -1821,6 +1809,8 @@ async def risk_analyze_drawdown_impl(
         current_liquid_assets = _resolve(
             current_liquid_assets, base["liquid_assets"], "liquid_assets"
         )
+    if current_liquid_assets is None:
+        raise ValueError("Classify account liquidity before calculating drawdown risk")
     if any(
         not math.isfinite(float(value)) or float(value) < 0
         for value in (current_net_worth, current_liquid_assets)
@@ -1938,9 +1928,7 @@ async def market_macro_indicators_impl(
     observations = normalized.get("observations")
     observations = observations if isinstance(observations, list) else []
     observed_metrics = {
-        str(item.get("metric_id"))
-        for item in observations
-        if isinstance(item, dict)
+        str(item.get("metric_id")) for item in observations if isinstance(item, dict)
     }
     available_count = len(observed_metrics)
     source = str(normalized.get("source") or "unavailable")
@@ -2181,6 +2169,7 @@ async def quant_eval_formula_impl(
             input_errors[key] = str(exc)
             continue
         context[key] = canonical_quantity.decimal_value
+        canonical_quantity_context[key] = canonical_quantity
         input_metadata[key] = {
             **normalized,
             "quantity_identity": canonical_quantity.model_dump(mode="python"),
@@ -2288,8 +2277,7 @@ async def quant_eval_formula_impl(
         output_currency = str(item.get("currency") or "").strip().upper()
         output_per_unit = str(item.get("per_unit") or "").strip().lower() or None
         if output_per_unit is not None and (
-            output_unit != "currency"
-            or output_per_unit not in {"day", "month", "year"}
+            output_unit != "currency" or output_per_unit not in {"day", "month", "year"}
         ):
             results.append(
                 {
@@ -2358,19 +2346,11 @@ async def quant_eval_formula_impl(
                 )
                 continue
 
-        relation = str(item.get("scope_relation") or "same_scope").strip().lower()
-        evidence_input_names = [
-            name
-            for name in input_names
-            if input_metadata[name].get("evidence_alias")
-        ]
         try:
             derived_scope = formula_evidence_scope_payload(
                 [
                     {
-                        "semantic_role": canonical_quantity_context[
-                            name
-                        ].semantic_role,
+                        "semantic_role": canonical_quantity_context[name].semantic_role,
                         "source_authority": (_scope_context or {})
                         .get(name, {})
                         .get("source_authority"),
@@ -2381,9 +2361,8 @@ async def quant_eval_formula_impl(
                         .get(name, {})
                         .get("scope_fingerprint"),
                     }
-                    for name in evidence_input_names
+                    for name in input_names
                 ],
-                relation=relation,
             )
         except ValueError as exc:
             message = str(exc)
@@ -2409,7 +2388,6 @@ async def quant_eval_formula_impl(
             "measure": inferred_signature[4]
             if inferred_signature is not None
             else None,
-            "scope_relation": (derived_scope or {}).get("relation", relation),
             "derived_scope": derived_scope,
             "inputs": [
                 {
@@ -2427,11 +2405,7 @@ async def quant_eval_formula_impl(
     )
     failure_count = len(results) - success_count
     batch_status = (
-        "failed"
-        if success_count == 0
-        else "partial"
-        if failure_count
-        else "success"
+        "failed" if success_count == 0 else "partial" if failure_count else "success"
     )
     payload = {
         "results": results,

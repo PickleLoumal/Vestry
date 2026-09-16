@@ -209,7 +209,6 @@ def validate_attribution(
     )
 
     leaves, mentions, terminal_citations = _document_index(document, evidence, issues)
-    _validate_adjacent_identical_value_displays(leaves=leaves, issues=issues)
     _validate_claim_span_closure(
         claims=claims,
         answer_spans=answer_spans,
@@ -267,71 +266,6 @@ def _unique_index(items, attribute, code, issues):
             continue
         result[identity] = item
     return result
-
-
-def _validate_adjacent_identical_value_displays(
-    *,
-    leaves: dict[str, _Leaf],
-    issues: _IssueCollector,
-) -> None:
-    """Warn when neighboring value chips would render the same display text.
-
-    Stacked ``[value:]`` markers that share one amount (common in source/引用
-    columns) create duplicate chips. Authoring collapses many of these into
-    ``[cite:]``; this check catches any remaining adjacent identical displays.
-    """
-
-    by_container: dict[str, list[_Leaf]] = defaultdict(list)
-    ordered_leaves = sorted(
-        leaves.values(),
-        key=lambda item: (item.container_id, item.ordinal),
-    )
-    for leaf in ordered_leaves:
-        by_container[leaf.container_id].append(leaf)
-
-    for container_leaves in by_container.values():
-        index = 0
-        while index < len(container_leaves):
-            leaf = container_leaves[index]
-            if not isinstance(leaf.inline, EvidenceValueInline):
-                index += 1
-                continue
-            display = leaf.visible_text
-            if not display:
-                index += 1
-                continue
-            run = [leaf]
-            cursor = index + 1
-            while cursor < len(container_leaves):
-                neighbor = container_leaves[cursor]
-                if (
-                    isinstance(neighbor.inline, TextInline)
-                    and neighbor.visible_text.strip() == ""
-                ):
-                    cursor += 1
-                    continue
-                if (
-                    isinstance(neighbor.inline, EvidenceValueInline)
-                    and neighbor.visible_text == display
-                ):
-                    run.append(neighbor)
-                    cursor += 1
-                    continue
-                break
-            if len(run) >= 2:
-                issues.add(
-                    "ADJACENT_IDENTICAL_VALUE_DISPLAY",
-                    (
-                        "Adjacent value markers render the same display value; "
-                        "keep one [value:vN] for the visible amount and use "
-                        "[cite:vN,...] when pointing at evidence."
-                    ),
-                    severity="warning",
-                    claim_id=run[0].inline.claim_id,
-                    evidence_id=run[0].inline.evidence_id,
-                    mention_id=run[0].inline.mention_id,
-                )
-            index = cursor if cursor > index + 1 else index + 1
 
 
 def _canonical_hash(payload: object) -> str:

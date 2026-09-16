@@ -6,6 +6,7 @@
  * OpenAPI spec version: 0.2.0
  */
 import type { LiquidityCoverageMetric } from './liquidityCoverageMetric'
+import type { FinancialStructureLiquidAssets } from './financialStructureLiquidAssets'
 
 /**
  * Financial structure analysis from ledger-derived metrics.
@@ -21,6 +22,6 @@ export interface FinancialStructure {
    * @minimum 0
    */
   installment_commitments?: number
-  liquid_assets: number
+  liquid_assets: FinancialStructureLiquidAssets
   diagnosis_tags: string[]
 }

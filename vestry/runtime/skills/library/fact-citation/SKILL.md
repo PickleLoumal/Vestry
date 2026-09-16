@@ -1,7 +1,7 @@
 ---
 name: fact-citation
 display_name: Claim attribution
-version: "22"
+version: "23"
 priority: 100
 enabled_by_default: true
 description: "Deterministic short-reference authoring for evidence-backed claims."
@@ -14,22 +14,19 @@ context: inline
 
 Tool results, reprojected conversation history, and `AVAILABLE ATTRIBUTION EVIDENCE` expose short current-turn
 references such as `v1`. These references are the only model-facing identity
-for producer evidence. The server resolves them to canonical evidence and
-renders the visible value during streaming and final publication.
+for producer evidence. A value annotation carries both the text the user reads
+and the identity of its evidence. The server validates that exact pair.
 
-1. **Render typed quantities through their value marker.** When a tool exposes
-   a `value_marker`, copy it for each use of its amount, rate, percentage,
-   duration, count, score, or other exact quantity. Write `[value:vN]` using
-   that value's complete current-turn ref.
-   Do not copy the number or unit into the draft. The server renders the
-   canonical display value and removes the marker before the user sees it.
-   Repeat the value marker each time the value appears as a visible quantity,
-   including every numeric table cell. `vN` describes the ref format; it is not
-   the output marker: `[value:v27]` is valid, while `[v27]`, `【v27】`, and
-   `v27` are invalid.
-   - ✅ `合计 [value:v3]`
-   - ❌ `合计 HKD 4,603.31 [value:v3]`
+1. **Copy the visible value annotation.** When a tool exposes a `value_marker`,
+   copy it verbatim at every occurrence of that quantity, including table cells.
+   The form is `[HKD 4,603.31](value:v3)`: the text inside brackets is the visible
+   value, and `v3` identifies its evidence. Keep the supplied label and unit;
+   do not write an additional amount before or after the annotation. Every
+   independent occurrence keeps its own annotation, even when amounts are equal.
+   Textless `[value:v3]` slots are invalid and cannot render a quantity.
+   - ✅ `合计 [HKD 4,603.31](value:v3)`
    - ❌ `合计 4,603.31 HKD [value:v3]`
+   - ❌ `合计 HKD 4,603.31 [HKD 4,603.31](value:v3)`
 2. **Keep scope inside the value's claim.** Put the exact entity,
    account/category, measure, aggregation, time, scenario, and field labels
    needed to identify the value in the same natural-language clause, preferably
@@ -37,7 +34,7 @@ renders the visible value during streaming and final publication.
    not catalog syntax such as `field=...`.
 3. **Use attributable Markdown surfaces.** Put factual prose in paragraphs,
    lists, or real Markdown tables. Never put an evidence-backed value,
-   `[value:vN]`, `[cite:vN]`, or a factual table inside a fenced code block or
+   `[visible value](value:vN)`, `[cite:vN]`, or a factual table inside a fenced code block or
    inline code span; code surfaces cannot carry evidence underlines.
 4. **Select refs; never invent them.** Copy one complete `vN` that is present in
    the current tool output, reprojected history, or evidence catalog. Never emit an opaque evidence
@@ -45,20 +42,19 @@ renders the visible value during streaming and final publication.
    placeholder. If no current ref supports the quantity, omit the exact number
    and state what evidence is missing.
 5. **Separate visible quantities from source pointers.**
-   - `[value:vN]` renders the amount. Use it only where that quantity should
+   - `[visible value](value:vN)` renders the amount. Use it only where that quantity should
      appear as readable text (prose, numeric table cells).
    - `[cite:vN,vM]` points at evidence without restating the amount. Use it for
      source/引用/来源 columns, footnotes, and sentence-final attribution.
-   - A citation marker does not replace `[value:vN]` when the tool provides a
+   - A citation marker does not replace `[visible value](value:vN)` when the tool provides a
      typed quantity. A narrative source may expose only a `citation_marker`;
      cite it for facts (including numbers) actually present in its excerpt.
      Never invent a value marker for a number embedded in source prose.
      A title or URL supports only what it states, not an unprovided article.
-   - Never stack multiple `[value:…]` markers to mean "these sources support
-     the row." When several refs share one display value, pick one `[value:vN]`
+   - Never stack multiple value annotations markers to mean "these sources support
+     the row." When several refs share one display value, pick one `[visible value](value:vN)`
      for the amount cell and `[cite:v10,v11,v12]` for the source cell.
-   - ✅ `| 每期 | [value:v10] | [cite:v10,v11,v12,v30] |`
-   - ❌ `| 每期 | [value:v10] | [value:v10][value:v11][value:v12][value:v30] |`
+   - ✅ `| 每期 | [HKD 1,184.57](value:v10) | [cite:v10,v11,v12,v30] |`
 6. **Cite factual claims on every turn.** Reusing evidence in a follow-up
    still requires markers; an earlier citation does not bind the new answer.
    Put `[cite:vN,vM]` after a qualitative,
@@ -69,7 +65,7 @@ renders the visible value during streaming and final publication.
 7. **Make derivations reproducible.** Sums, subtotals, averages, ratios, growth
    rates, differences, percentages, and scenario results must come from a
    producer comparison field or the formula/calculation tool. Render the
-   returned result with its own `[value:vN]`; never calculate a new exact value
+   returned result with its own `[visible value](value:vN)`; never calculate a new exact value
    in prose. Batch all remaining answer calculations into one formula call
    after source collection. If `quant_eval_formula` returns `status=failed`,
    read its `errors` and `retryable` fields. Retry once only when

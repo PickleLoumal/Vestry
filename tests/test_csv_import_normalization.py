@@ -5,9 +5,12 @@ import json
 from datetime import date
 from decimal import Decimal
 
+import pytest
+
 from vestry.imports.normalization import (
     CsvNormalizationDefaults,
     CsvTransactionDirection,
+    decode_base64_json_metadata,
     normalize_csv_row,
 )
 
@@ -223,3 +226,35 @@ def test_external_id_can_be_extracted_from_base64_json_metadata() -> None:
 
     assert result.draft is not None
     assert result.draft.external_id == "cookie-row-42"
+
+
+@pytest.mark.parametrize("opening,closing", [("[", "]"), ('{"x":', "}")])
+def test_metadata_decoder_rejects_excessive_json_nesting(
+    opening: str, closing: str
+) -> None:
+    payload = opening * 10_000 + "0" + closing * 10_000
+    metadata = base64.b64encode(payload.encode()).decode()
+    assert len(metadata) < 100_000
+
+    assert decode_base64_json_metadata(metadata) is None
+
+
+def test_external_id_preserves_source_when_metadata_is_too_deep() -> None:
+    payload = '{"nested":' + "[" * 10_000 + "0" + "]" * 10_000 + "}"
+    metadata = base64.b64encode(payload.encode()).decode()
+
+    result = normalize_csv_row(
+        {
+            "date": {"column": "Date"},
+            "amount": {"column": "Amount", "mode": "signed"},
+            "external_id": {"column": "Other", "strategy": "identity"},
+            "default_currency": "HKD",
+        },
+        {"Date": "2026-07-01", "Amount": "-10", "Other": metadata},
+        CsvNormalizationDefaults(),
+    )
+
+    assert result.issues == ()
+    assert result.draft is not None
+    assert result.draft.external_id == metadata
+    assert result.draft.amount == Decimal("10")

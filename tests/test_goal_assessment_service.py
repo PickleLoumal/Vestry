@@ -258,7 +258,7 @@ async def test_current_portfolio_uses_signed_gap_and_source_identity() -> None:
     assert factor["signed_gap"] == Decimal("10")
     assert factor["normalized_margin"] == Decimal("1") / Decimal("3")
     assert factor["observation"]["source_revision"].startswith(
-        "ledger-goal-observation@2:"
+        "ledger-goal-observation@3:"
     )
     assert len(factor["observation"]["scope_fingerprint"]) == 64
     typed_scope = GoalObservationScopePayload.model_validate(

@@ -68,25 +68,10 @@ def _continuation_output_items(value: Any) -> list[Any]:
 
     if not isinstance(value, list):
         return []
-    items = copy.deepcopy(value)
-    for item in items:
-        if not isinstance(item, dict) or item.get("type") != "reasoning":
-            continue
-        # Grok 4.5 treats encrypted_content and the surrounding reasoning item
-        # as one opaque compaction envelope. Removing even an empty `summary`
-        # makes the next Responses request fail with "Could not decode the
-        # compaction blob". Preserve encrypted items byte-for-byte at the JSON
-        # value level; they remain internal and are never rendered to the user.
-        if isinstance(item.get("encrypted_content"), str):
-            continue
-
-        # Older responses without an encrypted continuation blob can still be
-        # sanitized because they are not replayable compaction envelopes.
-        item.pop("content", None)
-        item.pop("text", None)
-        item.pop("reasoning_text", None)
-        item.pop("summary", None)
-    return items
+    # Provider output is a replay envelope, not a display projection. Even an
+    # unencrypted reasoning item's empty summary is required on the next turn.
+    # Keep its complete shape for both live continuation and checkpoint resume.
+    return copy.deepcopy(value)
 
 
 def _native_assistant_message_phase(value: Any) -> AssistantMessagePhase | None:
@@ -343,8 +328,10 @@ class XAIResponsesClient:
                 headers={"Authorization": f"Bearer {self._api_key()}"},
             )
             if resp.status_code >= 400:
-                raise RuntimeError(
-                    f"xAI API error {resp.status_code}: {resp.text[:1000]}"
+                raise httpx.HTTPStatusError(
+                    f"xAI API error {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
                 )
             payload = resp.json()
             await record_ai_usage(
@@ -396,10 +383,10 @@ class XAIResponsesClient:
                     attributes={"provider": "xai", "model": model},
                 )
             if resp.status_code >= 400:
-                error_body = await resp.aread()
-                raise RuntimeError(
-                    f"xAI API error {resp.status_code}: "
-                    f"{error_body.decode(errors='replace')[:1000]}"
+                raise httpx.HTTPStatusError(
+                    f"xAI API error {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
                 )
             buffer = ""
             provider_byte_observed = False

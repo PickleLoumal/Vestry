@@ -82,7 +82,7 @@ async def _create_reconciliation_payment_case(
         type="asset",
         currency=currency,
         opening_balance=Decimal("5000"),
-        opening_balance_as_of=closing_date,
+        opening_balance_as_of=closing_date - timedelta(days=1),
     )
     card = AccountModel(
         ledger_id=ledger_id,
@@ -90,7 +90,7 @@ async def _create_reconciliation_payment_case(
         type="credit_card",
         currency=currency,
         opening_balance=card_opening_balance,
-        opening_balance_as_of=closing_date,
+        opening_balance_as_of=closing_date - timedelta(days=1),
     )
     db.add_all([funding, card])
     await db.flush()
@@ -104,7 +104,7 @@ async def _create_reconciliation_payment_case(
             default_funding_account_id=funding.id,
         )
     )
-    if installment_remaining is not None:
+    if installment_remaining is not None and installment_remaining > 0:
         db.add(
             InstallmentModel(
                 ledger_id=ledger_id,
@@ -484,6 +484,8 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
                         installment_remaining=Decimal("200.00"),
                     )
                 )
+                row = await db.get(CreditCardStatementModel, uuid.UUID(statement_id))
+                row.minimum_payment_due = Decimal("1000")
 
             service = CreditCardPaymentService(owner_user_id=owner_user_id)
             first = await service.pay_statement(
@@ -515,6 +517,12 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
             assert first["transaction"]["id"] == retried["transaction"]["id"]
             assert first["statement"]["statement_balance"] == 800.0
             assert first["statement"]["remaining_due"] == 0.0
+            assert retried["statement"]["statement_balance"] == 800.0
+            assert retried["statement"]["minimum_payment_due"] == 800.0
+            assert retried["statement"]["balance_correction_amount"] == 200.0
+            assert retried["statement"]["signed_remainder"] == 0.0
+            assert retried["statement"]["is_confirmed"] is True
+            assert retried["statement"]["source"] == "reconciled"
             assert account is not None
             assert account["current_balance"] == -200.0
             assert len(reconciliations) == 1

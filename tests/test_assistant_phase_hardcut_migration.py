@@ -178,6 +178,12 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         AsyncMock(return_value=False),
     )
 
+    monkeypatch.setattr(
+        responses_loop_state_migration,
+        "migrate_responses_loop_state_v13",
+        AsyncMock(return_value=False),
+    )
+
     await memory.initialize()
 
     assert calls == [

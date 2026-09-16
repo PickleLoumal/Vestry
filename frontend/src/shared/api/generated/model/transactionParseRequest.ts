@@ -5,14 +5,15 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { TransactionParseRequestText } from './transactionParseRequestText'
+import type { TransactionParseRequestContext } from './transactionParseRequestContext'
 
 /**
- * Request for AI-powered transaction parsing from natural language.
+ * Images are inline data URLs; text may accompany them or stand alone.
  */
 export interface TransactionParseRequest {
-  /**
-   * @minLength 1
-   * @maxLength 200
-   */
-  text: string
+  text?: TransactionParseRequestText
+  /** @maxItems 4 */
+  images?: string[]
+  context?: TransactionParseRequestContext
 }

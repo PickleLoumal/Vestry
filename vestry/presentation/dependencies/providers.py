@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import Depends
 
 from vestry.application.services.session_history import SessionHistoryBackend
-from vestry.application.services.session_read_state import SessionReadStateService
+from vestry.application.services.session_read_state import SessionReadStateStore
 from vestry.domain.interfaces import (
     IGuardianAgent,
     IQuantAgent,
@@ -667,7 +667,7 @@ def get_automation_service():
         return None
     return AutomationService(
         store=PostgresAutomationStore(memory=memory),
-        session_read_service=get_session_read_state_service(),
+        session_read_store=get_session_read_state_store(),
         memory_store=AutomationMemoryStore(root=get_settings().automation_root),
         capability_catalog_provider=capability_catalog,
     )
@@ -743,18 +743,16 @@ def get_session_history_service() -> SessionHistoryBackend:
 
 
 @lru_cache(maxsize=1)
-def get_session_read_state_service() -> SessionReadStateService | None:
-    """Get the durable read-cursor service for event-sourced chat sessions."""
+def get_session_read_state_store() -> SessionReadStateStore | None:
+    """Get the PostgreSQL read-cursor store for event-sourced chat sessions."""
     from vestry.infrastructure.rag.session_read_state import (
-        PostgresSessionReadStateRepository,
+        PostgresSessionReadStateStore,
     )
 
     memory = get_memory_service()
     if memory is None:
         return None
-    return SessionReadStateService(
-        repository=PostgresSessionReadStateRepository(memory=memory)
-    )
+    return PostgresSessionReadStateStore(memory=memory)
 
 
 def get_analysis_service(
@@ -763,9 +761,9 @@ def get_analysis_service(
         Depends(get_session_history_service),
     ],
     proposal_service: Annotated[object, Depends(get_proposal_service)],
-    session_read_service: Annotated[
-        SessionReadStateService | None,
-        Depends(get_session_read_state_service),
+    session_read_store: Annotated[
+        SessionReadStateStore | None,
+        Depends(get_session_read_state_store),
     ],
 ):
     """
@@ -783,7 +781,7 @@ def get_analysis_service(
     return AnalysisService(
         history_service=history_service,
         proposal_service=proposal_service,
-        session_read_service=session_read_service,
+        session_read_store=session_read_store,
     )
 
 

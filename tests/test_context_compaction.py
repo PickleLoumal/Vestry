@@ -602,9 +602,12 @@ async def test_compactor_fails_safe_when_summary_error_exceeds_hard_limit() -> N
 
 def test_compaction_projection_drops_parallel_tool_frontier_atomically() -> None:
     recent = {"role": "user", "content": "current financial request"}
-    hard_limit = ContextBudget.capture(
-        [recent, {"role": "user", "content": SUMMARIZATION_PROMPT}]
-    ).estimated_tokens + 10
+    hard_limit = (
+        ContextBudget.capture(
+            [recent, {"role": "user", "content": SUMMARIZATION_PROMPT}]
+        ).estimated_tokens
+        + 10
+    )
     projection = prepare_compaction_input(
         [
             {

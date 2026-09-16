@@ -54,6 +54,23 @@ function renderPayment({
 }
 
 describe('statement payment flow', () => {
+  it('submits the selected balance correction without changing it to carry', async () => {
+    const { onSubmit } = renderPayment()
+    onSubmit.mockResolvedValue({ remainingAmount: 0 })
+    fireEvent.change(screen.getByLabelText('Payment amount in HKD'), { target: { value: '800' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Carry to next statement' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Review' }))
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Submit payment' })))
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        paymentAmount: 800,
+        fundingAmount: 800,
+        decision: 'reconcile',
+      })
+    )
+    expect(screen.getByRole('button', { name: 'Done' })).toBeEnabled()
+  })
+
   it('marks missing required fields without adding an alert or advancing to submission', () => {
     const { onSubmit } = renderPayment({ defaultFundingAccountId: '' })
     fireEvent.change(screen.getByLabelText('Payment amount in HKD'), { target: { value: '' } })

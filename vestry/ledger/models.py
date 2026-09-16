@@ -281,6 +281,9 @@ class AccountModel(Base):
     include_in_net_worth: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True
     )
+    is_liquid: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("true")
+    )
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
     card_network: Mapped[str] = mapped_column(
@@ -438,6 +441,7 @@ class CreditCardStatementModel(Base):
         kwargs.setdefault("paid_amount", Decimal("0"))
         kwargs.setdefault("cash_paid_amount", kwargs.get("paid_amount", Decimal("0")))
         kwargs.setdefault("statement_credit_amount", Decimal("0"))
+        kwargs.setdefault("balance_correction_amount", Decimal("0"))
         kwargs.setdefault("status", "closed")
         kwargs.setdefault("source", "derived")
         kwargs.setdefault("is_confirmed", False)
@@ -491,6 +495,12 @@ class CreditCardStatementModel(Base):
         server_default="0",
     )
     statement_credit_amount: Mapped[Decimal] = mapped_column(
+        Numeric(24, 4),
+        nullable=False,
+        default=Decimal("0"),
+        server_default="0",
+    )
+    balance_correction_amount: Mapped[Decimal] = mapped_column(
         Numeric(24, 4),
         nullable=False,
         default=Decimal("0"),

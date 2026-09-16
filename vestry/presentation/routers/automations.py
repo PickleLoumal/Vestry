@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 from contextlib import suppress
-from typing import Annotated, Literal
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import (
     APIRouter,
     Depends,
     HTTPException,
-    Query,
     Request,
     Response,
     WebSocket,
@@ -504,21 +503,6 @@ async def list_automation_runs(
         raise HTTPException(status_code=404, detail="Automation not found") from exc
 
 
-@router.get("/automation-runs", response_model=AutomationRunListResponse)
-async def list_automation_review_runs(
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    service: Annotated[AutomationService, Depends(_require_automation_service)],
-    review: Annotated[Literal["unread", "all"], Query()] = "unread",
-) -> AutomationRunListResponse:
-    with ledger_owner_scope(current_user.actor):
-        runs = await service.list_review_runs(
-            user_id=current_user.actor,
-            unread_only=review == "unread",
-        )
-    items = [AutomationRunResponse.model_validate(run) for run in runs]
-    return AutomationRunListResponse(runs=items, total=len(items))
-
-
 @router.get(
     "/automation-runs/unread-count",
     response_model=AutomationUnreadCountResponse,
@@ -528,25 +512,7 @@ async def count_unread_automation_runs(
     service: Annotated[AutomationService, Depends(_require_automation_service)],
 ) -> AutomationUnreadCountResponse:
     with ledger_owner_scope(current_user.actor):
-        count = await service.count_unread_review_runs(user_id=current_user.actor)
-    return AutomationUnreadCountResponse(count=count)
-
-
-@router.post(
-    "/automation-runs/{run_id}/mark-reviewed",
-    response_model=AutomationRunResponse,
-)
-async def mark_automation_run_reviewed(
-    run_id: UUID,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    service: Annotated[AutomationService, Depends(_require_automation_service)],
-) -> AutomationRunResponse:
-    try:
-        with ledger_owner_scope(current_user.actor):
-            run = await service.mark_run_reviewed(
-                user_id=current_user.actor,
-                run_id=run_id,
-            )
-        return AutomationRunResponse.model_validate(run)
-    except AutomationNotFoundError as exc:
-        raise HTTPException(status_code=404, detail="Automation run not found") from exc
+        counts = await service.unread_counts(user_id=current_user.actor)
+    return AutomationUnreadCountResponse(
+        count=sum(counts.values()), by_automation=counts
+    )

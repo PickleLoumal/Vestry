@@ -1,3 +1,5 @@
+import { invalidateLedgerDerivedQueries } from '@/components/transactions/api'
+import { AccountLiquidityField } from '@/components/accounts/AccountLiquidityField'
 import { AccountNetworkMark } from '@/components/accounts/AccountNetworkMark'
 import { AccountVestrySelectionOption } from '@/components/accounts/AccountVestrySelectionOption'
 import { AccountsRoster } from '@/components/accounts/AccountsRoster'
@@ -5,6 +7,7 @@ import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiR
 import { MostUsedCardsCarousel } from '@/components/accounts/MostUsedCardsCarousel'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CategoryMatrixDrilldown } from '@/components/accounts/CategoryMatrixDrilldown'
+import { setAccountCardColor, type AccountCardColor } from '@/components/accounts/accountCardColor'
 import {
   CategoryMatrixTable,
   type SelectedMatrixCell,
@@ -644,6 +647,7 @@ export function AccountsPage() {
                       opening_balance: data.openingBalance,
                       opening_balance_as_of: data.openingBalanceAsOf,
                       include_net_worth: data.includeNetWorth,
+                      is_liquid: data.isLiquid,
                       notes: data.notes,
                       card_network: data.cardNetwork,
                       card_last4: data.cardLast4,
@@ -652,15 +656,19 @@ export function AccountsPage() {
                       seed_statement:
                         data.accountType === 'credit_card' ? (data.seedStatement ?? null) : null,
                     }
-                    await createAccount.mutateAsync({
+                    const created = await createAccount.mutateAsync({
                       data: createPayload,
                     })
+                    if (data.cardColor && typeof created.account?.id === 'string') {
+                      setAccountCardColor(created.account.id, data.cardColor)
+                    }
                   } else {
                     const updatePayload: AccountUpdatePayload = {
                       name: data.name,
                       account_type: data.accountType,
                       currency_code: data.currencyCode,
                       include_net_worth: data.includeNetWorth,
+                      is_liquid: data.isLiquid,
                       notes: data.notes,
                       card_network: data.cardNetwork,
                       card_last4: data.cardLast4,
@@ -672,7 +680,7 @@ export function AccountsPage() {
                       data: updatePayload,
                     })
                   }
-                  queryClient.invalidateQueries({ queryKey: ['/accounts/'] })
+                  await invalidateLedgerDerivedQueries(queryClient)
                   setAccountModal(null)
                 } catch (error) {
                   alert(getErrorMessage(error))
@@ -744,9 +752,11 @@ export function AccountForm({
     openingBalance?: number
     openingBalanceAsOf?: string
     includeNetWorth?: boolean
+    isLiquid?: boolean
     notes?: string
     cardNetwork: CardNetworkOption
     cardLast4?: string | null
+    cardColor?: AccountCardColor
     creditCard?: CreditCardProfilePayload
     seedStatement?: SeedStatementPayload
   }) => void
@@ -772,6 +782,7 @@ export function AccountForm({
   )
   const [includeNetWorth, setIncludeNetWorth] = useState(account?.include_net_worth ?? true)
   const [notes, setNotes] = useState(account?.notes ?? '')
+  const [isLiquid, setIsLiquid] = useState<boolean>(account?.is_liquid ?? true)
   const [creditLimit, setCreditLimit] = useState(
     account?.credit_card?.credit_limit != null
       ? formatCurrencyAmountForWire(account.credit_card.credit_limit, account.currency_code)
@@ -948,6 +959,7 @@ export function AccountForm({
           ),
           openingBalanceAsOf: !account ? openingBalanceAsOf : undefined,
           includeNetWorth,
+          isLiquid,
           notes: notes || undefined,
           cardNetwork,
           cardLast4: normalizedCardLast4,
@@ -1490,6 +1502,8 @@ export function AccountForm({
             {moneyError}
           </p>
         ) : null}
+
+        <AccountLiquidityField value={isLiquid} onChange={setIsLiquid} />
 
         <div className="flex items-center gap-2">
           <Checkbox

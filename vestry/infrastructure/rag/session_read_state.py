@@ -22,7 +22,7 @@ def _state_from_row(row: Any) -> SessionReadState:
     )
 
 
-class PostgresSessionReadStateRepository:
+class PostgresSessionReadStateStore:
     """Store a per-owner cursor over persisted attention events."""
 
     def __init__(self, *, memory: MemoryService) -> None:
@@ -88,8 +88,8 @@ class PostgresSessionReadStateRepository:
 
     async def mark_read(
         self,
-        session_id: str,
         *,
+        session_id: str,
         user_id: str,
         through_global_seq: int,
     ) -> SessionReadState | None:
@@ -156,45 +156,3 @@ class PostgresSessionReadStateRepository:
                 list(ATTENTION_SIDECAR_METHODS),
             )
         return _state_from_row(row) if row is not None else None
-
-    async def count_unread_automation_sessions(self, *, user_id: str) -> int:
-        async with self._memory._connection() as conn:
-            count = await conn.fetchval(
-                """
-                WITH latest_attention AS (
-                    SELECT record.thread_id AS session_id,
-                           MAX(record.sequence) AS global_seq
-                    FROM chat_protocol_records AS record
-                    JOIN rag_session_meta AS meta
-                     ON meta.session_id = record.thread_id
-                     AND meta.user_id = $1
-                     AND meta.source_kind = 'automation'
-                     AND meta.archived_at IS NULL
-                    WHERE record.user_id = $1
-                      AND (
-                        (
-                          record.record_kind = 'turn_completed'
-                          AND record.payload #>> '{turn,status}' = ANY($2::text[])
-                        )
-                        OR (
-                          record.record_kind = 'sidecar'
-                          AND record.payload->>'method' = ANY($3::text[])
-                        )
-                      )
-                    GROUP BY record.thread_id
-                )
-                SELECT COUNT(*)
-                FROM latest_attention AS latest
-                LEFT JOIN chat_session_read_state AS cursor
-                  ON cursor.session_id = latest.session_id
-                 AND cursor.user_id = $1
-                WHERE latest.global_seq > COALESCE(
-                    cursor.last_read_global_seq,
-                    0
-                )
-                """,
-                user_id,
-                list(ATTENTION_TURN_STATUSES),
-                list(ATTENTION_SIDECAR_METHODS),
-            )
-        return int(count or 0)

@@ -47,6 +47,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/ai/responses": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Create Response */
+        post: operations["create_response_ai_responses_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sync/reference": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Reference Snapshot */
+        get: operations["reference_snapshot_sync_reference_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -585,6 +619,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/transactions/parse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Parse Transaction */
+        post: operations["parse_transaction_transactions_parse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/transactions/business-tags": {
         parameters: {
             query?: never;
@@ -687,30 +738,6 @@ export interface paths {
         get: operations["transaction_category_breakdown_transactions_category_breakdown_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/transactions/parse": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Parse Transaction
-         * @description Parse natural language into structured transaction data.
-         *
-         *     Uses LLM to extract type, amount, description, date, category.
-         *     Resolves account from the canonical account list.
-         *     Output is ready for create_transaction when source_account_id is set.
-         */
-        post: operations["parse_transaction_transactions_parse_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1947,6 +1974,23 @@ export interface paths {
         patch: operations["update_installment_installments__installment_id__patch"];
         trace?: never;
     };
+    "/installments/{installment_id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Installment Update */
+        post: operations["preview_installment_update_installments__installment_id__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/installments/{installment_id}/pay": {
         parameters: {
             query?: never;
@@ -2710,23 +2754,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/automation-runs": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** List Automation Review Runs */
-        get: operations["list_automation_review_runs_automation_runs_get"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/automation-runs/unread-count": {
         parameters: {
             query?: never;
@@ -2738,23 +2765,6 @@ export interface paths {
         get: operations["count_unread_automation_runs_automation_runs_unread_count_get"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/automation-runs/{run_id}/mark-reviewed": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Mark Automation Run Reviewed */
-        post: operations["mark_automation_run_reviewed_automation_runs__run_id__mark_reviewed_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3534,27 +3544,94 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/installments/{installment_id}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** Preview Installment Update */
-        post: operations["preview_installment_update_installments__installment_id__preview_post"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AIImageInput */
+        AIImageInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "input_image";
+            /** Image Url */
+            image_url: string;
+            /**
+             * Detail
+             * @default original
+             * @enum {string}
+             */
+            detail: "auto" | "low" | "high" | "original";
+        };
+        /** AIInputMessage */
+        AIInputMessage: {
+            /**
+             * Role
+             * @enum {string}
+             */
+            role: "system" | "developer" | "user" | "assistant";
+            /** Content */
+            content: string | (components["schemas"]["AITextInput"] | components["schemas"]["AIImageInput"])[];
+        };
+        /** AIResponse */
+        AIResponse: {
+            /** Id */
+            id: string;
+            /**
+             * Status
+             * @constant
+             */
+            status: "completed";
+            /** Output */
+            output: {
+                [key: string]: unknown;
+            }[];
+            /** Output Text */
+            output_text: string;
+            /** Usage */
+            usage: {
+                [key: string]: unknown;
+            };
+        };
+        /** AIResponseRequest */
+        AIResponseRequest: {
+            /**
+             * Model
+             * @default deepseek-v4-flash-vision-exp
+             */
+            model: string;
+            /**
+             * Effort
+             * @default low
+             */
+            effort: string;
+            /** Input */
+            input: components["schemas"]["AIInputMessage"][];
+            /** Instructions */
+            instructions?: string | null;
+            /**
+             * Response Format
+             * @default text
+             * @enum {string}
+             */
+            response_format: "text" | "json_object";
+            /**
+             * Max Output Tokens
+             * @default 4096
+             */
+            max_output_tokens: number;
+        };
+        /** AITextInput */
+        AITextInput: {
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "input_text";
+            /** Text */
+            text: string;
+        };
         /**
          * AccessRequestCreate
          * @description Body for ``POST /landing/access-requests`` (public, no auth).
@@ -3670,6 +3747,31 @@ export interface components {
             message: string;
         };
         /**
+         * AccountBalanceChangesResponse
+         * @description Account-currency balance deltas, including installment exposure.
+         *
+         *     These changes are not investment returns.
+         */
+        AccountBalanceChangesResponse: {
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Currency */
+            currency: string;
+            /** Since */
+            since?: string | null;
+            /** Today Amount */
+            today_amount?: number | null;
+            /** Today Percent */
+            today_percent?: number | null;
+            /** All Time Amount */
+            all_time_amount: number;
+            /** All Time Percent */
+            all_time_percent?: number | null;
+        };
+        /**
          * AccountCreateRequest
          * @description Request schema for creating an account.
          */
@@ -3697,6 +3799,12 @@ export interface components {
              * @default true
              */
             include_net_worth: boolean;
+            /**
+             * Is Liquid
+             * @description Whether positive funds are available for spending
+             * @default true
+             */
+            is_liquid: boolean;
             /** Notes */
             notes?: string | null;
             /**
@@ -3901,6 +4009,11 @@ export interface components {
              */
             include_net_worth: boolean;
             /**
+             * Is Liquid
+             * @description Whether positive funds are available for spending
+             */
+            is_liquid: boolean;
+            /**
              * Is System
              * @description Whether this account is managed by a Vestry system workflow
              * @default false
@@ -3939,17 +4052,13 @@ export interface components {
              * @description Most recent ledger transaction date where this account is the primary or counterparty account.
              */
             last_activity_date?: string | null;
-            /**
-             * @description Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline.
-             * @default null
-             */
-            balance_changes: components["schemas"]["AccountBalanceChangesResponse"] | null;
+            /** @description Balance changes in account currency; all-time is relative to the recorded opening balance. Percent uses the absolute baseline, or null for a zero baseline. */
+            balance_changes?: components["schemas"]["AccountBalanceChangesResponse"] | null;
             /**
              * Purchase Count 90D
              * @description Posted expense transaction count over the last 90 inclusive business dates. Transfers, repayments, void and superseded revisions are excluded. Null when this read did not load usage.
-             * @default null
              */
-            purchase_count_90d: number | null;
+            purchase_count_90d?: number | null;
         };
         /**
          * AccountUpdateRequest
@@ -3981,6 +4090,12 @@ export interface components {
              * @description Whether to include this account in net worth calculation
              */
             include_net_worth?: boolean | null;
+            /**
+             * Is Liquid
+             * @description Whether positive funds are available for spending
+             * @default true
+             */
+            is_liquid: boolean;
             /**
              * Notes
              * @description Account notes
@@ -4298,6 +4413,10 @@ export interface components {
         };
         /** AssetBreakdownItem */
         AssetBreakdownItem: {
+            /** Account Id */
+            account_id?: string | null;
+            /** Is Liquid */
+            is_liquid: boolean;
             /** Name */
             name: string;
             /** Value */
@@ -4628,8 +4747,7 @@ export interface components {
             attempt_count: number;
             /** Coalesced Count */
             coalesced_count: number;
-            /** Reviewed At */
-            reviewed_at: string | null;
+            read_state: components["schemas"]["SessionReadStateResponse"] | null;
             /** Error */
             error: string | null;
             /** Trigger Evidence Snapshot */
@@ -4759,6 +4877,10 @@ export interface components {
         AutomationUnreadCountResponse: {
             /** Count */
             count: number;
+            /** By Automation */
+            by_automation: {
+                [key: string]: number;
+            };
         };
         /** AutomationUpdateRequest */
         AutomationUpdateRequest: {
@@ -5697,7 +5819,7 @@ export interface components {
              * Cash Series
              * @description Approx. liquid cash at each month-end, aligned to months[]
              */
-            cash_series?: number[];
+            cash_series?: (number | null)[];
             /**
              * Net Series
              * @description Net flow (income - expense) per month, aligned to months[]
@@ -6226,6 +6348,11 @@ export interface components {
              * @default 0
              */
             statement_credit_amount: number;
+            /**
+             * Balance Correction Amount
+             * @default 0
+             */
+            balance_correction_amount: number;
             /**
              * Signed Remainder
              * @default 0
@@ -8540,7 +8667,7 @@ export interface components {
              */
             installment_commitments: number;
             /** Liquid Assets */
-            liquid_assets: number;
+            liquid_assets: number | null;
             /** Diagnosis Tags */
             diagnosis_tags: string[];
         };
@@ -10668,6 +10795,77 @@ export interface components {
             /** Statement Note */
             statement_note?: string | null;
         };
+        /**
+         * InstallmentTermsRequest
+         * @description User intent; derived accounting fields are deliberately absent.
+         */
+        InstallmentTermsRequest: {
+            /** Name */
+            name: string;
+            amount_basis: components["schemas"]["InstallmentAmountBasis"];
+            /** Amount */
+            amount: number;
+            /** @default none */
+            fee_basis: components["schemas"]["InstallmentFeeBasis"];
+            /** Fee Amount */
+            fee_amount?: number | null;
+            /**
+             * Regular Payment Amount
+             * @description Optional assertion, never an independent accounting input
+             */
+            regular_payment_amount?: number | null;
+            /** Currency */
+            currency: string;
+            /**
+             * Frequency
+             * @enum {string}
+             */
+            frequency: "weekly" | "monthly" | "yearly";
+            /** Installments Total */
+            installments_total: number;
+            /**
+             * Installments Paid
+             * @default 0
+             */
+            installments_paid: number;
+            /**
+             * Start Date
+             * Format: date
+             */
+            start_date: string;
+            /** Next Due Date */
+            next_due_date?: string | null;
+            /** First Payment Date */
+            first_payment_date?: string | null;
+            /** Account Id */
+            account_id: string;
+            /** Category Id */
+            category_id?: string | null;
+            /** Source Transaction Id */
+            source_transaction_id?: string | null;
+            /** Tags */
+            tags?: string[];
+            /** @default manual */
+            origin: components["schemas"]["InstallmentOrigin"];
+            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
+            /**
+             * Auto Post
+             * @default false
+             */
+            auto_post: boolean;
+            /**
+             * Exclude From Budget
+             * @default false
+             */
+            exclude_from_budget: boolean;
+            /**
+             * Exclude From Ei
+             * @default false
+             */
+            exclude_from_ei: boolean;
+            /** Notes */
+            notes?: string | null;
+        };
         /** InstallmentUpdateRequest */
         InstallmentUpdateRequest: {
             /** Name */
@@ -10733,6 +10931,8 @@ export interface components {
             account_role?: string | null;
             /** Include Net Worth */
             include_net_worth: boolean;
+            /** Is Liquid */
+            is_liquid: boolean;
             /**
              * Is System
              * @default false
@@ -11541,7 +11741,7 @@ export interface components {
             /** Months */
             months: number | null;
             /** Liquid Assets */
-            liquid_assets: number;
+            liquid_assets: number | null;
             /** Average Monthly Expense */
             average_monthly_expense: number | null;
             /** Reason */
@@ -11810,7 +12010,32 @@ export interface components {
          * @description Recoverable screens in the production onboarding flow.
          * @enum {string}
          */
-        OnboardingStep: "profile-setup" | "source" | "upload" | "accounts" | "manual-account" | "categories" | "financial-picture" | "review";
+        OnboardingStep: "profile-setup" | "api-keys" | "source" | "upload" | "accounts" | "manual-account" | "categories" | "financial-picture" | "review";
+        /** ParseAccount */
+        ParseAccount: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Currency */
+            currency: string;
+            /** Card Last4 */
+            card_last4?: string | null;
+        };
+        /** ParseCategory */
+        ParseCategory: {
+            /** Id */
+            id: string;
+            /** Name */
+            name: string;
+            /** Full Path */
+            full_path: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "expense" | "income";
+        };
         /** PendingAccountReference */
         PendingAccountReference: {
             /**
@@ -12451,16 +12676,16 @@ export interface components {
          */
         QuantOverviewMetricComparison: {
             /** Current */
-            current: number;
+            current: number | null;
             /** Baseline */
-            baseline: number;
+            baseline: number | null;
             /** Absolute Change */
-            absolute_change: number;
+            absolute_change: number | null;
             /** Percentage Change */
             percentage_change: number | null;
             percentage_state: components["schemas"]["MetricAvailability"];
             /** Percentage Unavailable Reason */
-            percentage_unavailable_reason: ("zero_baseline" | "crosses_zero") | null;
+            percentage_unavailable_reason: ("zero_baseline" | "crosses_zero" | "missing_position") | null;
             /**
              * Basis
              * @enum {string}
@@ -12526,7 +12751,7 @@ export interface components {
             /** Net Worth */
             net_worth: number;
             /** Liquid Assets */
-            liquid_assets: number;
+            liquid_assets: number | null;
         };
         /**
          * QuantPositionResponse
@@ -12541,7 +12766,7 @@ export interface components {
             /** Net Worth */
             net_worth: number;
             /** Liquid Assets */
-            liquid_assets: number;
+            liquid_assets: number | null;
             /** Reporting Currency */
             reporting_currency: string;
         };
@@ -13349,11 +13574,8 @@ export interface components {
             income_drop_pct: number;
             /** Expense Increase Pct */
             expense_increase_pct: number;
-            /**
-             * Recovery Months
-             * @default 0
-             */
-            recovery_months: number;
+            /** Recovery Months */
+            recovery_months?: number | null;
         };
         /** SkillCatalogItem */
         SkillCatalogItem: {
@@ -14173,25 +14395,52 @@ export interface components {
             limit: number;
         };
         /**
+         * TransactionParseContext
+         * @description Caller-owned reference snapshots; never written to the cloud ledger.
+         */
+        TransactionParseContext: {
+            /** Accounts */
+            accounts: components["schemas"]["ParseAccount"][];
+            /** Categories */
+            categories: components["schemas"]["ParseCategory"][];
+            /** Timezone */
+            timezone: string;
+            /**
+             * As Of
+             * Format: date
+             */
+            as_of: string;
+            /** Default Currency */
+            default_currency?: string | null;
+        };
+        /**
          * TransactionParseRequest
-         * @description Request for AI-powered transaction parsing from natural language.
+         * @description Images are inline data URLs; text may accompany them or stand alone.
          */
         TransactionParseRequest: {
             /** Text */
-            text: string;
+            text?: string | null;
+            /** Images */
+            images?: string[];
+            context?: components["schemas"]["TransactionParseContext"] | null;
         };
-        /**
-         * TransactionParseResponse
-         * @description Parsed transaction, ready for the create API.
-         */
+        /** TransactionParseResponse */
         TransactionParseResponse: {
             /**
              * Type
              * @enum {string}
              */
             type: "expense" | "income" | "transfer";
-            /** Amount */
+            /**
+             * Amount
+             * @deprecated
+             * @description Legacy numeric projection; new clients use amount_decimal.
+             */
             amount: number;
+            /** Amount Decimal */
+            amount_decimal: string;
+            /** Currency */
+            currency: string | null;
             /** Description */
             description: string;
             /** Date */
@@ -14208,9 +14457,12 @@ export interface components {
             category_path?: string | null;
             /**
              * Confidence
-             * @default 1
+             * @deprecated
+             * @description Uncalibrated; use issues to present missing fields.
              */
-            confidence: number;
+            confidence?: number | null;
+            /** Issues */
+            issues?: ("source_account_unresolved" | "destination_account_unresolved" | "category_unresolved" | "currency_missing" | "date_assumed" | "cross_currency" | "payment_status_unknown")[];
         };
         /**
          * TransactionResponse
@@ -14354,6 +14606,8 @@ export interface components {
          * @description Request schema for updating a transaction.
          */
         TransactionUpdateRequest: {
+            /** Expected Journal Entry Id */
+            expected_journal_entry_id?: string | null;
             /** Type */
             type?: ("expense" | "income" | "transfer") | null;
             /** Amount */
@@ -14537,114 +14791,6 @@ export interface components {
             /** Inputs */
             inputs: components["schemas"]["DerivationInputObservation"][];
         };
-        /**
-         * AccountBalanceChangesResponse
-         * @description Account-currency balance deltas, including installment exposure.
-         *
-         *     These changes are not investment returns.
-         */
-        AccountBalanceChangesResponse: {
-            /**
-             * As Of
-             * Format: date
-             */
-            as_of: string;
-            /** Currency */
-            currency: string;
-            /**
-             * Since
-             * @default null
-             */
-            since: string | null;
-            /**
-             * Today Amount
-             * @default null
-             */
-            today_amount: number | null;
-            /**
-             * Today Percent
-             * @default null
-             */
-            today_percent: number | null;
-            /** All Time Amount */
-            all_time_amount: number;
-            /**
-             * All Time Percent
-             * @default null
-             */
-            all_time_percent: number | null;
-        };
-        /**
-         * InstallmentTermsRequest
-         * @description User intent; derived accounting fields are deliberately absent.
-         */
-        InstallmentTermsRequest: {
-            /** Name */
-            name: string;
-            amount_basis: components["schemas"]["InstallmentAmountBasis"];
-            /** Amount */
-            amount: number;
-            /** @default none */
-            fee_basis: components["schemas"]["InstallmentFeeBasis"];
-            /** Fee Amount */
-            fee_amount?: number | null;
-            /**
-             * Regular Payment Amount
-             * @description Optional assertion, never an independent accounting input
-             */
-            regular_payment_amount?: number | null;
-            /** Currency */
-            currency: string;
-            /**
-             * Frequency
-             * @enum {string}
-             */
-            frequency: "weekly" | "monthly" | "yearly";
-            /** Installments Total */
-            installments_total: number;
-            /**
-             * Installments Paid
-             * @default 0
-             */
-            installments_paid: number;
-            /**
-             * Start Date
-             * Format: date
-             */
-            start_date: string;
-            /** Next Due Date */
-            next_due_date?: string | null;
-            /** First Payment Date */
-            first_payment_date?: string | null;
-            /** Account Id */
-            account_id: string;
-            /** Category Id */
-            category_id?: string | null;
-            /** Source Transaction Id */
-            source_transaction_id?: string | null;
-            /** Tags */
-            tags?: string[];
-            /** @default manual */
-            origin: components["schemas"]["InstallmentOrigin"];
-            conversion_context?: components["schemas"]["InstallmentStatementConversionContextRequest"] | null;
-            /**
-             * Auto Post
-             * @default false
-             */
-            auto_post: boolean;
-            /**
-             * Exclude From Budget
-             * @default false
-             */
-            exclude_from_budget: boolean;
-            /**
-             * Exclude From Ei
-             * @default false
-             */
-            exclude_from_ei: boolean;
-            /** Notes */
-            notes?: string | null;
-        };
     };
     responses: never;
     parameters: never;
@@ -14694,6 +14840,81 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+        };
+    };
+    create_response_ai_responses_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AIResponseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AIResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reference_snapshot_sync_reference_get: {
+        parameters: {
+            query?: {
+                known_revision?: number | null;
+                ledger_id?: string | null;
+            };
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -15912,6 +16133,43 @@ export interface operations {
             };
         };
     };
+    parse_transaction_transactions_parse_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransactionParseRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TransactionParseResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_business_tags_transactions_business_tags_get: {
         parameters: {
             query?: never;
@@ -16131,43 +16389,6 @@ export interface operations {
             };
         };
     };
-    parse_transaction_transactions_parse_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TransactionParseRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TransactionParseResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     suggest_transaction_defaults_transactions_suggest_defaults_post: {
         parameters: {
             query?: {
@@ -16283,7 +16504,9 @@ export interface operations {
     };
     delete_transaction_transactions__transaction_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                expected_journal_entry_id?: string | null;
+            };
             header?: {
                 authorization?: string | null;
             };
@@ -19100,6 +19323,45 @@ export interface operations {
             };
         };
     };
+    preview_installment_update_installments__installment_id__preview_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                authorization?: string | null;
+            };
+            path: {
+                installment_id: string;
+            };
+            cookie?: {
+                vestry_session?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InstallmentUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InstallmentResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     pay_installment_installments__installment_id__pay_post: {
         parameters: {
             query?: never;
@@ -20781,41 +21043,6 @@ export interface operations {
             };
         };
     };
-    list_automation_review_runs_automation_runs_get: {
-        parameters: {
-            query?: {
-                review?: "unread" | "all";
-            };
-            header?: {
-                authorization?: string | null;
-            };
-            path?: never;
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AutomationRunListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
     count_unread_automation_runs_automation_runs_unread_count_get: {
         parameters: {
             query?: never;
@@ -20836,41 +21063,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AutomationUnreadCountResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    mark_automation_run_reviewed_automation_runs__run_id__mark_reviewed_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                run_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AutomationRunResponse"];
                 };
             };
             /** @description Validation Error */
@@ -22570,45 +22762,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AccessRequestListResponse"];
-                };
-            };
-            /** @description Validation Error */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["HTTPValidationError"];
-                };
-            };
-        };
-    };
-    preview_installment_update_installments__installment_id__preview_post: {
-        parameters: {
-            query?: never;
-            header?: {
-                authorization?: string | null;
-            };
-            path: {
-                installment_id: string;
-            };
-            cookie?: {
-                vestry_session?: string | null;
-            };
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["InstallmentUpdateRequest"];
-            };
-        };
-        responses: {
-            /** @description Successful Response */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["InstallmentResponse"];
                 };
             };
             /** @description Validation Error */

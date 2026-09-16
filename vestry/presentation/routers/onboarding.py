@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
+from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 
+from vestry.config import get_settings
 from vestry.imports.service import CsvImportService
 from vestry.onboarding.errors import InvalidStageDraftError, OnboardingError
 from vestry.onboarding.service import (
@@ -24,6 +28,7 @@ from vestry.presentation.schemas.onboarding import (
 )
 
 router = APIRouter()
+_debug_reset_lock = asyncio.Lock()
 
 
 def get_onboarding_service() -> OnboardingService:
@@ -33,6 +38,54 @@ def get_onboarding_service() -> OnboardingService:
 CurrentUserDep = Annotated[CurrentUser, Depends(get_current_user)]
 OnboardingServiceDep = Annotated[OnboardingService, Depends(get_onboarding_service)]
 CsvImportServiceDep = Annotated[CsvImportService, Depends(get_csv_import_service)]
+
+
+@router.post("/debug/reset", status_code=204, include_in_schema=False)
+async def reset_onboarding_test_account(current_user: CurrentUserDep) -> Response:
+    """Temporary local button for the same fixed account as reset_onboarding.py."""
+    settings = get_settings()
+    home = os.environ.get("VESTRY_DATA_HOME")
+    if (
+        not settings.is_local_app_runtime
+        or not home
+        or current_user.actor != "c119c043-2f16-45a2-886c-4d8d6cf48f6d"
+    ):
+        raise HTTPException(status_code=404, detail="Not found")
+
+    from scripts import reset_onboarding
+    from vestry.presentation.dependencies import get_session_manager
+    from vestry.runtime.chat_turn_control import ChatTurnControlError
+
+    async with _debug_reset_lock:
+        try:
+            await reset_onboarding.initialize_ledger_engine(settings.ledger_db_dsn)
+            target, _, _ = await reset_onboarding.inspect_ledger()
+            inventory = await reset_onboarding.inspect_rag(
+                settings.rag_dsn, target.owner_user_id
+            )
+            manager = get_session_manager()
+            if manager is None:
+                raise HTTPException(status_code=503, detail="Chat runtime is not ready")
+            for session_id in inventory.session_ids:
+                await manager.close_for_delete(
+                    session_id, owner_user_id=target.owner_user_id
+                )
+            await reset_onboarding.reset_onboarding_account(
+                home=Path(home),
+                ledger_dsn=settings.ledger_db_dsn,
+                rag_dsn=settings.rag_dsn,
+                dry_run=False,
+            )
+        except ChatTurnControlError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="Stop active test-account chats before resetting.",
+            ) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        finally:
+            await reset_onboarding.close_ledger_engine()
+    return Response(status_code=204)
 
 
 def _state_response(state) -> OnboardingStateResponse:

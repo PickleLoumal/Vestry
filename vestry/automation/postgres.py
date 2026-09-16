@@ -157,7 +157,6 @@ def _run_from_row(row: Any) -> AutomationRun:
         definition_version=int(row["definition_version"]),
         attempt_count=int(row["attempt_count"]),
         coalesced_count=int(row["coalesced_count"]),
-        reviewed_at=row["reviewed_at"],
         error=row["error"],
         lease_owner=row["lease_owner"],
         lease_expires_at=row["lease_expires_at"],
@@ -1293,7 +1292,6 @@ class PostgresAutomationStore:
                 UPDATE memory.automation_runs
                 SET status = 'succeeded',
                     completed_at = $2,
-                    reviewed_at = NULL,
                     result = $3::jsonb,
                     lease_owner = NULL,
                     lease_expires_at = NULL,
@@ -1435,7 +1433,6 @@ class PostgresAutomationStore:
                 UPDATE memory.automation_runs
                 SET status = 'failed',
                     completed_at = $2,
-                    reviewed_at = NULL,
                     lease_owner = NULL,
                     lease_expires_at = NULL,
                     error = $3,
@@ -1575,7 +1572,6 @@ class PostgresAutomationStore:
                 """
                 UPDATE memory.automation_runs
                 SET status = 'needs_approval',
-                    reviewed_at = NULL,
                     lease_owner = NULL,
                     lease_expires_at = NULL,
                     error = $2,
@@ -1635,88 +1631,21 @@ class PostgresAutomationStore:
             )
         return _runs_with_attempts(rows, attempts)
 
-    async def list_review_runs(
-        self,
-        *,
-        user_id: str,
-        unread_only: bool,
-    ) -> list[AutomationRun]:
+    async def list_run_sessions(self, *, user_id: str) -> list[tuple[UUID, str]]:
+        """Read latest-attempt identities only; never hydrate result documents."""
         async with self._memory._connection() as conn:
             rows = await conn.fetch(
                 """
-                SELECT *
-                FROM memory.automation_runs
-                WHERE user_id = $1
-                  AND status IN ('needs_approval', 'succeeded', 'failed')
-                  AND ($2::boolean = FALSE OR reviewed_at IS NULL)
-                ORDER BY COALESCE(completed_at, updated_at) DESC, id DESC
-                """,
-                user_id,
-                unread_only,
-            )
-            attempts = (
-                await conn.fetch(
-                    """
-                SELECT *
-                FROM memory.automation_run_attempts
-                WHERE user_id = $1 AND run_id = ANY($2::uuid[])
-                ORDER BY attempt_no ASC
-                """,
-                    user_id,
-                    [row["id"] for row in rows],
-                )
-                if rows
-                else []
-            )
-        return _runs_with_attempts(rows, attempts)
-
-    async def count_unread_review_runs(self, *, user_id: str) -> int:
-        async with self._memory._connection() as conn:
-            count = await conn.fetchval(
-                """
-                SELECT COUNT(*)
-                FROM memory.automation_runs
-                WHERE user_id = $1
-                  AND status IN ('needs_approval', 'succeeded', 'failed')
-                  AND reviewed_at IS NULL
+                SELECT run.automation_id, latest.session_id
+                FROM memory.automation_runs AS run
+                JOIN LATERAL (
+                    SELECT attempt.session_id
+                    FROM memory.automation_run_attempts AS attempt
+                    WHERE attempt.run_id = run.id AND attempt.user_id = $1
+                    ORDER BY attempt.attempt_no DESC LIMIT 1
+                ) AS latest ON TRUE
+                WHERE run.user_id = $1
                 """,
                 user_id,
             )
-        return int(count or 0)
-
-    async def mark_run_reviewed(
-        self,
-        *,
-        user_id: str,
-        run_id: UUID,
-        now: datetime,
-    ) -> AutomationRun | None:
-        async with self._memory._connection() as conn:
-            row = await conn.fetchrow(
-                """
-                UPDATE memory.automation_runs
-                SET reviewed_at = $3, updated_at = $3
-                WHERE id = $1 AND user_id = $2
-                RETURNING *
-                """,
-                run_id,
-                user_id,
-                now,
-            )
-            attempts = (
-                await conn.fetch(
-                    """
-                    SELECT *
-                    FROM memory.automation_run_attempts
-                    WHERE user_id = $1 AND run_id = $2
-                    ORDER BY attempt_no ASC
-                    """,
-                    user_id,
-                    run_id,
-                )
-                if row is not None
-                else []
-            )
-        if row is None:
-            return None
-        return _runs_with_attempts([row], attempts)[0]
+        return [(row["automation_id"], row["session_id"]) for row in rows]

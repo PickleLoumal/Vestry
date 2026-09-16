@@ -240,7 +240,7 @@ class ShockCase(BaseModel):
     shock_burn: float
     income_drop_pct: float
     expense_increase_pct: float
-    recovery_months: int = 0  # Months to recover from shock scenario
+    recovery_months: int | None = None  # Months to recover from shock scenario
 
 
 class SimulationResult(BaseModel):
@@ -253,8 +253,8 @@ class SimulationResult(BaseModel):
     expense_reporting_amount: float
     expense_buffered_reporting_amount: float
     safety_margin_pct: float
-    liquid_assets_pre: float
-    liquid_assets_post: float
+    liquid_assets_pre: float | None
+    liquid_assets_post: float | None
     emergency_coverage_pre_months: float | None
     emergency_coverage_post_months: float | None
     emergency_coverage_pre_state: RunwayState
@@ -268,6 +268,8 @@ class SimulationResult(BaseModel):
 
 
 class AssetBreakdownItem(BaseModel):
+    account_id: str | None = None
+    is_liquid: bool
     name: str
     value: float
     allocation: float
@@ -278,7 +280,7 @@ class LiquidityCoverageMetric(BaseModel):
 
     state: MetricAvailability
     months: float | None
-    liquid_assets: float
+    liquid_assets: float | None
     average_monthly_expense: float | None
     reason: str | None = None
 
@@ -296,7 +298,7 @@ class FinancialStructure(BaseModel):
         ge=0,
         description="Remaining installment commitments not yet posted into account balances",
     )
-    liquid_assets: float
+    liquid_assets: float | None
     diagnosis_tags: list[str]
 
 
@@ -451,7 +453,7 @@ class CategoryMatrixResponse(BaseModel):
         default_factory=list, description="Ordered month labels (YYYY-MM)"
     )
     currency: str = Field(..., description="Reporting currency")
-    cash_series: list[float] = Field(
+    cash_series: list[float | None] = Field(
         default_factory=list,
         description="Approx. liquid cash at each month-end, aligned to months[]",
     )

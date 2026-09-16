@@ -966,7 +966,8 @@ def test_desktop_sentry_disables_unscrubbable_native_payloads() -> None:
     main = (ROOT / "desktop/src/main.ts").read_text(encoding="utf-8")
 
     assert "Sentry.makeElectronTransport" in main
-    assert "hint.attachments = []" in main
+    boundary = (ROOT / "packages/telemetry/sentry.ts").read_text()
+    assert "hint.attachments = []" in boundary
     assert "sendClientReports: false" in main
     assert "profilesSampleRate: 0" in main
     assert "enableLogs: false" in main

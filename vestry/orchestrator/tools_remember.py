@@ -89,7 +89,7 @@ REMEMBER_TOOL_SCHEMA: dict[str, Any] = {
             "description": (
                 "Markdown body with separate paragraphs: durable fact, "
                 "'**Why:** ...', then '**How to apply:** ...'. ≤2000 "
-                "chars. Do NOT paste live numbers, turn-local [value:...] "
+                "chars. Do NOT paste live numbers, turn-local value annotations "
                 "or [cite:...] aliases, or transient state."
             ),
         },

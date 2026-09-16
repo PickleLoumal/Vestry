@@ -471,6 +471,7 @@ export const VerificationEventSchema = RuntimeEventBaseSchema.extend({
   checked_claim_count: z.number().int().min(0),
   checked_mention_count: z.number().int().min(0),
   checked_formula_count: z.number().int().min(0),
+  checked_citation_group_count: z.number().int().min(0).default(0),
 })
 
 export const ReasoningWindowStartedEventSchema = RuntimeEventBaseSchema.extend({

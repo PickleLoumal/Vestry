@@ -428,7 +428,7 @@ export function TransactionActivityTable({
         <TableBody>
           {transactions.map((transaction) => {
             const readOnly = isBalanceReconciliationTransaction(transaction)
-            const canActivate = Boolean(onActivate) && !readOnly
+            const canActivate = Boolean(onActivate)
             const selected = selectedIds.has(transaction.id)
             const selectedAbove = selectedAdjacency.get(transaction.id)?.above ?? false
             const selectedBelow = selectedAdjacency.get(transaction.id)?.below ?? false

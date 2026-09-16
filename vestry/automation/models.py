@@ -10,6 +10,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from vestry.application.services.session_read_state import SessionReadState
 from vestry.attribution.tool_evidence import EvidenceObservation
 from vestry.automation.publication import (
     AUTOMATION_PUBLICATION_SUMMARY_MAX_CHARS,
@@ -130,7 +131,7 @@ class AutomationRun:
     definition_version: int = 1
     attempt_count: int = 0
     coalesced_count: int = 0
-    reviewed_at: datetime | None = None
+    read_state: SessionReadState | None = None
     error: str | None = None
     lease_owner: str | None = None
     lease_expires_at: datetime | None = None

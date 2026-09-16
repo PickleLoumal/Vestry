@@ -66,7 +66,7 @@ export interface TransactionResponse {
   tags?: string[]
   exclude_from_budget?: boolean
   exclude_from_ei?: boolean
-  /** Journal entry kind; `"reconciliation"` = balance reconcile correction (read-only in UI). */
+  /** Journal entry kind; `"reconciliation"` corrections can be deleted but not edited. */
   entry_kind?: string | null
   /** Source subscription display fields for posted subscription charges. */
   subscription_id?: string | null
@@ -163,7 +163,7 @@ export interface CategoryMatrixRow {
 export interface CategoryMatrixResponse {
   months: string[]
   currency: string
-  cash_series: number[]
+  cash_series: (number | null)[]
   net_series: number[]
   /** Trailing-window avg net burn per month, aligned to months[]. */
   burn_series: number[]

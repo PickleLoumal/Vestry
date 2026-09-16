@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 GoalHealth = Literal["healthy", "at_risk", "critical", "unknown"]
 GOAL_FACTOR_CATALOG_VERSION = "factor-catalog@2"
-GOAL_ASSESSMENT_EVALUATOR_VERSION = "goal-assessment@2"
+GOAL_ASSESSMENT_EVALUATOR_VERSION = "goal-assessment@3"
 GOAL_HEALTH_SERIES_MAX_MONTHS = 60
 GOAL_HEALTH_SERIES_MAX_GOALS = 50
 

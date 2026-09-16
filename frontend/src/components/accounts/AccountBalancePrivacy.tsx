@@ -1,3 +1,4 @@
+import { AnimatedAmountCharacters } from '@/components/common/AnimatedAmountCharacters'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import type { MoneyPrivacyMode } from '@/components/common/MoneyPrivacy'
 import type { AccountResponse } from '@/shared/api'
@@ -7,7 +8,10 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { useEffect, useRef, useState } from 'react'
 
-export function AccountBalancePrivacy({ account }: { account: AccountResponse }) {
+export function AccountBalancePrivacy({
+  account,
+  animated = false,
+}: { account: AccountResponse; animated?: boolean }) {
   const [hidden, setHidden] = useState(false)
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
@@ -69,12 +73,38 @@ export function AccountBalancePrivacy({ account }: { account: AccountResponse })
           className="vestry-type-money leading-tight"
           style={{ fontSize: 'clamp(16px, 7cqi, 24px)' }}
         >
-          <MoneyParts
-            amount={account.current_balance}
-            currency={account.currency_code}
-            options={currencyMoneyOptions(account.currency_code)}
-            privacyMode={mode}
-          />
+          {animated && !hidden ? (
+            <span
+              className="inline-flex items-baseline"
+              aria-label={`${account.current_balance.toLocaleString('en-HK', currencyMoneyOptions(account.currency_code))} ${account.currency_code}`}
+            >
+              <span aria-hidden className="inline-flex items-end" style={{ perspective: 320 }}>
+                <AnimatedAmountCharacters
+                  text={account.current_balance.toLocaleString(
+                    'en-HK',
+                    currencyMoneyOptions(account.currency_code)
+                  )}
+                  style={{
+                    display: 'inline-block',
+                    fontSize: 'inherit',
+                    fontFamily: 'inherit',
+                    fontWeight: 'inherit',
+                    letterSpacing: 'inherit',
+                    lineHeight: 1,
+                    transformOrigin: 'center bottom',
+                  }}
+                />
+              </span>
+              <span className="ml-1.5 text-[0.6em] font-normal">{account.currency_code}</span>
+            </span>
+          ) : (
+            <MoneyParts
+              amount={account.current_balance}
+              currency={account.currency_code}
+              options={currencyMoneyOptions(account.currency_code)}
+              privacyMode={mode}
+            />
+          )}
         </div>
         <motion.button
           type="button"

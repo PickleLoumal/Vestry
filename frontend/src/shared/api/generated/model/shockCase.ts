@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { ShockCaseRecoveryMonths } from './shockCaseRecoveryMonths'
 
 /**
  * Stress test simulation results.
@@ -19,5 +20,5 @@ export interface ShockCase {
   shock_burn: number
   income_drop_pct: number
   expense_increase_pct: number
-  recovery_months?: number
+  recovery_months?: ShockCaseRecoveryMonths
 }

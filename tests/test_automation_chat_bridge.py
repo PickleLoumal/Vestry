@@ -93,12 +93,12 @@ async def test_persisted_terminal_projects_verified_result_before_completion() -
         run_id=run_id,
         session_id="automation:automation-1",
     )
-    publication_title = AnswerAttributor.compile_model_draft(
+    publication_title = AnswerAttributor.compile(
         raw_markdown="Weekly cash-flow outlook",
         evidence=publication_snapshot,
         document_id=f"{run_id}:publication:title",
     )
-    publication_summary = AnswerAttributor.compile_model_draft(
+    publication_summary = AnswerAttributor.compile(
         raw_markdown="Cash flow remains healthy.",
         evidence=publication_snapshot,
         document_id=f"{run_id}:publication:summary",
@@ -181,12 +181,12 @@ def test_run_output_rejects_publication_metadata_from_another_run() -> None:
         session_id=session_id,
     )
     publication = AutomationPublication.from_attributed_fields(
-        title=AnswerAttributor.compile_model_draft(
+        title=AnswerAttributor.compile(
             raw_markdown="Another run's headline",
             evidence=other_snapshot,
             document_id="automation-attempt:other:publication:title",
         ),
-        summary=AnswerAttributor.compile_model_draft(
+        summary=AnswerAttributor.compile(
             raw_markdown="Another run's summary.",
             evidence=other_snapshot,
             document_id="automation-attempt:other:publication:summary",

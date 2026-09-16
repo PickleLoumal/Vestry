@@ -1,3 +1,4 @@
+# ruff: noqa: RUF001
 """Unit tests for ask_user_question tool argument normalization and merge."""
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ def test_normalize_strips_and_requires_shape() -> None:
     assert normalized["questions"][0]["question_id"].startswith("question_")
     assert "answers" not in normalized
 
-    with pytest.raises(ValueError, match="non-empty questions array"):
+    with pytest.raises(ValueError, match="between 1 and 4 questions"):
         normalize_ask_user_question_arguments({"questions": []})
 
 
@@ -111,65 +112,22 @@ async def test_skip_is_an_explicit_answer_that_must_not_be_reasked() -> None:
     assert "without asking them again" in out["instruction"]
 
 
-def test_normalize_rejects_compound_question_text() -> None:
-    with pytest.raises(ValueError, match="exactly one decision"):
-        normalize_ask_user_question_arguments(
-            {
-                "questions": [
-                    {
-                        "header": "Txn 1",
-                        "question": (
-                            "吃饭105用了哪个账户支付？类别建议用「餐饮」合适吗？"
-                        ),
-                        "multiSelect": False,
-                        "options": [
-                            {"label": "汇财金卡(7486)", "description": "之前类似金额"},
-                            {"label": "汇丰One(3197)", "description": "常用信用卡"},
-                        ],
-                    }
-                ]
-            }
-        )
-
-
-def test_normalize_rejects_bundled_multi_transaction_question() -> None:
-    with pytest.raises(ValueError, match="one amount or line-item choice"):
-        normalize_ask_user_question_arguments(
-            {
-                "questions": [
-                    {
-                        "header": "支付账户",
-                        "question": (
-                            "这些消费（吃饭105、下午茶120、中环喝酒300）主要是用哪个账户支付的？"
-                        ),
-                        "multiSelect": False,
-                        "options": [
-                            {"label": "汇丰One(3197)", "description": "常用信用卡"},
-                            {"label": "现金 / 港纸", "description": "现金支付"},
-                        ],
-                    }
-                ]
-            }
-        )
-
-
-def test_normalize_rejects_comma_separated_amount_bundles() -> None:
-    with pytest.raises(ValueError, match="one amount or line-item choice"):
-        normalize_ask_user_question_arguments(
-            {
-                "questions": [
-                    {
-                        "header": "支付账户",
-                        "question": "These charges (105, 120, 300) were paid from which account?",
-                        "multiSelect": False,
-                        "options": [
-                            {"label": "Checking", "description": "Main"},
-                            {"label": "Cash", "description": "Cash"},
-                        ],
-                    }
-                ]
-            }
-        )
+@pytest.mark.parametrize(
+    "question",
+    [
+        "这个账户的晚餐应该选哪个分类？",
+        "Which category should I update?",
+        "这些消费（105、120、300）的共同账单日期是哪天？",
+        "These charges (105, 120, 300) belong to which statement?",
+    ],
+)
+def test_normalize_preserves_context_without_guessing_decision_count(question) -> None:
+    args = _sample_questions_arg()
+    args["questions"][0]["question"] = question
+    assert (
+        normalize_ask_user_question_arguments(args)["questions"][0]["question"]
+        == question
+    )
 
 
 def test_normalize_allows_pairwise_amount_question() -> None:
@@ -198,7 +156,8 @@ def test_normalize_allows_budget_goal_with_contextual_amounts() -> None:
                 {
                     "header": "Goal",
                     "question": (
-                        "基于月均收入 50000 和当前预算 20000，这次调整的首要目标是什么？"
+                        "基于月均收入 50000 和当前预算 20000，"
+                        "这次调整的首要目标是什么？"
                     ),
                     "multiSelect": False,
                     "options": [
@@ -212,23 +171,17 @@ def test_normalize_allows_budget_goal_with_contextual_amounts() -> None:
     assert "首要目标" in normalized["questions"][0]["question"]
 
 
-def test_normalize_rejects_budget_tags_as_category_options() -> None:
-    with pytest.raises(ValueError, match="budget tags as category options"):
-        normalize_ask_user_question_arguments(
-            {
-                "questions": [
-                    {
-                        "header": "Category",
-                        "question": "洗衣服25这笔的类别是什么？",
-                        "multiSelect": False,
-                        "options": [
-                            {"label": "购物 / 生活 (Recommended)", "description": "洗衣等生活日常开支"},
-                            {"label": "固定支出", "description": "较固定的生活费用"},
-                        ],
-                    }
-                ]
-            }
-        )
+def test_normalize_does_not_guess_question_purpose_from_header_or_labels() -> None:
+    args = _sample_questions_arg()
+    args["questions"][0]["header"] = "Budget category"
+    args["questions"][0]["options"] = [
+        {"label": "Fixed Expenses", "description": "Fixed allocation"},
+        {"label": "Daily Expenses", "description": "Flexible allocation"},
+    ]
+    assert (
+        normalize_ask_user_question_arguments(args)["questions"][0]["options"]
+        == args["questions"][0]["options"]
+    )
 
 
 def test_merge_multi_select_comma_separated_labels() -> None:
@@ -285,4 +238,4 @@ async def test_handler_returns_summary() -> None:
             "answer": "B",
         }
     ]
-    assert out["summary"] == "Processing User's answer"
+    assert out["summary"] == "User answered the clarification"

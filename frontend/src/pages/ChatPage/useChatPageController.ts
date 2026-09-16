@@ -229,7 +229,6 @@ export function useChatPageController({
   const historyReady = snapshot.historyReady
   const latestAttentionGlobalSeq = snapshot.latestAttentionGlobalSeq
   const isSessionHistoryLoading = !historyReady
-  const submittedReadCursorsRef = useRef(new Map<string, number>())
 
   useEffect(() => {
     if (!queuedEditDraft || queuedEditDraft.threadId === sessionId) return
@@ -562,22 +561,11 @@ export function useChatPageController({
   // same cursor is produced by live ingest and replay, so read state cannot
   // advance through a detached lifecycle or transport heuristic.
   useEffect(() => {
-    if (!historyReady) return
-    const submitted = submittedReadCursorsRef.current.get(sessionId) ?? 0
-    if (latestAttentionGlobalSeq <= submitted) return
-
-    submittedReadCursorsRef.current.set(sessionId, latestAttentionGlobalSeq)
+    if (latestAttentionGlobalSeq <= 0) return
     const body = { through_global_seq: latestAttentionGlobalSeq }
     let cancelled = false
-    let persisted = false
     let retryAttempt = 0
     let retryTimer: ReturnType<typeof setTimeout> | undefined
-    const releaseSubmission = () => {
-      if (submittedReadCursorsRef.current.get(sessionId) === latestAttentionGlobalSeq) {
-        submittedReadCursorsRef.current.delete(sessionId)
-      }
-    }
-
     function scheduleRetry() {
       retryAttempt += 1
       const retryDelayMs = Math.min(1_000 * 2 ** (retryAttempt - 1), 30_000)
@@ -602,13 +590,11 @@ export function useChatPageController({
             scheduleRetry()
             return
           }
-          persisted = true
-          if (!cancelled) invalidateChatSessionList()
+          invalidateChatSessionList()
         })
         .catch((error: unknown) => {
           if (cancelled) return
           if (!isRetryableReadStateError(error)) {
-            releaseSubmission()
             return
           }
           scheduleRetry()
@@ -619,9 +605,8 @@ export function useChatPageController({
     return () => {
       cancelled = true
       if (retryTimer !== undefined) clearTimeout(retryTimer)
-      if (!persisted) releaseSubmission()
     }
-  }, [historyReady, latestAttentionGlobalSeq, sessionId])
+  }, [latestAttentionGlobalSeq, sessionId])
 
   // Derive turn-started / settled side effects from the store's isProcessing
   // transitions (the run itself is driven by the resident ingest, not here).

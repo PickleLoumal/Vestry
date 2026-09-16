@@ -19,7 +19,11 @@ from vestry.application.services.installment_policy import (
     persisted_installment_schedule,
     scheduled_installment_amount,
 )
-from vestry.domain.financial_metrics import LiquidityCoverage, MetricAvailability
+from vestry.domain.financial_metrics import (
+    LiquidityCoverage,
+    MetricAvailability,
+    liquid_asset_total,
+)
 from vestry.ledger.account_visibility import (
     account_lifetime_visible_as_of,
     user_or_active_goal_funding_account,
@@ -463,19 +467,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             mortgage_debt = Decimal("0")
             other_debt = Decimal("0")
             installment_commitments = Decimal("0")
-            liquid_assets = Decimal("0")
+            asset_positions: list[tuple[Decimal, bool | None]] = []
             breakdown: list[dict[str, Any]] = []
 
             mortgage_keywords = ("mortgage", "loan", "按揭", "房贷")
-            illiquid_keywords = (
-                "mpf",
-                "pension",
-                "real estate",
-                "property",
-                "home",
-                "time deposit",
-                "locked",
-            )
 
             for account in accounts:
                 if not account.include_in_net_worth:
@@ -504,14 +499,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         breakdown_name = f"{account.name} (credit balance)"
                     breakdown.append(
                         {
+                            "account_id": str(account.id),
                             "name": breakdown_name,
                             "value": float(asset_amount),
                             "allocation": 0.0,
+                            "is_liquid": account.is_liquid,
                         }
                     )
-                    is_illiquid = any(word in name_lower for word in illiquid_keywords)
-                    if account_type == "asset" and not is_illiquid:
-                        liquid_assets += asset_amount
+                    asset_positions.append((asset_amount, account.is_liquid))
 
                 if liability_amount > 0:
                     total_liabilities += liability_amount
@@ -553,6 +548,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             net_worth = total_assets - total_liabilities
             operational_net_worth = net_worth + mortgage_debt
+            liquid_assets = liquid_asset_total(asset_positions)
             liquidity_coverage = LiquidityCoverage.calculate(
                 liquid_assets=liquid_assets,
                 average_monthly_expense=avg_monthly_expense,
@@ -587,7 +583,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 "installment_commitments": (
                     installment_commitments if exact else float(installment_commitments)
                 ),
-                "liquid_assets": liquid_assets if exact else float(liquid_assets),
+                "liquid_assets": (
+                    liquid_assets
+                    if exact or liquid_assets is None
+                    else float(liquid_assets)
+                ),
                 "diagnosis_tags": diagnosis_tags,
             }
 
@@ -654,19 +654,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 for exposure in exposures:
                     exposure_by_account[exposure.account_id].append(exposure)
                 rate_cache: dict[tuple[str, str, str], Decimal] = {}
-                illiquid_keywords = (
-                    "mpf",
-                    "pension",
-                    "real estate",
-                    "property",
-                    "home",
-                    "time deposit",
-                    "locked",
-                )
                 for position_date in resolved_dates:
                     total_assets = Decimal("0")
                     total_liabilities = Decimal("0")
-                    liquid_assets = Decimal("0")
+                    asset_positions: list[tuple[Decimal, bool | None]] = []
                     active_account_ids: set[Any] = set()
                     for account in accounts:
                         if not _net_worth_account_visible_as_of(
@@ -696,15 +687,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         )
                         total_assets += asset_amount
                         total_liabilities += liability_amount
-                        if (
-                            asset_amount > 0
-                            and account.type == "asset"
-                            and not any(
-                                word in account.name.lower()
-                                for word in illiquid_keywords
-                            )
-                        ):
-                            liquid_assets += asset_amount
+                        asset_positions.append((asset_amount, account.is_liquid))
                     for account_id in active_account_ids:
                         for exposure in exposure_by_account.get(account_id, []):
                             total_liabilities += await self._convert_to_base(
@@ -720,7 +703,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         "reporting_currency": base_currency,
                         "net_worth": total_assets - total_liabilities,
                         "financial_structure": {
-                            "liquid_assets": liquid_assets,
+                            "liquid_assets": liquid_asset_total(asset_positions),
                         },
                     }
 
@@ -1902,8 +1885,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         # Liquid assets anchor for the Cash row (own session; cheap balance pass).
         net_worth = await self.get_net_worth()
-        liquid_assets = float(
-            (net_worth.get("financial_structure") or {}).get("liquid_assets", 0.0)
+        liquid_assets = (net_worth.get("financial_structure") or {}).get(
+            "liquid_assets"
         )
 
         async with session_scope() as session:
@@ -2097,11 +2080,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 if previous_expense > 0
                 else None
             )
-        cash_series_by_month: dict[str, float] = {}
+        cash_series_by_month: dict[str, float | None] = {}
         running = liquid_assets
         for label in reversed(month_labels):
-            cash_series_by_month[label] = round(running, 2)
-            running -= month_income.get(label, 0.0) - month_expense.get(label, 0.0)
+            cash_series_by_month[label] = (
+                round(running, 2) if running is not None else None
+            )
+            if running is not None:
+                running -= month_income.get(label, 0.0) - month_expense.get(label, 0.0)
         cash_series = [cash_series_by_month[label] for label in month_labels]
 
         stable_runway_series: list[float | None] = []
@@ -2122,7 +2108,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             )
             stable_runway_series.append(
                 round(max(cash_series_by_month[label], 0.0) / abs(avg_net), 2)
-                if avg_net < 0
+                if avg_net < 0 and cash_series_by_month[label] is not None
                 else None
             )
 
@@ -2151,10 +2137,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             cash_i = cash_series_by_month[label]
             burn_series.append(round(avg_burn, 2))
             gross_runway_series.append(
-                round(max(cash_i, 0.0) / avg_expense, 2) if avg_expense > 0 else None
+                round(max(cash_i, 0.0) / avg_expense, 2)
+                if avg_expense > 0 and cash_i is not None
+                else None
             )
             net_runway_series.append(
-                round(max(cash_i, 0.0) / avg_burn, 2) if avg_burn > 0 else None
+                round(max(cash_i, 0.0) / avg_burn, 2)
+                if avg_burn > 0 and cash_i is not None
+                else None
             )
 
         return {
@@ -2211,7 +2201,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "total_liabilities": net_worth.get("total_liabilities", 0.0),
             "net_worth": net_worth.get("net_worth", 0.0),
             "liquid_assets": (net_worth.get("financial_structure") or {}).get(
-                "liquid_assets", 0.0
+                "liquid_assets"
             ),
             "currency": reporting_currency,
         }

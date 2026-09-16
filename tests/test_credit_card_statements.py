@@ -50,6 +50,57 @@ def build_statement_drafts(**kwargs):
     return _build_statement_drafts(**kwargs)
 
 
+@pytest.mark.parametrize("payment", [Decimal("800"), Decimal("1200")])
+def test_correction_changes_forecast_without_becoming_cash_credit_or_spend(payment):
+    correction = Decimal("1000") - payment
+    flows = [
+        {
+            "date": date(2026, 7, 20),
+            "card_amount_signed": payment,
+            "card_currency": "HKD",
+            "entry_kind": "transfer",
+        },
+        {
+            "date": date(2026, 7, 20),
+            "card_amount_signed": correction,
+            "card_currency": "HKD",
+            "entry_kind": "reconciliation",
+        },
+        {
+            "date": date(2026, 7, 21),
+            "card_amount_signed": Decimal("-50"),
+            "card_currency": "HKD",
+            "entry_kind": "expense",
+        },
+    ]
+    kwargs = {
+        "statement_day": 30,
+        "payment_due_day": 10,
+        "opening_owed": Decimal("1000"),
+        "minimum_payment_fixed_amount": None,
+        "first_cycle_start": date(2026, 6, 30),
+        "currency": "HKD",
+    }
+    current = _build_statement_drafts(**kwargs, flows=flows, as_of=date(2026, 7, 22))[0]
+    assert current.is_open
+    assert current.statement_balance - current.cash_payments == Decimal("50")
+    assert current.new_charges == Decimal("50")
+    assert current.cash_payments == payment
+    assert current.statement_credits == 0
+    assert current.balance_correction_amount == correction
+    next_cycle = _build_statement_drafts(
+        **kwargs, flows=flows, as_of=date(2026, 8, 20)
+    )[-1]
+    assert next_cycle.previous_balance == Decimal("50")
+    # A void removes the posting from the current journal projection.
+    without_correction = _build_statement_drafts(
+        **kwargs,
+        flows=[flows[0], flows[2]],
+        as_of=date(2026, 8, 20),
+    )[-1]
+    assert without_correction.previous_balance == Decimal("1050") - payment
+
+
 def test_compute_due_date_rolls_to_next_month_when_due_day_before_closing() -> None:
     assert compute_due_date(date(2026, 5, 16), 8) == date(2026, 6, 8)
 

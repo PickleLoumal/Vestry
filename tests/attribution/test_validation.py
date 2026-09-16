@@ -4,6 +4,7 @@ from decimal import Decimal
 
 from vestry.agents.guardian import GuardianAgent
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AttributedAnswer,
     AttributionGraphSnapshot,
@@ -29,6 +30,7 @@ def _compile(
 ) -> tuple[AttributedAnswer, tuple[str, ...]]:
     run = AttributionRun.open(run_id="run-validation", session_id="session-validation")
     aliases: list[str] = []
+    annotations: list[str] = []
     for index, draft in enumerate(drafts):
         handle = run.ingest_tool_result(
             call_id=f"call-{index}",
@@ -36,9 +38,9 @@ def _compile(
             drafts=[draft],
         )[0]
         aliases.append(handle.alias)
+        annotations.append(value_anchor(handle.alias, handle.display_value))
     answer = AnswerAttributor.compile(
-        raw_markdown=markdown
-        or "Values are " + ", ".join(f"[value:{alias}]" for alias in aliases) + ".",
+        raw_markdown=markdown or "Values are " + ", ".join(annotations) + ".",
         evidence=run.freeze(),
     )
     return answer, tuple(aliases)
@@ -78,9 +80,10 @@ def _replace_graph(
 
 def test_guardian_counts_value_mentions_and_sentence_citation_groups() -> None:
     answer, aliases = _compile(_draft())
+    annotation = value_anchor(aliases[0], answer.attribution.evidence[0].display_value)
     answer, _ = _compile(
         _draft(),
-        markdown=f"First [value:{aliases[0]}]. Again [value:{aliases[0]}].",
+        markdown=f"First {annotation}. Again {annotation}.",
     )
 
     report = GuardianAgent().validate(answer)
@@ -93,12 +96,13 @@ def test_guardian_counts_value_mentions_and_sentence_citation_groups() -> None:
     assert [issue for issue in report.issues if issue.severity == "error"] == []
 
 
-def test_guardian_auto_binds_only_the_established_repeated_quantity() -> None:
+def test_guardian_flags_every_bare_quantity_and_keeps_explicit_mentions() -> None:
     answer, aliases = _compile(_draft())
+    annotation = value_anchor(aliases[0], answer.attribution.evidence[0].display_value)
     answer, _ = _compile(
         _draft(),
         markdown=(
-            f"Verified [value:{aliases[0]}]. "
+            f"Verified {annotation}. "
             "The same value written raw is HKD 10.00, and HKD 10.40 is raw too."
         ),
     )
@@ -107,10 +111,14 @@ def test_guardian_auto_binds_only_the_established_repeated_quantity() -> None:
 
     leaks = [issue for issue in report.issues if issue.code == "BARE_QUANTITY"]
     assert report.is_valid is True
-    assert len(leaks) == 1
+    assert len(leaks) == 2
     assert {issue.severity for issue in leaks} == {"warning"}
-    assert "HKD 10.40" in leaks[0].message
-    assert report.checked_mention_count == 2
+    assert all(
+        any(value in issue.message for issue in leaks)
+        for value in ("HKD 10.00", "HKD 10.40")
+    )
+    assert report.checked_mention_count == 1
+    assert answer.document.plain_text.count("HKD 10.00") == 2
 
 
 def test_guardian_accepts_unitless_display_for_typed_count_evidence() -> None:
@@ -286,9 +294,7 @@ def test_guardian_quantizes_formula_result_to_canonical_display_precision() -> N
         _draft("Monthly dining", "4087.32"),
         _draft("Daily dining", "194.63"),
     )
-    input_id, output_id = (
-        item.evidence_id for item in answer.attribution.evidence
-    )
+    input_id, output_id = (item.evidence_id for item in answer.attribution.evidence)
     formula = FormulaRecord(
         formula_id="formula-canonical-rounded-division",
         output_evidence_id=output_id,
@@ -321,9 +327,7 @@ def test_guardian_quantizes_formula_result_to_canonical_display_precision() -> N
         formulas=(formula,),
     )
     wrong_report = GuardianAgent().validate(wrong)
-    assert "FORMULA_RESULT_MISMATCH" in {
-        issue.code for issue in wrong_report.issues
-    }
+    assert "FORMULA_RESULT_MISMATCH" in {issue.code for issue in wrong_report.issues}
 
 
 def test_additive_formula_scope_is_not_confused_with_quantity_identity() -> None:
@@ -357,9 +361,7 @@ def test_additive_formula_scope_is_not_confused_with_quantity_identity() -> None
         output_draft,
     )
     current, baseline, output = answer.attribution.evidence
-    output = output.model_copy(
-        update={"kind": "calculation"}
-    )
+    output = output.model_copy(update={"kind": "calculation"})
     formula = FormulaRecord(
         formula_id="formula-cross-period-difference",
         output_evidence_id=output.evidence_id,

@@ -9,7 +9,6 @@ import pytest
 from fastapi import HTTPException
 
 from vestry.application.services.profiles import (
-    LocalWorkspaceUserConflictError,
     UserProfile,
 )
 from vestry.infrastructure.auth.supabase import SupabaseJwtClaims
@@ -30,7 +29,6 @@ class _FakeVerifier:
 class _FakeProfileService:
     profile: UserProfile | None = None
     created_profile: UserProfile | None = None
-    conflict_user_id: str | None = None
     seen_auth_user_id: str | None = None
     seen_ledger_owner_context: str | None = None
     seen_bootstrap_email: str | None = None
@@ -49,8 +47,6 @@ class _FakeProfileService:
         self.__class__.seen_auth_user_id = auth_user_id
         self.__class__.seen_bootstrap_email = email
         self.__class__.seen_ledger_owner_context = get_ledger_owner_user_id()
-        if self.conflict_user_id is not None:
-            raise LocalWorkspaceUserConflictError(self.conflict_user_id)
         if self.profile is not None:
             return self.profile
         if self.created_profile is None:
@@ -89,12 +85,12 @@ async def test_get_current_user_maps_supabase_bearer_to_profile(monkeypatch) -> 
         is_admin=True,
         is_active=True,
         legacy_app_user_id=None,
+        timezone="Asia/Hong_Kong",
         created_at=datetime.now(timezone.utc),
         updated_at=datetime.now(timezone.utc),
     )
     _FakeProfileService.profile = profile
     _FakeProfileService.created_profile = None
-    _FakeProfileService.conflict_user_id = None
     _FakeProfileService.seen_auth_user_id = None
     _FakeProfileService.seen_ledger_owner_context = None
     _FakeProfileService.seen_bootstrap_email = None
@@ -149,12 +145,12 @@ async def test_get_current_user_bootstraps_missing_supabase_profile(
         is_admin=False,
         is_active=True,
         legacy_app_user_id=None,
+        timezone="Asia/Hong_Kong",
         created_at=datetime.now(timezone.utc),
         updated_at=datetime.now(timezone.utc),
     )
     _FakeProfileService.profile = None
     _FakeProfileService.created_profile = created
-    _FakeProfileService.conflict_user_id = None
     _FakeProfileService.seen_auth_user_id = None
     _FakeProfileService.seen_bootstrap_email = None
     set_ledger_owner_user_id(None)
@@ -196,12 +192,12 @@ async def test_get_current_user_prefers_local_session_when_supabase_enabled(
         is_admin=False,
         is_active=True,
         legacy_app_user_id=None,
+        timezone="Asia/Hong_Kong",
         created_at=datetime.now(timezone.utc),
         updated_at=datetime.now(timezone.utc),
     )
     _FakeProfileService.profile = profile
     _FakeProfileService.created_profile = None
-    _FakeProfileService.conflict_user_id = None
     set_ledger_owner_user_id(None)
 
     def fail_supabase_verifier():
@@ -228,7 +224,7 @@ async def test_get_current_user_prefers_local_session_when_supabase_enabled(
 
 
 @pytest.mark.asyncio
-async def test_session_exchange_detects_different_local_workspace_user(
+async def test_session_exchange_switches_to_authenticated_user(
     monkeypatch,
 ) -> None:
     old_auth_user_id = uuid4()
@@ -243,21 +239,21 @@ async def test_session_exchange_detects_different_local_workspace_user(
             payload={},
         )
     )
-    old_profile = UserProfile(
+    new_profile = UserProfile(
         id=uuid4(),
-        auth_user_id=old_auth_user_id,
-        username="old",
-        display_name="Old",
+        auth_user_id=new_auth_user_id,
+        username="new",
+        display_name="New",
         avatar_url=None,
         is_admin=False,
         is_active=True,
         legacy_app_user_id=None,
+        timezone="Asia/Hong_Kong",
         created_at=datetime.now(timezone.utc),
         updated_at=datetime.now(timezone.utc),
     )
-    _FakeProfileService.profile = old_profile
-    _FakeProfileService.created_profile = None
-    _FakeProfileService.conflict_user_id = str(old_auth_user_id)
+    _FakeProfileService.profile = None
+    _FakeProfileService.created_profile = new_profile
     set_ledger_owner_user_id(None)
 
     monkeypatch.setattr(auth_dep, "_supabase_auth_enabled", lambda: True)
@@ -269,15 +265,19 @@ async def test_session_exchange_detects_different_local_workspace_user(
         lambda _value: old_auth_user_id,
     )
 
-    with pytest.raises(HTTPException) as exc_info:
-        await auth_dep.get_supabase_current_user(
-            authorization="Bearer new-access-token",
-        )
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.ledger.LedgerRepository",
+        _FakeLedgerRepository,
+    )
+    _FakeLedgerRepository.seen_owner_user_ids = []
+    user = await auth_dep.get_supabase_current_user(
+        authorization="Bearer new-access-token",
+    )
 
     assert verifier.seen_token == "new-access-token"
-    assert exc_info.value.status_code == 409
-    assert "Local workspace already belongs" in exc_info.value.detail
-    assert get_ledger_owner_user_id() is None
+    assert user.id == new_auth_user_id
+    assert get_ledger_owner_user_id() == str(new_auth_user_id)
+    assert _FakeLedgerRepository.seen_owner_user_ids == [str(new_auth_user_id)]
 
 
 @pytest.mark.asyncio

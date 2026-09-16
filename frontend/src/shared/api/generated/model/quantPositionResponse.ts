@@ -5,6 +5,7 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { QuantPositionResponseLiquidAssets } from './quantPositionResponseLiquidAssets'
 
 /**
  * Net-worth and liquid-cash position at one business-date boundary.
@@ -12,6 +13,6 @@
 export interface QuantPositionResponse {
   as_of: string
   net_worth: number
-  liquid_assets: number
+  liquid_assets: QuantPositionResponseLiquidAssets
   reporting_currency: string
 }

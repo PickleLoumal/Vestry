@@ -11,6 +11,7 @@ from vestry.attribution import (
     CanonicalQuantity,
     EvidenceDraft,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.runtime.contracts import AnswerDocumentEvent, RunOutput
 
 
@@ -40,7 +41,7 @@ def _attributed_answer():
         ),
     )[0]
     return AnswerAttributor.compile(
-        raw_markdown=f"Cash is [value:{handle.alias}].",
+        raw_markdown=f"Cash is {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
 

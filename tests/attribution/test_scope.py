@@ -29,7 +29,7 @@ def test_formula_scope_accepts_valid_legacy_fingerprint_prefix() -> None:
     )
     scope_metadata = scope.metadata()
 
-    derived_scope = formula_scope_payload([scope_metadata], relation="same_scope")
+    derived_scope = formula_scope_payload([scope_metadata])
 
     assert derived_scope is not None
     assert len(scope_metadata["scope_fingerprint"]) == 24
@@ -48,7 +48,7 @@ def test_formula_scope_rejects_mismatched_legacy_fingerprint_prefix() -> None:
     scope["scope_fingerprint"] = "0" * 24
 
     with pytest.raises(ValueError, match="fingerprint is invalid"):
-        formula_scope_payload([scope], relation="same_scope")
+        formula_scope_payload([scope])
 
 
 def test_formula_scope_rejects_undersized_fingerprint_prefix() -> None:
@@ -62,10 +62,10 @@ def test_formula_scope_rejects_undersized_fingerprint_prefix() -> None:
     )
 
     with pytest.raises(ValueError, match="fingerprint is invalid"):
-        formula_scope_payload([scope], relation="same_scope")
+        formula_scope_payload([scope])
 
 
-def test_formula_scope_uses_financial_semantics_not_producer_call_identity() -> None:
+def test_formula_scope_preserves_producer_queries_and_account_filters() -> None:
     common = {
         "ledger_id": "ledger-semantic",
         "as_of": "2026-07-31",
@@ -87,14 +87,23 @@ def test_formula_scope_uses_financial_semantics_not_producer_call_identity() -> 
 
     derived = formula_scope_payload(
         [balance_scope, snapshot_scope],
-        relation="same_scope",
     )
 
     assert derived is not None
     assert derived["ledger_id"] == "ledger-semantic"
-    assert derived["as_of"] == "2026-07-31"
-    assert "tool_name" not in derived
-    assert "arguments" not in derived
+    assert derived["scope_kind"] == "formula_composition"
+    assert {item["tool_name"] for item in derived["input_scopes"]} == {
+        "quant_get_balance",
+        "quant_account_snapshot",
+    }
+    account = next(
+        item
+        for item in derived["input_scopes"]
+        if item["tool_name"] == "quant_account_snapshot"
+    )
+    assert account["arguments"]["account_id"] == "account-1"
+    assert account["as_of"] == "2026-07-31"
+    assert formula_scope_payload([snapshot_scope, balance_scope]) == derived
 
 
 def test_formula_comparison_rejects_untrusted_unscoped_observation() -> None:
@@ -125,12 +134,10 @@ def test_formula_comparison_rejects_untrusted_unscoped_observation() -> None:
                     "scope_fingerprint": None,
                 },
             ],
-            relation="comparison",
         )
 
 
-@pytest.mark.parametrize("relation", ["same_scope", "comparison"])
-def test_formula_comparison_composes_trusted_unscoped_authority(relation: str) -> None:
+def test_formula_comparison_composes_trusted_unscoped_authority() -> None:
     scoped = scope_payload_with_fingerprint(
         {
             "ledger_id": "ledger-1",
@@ -154,11 +161,10 @@ def test_formula_comparison_composes_trusted_unscoped_authority(relation: str) -
                 "scope_fingerprint": None,
             },
         ],
-        relation=relation,
     )
 
     assert derived is not None
-    assert derived["scope_kind"] == "formula_comparison"
+    assert derived["scope_kind"] == "formula_composition"
     assert derived["ledger_id"] == "ledger-1"
     assert derived["unscoped_authorities"] == ["historical_profile"]
 
@@ -190,11 +196,12 @@ def test_formula_comparison_rejects_each_unscoped_input_without_authority() -> N
                 },
                 {"semantic_role": "observation"},
             ],
-            relation="comparison",
         )
 
 
-def test_scope_neutral_threshold_inherits_observation_scope_only() -> None:
+def test_scoped_threshold_preserves_its_source_without_claiming_a_shared_window() -> (
+    None
+):
     observation_scope = scope_payload_with_fingerprint(
         {
             "ledger_id": "ledger-neutral",
@@ -225,13 +232,14 @@ def test_scope_neutral_threshold_inherits_observation_scope_only() -> None:
             },
             {"semantic_role": "formula_constant"},
         ],
-        relation="same_scope",
     )
 
     assert derived is not None
     assert derived["ledger_id"] == "ledger-neutral"
-    assert derived["range"] == "2026-07"
-    assert "goal_id" not in derived
+    assert derived["scope_kind"] == "formula_composition"
+    assert "range" not in derived
+    assert canonical_scope_payload(observation_scope) in derived["input_scopes"]
+    assert canonical_scope_payload(threshold_scope) in derived["input_scopes"]
 
 
 def test_scope_neutral_threshold_still_requires_ledger_affinity() -> None:
@@ -250,7 +258,7 @@ def test_scope_neutral_threshold_still_requires_ledger_affinity() -> None:
         }
     )
 
-    with pytest.raises(ValueError, match="observation ledger"):
+    with pytest.raises(ValueError, match="one ledger"):
         formula_evidence_scope_payload(
             [
                 {
@@ -264,7 +272,6 @@ def test_scope_neutral_threshold_still_requires_ledger_affinity() -> None:
                     "scope_fingerprint": threshold_scope["scope_fingerprint"],
                 },
             ],
-            relation="same_scope",
         )
 
 
@@ -277,7 +284,9 @@ def test_scoped_neutral_threshold_rejects_unscoped_observation() -> None:
         }
     )
 
-    with pytest.raises(ValueError, match="cannot verify the observation ledger"):
+    with pytest.raises(
+        ValueError, match="current-user or historical-profile authority"
+    ):
         formula_evidence_scope_payload(
             [
                 {"semantic_role": "observation"},
@@ -287,7 +296,6 @@ def test_scoped_neutral_threshold_rejects_unscoped_observation() -> None:
                     "scope_fingerprint": threshold_scope["scope_fingerprint"],
                 },
             ],
-            relation="same_scope",
         )
 
 
@@ -309,5 +317,83 @@ def test_ordinary_observations_still_reject_partial_scope() -> None:
                 },
                 {"semantic_role": "observation"},
             ],
-            relation="same_scope",
         )
+
+
+def test_parameter_only_formula_retains_ledger_when_chained() -> None:
+    target = scope_payload_with_fingerprint(
+        {"ledger_id": "ledger-a", "goal_id": "house"}
+    )
+    derived = formula_evidence_scope_payload(
+        [
+            {
+                "semantic_role": "goal_threshold",
+                "scope_payload": target,
+                "scope_fingerprint": target["scope_fingerprint"],
+            },
+            {"semantic_role": "formula_constant"},
+        ]
+    )
+    assert derived is not None
+    assert derived["ledger_id"] == "ledger-a"
+    assert canonical_scope_payload(target) in derived["input_scopes"]
+    other = scope_payload_with_fingerprint(
+        {"ledger_id": "ledger-b", "period": "2026-08"}
+    )
+    with pytest.raises(ValueError, match="one ledger"):
+        formula_scope_payload([derived, other])
+
+
+def test_chaining_preserves_scopes_without_mutating_inputs() -> None:
+    from copy import deepcopy
+
+    goal = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-a",
+            "scope": {"type": "ledger"},
+            "window_start": "2026-07-01",
+            "window_end": "2026-09-11",
+        }
+    )
+    income = scope_payload_with_fingerprint(
+        {
+            "ledger_id": "ledger-a",
+            "entity_scope": "ledger:ledger-a",
+            "arguments": {"account_id": "salary"},
+            "period": "2026-06/2026-08",
+        }
+    )
+    before = deepcopy([goal, income])
+    first = formula_scope_payload([goal, income])
+    assert first is not None
+    second = formula_scope_payload([first, income])
+    assert second is not None
+    assert second == first
+    assert canonical_scope_payload(goal) in first["input_scopes"]
+    assert [goal, income] == before
+    left, right = first, first
+    for _ in range(20):
+        left, right = (
+            formula_scope_payload([left, right, goal]),
+            formula_scope_payload([left, right, income]),
+        )
+    assert left == right == first
+
+
+def test_composition_does_not_require_equal_domain_entity_labels() -> None:
+    inputs = [
+        scope_payload_with_fingerprint(
+            {
+                "ledger_id": "ledger-a",
+                "entity_scope": f"account:{account}",
+                "arguments": {"account_id": account},
+            }
+        )
+        for account in ("one", "two")
+    ]
+    result = formula_scope_payload(inputs)
+    assert result is not None
+    assert {scope["entity_scope"] for scope in result["input_scopes"]} == {
+        "account:one",
+        "account:two",
+    }

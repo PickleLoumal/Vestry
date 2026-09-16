@@ -1237,9 +1237,7 @@ export function AccountTransactionCreateForm({
       ? transaction.type
       : null
   const startingCategoryId = transaction?.category_id ?? initialCategoryId
-  const initialCategory = categories.find(
-    (category) => category.id === startingCategoryId
-  )
+  const initialCategory = categories.find((category) => category.id === startingCategoryId)
   const initialType: TransactionType =
     transactionType ??
     requestedType ??

@@ -79,14 +79,15 @@ def test_completed_attempt_without_explicit_provider_usage_fails_closed() -> Non
     assert snapshot.provider_attempts.provider_usage_evaluable is False
 
 
-def test_retry_preserves_unknown_failed_attempt_and_only_counts_final_usage() -> None:
+@pytest.mark.parametrize("usage_reported", [False, True])
+def test_retry_preserves_failed_attempt_usage_evidence(usage_reported: bool) -> None:
     registry = RunUsageRegistry()
     failed_attempt = registry.start_provider_attempt("run-retry")
     registry.finish_provider_attempt(
         "run-retry",
         failed_attempt,
         status="failed",
-        usage_reported=True,
+        usage_reported=usage_reported,
         usage={"input_tokens": 100},
     )
     retry_attempt = registry.start_provider_attempt(
@@ -107,9 +108,9 @@ def test_retry_preserves_unknown_failed_attempt_and_only_counts_final_usage() ->
     assert attempts.completed == 1
     assert attempts.failed == 1
     assert attempts.retried == 1
-    assert attempts.usage_reported_attempts == 1
-    assert attempts.unknown_usage_attempts == 1
-    assert attempts.usage.input_tokens == 13
+    assert attempts.usage_reported_attempts == (2 if usage_reported else 1)
+    assert attempts.unknown_usage_attempts == (0 if usage_reported else 1)
+    assert attempts.usage.input_tokens == (113 if usage_reported else 13)
     assert attempts.usage.output_tokens == 4
     assert attempts.provider_usage_evaluable is False
 
@@ -160,3 +161,18 @@ def test_bounded_registry_never_evicts_an_in_flight_attempt() -> None:
 
     assert registry.get("run-active") is not None
     assert registry.get("run-terminal") is None
+
+
+@pytest.mark.parametrize(
+    "counts",
+    [
+        {"started": 1, "failed": 1},
+        {"started": 1, "failed": 1, "usage_missing_attempts": 1},
+        {"started": 1, "completed": 1, "unknown_usage_attempts": 1},
+    ],
+)
+def test_attempt_usage_reconciliation_rejects_missing_or_wrong_classification(counts):
+    from vestry.runtime.contracts import ProviderAttemptSummary
+
+    with pytest.raises(ValueError):
+        ProviderAttemptSummary(**counts)

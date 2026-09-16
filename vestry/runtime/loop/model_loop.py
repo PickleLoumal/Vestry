@@ -70,7 +70,10 @@ from vestry.orchestrator.tool_pool import (
     compile_tool_execution_snapshot,
     tool_pool_request_payload,
 )
-from vestry.orchestrator.tool_result_store import FileToolResultStore
+from vestry.orchestrator.tool_result_store import (
+    FileToolResultStore,
+    project_tool_model_output,
+)
 from vestry.orchestrator.tool_runtime_state import (
     FinancialMissionBinding,
     ToolRuntimeState,
@@ -182,8 +185,32 @@ def _tool_frontier_fingerprint(
 ) -> str:
     """Hash semantic tool work while excluding provider-generated identities."""
 
+    rejected_inputs: dict[str, dict[str, Any]] = {}
+    for output in outputs:
+        raw = output.get("output")
+        if not isinstance(raw, str):
+            continue
+        try:
+            payload = json.loads(raw)
+        except json.JSONDecodeError:
+            continue
+        if (
+            not isinstance(payload, dict)
+            or payload.get("error_code") != "tool_input_contract_invalid"
+        ):
+            continue
+        recovery = payload.get("recovery")
+        recovery = recovery if isinstance(recovery, dict) else {}
+        rejected_inputs[str(output.get("call_id"))] = {
+            "error_code": payload["error_code"],
+            "code": recovery.get("code"),
+            "validation_path": recovery.get("validation_path"),
+            "validation_keyword": recovery.get("validation_keyword"),
+        }
     semantic_outputs = [
-        {
+        rejected_inputs[str(output.get("call_id"))]
+        if str(output.get("call_id")) in rejected_inputs
+        else {
             key: value
             for key, value in output.items()
             if key not in _VOLATILE_FRONTIER_OUTPUT_FIELDS
@@ -196,7 +223,10 @@ def _tool_frontier_fingerprint(
                 "calls": [
                     {
                         "tool": call.effective_tool_name,
-                        "arguments": call.arguments,
+                        # Rephrasing prose or moving a JSON syntax error does
+                        # not repair the same invalid field. Successful work
+                        # still fingerprints its actual arguments and results.
+                        "arguments": rejected_inputs.get(call.call_id, call.arguments),
                     }
                     for call in calls
                 ],
@@ -278,24 +308,6 @@ class LoopProgressPolicy:
 
     max_provider_turns: int = 256
     max_repeated_frontiers: int = 3
-
-
-def _successful_text_only_transition_kind(
-    event: SchedulerToolResult,
-) -> Literal["proposal"] | None:
-    if not event.outcome.succeeded:
-        return None
-    output = event.outcome.canonical_payload()
-    if not isinstance(output, dict):
-        return None
-    if (
-        event.tool_def is not None
-        and event.tool_def.display.interaction_kind == "proposal"
-    ):
-        return "proposal"
-    if isinstance(output.get("proposal_group"), dict):
-        return "proposal"
-    return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -553,48 +565,23 @@ def _merge_scheduled_turn_results(
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _ScheduledTurnTransition:
-    proposal_only: bool
-    server_owned_answer: str | None
+def _server_owned_proposal_answer(result: ScheduledTurnResult) -> str | None:
+    """Close only a complete frontier of validated proposal results.
 
-
-def _scheduled_turn_transition(
-    result: ScheduledTurnResult,
-) -> _ScheduledTurnTransition:
-    """Interpret one completed scheduler frontier exactly once.
-
-    Committed provider turns and permission-resumed execution both produce the
-    same ``ScheduledTurnResult``. This function is the protocol boundary that
-    maps that result to the next provider/runtime transition.
+    A completed proposal supplies its own answer anchor. It does not change
+    capability admission for a later frontier or an accepted user steer.
     """
-
-    result_events = tuple(
-        event for event in result.events if isinstance(event, SchedulerToolResult)
-    )
-    server_owned_tokens = tuple(
+    if result.pending_permission_requests or result.deferred_calls:
+        return None
+    tokens = tuple(
         event.outcome.server_owned_answer_token(tool_def=event.tool_def)
-        for event in result_events
+        for event in result.events
+        if isinstance(event, SchedulerToolResult)
     )
-    server_owned_answer = None
-    proposal_only = bool(result_events) and all(
-        _successful_text_only_transition_kind(event) == "proposal"
-        for event in result_events
-    )
-    if (
-        proposal_only
-        and not result.pending_permission_requests
-        and not result.deferred_calls
-        and all(token is not None for token in server_owned_tokens)
-    ):
-        # Block anchors compile only as standalone Markdown blocks, so each
-        # token needs a blank line between it and the next.
-        server_owned_answer = BLOCK_ANCHOR_SEPARATOR.join(
-            dict.fromkeys(token for token in server_owned_tokens if token is not None)
-        )
-    return _ScheduledTurnTransition(
-        proposal_only=proposal_only,
-        server_owned_answer=server_owned_answer,
+    if not tokens or any(token is None for token in tokens):
+        return None
+    return BLOCK_ANCHOR_SEPARATOR.join(
+        dict.fromkeys(token for token in tokens if token is not None)
     )
 
 
@@ -727,10 +714,19 @@ def _advertised_wire_tool_types(
 class ProviderGenerationError(RuntimeError):
     """A provider returned a terminal generation failure rather than an answer."""
 
-    def __init__(self, finish_reason: str) -> None:
+    def __init__(
+        self,
+        finish_reason: str,
+        *,
+        terminal_status: Literal["error", "incomplete"] = "error",
+    ) -> None:
         self.finish_reason = finish_reason
-        self.retryable = finish_reason == "insufficient_system_resource"
-        super().__init__(f"Provider generation failed: {finish_reason}")
+        self.retryable = (
+            terminal_status == "incomplete"
+            or finish_reason == "insufficient_system_resource"
+        )
+        outcome = "incomplete" if terminal_status == "incomplete" else "failed"
+        super().__init__(f"Provider generation {outcome}: {finish_reason}")
 
 
 def _runtime_event_from_scheduler(event: SchedulerEvent) -> RuntimeEvent:
@@ -1435,6 +1431,7 @@ class ModelToolLoop:
         previous_response_id: str | None = None,
         continuation_state: dict[str, Any] | None = None,
         resume_state: Mapping[str, Any] | None = None,
+        restored_tool_results: Sequence[SchedulerToolResult] = (),
         frontier_checkpoint_sink: FrontierCheckpointSink | None = None,
         frontier_guard: FrontierGuard | None = None,
         frontier_compactor: FrontierCompactor | None = None,
@@ -1545,10 +1542,6 @@ class ModelToolLoop:
         turn_index = (
             restored_loop_state.turn_index if restored_loop_state is not None else 0
         )
-        proposal_text_only_closeout = bool(
-            restored_loop_state is not None
-            and restored_loop_state.proposal_text_only_closeout
-        )
         compaction_count = (
             restored_loop_state.compaction_count
             if restored_loop_state is not None
@@ -1589,15 +1582,12 @@ class ModelToolLoop:
             else 0
         )
         final_response_identity: dict[str, Any] | None = None
-        force_final_synthesis = bool(
-            restored_loop_state is not None
-            and restored_loop_state.force_final_synthesis
-        )
 
         async def _drain_pending_turn_input(
             *,
             provider_turn: int,
         ) -> list[dict[str, Any]]:
+            nonlocal last_frontier_fingerprint, repeated_frontier_count
             if pending_input_source is None:
                 return []
             accepted = await pending_input_source()
@@ -1634,6 +1624,9 @@ class ModelToolLoop:
                         provider_turn=provider_turn,
                     )
                 )
+            if provider_items:
+                last_frontier_fingerprint = None
+                repeated_frontier_count = 0
             return provider_items
 
         def _loop_state_payload(*, next_turn_index: int) -> ResponsesLoopState:
@@ -1641,8 +1634,6 @@ class ModelToolLoop:
                 accumulated_usage=dict(accumulated_usage),
                 executed_tool_call_count=executed_tool_call_count,
                 turn_index=next_turn_index,
-                proposal_text_only_closeout=proposal_text_only_closeout,
-                force_final_synthesis=force_final_synthesis,
                 compaction_count=compaction_count,
                 first_compaction_window_id=first_compaction_window_id,
                 current_compaction_window_id=current_compaction_window_id,
@@ -1797,15 +1788,137 @@ class ModelToolLoop:
                 await frontier_checkpoint_sink(state)
             return next_input, previous_response_id, continuation
 
+        async def _recover_no_provider_output(completed: ResponseCompleted) -> None:
+            nonlocal last_frontier_fingerprint, repeated_frontier_count
+            nonlocal \
+                current_input, \
+                current_previous_response_id, \
+                current_continuation_state, \
+                turn_index
+            fingerprint = "provider:no_action_or_answer"
+            if last_frontier_fingerprint == fingerprint:
+                repeated_frontier_count += 1
+            else:
+                last_frontier_fingerprint = fingerprint
+                repeated_frontier_count = 1
+            next_input = [
+                contextual_user_message(
+                    source="runtime_provider_output_recovery",
+                    content=(
+                        "The prior response did not produce a complete "
+                        "action or answer. "
+                        "Continue the user's request from the committed context. "
+                        "Use available tools for unfinished actions; do not claim an "
+                        "action completed without its successful tool result."
+                    ),
+                )
+            ]
+            next_input.extend(
+                await _drain_pending_turn_input(provider_turn=turn_index + 1)
+            )
+            (
+                current_input,
+                current_previous_response_id,
+                current_continuation_state,
+            ) = await _commit_frontier(
+                next_input=next_input,
+                completed=completed,
+                next_turn_index=turn_index + 1,
+            )
+            turn_index += 1
+            if repeated_frontier_count >= self._progress_policy.max_repeated_frontiers:
+                raise RuntimeError(
+                    "Provider repeatedly returned no complete action or answer"
+                )
+
+        resumed_proposal_answer = None
+        if restored_loop_state is not None:
+            restored_by_call = {event.call_id: event for event in restored_tool_results}
+            for event in restored_tool_results:
+                if frontier_guard is not None:
+                    await frontier_guard()
+                yield _runtime_event_from_scheduler(event)
+            frontier_input = _provider_input_items(current_input)
+            if frontier_input and all(
+                item.get("type") == "function_call_output" for item in frontier_input
+            ):
+                frontier_ids = [item.get("call_id") for item in frontier_input]
+                if all(call_id in restored_by_call for call_id in frontier_ids):
+                    resumed_proposal_answer = _server_owned_proposal_answer(
+                        ScheduledTurnResult(
+                            events=tuple(
+                                restored_by_call[call_id] for call_id in frontier_ids
+                            ),
+                            pending_tool_outputs=(),
+                            pending_permission_requests=(),
+                            deferred_calls=(),
+                            turn_result_chars=0,
+                        )
+                    )
+            if resumed_proposal_answer is not None:
+                steered_input = await _drain_pending_turn_input(
+                    provider_turn=turn_index
+                )
+                if steered_input:
+                    if current_previous_response_id is None:
+                        raise RuntimeError(
+                            "A resumed proposal requires its committed response"
+                        )
+                    (
+                        current_input,
+                        current_previous_response_id,
+                        current_continuation_state,
+                    ) = await _commit_frontier(
+                        next_input=[*frontier_input, *steered_input],
+                        completed=ResponseCompleted(
+                            response_id=current_previous_response_id,
+                            usage={},
+                            continuation_state=current_continuation_state,
+                        ),
+                        next_turn_index=turn_index,
+                    )
+                    resumed_proposal_answer = None
+            if resumed_proposal_answer is None:
+                compacted_receipts = [
+                    {
+                        "tool_name": event.tool_name,
+                        "output": project_tool_model_output(
+                            event.outcome.canonical_payload(), event.tool_def
+                        ),
+                    }
+                    for event in restored_tool_results
+                    if event.call_id not in recorded_output_call_ids
+                ]
+                if compacted_receipts:
+                    current_input = [
+                        *_provider_input_items(current_input),
+                        contextual_user_message(
+                            source="runtime_completed_proposals",
+                            content=(
+                                "These proposals were already prepared in this run. "
+                                "Their tool calls were removed from model history by "
+                                "compaction. Continue from these recorded results:\n"
+                                + json.dumps(compacted_receipts, ensure_ascii=False)
+                            ),
+                        ),
+                    ]
+
         while True:
             automation_finalization = self._tool_runtime_state.automation_finalization
-            if automation_finalization is not None:
+            if (
+                automation_finalization is not None
+                or resumed_proposal_answer is not None
+            ):
                 if current_previous_response_id is None:
                     raise RuntimeError(
-                        "Automation finalization requires a committed tool frontier"
+                        "Server-owned finalization requires a committed tool frontier"
                     )
                 final_item_id = f"{rollout_scope}:assistant:{turn_index}:0"
-                final_body = automation_finalization.body_markdown.strip()
+                final_body = (
+                    automation_finalization.body_markdown.strip()
+                    if automation_finalization is not None
+                    else resumed_proposal_answer
+                )
                 yield RuntimeAssistantMessageStart(
                     item_id=final_item_id,
                     phase="final_answer",
@@ -1831,13 +1944,10 @@ class ModelToolLoop:
                     },
                 )
                 return
-            if turn_index >= self._progress_policy.max_provider_turns + 2:
-                raise RuntimeError(
-                    "Provider did not produce a terminal answer after the "
-                    "long-intent final-synthesis grace turns"
-                )
             if turn_index >= self._progress_policy.max_provider_turns:
-                force_final_synthesis = True
+                raise RuntimeError(
+                    "Unable to complete this request within the provider turn budget."
+                )
             final_response_identity = None
             # Continuation transports already retain the initial instructions;
             # do not duplicate them when extending an existing response chain.
@@ -1845,14 +1955,11 @@ class ModelToolLoop:
                 instructions if current_previous_response_id is None else None
             )
 
-            text_only_closeout = proposal_text_only_closeout
             resolved_tools = self._resolved_tools()
             caller_disabled_tools = (
                 isinstance(tool_choice, str) and tool_choice.strip().lower() == "none"
             )
-            execution_allowed = bool(resolved_tools) and not (
-                text_only_closeout or force_final_synthesis or caller_disabled_tools
-            )
+            execution_allowed = bool(resolved_tools) and not caller_disabled_tools
             resolved_tool_choice = tool_choice if execution_allowed else "none"
             request_max_tool_calls = (
                 resolved_max_tool_calls if execution_allowed else None
@@ -2358,14 +2465,15 @@ class ModelToolLoop:
                                             },
                                         )
                                 await event_queue.put(("provider", provider_item))
-                            if (
-                                completed_receipt is not None
-                                and _response_terminal_disposition(completed_receipt)
-                                == "error"
-                            ):
-                                raise ProviderGenerationError(
-                                    completed_receipt.finish_reason or "unknown"
+                            if completed_receipt is not None:
+                                disposition = _response_terminal_disposition(
+                                    completed_receipt
                                 )
+                                if disposition != "completed":
+                                    raise ProviderGenerationError(
+                                        completed_receipt.finish_reason or "unknown",
+                                        terminal_status=disposition,
+                                    )
                             if attempt_id is not None:
                                 run_usage_registry.finish_provider_attempt(
                                     attempt_run_id_for_turn or "",
@@ -2402,8 +2510,16 @@ class ModelToolLoop:
                                         if isinstance(exc, asyncio.CancelledError)
                                         else "failed"
                                     ),
-                                    usage_reported=False,
-                                    usage=None,
+                                    usage_reported=bool(
+                                        completed_receipt is not None
+                                        and completed_receipt.usage_reported
+                                    ),
+                                    usage=(
+                                        completed_receipt.usage
+                                        if completed_receipt is not None
+                                        and completed_receipt.usage_reported
+                                        else None
+                                    ),
                                 )
                             delay = (
                                 None
@@ -2488,16 +2604,52 @@ class ModelToolLoop:
                         await provider_task
 
             async for queue_kind, queue_payload in _interleaved_turn_items():
+                if queue_kind in {"provider_retry", "provider_failed"}:
+                    error = (
+                        str(queue_payload["error"])
+                        if queue_kind == "provider_retry"
+                        else str(queue_payload)
+                    ) or "Provider stream failed"
+                    for event in _attempt_failure_cleanup(error=error):
+                        yield event
+                    if reasoning_window_started:
+                        cancelled = isinstance(queue_payload, asyncio.CancelledError)
+                        finish_reason = (
+                            "provider_retry"
+                            if queue_kind == "provider_retry"
+                            else "provider_error"
+                        )
+                        if cancelled:
+                            finish_reason = None
+                        if last_completed is not None:
+                            finish_reason = last_completed.finish_reason
+                        finish_status = (
+                            _response_reasoning_finish_status(last_completed)
+                            if last_completed
+                            else "error"
+                        )
+                        yield RuntimeReasoningWindowCompleted(
+                            window_id=reasoning_window_id,
+                            provider_turn=turn_index,
+                            provider_response_id=(
+                                last_completed.response_id if last_completed else None
+                            ),
+                            duration_ms=int(
+                                (time.perf_counter() - provider_started_at) * 1000
+                            ),
+                            reasoning_tokens=max(
+                                reasoning_tokens,
+                                _nonnegative_int(
+                                    last_completed.usage.get("reasoning_tokens")
+                                )
+                                if last_completed
+                                else 0,
+                            ),
+                            finish_reason=finish_reason,
+                            status="cancelled" if cancelled else finish_status,
+                        )
                 if queue_kind == "provider_retry":
                     retry = cast(dict[str, Any], queue_payload)
-                    for retraction in _assistant_preview_retractions(assistant_items):
-                        yield retraction
-                    for activity in active_web_searches.values():
-                        yield _runtime_web_search(
-                            activity,
-                            status="failed",
-                            error=str(retry["error"]) or "Provider stream failed",
-                        )
                     yield RuntimeStreamError(
                         message=str(retry["error"]) or "Provider stream failed",
                         attempt=int(retry["attempt"]),
@@ -2517,18 +2669,6 @@ class ModelToolLoop:
                     selected_final_item = None
                     final_candidate_item_id = None
                     last_completed = None
-                    if reasoning_window_started:
-                        yield RuntimeReasoningWindowCompleted(
-                            window_id=reasoning_window_id,
-                            provider_turn=turn_index,
-                            provider_response_id=None,
-                            duration_ms=int(
-                                (time.perf_counter() - provider_started_at) * 1000
-                            ),
-                            reasoning_tokens=reasoning_tokens,
-                            finish_reason="provider_retry",
-                            status="error",
-                        )
                     reasoning_window_id = (
                         f"{rollout_scope}:reasoning:{turn_index}:{uuid.uuid4().hex}"
                     )
@@ -2545,27 +2685,6 @@ class ModelToolLoop:
                         )
                     continue
                 if queue_kind == "provider_failed":
-                    for retraction in _assistant_preview_retractions(assistant_items):
-                        yield retraction
-                    for activity in active_web_searches.values():
-                        yield _runtime_web_search(
-                            activity,
-                            status="failed",
-                            error=str(queue_payload) or "Provider stream failed",
-                        )
-                    if reasoning_window_started:
-                        cancelled = isinstance(queue_payload, asyncio.CancelledError)
-                        yield RuntimeReasoningWindowCompleted(
-                            window_id=reasoning_window_id,
-                            provider_turn=turn_index,
-                            provider_response_id=None,
-                            duration_ms=int(
-                                (time.perf_counter() - provider_started_at) * 1000
-                            ),
-                            reasoning_tokens=reasoning_tokens,
-                            finish_reason=(None if cancelled else "provider_error"),
-                            status="cancelled" if cancelled else "error",
-                        )
                     raise queue_payload
                 item = queue_payload
                 if isinstance(item, ResponseWebSearchActivity):
@@ -2931,7 +3050,6 @@ class ModelToolLoop:
                     "ResponseCompleted event"
                 )
 
-            terminal_disposition = _response_terminal_disposition(last_completed)
             reasoning_finish_status = _response_reasoning_finish_status(last_completed)
 
             if last_completed.usage_reported:
@@ -2960,68 +3078,6 @@ class ModelToolLoop:
                     finish_reason=last_completed.finish_reason,
                     status=reasoning_finish_status,
                 )
-            if terminal_disposition == "error":
-                raise RuntimeError(
-                    "Provider generation failed: "
-                    f"{last_completed.finish_reason or 'unknown'}"
-                )
-
-            if terminal_disposition == "incomplete":
-                incomplete_reason = last_completed.finish_reason or "incomplete"
-                cleanup_error = f"Provider response was incomplete: {incomplete_reason}"
-                incomplete_searches = tuple(active_web_searches.values())
-                for event in _attempt_failure_cleanup(error=cleanup_error):
-                    yield event
-                terminal_web_searches.update(
-                    {
-                        activity.item_id: ResponseWebSearchActivity(
-                            item_id=activity.item_id,
-                            status="failed",
-                            output_index=activity.output_index,
-                            action=activity.action,
-                            sources=activity.sources,
-                            error=cleanup_error,
-                        )
-                        for activity in incomplete_searches
-                    }
-                )
-                _record_terminal_web_search_items(
-                    response_id=last_completed.response_id
-                )
-                if buffered_tool_calls:
-                    raise RuntimeError(
-                        "Provider response was incomplete after emitting tool calls; "
-                        "the uncommitted calls were not executed"
-                    )
-                if force_final_synthesis:
-                    raise RuntimeError(
-                        "Provider completed the final-synthesis turn with an "
-                        "incomplete response"
-                    )
-                next_input = [
-                    contextual_user_message(
-                        source="runtime_incomplete_response_closeout",
-                        content=(
-                            "The prior response was incomplete. Produce one complete "
-                            "final user-facing answer from the committed context. Do "
-                            "not call tools or repeat the truncated draft."
-                        ),
-                    )
-                ]
-                next_turn_index = turn_index + 1
-                force_final_synthesis = True
-                (
-                    current_input,
-                    current_previous_response_id,
-                    current_continuation_state,
-                ) = await _commit_frontier(
-                    next_input=next_input,
-                    completed=last_completed,
-                    next_turn_index=next_turn_index,
-                )
-                turn_index = next_turn_index
-                continue
-
             if active_web_searches:
                 for activity in tuple(active_web_searches.values()):
                     failed_activity = ResponseWebSearchActivity(
@@ -3339,15 +3395,11 @@ class ModelToolLoop:
                         turn_result = sealed_result
 
             if turn_result is not None:
-                transition = _scheduled_turn_transition(turn_result)
                 for event in turn_result.events:
                     if isinstance(event, SchedulerToolResult):
                         self._refresh_runtime_state_from_tool_result(
                             planning_gate_binding=planning_gate_binding,
                         )
-                proposal_text_only_closeout = (
-                    proposal_text_only_closeout or transition.proposal_only
-                )
 
             active_turn_result = turn_result
             while pending_permission_requests:
@@ -3557,23 +3609,19 @@ class ModelToolLoop:
                         active_turn_result.pending_permission_requests
                     )
                     completed_turn_results.append(active_turn_result)
-                    transition = _scheduled_turn_transition(active_turn_result)
                     for event in active_turn_result.events:
                         if isinstance(event, SchedulerToolResult):
                             self._refresh_runtime_state_from_tool_result(
                                 planning_gate_binding=planning_gate_binding,
                             )
-                    proposal_text_only_closeout = (
-                        proposal_text_only_closeout or transition.proposal_only
-                    )
                 if (
                     resolution.approved
                     and pending_call.effective_tool_name == ASK_USER_QUESTION_TOOL_NAME
                 ):
                     executed_tool_call_count = len(deferred_calls)
 
-            completed_transition = (
-                _scheduled_turn_transition(
+            completed_proposal_answer = (
+                _server_owned_proposal_answer(
                     replace(
                         _merge_scheduled_turn_results(completed_turn_results),
                         # Earlier frontiers retain the permission/deferred
@@ -3594,7 +3642,6 @@ class ModelToolLoop:
             # The model-visible failure envelope already marks the failed call
             # non-retryable; keep the remaining capability surface available so
             # the model can recover with a different tool.
-            force_progress_closeout = False
             if buffered_tool_calls and pending_tool_outputs:
                 frontier_fingerprint = _tool_frontier_fingerprint(
                     buffered_tool_calls,
@@ -3605,11 +3652,6 @@ class ModelToolLoop:
                 else:
                     last_frontier_fingerprint = frontier_fingerprint
                     repeated_frontier_count = 1
-                force_progress_closeout = (
-                    force_progress_closeout
-                    or repeated_frontier_count
-                    >= self._progress_policy.max_repeated_frontiers
-                )
             if (
                 buffered_tool_calls
                 and pending_tool_outputs
@@ -3630,8 +3672,6 @@ class ModelToolLoop:
                     provider_turn=next_turn_index,
                 )
                 next_input.extend(steered_input)
-                if force_progress_closeout:
-                    force_final_synthesis = True
                 (
                     current_input,
                     current_previous_response_id,
@@ -3655,8 +3695,7 @@ class ModelToolLoop:
             if (
                 buffered_tool_calls
                 and pending_tool_outputs
-                and completed_transition is not None
-                and completed_transition.server_owned_answer is not None
+                and completed_proposal_answer is not None
             ):
                 record_tool_output_items(
                     pending_tool_outputs,
@@ -3689,7 +3728,7 @@ class ModelToolLoop:
                 if steered_input:
                     turn_index = next_turn_index
                     continue
-                server_owned_answer = completed_transition.server_owned_answer
+                server_owned_answer = completed_proposal_answer
                 server_owned_item_id = synthetic_item_id
                 yield RuntimeAssistantMessageStart(
                     item_id=server_owned_item_id,
@@ -3742,26 +3781,12 @@ class ModelToolLoop:
                             ),
                         )
                     )
-                if force_progress_closeout:
-                    next_input.append(
-                        contextual_user_message(
-                            source="runtime_progress_closeout",
-                            content=(
-                                "The last tool frontier repeated without new "
-                                "state. Stop calling tools and deliver the best "
-                                "supported answer now. Mark unresolved points "
-                                "with confidence."
-                            ),
-                        )
-                    )
                 next_turn_index = turn_index + 1
                 next_input.extend(
                     await _drain_pending_turn_input(
                         provider_turn=next_turn_index,
                     )
                 )
-                if force_progress_closeout:
-                    force_final_synthesis = True
                 (
                     current_input,
                     current_previous_response_id,
@@ -3774,6 +3799,26 @@ class ModelToolLoop:
                         self._tool_runtime_state.automation_finalization is None
                     ),
                 )
+                if (
+                    repeated_frontier_count
+                    >= self._progress_policy.max_repeated_frontiers
+                ):
+                    rejected = any(
+                        isinstance(event, SchedulerToolResult)
+                        and event.outcome.kind.value == "input_rejected"
+                        for result in completed_turn_results
+                        for event in result.events
+                    )
+                    raise RuntimeError(
+                        "Unable to complete this request after repeated "
+                        "invalid tool requests. "
+                        "The rejected calls were not executed."
+                        if rejected
+                        else (
+                            "Unable to complete this request after repeated "
+                            "tool calls without progress."
+                        )
+                    )
                 turn_index = next_turn_index
                 continue
 
@@ -3820,7 +3865,6 @@ class ModelToolLoop:
                         ),
                     )
                 ]
-                force_final_synthesis = False
                 (
                     current_input,
                     current_previous_response_id,
@@ -3834,36 +3878,7 @@ class ModelToolLoop:
                 continue
 
             if selected_final_item is None:
-                if force_final_synthesis:
-                    raise RuntimeError(
-                        "Provider completed the final-synthesis turn without "
-                        "a user-facing answer"
-                    )
-                # A successful provider terminal without a message is not a
-                # completed agent turn. This covers reasoning-only and fully
-                # empty responses after tool results with one bounded,
-                # tool-free closeout on the already committed frontier.
-                next_input = [
-                    contextual_user_message(
-                        source="runtime_missing_answer_closeout",
-                        content=(
-                            "Produce the final user-facing answer from the "
-                            "evidence already gathered. Do not call tools."
-                        ),
-                    )
-                ]
-                next_turn_index = turn_index + 1
-                force_final_synthesis = True
-                (
-                    current_input,
-                    current_previous_response_id,
-                    current_continuation_state,
-                ) = await _commit_frontier(
-                    next_input=next_input,
-                    completed=last_completed,
-                    next_turn_index=next_turn_index,
-                )
-                turn_index = next_turn_index
+                await _recover_no_provider_output(last_completed)
                 continue
 
             next_turn_index = turn_index + 1
@@ -3873,7 +3888,6 @@ class ModelToolLoop:
             if steered_input:
                 for retraction in _assistant_preview_retractions(assistant_items):
                     yield retraction
-                force_final_synthesis = False
                 (
                     current_input,
                     current_previous_response_id,

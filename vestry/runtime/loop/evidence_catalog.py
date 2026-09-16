@@ -197,23 +197,24 @@ def project_evidence_catalog(
         "## AVAILABLE ATTRIBUTION EVIDENCE",
         (
             "For every producer-backed quantitative value in the final draft, "
-            "use the complete copy=[value:vN] marker shown on its catalog line. "
-            "The brackets and value: prefix are mandatory: [value:v7] is valid; "
-            "[v7] is invalid. The server renders the canonical value during "
-            "streaming; never copy the number or unit into the draft. Use prose "
-            "or a real Markdown table, never a fenced code block. [value:vN] is "
-            "only for a visible quantity; source/引用 columns and other evidence "
-            "pointers must use [cite:vN,...]."
+            "copy the complete value_marker shown on its catalog line, such as "
+            "[HKD 29,513.65/月](value:v7). The label is the visible value; the "
+            "destination binds that occurrence to evidence. Keep the label exactly "
+            "as supplied, including units. Repeat the annotation at each use, "
+            "without an additional number before or after it. Use prose or a real "
+            "Markdown table. Use [cite:vN,...] for source columns and sentence-final "
+            "citations. Textless [value:vN] slots are invalid."
         ),
     ]
     if record_candidates:
         prelude.append(
             "Producer record fields keep their own vN refs. When presenting a "
             "record, keep its scoped fields together and author every visible "
-            "quantity with that field's [value:vN]."
+            "quantity with that field's complete value_marker."
         )
     footer = (
-        "FINAL AUTHORING CHECK: copy complete [value:vN] or [cite:vN] markers "
+        "FINAL AUTHORING CHECK: copy complete [visible value](value:vN) "
+        "or [cite:vN] markers "
         "exactly as shown. Never shorten either form to [vN]."
     )
     return EvidenceCatalogProjection(

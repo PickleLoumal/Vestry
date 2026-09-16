@@ -31,7 +31,7 @@ const meta = {
   component: SiriWelcomeDialog,
   parameters: { layout: 'fullscreen' },
   argTypes: { buttonStyle: { control: 'inline-radio', options: ['current', 'transparent'] } },
-  args: { buttonStyle: 'current' },
+  args: { buttonStyle: 'transparent' },
   render: (args) => <Preview buttonStyle={args.buttonStyle} />,
 } satisfies Meta<typeof SiriWelcomeDialog>
 export default meta

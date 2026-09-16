@@ -26,7 +26,7 @@ ATTEMPT_ID = UUID("00000000-0000-0000-0000-000000000903")
 SESSION_ID = "automation-attempt-session:test"
 
 
-def automation_run(*, reviewed_at: datetime | None = None) -> AutomationRun:
+def automation_run() -> AutomationRun:
     attempt = AutomationRunAttempt(
         id=ATTEMPT_ID,
         run_id=RUN_ID,
@@ -52,7 +52,6 @@ def automation_run(*, reviewed_at: datetime | None = None) -> AutomationRun:
         scheduled_for=NOW,
         available_at=NOW,
         instruction_snapshot="Summarize my finances.",
-        reviewed_at=reviewed_at,
         completed_at=NOW,
         created_at=NOW,
         updated_at=NOW,
@@ -60,116 +59,79 @@ def automation_run(*, reviewed_at: datetime | None = None) -> AutomationRun:
     )
 
 
-@pytest.mark.asyncio
-async def test_automation_lists_use_the_session_cursor_as_the_read_source() -> None:
-    run = automation_run(reviewed_at=NOW)
+@pytest.fixture
+def projections():
     store = AsyncMock()
     store.get_automation.return_value = Automation(
         id=AUTOMATION_ID,
         user_id="user-1",
         name="Daily review",
-        instruction="Summarize my finances.",
+        instruction="Review",
         status=AutomationStatus.ACTIVE,
         triggers={},
         created_at=NOW,
         updated_at=NOW,
     )
-    store.list_runs.return_value = [run]
-    store.list_review_runs.return_value = [run]
-    session_read_service = AsyncMock()
-    session_read_service.get_states.return_value = {
-        SESSION_ID: SessionReadState(
-            session_id=SESSION_ID,
-            last_read_global_seq=3,
-            latest_attention_global_seq=4,
-        )
-    }
-    service = AutomationService(
-        store=store,
-        clock=lambda: NOW,
-        session_read_service=session_read_service,
-    )
-
-    detail_runs = await service.list_runs(
-        user_id="user-1",
-        automation_id=AUTOMATION_ID,
-    )
-    unread_runs = await service.list_review_runs(user_id="user-1")
-
-    assert detail_runs[0].reviewed_at is None
-    assert [candidate.id for candidate in unread_runs] == [RUN_ID]
-    store.list_review_runs.assert_awaited_with(
-        user_id="user-1",
-        unread_only=False,
-    )
-
-    session_read_service.get_states.return_value = {
-        SESSION_ID: SessionReadState(
-            session_id=SESSION_ID,
-            last_read_global_seq=4,
-            latest_attention_global_seq=4,
-        )
-    }
-
-    detail_runs = await service.list_runs(
-        user_id="user-1",
-        automation_id=AUTOMATION_ID,
-    )
-    unread_runs = await service.list_review_runs(user_id="user-1")
-
-    assert detail_runs[0].reviewed_at is not None
-    assert unread_runs == []
+    store.list_runs.return_value = [automation_run()]
+    store.list_run_sessions.return_value = [(AUTOMATION_ID, SESSION_ID)]
+    cursors = AsyncMock()
+    service = AutomationService(store=store, session_read_store=cursors)
+    return service, store, cursors
 
 
 @pytest.mark.asyncio
-async def test_marking_an_automation_run_read_advances_the_same_session_cursor(
-) -> None:
+@pytest.mark.parametrize("read_seq,expected", [(3, 1), (4, 0)])
+async def test_detail_and_compact_counts_share_the_cursor(
+    projections, read_seq, expected
+):
+    service, store, cursors = projections
+    state = SessionReadState(SESSION_ID, read_seq, 4)
+    cursors.get_states.return_value = {SESSION_ID: state}
+    runs = await service.list_runs(user_id="user-1", automation_id=AUTOMATION_ID)
+    store.list_runs.reset_mock()
+    counts = await service.unread_counts(user_id="user-1")
+    assert runs[0].read_state == state
+    assert (
+        sum(counts.values())
+        == sum(run.read_state.is_unread for run in runs)
+        == expected
+    )
+    assert counts == ({AUTOMATION_ID: 1} if expected else {})
+    # Counting must not load result documents or complete attempt histories.
+    store.list_runs.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_missing_session_has_no_unreachable_unread_marker(projections):
+    service, _, cursors = projections
+    cursors.get_states.return_value = {}
+    runs = await service.list_runs(user_id="user-1", automation_id=AUTOMATION_ID)
+    assert runs[0].read_state is None
+    assert await service.unread_counts(user_id="user-1") == {}
+
+
+@pytest.mark.asyncio
+async def test_lookup_failure_is_not_a_successful_read_projection(projections):
+    service, _, cursors = projections
+    cursors.get_states.side_effect = RuntimeError("database unavailable")
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        await service.list_runs(user_id="user-1", automation_id=AUTOMATION_ID)
+    with pytest.raises(RuntimeError, match="database unavailable"):
+        await service.unread_counts(user_id="user-1")
+
+
+@pytest.mark.asyncio
+async def test_unread_old_attempt_does_not_override_the_current_attempt(projections):
+    service, store, cursors = projections
     run = automation_run()
-    store = AsyncMock()
-    store.mark_run_reviewed.return_value = replace(run, reviewed_at=NOW)
-    session_read_service = AsyncMock()
-    read_state = SessionReadState(
-        session_id=SESSION_ID,
-        last_read_global_seq=4,
-        latest_attention_global_seq=4,
-    )
-    session_read_service.get_state.return_value = read_state
-    session_read_service.mark_read.return_value = read_state
-    session_read_service.get_states.return_value = {SESSION_ID: read_state}
-    service = AutomationService(
-        store=store,
-        clock=lambda: NOW,
-        session_read_service=session_read_service,
-    )
-
-    reviewed = await service.mark_run_reviewed(
-        user_id="user-1",
-        run_id=RUN_ID,
-    )
-
-    session_read_service.mark_read.assert_awaited_once_with(
-        session_id=SESSION_ID,
-        user_id="user-1",
-        through_global_seq=4,
-    )
-    assert reviewed.reviewed_at is not None
-
-
-@pytest.mark.asyncio
-async def test_unread_count_uses_the_canonical_session_cursor_source() -> None:
-    store = AsyncMock()
-    session_read_service = AsyncMock()
-    session_read_service.count_unread_automation_sessions.return_value = 3
-    service = AutomationService(
-        store=store,
-        clock=lambda: NOW,
-        session_read_service=session_read_service,
-    )
-
-    count = await service.count_unread_review_runs(user_id="user-1")
-
-    assert count == 3
-    session_read_service.count_unread_automation_sessions.assert_awaited_once_with(
-        user_id="user-1"
-    )
-    store.count_unread_review_runs.assert_not_awaited()
+    previous = replace(run.attempts[0], session_id="previous-session")
+    latest = replace(run.attempts[0], attempt_no=2)
+    store.list_runs.return_value = [replace(run, attempts=(previous, latest))]
+    cursors.get_states.return_value = {
+        "previous-session": SessionReadState("previous-session", 0, 4),
+        SESSION_ID: SessionReadState(SESSION_ID, 4, 4),
+    }
+    runs = await service.list_runs(user_id="user-1", automation_id=AUTOMATION_ID)
+    assert not runs[0].read_state.is_unread
+    assert await service.unread_counts(user_id="user-1") == {}
+    cursors.get_states.assert_awaited_with([SESSION_ID], user_id="user-1")

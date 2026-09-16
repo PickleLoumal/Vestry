@@ -164,13 +164,13 @@ class ProviderRegistry:
         """Best-effort DNS/TLS warmup for configured provider connection pools."""
 
         async def _prewarm(provider: ProviderName) -> tuple[str, str]:
-            adapter = self._get_adapter(provider)
-            if not adapter.client.enabled:
-                return provider.value, "disabled"
-            warmer = getattr(adapter.client, "prewarm_transport", None)
-            if not callable(warmer):
-                return provider.value, "unsupported"
             try:
+                adapter = self._get_adapter(provider)
+                if not adapter.client.enabled:
+                    return provider.value, "disabled"
+                warmer = getattr(adapter.client, "prewarm_transport", None)
+                if not callable(warmer):
+                    return provider.value, "unsupported"
                 await warmer()
             except Exception as exc:
                 return provider.value, f"failed:{type(exc).__name__}"

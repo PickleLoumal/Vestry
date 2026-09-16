@@ -8,6 +8,7 @@ import pytest
 
 from vestry.agents.guardian import GuardianAgent
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     CanonicalQuantity,
     EvidenceDerivationDraft,
@@ -76,8 +77,9 @@ def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> 
             ),
         ],
     )
+    annotation = value_anchor(handles[1].alias, handles[1].display_value)
     completed = AnswerAttributor.compile(
-        raw_markdown=f"Double assets are [value:{handles[1].alias}].",
+        raw_markdown=f"Double assets are {annotation}.",
         evidence=origin.freeze(),
     )
     rollout_items = (
@@ -154,7 +156,7 @@ def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> 
                 "event": "run_completed",
                 "output": {
                     "document": completed.document.model_dump(mode="json"),
-                    "attribution": completed.attribution.model_dump(mode="json")
+                    "attribution": completed.attribution.model_dump(mode="json"),
                 },
             },
         ),
@@ -179,8 +181,9 @@ def test_model_visible_tool_aliases_and_cross_turn_frontier_stay_identical() -> 
         replayed,
         evidence_ids=tuple(item.evidence_id for item in replayed.evidence),
     )
+    annotation_2 = value_anchor(imported[1].alias, imported[1].display_value)
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Still [value:{imported[1].alias}].",
+        raw_markdown=f"Still {annotation_2}.",
         evidence=target.freeze(),
     )
 

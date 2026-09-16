@@ -119,7 +119,7 @@ async def test_verified_report_survives_missing_memory_update(
             result=result,
         )
         update = await update_bus.receive(subscription, timeout=1)
-    runs = await service.list_runs(user_id=user_id, automation_id=automation.id)
+    runs = await store.list_runs(user_id=user_id, automation_id=automation.id)
 
     assert completed.status == "succeeded"
     assert completed.result == result
@@ -227,7 +227,7 @@ async def test_needs_approval_keeps_attempt_chat_and_does_not_write_memory(
         reason="ledger write requires approval",
         now=now,
     )
-    runs = await service.list_runs(user_id=user_id, automation_id=automation.id)
+    runs = await store.list_runs(user_id=user_id, automation_id=automation.id)
     after = await service.get_memory(user_id=user_id, automation_id=automation.id)
 
     assert after == before

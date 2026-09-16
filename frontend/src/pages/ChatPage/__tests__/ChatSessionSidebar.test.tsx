@@ -215,7 +215,7 @@ describe('ChatSessionSidebar', () => {
     expect(screen.getAllByRole('status', { name: 'Session running' })).toHaveLength(1)
   })
 
-  it('shows unread status for inactive sessions and clears it optimistically on open', async () => {
+  it('retains unread status until the server confirms the rendered chat', async () => {
     const onSessionSelect = vi.fn()
     apiMocks.customFetch.mockResolvedValue([
       sessionSummary({ id: 'unread-session', title: 'Unread result', isUnread: true }),
@@ -232,12 +232,12 @@ describe('ChatSessionSidebar', () => {
     )
 
     await waitFor(() => expect(screen.getByText('Unread result')).toBeInTheDocument())
-    expect(screen.getAllByRole('status', { name: 'Unread session' })).toHaveLength(1)
+    expect(screen.getAllByRole('status', { name: 'Unread session' })).toHaveLength(2)
 
     fireEvent.click(screen.getByText('Unread result'))
 
     expect(onSessionSelect).toHaveBeenCalledWith('unread-session')
-    expect(screen.queryByRole('status', { name: 'Unread session' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('status', { name: 'Unread session' })).toHaveLength(2)
   })
 
   it('shows a progress ring from the persisted session processing state', async () => {

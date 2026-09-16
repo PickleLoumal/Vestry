@@ -24,6 +24,7 @@ docs/*
 !docs/architecture/
 docs/architecture/*
 !docs/architecture/vestry-loop.md
+!docs/architecture/formula-scope-composition.md
 .agent/
 .agents/
 # Keep explicitly listed repo-owned Vestry skills versionable.

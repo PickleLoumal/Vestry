@@ -14,8 +14,14 @@ import {
   session,
   shell,
 } from 'electron'
+import { scrubSentryEvent } from '../../packages/telemetry/sentry'
 import { buildDesktopCsp } from './csp'
-import { type DesktopPreferences, normalizeDesktopPreferences } from './desktop-preferences'
+import {
+  type DesktopPreferences,
+  type DesktopTelemetryPreferences,
+  normalizeDesktopPreferences,
+  normalizeTelemetryPreferences,
+} from './desktop-preferences'
 import { currentStatus, validateOnline } from './license'
 import {
   EMPTY_MENU_BAR_SNAPSHOT,
@@ -40,11 +46,6 @@ import {
   isTrustedRendererUrl,
   originOf,
 } from './security'
-import {
-  type DesktopTelemetryPreferences,
-  normalizeTelemetryPreferences,
-  scrubSentryEvent,
-} from './sentry-scrub'
 import { SidecarManager, resolvePackagedApiPort } from './sidecar'
 import type { DesktopUpdateState, DesktopUpdateStatus } from './update-status'
 import { setupAutoUpdater } from './updater'
@@ -196,10 +197,9 @@ function initializeDesktopSentry(): void {
     integrations: (integrations) =>
       integrations.filter((integration) => !DISALLOWED_SENTRY_INTEGRATIONS.has(integration.name)),
     beforeSend: (event, hint) => {
-      if (hint) hint.attachments = []
       if (!readTelemetryPreferences().crashReports) return null
       return scrubSentryEvent(
-        event as unknown as Record<string, unknown>
+        event as unknown as Record<string, unknown>, hint
       ) as unknown as typeof event
     },
   })

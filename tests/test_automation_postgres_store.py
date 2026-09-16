@@ -292,7 +292,7 @@ async def test_capability_update_and_pause_cancel_queued_snapshots(
             automation_id=automation.id,
             changes={"execution_config": {"enabled_tool_names": []}},
         )
-        after_update = await service.list_runs(
+        after_update = await store.list_runs(
             user_id=user_id,
             automation_id=automation.id,
         )
@@ -304,7 +304,7 @@ async def test_capability_update_and_pause_cancel_queued_snapshots(
             user_id=user_id,
             automation_id=automation.id,
         )
-        after_pause = await service.list_runs(
+        after_pause = await store.list_runs(
             user_id=user_id,
             automation_id=automation.id,
         )
@@ -413,7 +413,7 @@ async def test_new_definition_trigger_replaces_a_racing_stale_queued_run(
             user_id=user_id,
             automation_id=automation.id,
         )
-        runs = await service.list_runs(
+        runs = await store.list_runs(
             user_id=user_id,
             automation_id=automation.id,
         )
@@ -540,7 +540,7 @@ async def test_event_coalescing_stops_at_the_configured_window(automation_db) ->
         assert len(await service.ingest_event(first)) == 1
         assert len(await service.ingest_event(second)) == 1
         assert len(await service.ingest_event(third)) == 1
-        runs = await service.list_runs(
+        runs = await store.list_runs(
             user_id=user_id,
             automation_id=automation.id,
         )

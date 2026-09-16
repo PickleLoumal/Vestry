@@ -395,7 +395,7 @@ describe('runtime timeline projection', () => {
     if (verification.event !== 'verification') throw new Error('Expected verification')
     expect(verificationSidecarToActivityStep(verification)).toMatchObject({
       agent: 'guardian',
-      action: 'Verified 1 evidence reference',
+      action: 'Checked 1 evidence reference',
       metadata: {
         graph_hash: HASH,
         checked_claim_count: 1,
@@ -404,6 +404,28 @@ describe('runtime timeline projection', () => {
         checked_citation_group_count: 0,
       },
     })
+  })
+
+  it.each([
+    [0, 'No numeric or citation references checked'],
+    [2, 'Checked 2 citation groups'],
+  ])('reports evidence scope with zero numeric references (%s)', (citations, action) => {
+    const verification = parseRuntimeStreamEvent({
+      event: 'verification',
+      run_id: 'run-empty',
+      sequence: 1,
+      verifier: 'guardian',
+      status: 'passed',
+      summary: 'Completed checks.',
+      graph_hash: HASH,
+      issues: [],
+      checked_claim_count: 0,
+      checked_mention_count: 0,
+      checked_formula_count: 0,
+      checked_citation_group_count: citations,
+    })
+    if (verification.event !== 'verification') throw new Error('Expected verification')
+    expect(verificationSidecarToActivityStep(verification)).toMatchObject({ action })
   })
 
   it('shows matched skills and suppresses non-skill retrieval', () => {

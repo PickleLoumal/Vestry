@@ -654,10 +654,6 @@ def _automation_manage_action_variants() -> list[dict[str, Any]]:
             },
             "required": ["action", "automation_id"],
         },
-        {
-            "properties": {"action": {"type": "string", "enum": ["mark_reviewed"]}},
-            "required": ["action", "run_id"],
-        },
     ]
 
 
@@ -944,16 +940,6 @@ def make_automation_tool_defs(
                 "automation": _automation_payload(automation),
             }
 
-        if action == "mark_reviewed":
-            run = await service.mark_run_reviewed(
-                user_id=user_id,
-                run_id=_require_uuid(arguments.get("run_id"), field="run_id"),
-            )
-            return {
-                "summary": "Marked Automation run reviewed.",
-                "run": _run_payload(run),
-            }
-
         automation_id = _require_uuid(
             arguments.get("automation_id"), field="automation_id"
         )
@@ -1095,18 +1081,15 @@ def make_automation_tool_defs(
                 "run_now",
                 "reset_memory",
                 "delete",
-                "mark_reviewed",
             ],
             "description": (
                 "create requires name, instruction, triggers, and the complete "
                 "enabled_tool_names selection; meta is optional. update requires "
                 "automation_id and at least one replacement field. pause, resume, "
                 "run_now, reset_memory, and delete require automation_id. "
-                "mark_reviewed requires run_id."
             ),
         },
         "automation_id": {"type": "string", "description": "Automation UUID."},
-        "run_id": {"type": "string", "description": "Automation run UUID."},
         "name": {"type": "string"},
         "instruction": {
             "type": "string",

@@ -29,6 +29,8 @@ export interface AccountUpdateRequest {
   opening_balance?: AccountUpdateRequestOpeningBalance
   /** Whether to include this account in net worth calculation */
   include_net_worth?: AccountUpdateRequestIncludeNetWorth
+  /** Whether positive funds are available for spending */
+  is_liquid?: boolean
   /** Account notes */
   notes?: AccountUpdateRequestNotes
   /** Payment card brand for UI (visa, mastercard, amex, unionpay, jcb, generic) */

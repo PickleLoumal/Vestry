@@ -692,6 +692,21 @@ def test_is_stale_derived_preserves_closed_history_after_schedule_change() -> No
     assert repo._is_stale_derived(row, current, as_of=date(2026, 5, 31)) is False
 
 
+def test_correction_preserves_signed_credit_when_statement_balance_is_zero() -> None:
+    row = _persisted_statement_row(date(2026, 7, 30), due_date=date(2026, 8, 10))
+    row.previous_balance = Decimal("100")
+    row.balance_correction_amount = Decimal("200")
+    # Clamping the amount payable to zero must not discard the 100 card credit.
+    payload = CreditCardStatementRepository()._statement_to_dict(
+        row, is_open=True, as_of=date(2026, 7, 20), currency="HKD",
+    )
+    assert payload["statement_balance"] == 0
+    assert payload["cash_paid_amount"] == 0
+    assert payload["statement_credit_amount"] == 0
+    assert payload["remaining_due"] == 0
+    assert payload["signed_remainder"] == Decimal("-100")
+
+
 def test_is_stale_derived_prunes_only_superseded_open_cycle() -> None:
     repo = CreditCardStatementRepository()
     row = _persisted_statement_row(date(2026, 6, 12))

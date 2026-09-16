@@ -18,6 +18,7 @@ from vestry.attribution import (
     CanonicalQuantity,
     EvidenceDraft,
 )
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import AttributionIssue
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
@@ -76,7 +77,7 @@ def _answer():
         ),
     )[0]
     return AnswerAttributor.compile(
-        raw_markdown=f"Cash is [value:{handle.alias}].",
+        raw_markdown=f"Cash is {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
 
@@ -536,6 +537,7 @@ def test_verification_event_round_trips_durable_json_issues_in_strict_mode() -> 
         checked_claim_count=len(answer.attribution.claims),
         checked_mention_count=1,
         checked_formula_count=0,
+        checked_citation_group_count=2,
     )
 
     round_trip = TypeAdapter(RuntimeStreamEvent).validate_python(
@@ -545,6 +547,7 @@ def test_verification_event_round_trips_durable_json_issues_in_strict_mode() -> 
 
     assert isinstance(round_trip, VerificationEvent)
     assert round_trip.issues == event.issues
+    assert round_trip.checked_citation_group_count == 2
 
 
 def test_run_completed_event_carries_the_same_typed_snapshot() -> None:

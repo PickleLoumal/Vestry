@@ -1,11 +1,12 @@
 import { useUserAuth } from '@/contexts/UserAuthContext'
+import { CHAT_SESSION_LIST_INVALIDATED_EVENT } from '@/features/chat/sessionListLifecycle'
 import { getSupabaseAccessToken } from '@/lib/supabaseClient'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { VESTRY_WS_SUBPROTOCOL, apiWebSocketUrl } from '@/shared/api/websocket'
 import { type QueryClient, useQueryClient } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { z } from 'zod'
-import { invalidateAutomationProjection, invalidateAutomationState } from './hooks'
+import { automationKeys, invalidateAutomationProjection, invalidateAutomationState } from './hooks'
 
 const AutomationProjectionChangedSchema = z.object({
   schema_version: z.literal(1),
@@ -58,6 +59,15 @@ export function AutomationUpdatesBridge() {
   const { me, status } = useUserAuth()
   const queryClient = useQueryClient()
   const userId = me?.id
+
+  useEffect(() => {
+    if (status !== 'authed' || !userId) return
+    const refreshReadState = () => {
+      void queryClient.invalidateQueries({ queryKey: automationKeys.runLists() })
+    }
+    window.addEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refreshReadState)
+    return () => window.removeEventListener(CHAT_SESSION_LIST_INVALIDATED_EVENT, refreshReadState)
+  }, [queryClient, status, userId])
 
   useEffect(() => {
     if (status !== 'authed' || !userId) return

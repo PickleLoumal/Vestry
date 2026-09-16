@@ -64,6 +64,7 @@ async def test_account_create_router_forwards_opening_balance_date() -> None:
                 "opening_balance_as_of": kwargs["opening_balance_as_of"],
                 "account_role": kwargs["account_type"],
                 "include_net_worth": kwargs["include_net_worth"],
+                "is_liquid": kwargs["is_liquid"],
                 "notes": kwargs["notes"],
                 "card_network": kwargs["card_network"],
                 "card_last4": kwargs["card_last4"],
@@ -860,7 +861,7 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
     assert payload["credit_card"]["utilization_pct"] == pytest.approx(60.4669)
 
 
-def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliation() -> (
+def test_credit_card_statement_summary_applies_correction_without_changing_spend() -> (
     None
 ):
     summary = compute_credit_card_statement_summary(
@@ -901,7 +902,7 @@ def test_credit_card_statement_summary_uses_open_cycle_and_ignores_reconciliatio
     assert summary is not None
     assert summary["next_statement_cycle_start"] == "2026-04-16"
     assert summary["next_statement_cycle_end"] == "2026-05-16"
-    assert summary["next_statement_amount"] == pytest.approx(1962.07)
+    assert summary["next_statement_amount"] == pytest.approx(1587.77)
     assert summary["next_statement_new_charges"] == pytest.approx(1962.07)
 
 

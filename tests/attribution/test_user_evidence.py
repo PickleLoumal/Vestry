@@ -142,12 +142,11 @@ def test_user_budget_scope_can_compare_with_same_ledger_financial_scope() -> Non
             },
             ledger_scope,
         ],
-        relation="comparison",
     )
 
     assert comparison is not None
     assert comparison["ledger_id"] == "ledger-1"
-    assert comparison["entity_scope"] == "ledger:ledger-1"
+    assert comparison["scope_kind"] == "formula_composition"
 
 
 def test_normative_threshold_is_source_bound_and_scope_neutral() -> None:
@@ -164,9 +163,7 @@ def test_normative_threshold_is_source_bound_and_scope_neutral() -> None:
 
 
 def test_postfix_metric_label_binds_only_the_redline_quantity() -> None:
-    current, target = user_quantity_evidence(
-        "当前储蓄率 4.11% 低于 15% 储蓄率红线。"
-    )
+    current, target = user_quantity_evidence("当前储蓄率 4.11% 低于 15% 储蓄率红线。")
 
     assert current.quantity is not None
     assert current.quantity.semantic_role == "observation"
@@ -178,8 +175,9 @@ def test_postfix_metric_label_binds_only_the_redline_quantity() -> None:
     assert target.metadata["semantic_classifier"] == "policy-threshold-v2"
 
 
-def test_postfix_metric_label_does_not_promote_current_or_baseline_observation(
-) -> None:
+def test_postfix_metric_label_does_not_promote_current_or_baseline_observation() -> (
+    None
+):
     current, baseline = user_quantity_evidence(
         "当前储蓄率 4.11%，基线储蓄率 6.5%。"  # noqa: RUF001
     )
@@ -284,7 +282,5 @@ def test_colloquial_rent_amount_binds_to_reporting_currency() -> None:
     assert rent_paid.quantity.dimension == "currency"
     assert rent_paid.quantity.currency == "HKD"
     assert rent_paid.quantity.semantic_role == "observation"
-    assert rent_paid.metadata["unit_inference_source"] == (
-        "ledger_reporting_currency"
-    )
+    assert rent_paid.metadata["unit_inference_source"] == ("ledger_reporting_currency")
     assert rent_paid.metadata["scope_payload"]["ledger_id"] == "ledger-1"

@@ -645,6 +645,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
                 paid_amount=draft.paid_amount,
                 cash_paid_amount=draft.cash_payments,
                 statement_credit_amount=draft.statement_credits,
+                balance_correction_amount=draft.balance_correction_amount,
                 status=self._status_for_draft(draft, as_of),
                 source="derived",
                 is_confirmed=False,
@@ -667,6 +668,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "paid_amount": draft.paid_amount,
             "cash_paid_amount": draft.cash_payments,
             "statement_credit_amount": draft.statement_credits,
+            "balance_correction_amount": draft.balance_correction_amount,
             "status": self._status_for_draft(draft, as_of),
         }
         changed = False
@@ -917,6 +919,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             row.previous_balance
             + row.new_charges
             - row.statement_credit_amount
+            - row.balance_correction_amount
             - row.cash_paid_amount,
             currency=currency,
         )
@@ -955,6 +958,7 @@ class CreditCardStatementRepository(LedgerRepositoryBase):
             "cash_paid_amount": cash_paid,
             "effective_paid_amount": effective_paid,
             "statement_credit_amount": row.statement_credit_amount,
+            "balance_correction_amount": row.balance_correction_amount,
             "signed_remainder": signed_remainder,
             "remaining_due": remaining_due,
             "settlement_remaining_due": reminder_projection.remaining_due,

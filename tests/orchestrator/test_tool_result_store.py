@@ -5,7 +5,9 @@ from pathlib import Path
 import pytest
 
 
-def test_file_tool_result_store_persists_preview_and_fetches_views(tmp_path: Path) -> None:
+def test_file_tool_result_store_persists_preview_and_fetches_views(
+    tmp_path: Path,
+) -> None:
     from vestry.orchestrator.tool_result_store import FileToolResultStore
 
     store = FileToolResultStore(base_dir=tmp_path)
@@ -176,3 +178,41 @@ def test_file_tool_result_store_reports_invalid_list_select_path(
         "summary": "Budget diagnostics",
         "key_metrics": {"categories.length": 1},
     }
+
+
+def test_runtime_repair_bypasses_success_projection_and_omits_internal_diagnostics():
+    from types import SimpleNamespace
+
+    from vestry.orchestrator.tool_outcome import ToolOutcome
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+
+    def projector(_output):
+        pytest.fail("A non-executed input error cannot satisfy a success schema")
+
+    definition = SimpleNamespace(results=SimpleNamespace(model_projector=projector))
+    rejected = ToolOutcome.input_rejected(
+        tool_name="ask_user_question",
+        summary="Duplicate option label",
+        details={
+            "retryable": True,
+            "recovery": {
+                "code": "duplicate_option_label",
+                "validation_path": "$.questions[0].options[1].label",
+                "instruction": "Use a distinct label.",
+            },
+        },
+    )
+    payload = rejected.public_payload()
+    assert project_tool_model_output(payload, definition) == payload
+    assert "availability" not in payload
+    assert "internal_error_type" not in payload
+
+    failure = ToolOutcome.preparation_failed(
+        tool_name="ask_user_question",
+        error_type="InternalPrivateType",
+        error_code="permission_matcher_failed",
+        summary="Unable to prepare question.",
+    )
+    assert "InternalPrivateType" not in str(
+        project_tool_model_output(failure.public_payload(), definition)
+    )

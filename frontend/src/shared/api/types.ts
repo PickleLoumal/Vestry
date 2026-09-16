@@ -250,8 +250,8 @@ export interface ScoutData {
  * Quant simulation result
  */
 export interface QuantSimulation {
-  liquid_assets_pre: number
-  liquid_assets_post: number
+  liquid_assets_pre: number | null
+  liquid_assets_post: number | null
   expense_reporting_amount: number
   expense_buffered_reporting_amount: number
   emergency_coverage_pre_months: number | null

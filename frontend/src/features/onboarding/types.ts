@@ -3,6 +3,7 @@ import type { CreateAccountMorphingSubmitData } from '@/pages/AccountsPage/Creat
 
 export const ONBOARDING_STEPS = [
   'profile-setup',
+  'api-keys',
   'source',
   'upload',
   'accounts',

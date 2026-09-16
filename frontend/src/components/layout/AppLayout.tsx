@@ -15,6 +15,7 @@ import { useUserAuth } from '@/contexts/UserAuthContext'
 import { useUnreadAutomationRunCount } from '@/features/automations/hooks'
 import { useCategories } from '@/features/categories/hooks'
 import { GettingStartedChecklist } from '@/features/guidance/GettingStartedChecklist'
+import { OnboardingDebugResetButton } from '@/features/onboarding/OnboardingDebugResetButton'
 import { useDreamProfileStatus } from '@/hooks/useCuratedMemory'
 import { requestBetaFeedback } from '@/lib/betaFeedback'
 import { cn } from '@/lib/utils'
@@ -1225,7 +1226,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
   )
   const unreadAutomationRunCountQuery = useUnreadAutomationRunCount()
   const categoriesQuery = useCategories()
-  const unreadAutomationRunCount = unreadAutomationRunCountQuery.data ?? 0
+  const unreadAutomationRunCount = unreadAutomationRunCountQuery.data?.count ?? 0
   const sidebarSections = useMemo(
     () =>
       buildSidebarSections({
@@ -1457,8 +1458,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
     onSessionTitleChange: workspaceTabs.titleChatSession,
     onTagFilterChange: setChatTagFilter,
     pathname: location.pathname,
-    refreshTrigger:
-      (chatSessionApi?.sessionRefreshTrigger ?? 0) + unreadAutomationRunCountQuery.dataUpdatedAt,
+    refreshTrigger: chatSessionApi?.sessionRefreshTrigger ?? 0,
     sections: sidebarSections,
     setChatListCollapsed,
     userId: me?.id ?? '',
@@ -1705,6 +1705,7 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
                 data-electron-toolbar-drag-gap
               />
               <AppLayoutSpendToolbar className="electron-drag-region pointer-events-auto relative ml-auto hidden h-9 w-fit max-w-full min-w-0 flex-none md:flex" />
+              <OnboardingDebugResetButton />
             </motion.div>
           </div>
 
@@ -1738,7 +1739,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       {USE_SIRI_WELCOME ? (
         <SiriWelcomeDialog
           backdrop="app"
-          buttonStyle="transparent"
           open={showFirstEntryWelcome}
           onOpenChange={(open) => {
             if (!open && showFirstEntryWelcome) handleFirstEntryWelcomeDismissed()

@@ -10,7 +10,7 @@ const PREFIX = 'vestry:account-card-color:'
 const CHANGE_EVENT = 'vestry:account-card-color-change'
 const transient = new Map<string, AccountCardColor>()
 
-function readColor(accountId: string): AccountCardColor {
+export function readAccountCardColor(accountId: string): AccountCardColor {
   const fallback = transient.get(accountId)
   if (fallback) return fallback
   try {
@@ -40,18 +40,20 @@ function subscribe(listener: () => void) {
 export function useAccountCardColor(accountId: string) {
   const color = useSyncExternalStore(
     subscribe,
-    () => readColor(accountId),
+    () => readAccountCardColor(accountId),
     () => 'blue' as const
   )
-  const selectColor = (next: AccountCardColor) => {
-    try {
-      window.localStorage.setItem(`${PREFIX}${accountId}`, next)
-      transient.delete(accountId)
-    } catch {
-      // Storage restrictions must not disable the live appearance control.
-      transient.set(accountId, next)
-    }
-    window.dispatchEvent(new Event(CHANGE_EVENT))
-  }
+  const selectColor = (next: AccountCardColor) => setAccountCardColor(accountId, next)
   return [color, selectColor] as const
+}
+
+export function setAccountCardColor(accountId: string, next: AccountCardColor) {
+  try {
+    window.localStorage.setItem(`${PREFIX}${accountId}`, next)
+    transient.delete(accountId)
+  } catch {
+    // Storage restrictions must not disable the live appearance control.
+    transient.set(accountId, next)
+  }
+  window.dispatchEvent(new Event(CHANGE_EVENT))
 }

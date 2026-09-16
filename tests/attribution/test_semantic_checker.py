@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.attribution.evaluation import (
     ShadowEvaluationInput,
@@ -64,7 +65,7 @@ async def test_llm_semantic_checker_returns_typed_edge_judgment() -> None:
         ],
     )[0]
     answer = AnswerAttributor.compile(
-        raw_markdown=f"Balance is [value:{handle.alias}].",
+        raw_markdown=f"Balance is {value_anchor(handle.alias, handle.display_value)}.",
         evidence=run.freeze(),
     )
     request = build_semantic_check_requests(

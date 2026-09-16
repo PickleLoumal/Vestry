@@ -25,8 +25,9 @@ import type { CSSProperties, ReactNode, Ref } from 'react'
 import { Link } from 'react-router'
 import { AccountBalancePrivacy } from './AccountBalancePrivacy'
 import { AccountCardFrost } from './AccountCardFrost'
+import { AccountCardNumberCharacters } from './AccountCardNumberCharacters'
 import { CardNetworkLogo } from './CardNetworkLogo'
-import { ACCOUNT_CARD_COLORS, useAccountCardColor } from './accountCardColor'
+import { ACCOUNT_CARD_COLORS, type AccountCardColor, useAccountCardColor } from './accountCardColor'
 import { type CardNetwork, resolveCardNetwork } from './cardNetwork'
 import './account-card-face.css'
 
@@ -401,6 +402,8 @@ interface AccountCardFaceProps {
   side?: 'front' | 'back'
   overlay?: ReactNode
   frozen?: boolean
+  color?: AccountCardColor
+  animateBalance?: boolean
 }
 
 function AccountCardSummary({
@@ -413,8 +416,11 @@ function AccountCardSummary({
   side = 'front',
   overlay,
   frozen,
+  color,
+  animateBalance,
 }: AccountCardFaceProps) {
-  const [cardColor] = useAccountCardColor(account.id)
+  const [savedColor] = useAccountCardColor(account.id)
+  const cardColor = color ?? savedColor
   const network = resolveCardNetwork(account.card_network, account.name)
   return (
     // biome-ignore lint/a11y/useKeyWithClickEvents: Keyboard activation is owned by the native title button, not a second focusable card container.
@@ -471,9 +477,9 @@ function AccountCardSummary({
       )}
       {side === 'front' ? (
         <>
-          <AccountBalancePrivacy account={account} />
+          <AccountBalancePrivacy account={account} animated={animateBalance} />
           <div className="account-card-face-number vestry-type-normal tracking-wider">
-            {`•••• •••• •••• ${account.card_last4 || '••••'}`}
+            <AccountCardNumberCharacters value={`•••• •••• •••• ${account.card_last4 || '••••'}`} />
           </div>
         </>
       ) : (
@@ -482,7 +488,9 @@ function AccountCardSummary({
             <div className="min-w-0">
               <div className="vestry-type-small">Card number</div>
               <div className="mt-1 whitespace-nowrap tracking-wider">
-                {`•••• •••• •••• ${account.card_last4 || '••••'}`}
+                <AccountCardNumberCharacters
+                  value={`•••• •••• •••• ${account.card_last4 || '••••'}`}
+                />
               </div>
             </div>
             <div>
@@ -513,6 +521,8 @@ export function AccountCardFace({
   side,
   overlay,
   frozen,
+  color,
+  animateBalance,
 }: AccountCardFaceProps) {
   const brand = resolveCardBrand(account)
   const network = resolveCardNetwork(account.card_network, account.name)
@@ -528,6 +538,8 @@ export function AccountCardFace({
         side={side}
         overlay={overlay}
         frozen={frozen}
+        color={color}
+        animateBalance={animateBalance}
       />
     )
 

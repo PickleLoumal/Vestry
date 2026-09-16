@@ -21,7 +21,11 @@ from vestry.attribution.contracts import (
     StructuredEvidenceSpan,
 )
 from vestry.attribution.formula_constants import normalize_typed_formula_constant
-from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
+from vestry.attribution.scope import (
+    canonical_scope_payload,
+    is_ledger_independent_formula_scope,
+    scope_fingerprint,
+)
 from vestry.attribution.source_locator import (
     ResolvedSourceLocator,
     resolve_source_locator,
@@ -288,9 +292,7 @@ def _raw_fields_check(
             )
         source_record_matches = raw_fields_json == _canonical_json(source_record)
         return _check(
-            "RAW_FIELDS_RECOMPUTED"
-            if source_record_matches
-            else "RAW_FIELDS_MISMATCH",
+            "RAW_FIELDS_RECOMPUTED" if source_record_matches else "RAW_FIELDS_MISMATCH",
             "passed" if source_record_matches else "failed",
             "The raw fields exactly match the bound canonical source record."
             if source_record_matches
@@ -513,7 +515,12 @@ def _scope_check(
         f"ledger:{snapshot.ledger_id}" if snapshot.ledger_id is not None else ""
     )
     ledger_scope_matches = (
-        not snapshot_ledger_scope or snapshot_ledger_scope == query_entity_scope
+        not snapshot_ledger_scope
+        or snapshot_ledger_scope == query_entity_scope
+        or (
+            scope_kind == "formula_derivation"
+            and is_ledger_independent_formula_scope(source_scope_payload)
+        )
     )
     scope_matches = (
         stored_scope_payload == source_scope_payload
@@ -547,9 +554,7 @@ def _formula_constant_check(
             "not_applicable",
             "This evidence is not a typed formula constant.",
         )
-    provenance = str(
-        item.metadata.get("formula_constant_provenance") or ""
-    ).strip()
+    provenance = str(item.metadata.get("formula_constant_provenance") or "").strip()
     if not provenance:
         return _check(
             "FORMULA_CONSTANT_PROOF_MISSING",
@@ -828,9 +833,7 @@ def _source_checks(
                 "passed" if key_matches else "failed",
                 "The source field is bound to the expected source entity."
                 if key_matches
-                else (
-                    "The source field is not bound to the expected source entity."
-                ),
+                else ("The source field is not bound to the expected source entity."),
             )
         )
     return checks, resolved_source

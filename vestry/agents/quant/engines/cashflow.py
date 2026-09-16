@@ -22,6 +22,18 @@ if TYPE_CHECKING:
     from vestry.agents.quant.engines.market_data import MarketDataEngine
 
 
+def _runway_value(
+    assets: float | None, monthly_depletion: float
+) -> tuple[float | None, RunwayState]:
+    if assets is None:
+        return None, RunwayState.UNAVAILABLE
+    if assets <= 0:
+        return 0.0, RunwayState.DEPLETED
+    if monthly_depletion <= 0:
+        return None, RunwayState.NOT_DEPLETING
+    return assets / monthly_depletion, RunwayState.FINITE
+
+
 def validate_monte_carlo_controls(
     *,
     num_simulations: int,
@@ -56,7 +68,7 @@ class CashFlowEngine:
 
     def project_runway(
         self,
-        liquid_assets: float,
+        liquid_assets: float | None,
         monthly_income: float,
         monthly_expense: float,
         monthly_burn: float | None = None,
@@ -81,7 +93,7 @@ class CashFlowEngine:
 
     def _project_runway_deterministic(
         self,
-        liquid_assets: float,
+        liquid_assets: float | None,
         monthly_income: float,
         monthly_expense: float,
         monthly_burn: float | None = None,
@@ -99,8 +111,20 @@ class CashFlowEngine:
 
         net_flow = monthly_income - monthly_expense
         burn_rate = monthly_burn if monthly_burn is not None else max(-net_flow, 0.0)
+        months, runway_state = _runway_value(liquid_assets, burn_rate)
 
-        if burn_rate == 0:
+        if runway_state is RunwayState.UNAVAILABLE:
+            return RunwayProjection(
+                base_scenario_months=None,
+                base_scenario_state=RunwayState.UNAVAILABLE,
+                optimistic_scenario_months=None,
+                optimistic_scenario_state=RunwayState.UNAVAILABLE,
+                pessimistic_scenario_months=None,
+                pessimistic_scenario_state=RunwayState.UNAVAILABLE,
+                status="UNAVAILABLE",
+                recommendation="Classify account liquidity before calculating runway.",
+            )
+        if months is None:
             # Positive cash flow: under the income-stable assumption, assets do
             # not deplete. Emergency coverage is reported separately by spending
             # simulation and balance facts, not through this runway metric.
@@ -117,11 +141,6 @@ class CashFlowEngine:
         else:
             # A positive explicit burn takes precedence over the income/expense
             # baseline so the executed scenario matches the authored override.
-            months = liquid_assets / burn_rate
-            runway_state = (
-                RunwayState.DEPLETED if months <= 0 else RunwayState.FINITE
-            )
-
             status = "SAFE"
             recommendation = "当前采用的月度净消耗为正，请关注现金流"
             if months < 3:
@@ -148,7 +167,7 @@ class CashFlowEngine:
     def simulate_life_event(
         self,
         event_type: str,
-        liquid_assets: float,
+        liquid_assets: float | None,
         monthly_income: float,
         monthly_expense: float,
         event_params: dict[str, float] | None = None,
@@ -182,30 +201,14 @@ class CashFlowEngine:
         shocked_expense = monthly_expense * (1 + expense_increase_pct)
         shocked_net = shocked_income - shocked_expense
 
-        # Income-stable runway only has a finite month value while net burn is positive.
-        if baseline_burn > 0:
-            runway_before = liquid_assets / baseline_burn
-            runway_before_state = (
-                RunwayState.DEPLETED
-                if runway_before <= 0
-                else RunwayState.FINITE
-            )
-        else:
-            runway_before = None
-            runway_before_state = RunwayState.NOT_DEPLETING
-
+        runway_before, runway_before_state = _runway_value(liquid_assets, baseline_burn)
         shocked_burn = abs(shocked_net) if shocked_net < 0 else 0.0
-        if shocked_burn > 0:
-            runway_after = liquid_assets / shocked_burn
-            runway_after_state = (
-                RunwayState.DEPLETED if runway_after <= 0 else RunwayState.FINITE
-            )
-        else:
-            runway_after = None
-            runway_after_state = RunwayState.NOT_DEPLETING
+        runway_after, runway_after_state = _runway_value(liquid_assets, shocked_burn)
 
         # Calculate recovery months (when would the user recover to normal)
-        if shocked_net < 0:
+        if liquid_assets is None:
+            recovery_months = None
+        elif shocked_net < 0:
             recovery_months = int(
                 max(0, (liquid_assets * 0.5) / abs(shocked_net))
             )  # Time to half liquidity
@@ -539,7 +542,9 @@ class CashFlowEngine:
             SpendingRiskAssessment with complete risk profile
         """
         # === Extract data from snapshot ===
-        liquid_assets = financial_snapshot.get("liquid_assets", 0.0)
+        liquid_assets = financial_snapshot.get("liquid_assets")
+        if liquid_assets is None:
+            raise ValueError("Liquidity data is unavailable")
         avg_income = financial_snapshot.get("avg_income", 0.0)
         avg_expense = financial_snapshot.get("avg_expense", 0.0)
         avg_net = financial_snapshot.get("avg_net", 0.0)
@@ -580,15 +585,6 @@ class CashFlowEngine:
         # Separate the two assumptions explicitly:
         # - emergency coverage assumes income stops and monthly expenses continue
         # - net-burn runway assumes income continues at the recent average
-        def _runway_value(
-            assets: float, monthly_depletion: float
-        ) -> tuple[float | None, RunwayState]:
-            if assets <= 0:
-                return 0.0, RunwayState.DEPLETED
-            if monthly_depletion <= 0:
-                return None, RunwayState.NOT_DEPLETING
-            return assets / monthly_depletion, RunwayState.FINITE
-
         emergency_coverage_pre, emergency_coverage_pre_state = _runway_value(
             liquid_pre, avg_expense
         )

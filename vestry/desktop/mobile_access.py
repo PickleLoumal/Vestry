@@ -250,31 +250,6 @@ def write_pairing_qr(pairing: dict, output: Path) -> None:
         image.save(handle, format="PNG")
 
 
-async def _current_workspace_actor(home: Path) -> str:
-    """Read the active embedded workspace identity; never infer an account."""
-    import asyncpg
-
-    port = int((home / "pgdata" / "postmaster.pid").read_text().splitlines()[3])
-    connection = await asyncpg.connect(
-        host="127.0.0.1",
-        port=port,
-        user="postgres",
-        password=(home / "pg_password").read_text().strip(),
-        database="vestry_ledger",
-    )
-    try:
-        actor = await connection.fetchval(
-            "SELECT owner.auth_user_id FROM local_workspace_owner owner "
-            "JOIN user_profiles profile ON profile.auth_user_id = owner.auth_user_id "
-            "WHERE owner.id = 1 AND profile.is_active"
-        )
-        if actor is None:
-            raise ValueError("Sign in to this desktop workspace before pairing a phone")
-        return str(actor)
-    finally:
-        await connection.close()
-
-
 def main() -> None:
     from urllib.parse import urlsplit
 
@@ -282,7 +257,11 @@ def main() -> None:
         description="Issue or revoke a local Vestry device binding"
     )
     parser.add_argument("--home", type=Path, required=True)
-    parser.add_argument("--owner-user-id")
+    parser.add_argument(
+        "--owner-user-id",
+        type=UUID,
+        help="Account UUID to pair; required for new grants",
+    )
     parser.add_argument(
         "--url",
         help="HTTPS address reachable by the phone, e.g. https://mac.local:8643",
@@ -323,8 +302,8 @@ def main() -> None:
         write_pairing_qr(pairing, output)
         print(f"Pairing QR saved to {output}")
         return
-    if not args.url or not args.output:
-        parser.error("Pairing requires --url and --output")
+    if not args.url or not args.output or not args.owner_user_id:
+        parser.error("Pairing requires --url, --output and --owner-user-id")
     url = urlsplit(args.url)
     if (
         url.scheme != "https"
@@ -343,7 +322,7 @@ def main() -> None:
         parser.error("Choose a new QR path separate from the JSON output")
     pairing = issue_pairing(
         directory,
-        actor=args.owner_user_id or asyncio.run(_current_workspace_actor(args.home)),
+        actor=str(args.owner_user_id),
         name=args.name,
         url=args.url.rstrip("/"),
         port=url.port or 443,

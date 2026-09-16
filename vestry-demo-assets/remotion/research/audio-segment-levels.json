@@ -1,0 +1,72 @@
+[
+  {
+    "reference": "primary",
+    "start": 0,
+    "end": 5.8,
+    "rmsDbfs": -18.84,
+    "peakDbfs": -2.97
+  },
+  {
+    "reference": "primary",
+    "start": 5.8,
+    "end": 7.63,
+    "rmsDbfs": -17.75,
+    "peakDbfs": -4.23
+  },
+  {
+    "reference": "primary",
+    "start": 15.93,
+    "end": 19.13,
+    "rmsDbfs": -14.95,
+    "peakDbfs": -1.92
+  },
+  {
+    "reference": "primary",
+    "start": 71.17,
+    "end": 75.27,
+    "rmsDbfs": -12.83,
+    "peakDbfs": -1.11
+  },
+  {
+    "reference": "primary",
+    "start": 86.13,
+    "end": 89.4,
+    "rmsDbfs": -42.76,
+    "peakDbfs": -16.38
+  },
+  {
+    "reference": "auxiliary",
+    "start": 47.5,
+    "end": 55.5,
+    "rmsDbfs": -19.94,
+    "peakDbfs": -2.51
+  },
+  {
+    "reference": "auxiliary",
+    "start": 58,
+    "end": 64.5,
+    "rmsDbfs": -18.46,
+    "peakDbfs": 2.76
+  },
+  {
+    "reference": "third",
+    "start": 10.5,
+    "end": 12.5,
+    "rmsDbfs": -10.15,
+    "peakDbfs": 2.48
+  },
+  {
+    "reference": "third",
+    "start": 14,
+    "end": 18.8,
+    "rmsDbfs": -10.35,
+    "peakDbfs": 2.3
+  },
+  {
+    "reference": "third",
+    "start": 20.8,
+    "end": 23.4,
+    "rmsDbfs": -9.53,
+    "peakDbfs": 2.32
+  }
+]

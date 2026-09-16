@@ -143,8 +143,6 @@ for row in CORRECTED_ROWS[2:4]:
     row.pop("per_unit")
 CORRECTED_ROWS[3]["formula"] = "exp_jun-(inc_jun-inc_jun*drop/pct100)"
 CORRECTED_ROWS[4]["formula"] = "budget/month-(income-income*drop/pct100)"
-for row in FAILED_ROWS + CORRECTED_ROWS:
-    row["scope_relation"] = "comparison"
 
 
 async def evaluate(rows, *, inputs=None):
@@ -214,7 +212,6 @@ async def test_percentage_scale_does_not_silently_multiply_income_by_twenty():
         "unit": "currency",
         "currency": "HKD",
         "per_unit": "month",
-        "scope_relation": "comparison",
     }
     failed = await evaluate([row])
     assert failed["results"][0]["ok"] is False

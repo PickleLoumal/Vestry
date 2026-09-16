@@ -5,8 +5,10 @@
  * AI-powered personal finance intelligence API
  * OpenAPI spec version: 0.2.0
  */
+import type { AutomationUnreadCountResponseByAutomation } from './automationUnreadCountResponseByAutomation'
 
 export interface AutomationUnreadCountResponse {
   /** @minimum 0 */
   count: number
+  by_automation: AutomationUnreadCountResponseByAutomation
 }

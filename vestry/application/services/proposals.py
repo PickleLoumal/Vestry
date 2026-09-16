@@ -209,8 +209,7 @@ class ProposalService:
         unknown = sorted(key for key in patch if key not in editable_fields)
         if unknown:
             raise ValueError(
-                f"Unsupported edit fields for {item.action_type}: "
-                + ", ".join(unknown)
+                f"Unsupported edit fields for {item.action_type}: " + ", ".join(unknown)
             )
         for key in editable_fields:
             if key not in patch:
@@ -471,12 +470,13 @@ class ProposalService:
 
                     approved_at = self._expiry_boundary(now=now)
                     for item in pending_items:
-                        revision, execution_result = (
-                            await self._execute_current_revision(
-                                doc=doc,
-                                item=item,
-                                session=unit_of_work.session,
-                            )
+                        (
+                            revision,
+                            execution_result,
+                        ) = await self._execute_current_revision(
+                            doc=doc,
+                            item=item,
+                            session=unit_of_work.session,
                         )
                         doc.revisions[revision.revision_id] = revision.model_copy(
                             update={"status": "approved"}

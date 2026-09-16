@@ -368,8 +368,7 @@ def _safe_provider_history(
             )
         )
         if not (
-            (isinstance(content, str) and bool(content))
-            or structured_user_content
+            (isinstance(content, str) and bool(content)) or structured_user_content
         ):
             continue
         clean: dict[str, Any] = {"role": role, "content": content}

@@ -587,6 +587,104 @@ async def test_balance_as_of_is_executed_and_scoped_at_the_same_date() -> None:
     assert "as_of" in balance_schema["required"]
 
 
+@pytest.mark.asyncio
+async def test_unknown_liquidity_keeps_balance_and_account_evidence_available():
+    from vestry.orchestrator.tool_result_store import project_model_output
+    from vestry.orchestrator.tools.handlers.quant import build_quant_handlers
+
+    class Repo(_InstallmentBalanceRepo):
+        async def get_net_worth(self, **kwargs):
+            value = await super().get_net_worth(**kwargs)
+            value["financial_structure"]["liquid_assets"] = None
+            value["financial_structure"]["liquidity_coverage"].update(
+                liquid_assets=None, reason="missing_liquidity_data"
+            )
+            value["assets_breakdown"] = [
+                {
+                    "account_id": "cash-1",
+                    "name": "Time deposit",
+                    "value": 40000,
+                    "allocation": 1 / 3,
+                    "is_liquid": True,
+                },
+                {
+                    "account_id": "cash-2",
+                    "name": "Cash",
+                    "value": 80000,
+                    "allocation": 2 / 3,
+                    "is_liquid": False,
+                },
+            ]
+            return value
+
+    result = await build_quant_handlers(SimpleNamespace(sql_repo=Repo()))[
+        "quant_get_balance"
+    ]({"as_of": "2026-09-14", "include_breakdown": True})
+    assert result["availability"] == "partial"
+    assert result["balance"]["net_worth"] == 95000
+    assert result["balance"]["liquid_assets"] is None
+    result = _materialize("quant_get_balance", result)
+    projected = project_model_output(result, "evidence_only")
+    evidence = projected["evidence"]
+    assert not any(item["locator"] == "balance.liquid_assets" for item in evidence)
+    rows = [
+        item
+        for item in evidence
+        if item["locator"].startswith("balance.assets_breakdown.")
+    ]
+    assert [row["metadata"]["account_id"] for row in rows] == ["cash-1", "cash-2"]
+    assert [row["metadata"]["is_liquid"] for row in rows] == [True, False]
+    assert [row["quantity"]["entity_scope"] for row in rows] == [
+        "account:cash-1",
+        "account:cash-2",
+    ]
+
+
+@pytest.mark.asyncio
+async def test_runway_tool_preserves_unknown_liquidity_and_partial_contract():
+    from vestry.agents.quant import tools as qt
+    from vestry.agents.quant.engines.cashflow import CashFlowEngine
+    from vestry.orchestrator.tools.handlers.financial import (
+        FinancialToolContext,
+        contractualize_financial_tool_result,
+    )
+
+    class Repo(_StubSqlRepo):
+        async def get_net_worth(self, **kwargs):
+            value = await super().get_net_worth(**kwargs)
+            value["financial_structure"]["liquid_assets"] = None
+            return value
+
+    agent = SimpleNamespace(sql_repo=Repo(), cashflow_engine=CashFlowEngine())
+    result = await qt.cashflow_project_runway_impl(
+        agent, as_of="2026-09-14", reporting_currency="USD"
+    )
+    contracted = contractualize_financial_tool_result(
+        tool_name="cashflow_project_runway",
+        arguments={"as_of": "2026-09-14", "reporting_currency": "USD"},
+        result=result,
+        context=FinancialToolContext(
+            ledger_id="ledger-quant-test",
+            as_of="2026-09-14",
+            timezone="Asia/Hong_Kong",
+            reporting_currency="USD",
+        ),
+    )
+    assert contracted["availability"] == "partial"
+    assert contracted["status"] == "UNAVAILABLE"
+    assert contracted["base_scenario_state"] == "unavailable"
+    assert contracted["input_snapshot"]["liquid_assets"]["value"] is None
+    with pytest.raises(ValueError, match="Classify account liquidity"):
+        await qt.cashflow_bankruptcy_prob_impl(agent)
+    with pytest.raises(ValueError, match="Classify account liquidity"):
+        await qt.risk_analyze_drawdown_impl(
+            agent,
+            as_of="2026-09-14",
+            reporting_currency="USD",
+            portfolio_holdings={"SPY": 1.0},
+        )
+
+
 class _StubCashflowEngine:
     def __init__(self) -> None:
         self.last_kwargs: dict | None = None

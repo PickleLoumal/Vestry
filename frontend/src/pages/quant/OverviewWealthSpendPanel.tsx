@@ -181,10 +181,11 @@ function trendSeries(
     }))
   }
   if (metric === 'cash') {
+    if (period.positions.some((point) => point.liquid_assets == null)) return []
     return period.positions.map((point) => ({
       month: point.date,
       // biome-ignore lint/style/useNamingConvention: chart contract uses the generated field.
-      net_worth: point.liquid_assets,
+      net_worth: point.liquid_assets as number,
     }))
   }
   return period.flows.map((bucket) => ({
@@ -283,19 +284,21 @@ function WealthTrendHeader({
   return (
     <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
       <div className="vestry-type-money text-foreground">
-        {comparison ? (
+        {comparison?.current != null ? (
           <MoneyParts
             amount={comparison.current}
             currency={baseCurrency}
             options={MONEY_OPTIONS}
             animated
           />
+        ) : comparison ? (
+          <span aria-label="Liquidity unavailable">—</span>
         ) : (
           <Skeleton className="inline-block h-8 w-36 rounded-md bg-zinc-100 align-baseline" />
         )}
       </div>
 
-      {showPeriodChange && comparison ? (
+      {showPeriodChange && comparison?.absolute_change != null ? (
         <span
           className={cn(
             'inline-flex items-baseline gap-x-1 text-sm tabular-nums',

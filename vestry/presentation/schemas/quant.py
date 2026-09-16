@@ -20,6 +20,9 @@ class AssetClass(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
+    account_id: str | None = None
+    is_liquid: bool
+
     name: str = Field(..., description="Asset class name (e.g., 'Equities', 'Bonds')")
     value: float = Field(..., description="Total value in reporting currency")
     allocation: float = Field(
@@ -37,7 +40,7 @@ class LiquidityCoverageMetric(BaseModel):
 
     state: MetricAvailability
     months: float | None
-    liquid_assets: float
+    liquid_assets: float | None
     average_monthly_expense: float | None
     reason: str | None = None
 
@@ -66,8 +69,9 @@ class FinancialStructure(BaseModel):
         ge=0,
         description="Remaining installment commitments not yet posted into account balances",
     )
-    liquid_assets: float = Field(
-        ..., description="Total liquid assets (cash, brokerage, etc.)"
+    liquid_assets: float | None = Field(
+        ...,
+        description="Liquid positive balances; null when position data is unavailable",
     )
     diagnosis_tags: list[str] = Field(
         default_factory=list,
@@ -444,7 +448,7 @@ class QuantPositionResponse(BaseModel):
 
     as_of: date
     net_worth: float
-    liquid_assets: float
+    liquid_assets: float | None
     reporting_currency: str
 
 
@@ -453,12 +457,14 @@ class QuantOverviewMetricComparison(BaseModel):
 
     model_config = ConfigDict(strict=True)
 
-    current: float
-    baseline: float
-    absolute_change: float
+    current: float | None
+    baseline: float | None
+    absolute_change: float | None
     percentage_change: float | None
     percentage_state: MetricAvailability
-    percentage_unavailable_reason: Literal["zero_baseline", "crosses_zero"] | None
+    percentage_unavailable_reason: (
+        Literal["zero_baseline", "crosses_zero", "missing_position"] | None
+    )
     basis: Literal["range_start", "prior_period"]
 
 
@@ -469,7 +475,7 @@ class QuantOverviewPositionPoint(BaseModel):
 
     date: date
     net_worth: float
-    liquid_assets: float
+    liquid_assets: float | None
 
 
 class QuantOverviewFlowBucket(BaseModel):

@@ -212,13 +212,12 @@ class RunUsageRegistry:
         usage_reported: bool = False,
         usage: Mapping[str, int] | None = None,
     ) -> RunUsageSnapshot | None:
-        """Seal an attempt once and retain only explicit completed usage.
+        """Seal an attempt once and retain explicitly reported provider usage.
 
-        A failed or cancelled physical request is conservatively classified as
-        having unknown provider usage.  A completed request without an
-        explicit provider usage payload is classified as usage-missing.  This
-        keeps strict benchmark evaluation fail-closed without inferring token
-        counts from local request or response text.
+        Generation failure does not erase an authoritative usage receipt.
+        Failed or cancelled requests without such a receipt retain unknown
+        usage. Any failed, cancelled, or retried attempt still makes strict
+        benchmark evaluation ineligible.
         """
 
         with self._lock:
@@ -236,11 +235,9 @@ class RunUsageRegistry:
             completed = attempts.completed + (status == "completed")
             failed = attempts.failed + (status == "failed")
             cancelled = attempts.cancelled + (status == "cancelled")
-            completed_usage_reported = bool(
-                status == "completed" and usage_reported and usage is not None
-            )
+            receipt_usage_reported = bool(usage_reported and usage is not None)
             provider_usage = (
-                self._token_usage(usage) if completed_usage_reported else TokenUsage()
+                self._token_usage(usage) if receipt_usage_reported else TokenUsage()
             )
             summary = self._attempt_summary(
                 started=attempts.started,
@@ -249,14 +246,15 @@ class RunUsageRegistry:
                 cancelled=cancelled,
                 retried=attempts.retried,
                 usage_reported_attempts=(
-                    attempts.usage_reported_attempts + int(completed_usage_reported)
+                    attempts.usage_reported_attempts + int(receipt_usage_reported)
                 ),
                 usage_missing_attempts=(
                     attempts.usage_missing_attempts
-                    + int(status == "completed" and not completed_usage_reported)
+                    + int(status == "completed" and not receipt_usage_reported)
                 ),
                 unknown_usage_attempts=(
-                    attempts.unknown_usage_attempts + int(status != "completed")
+                    attempts.unknown_usage_attempts
+                    + int(status != "completed" and not receipt_usage_reported)
                 ),
                 usage=self._add_token_usage(attempts.usage, provider_usage),
             )

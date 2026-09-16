@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
+from vestry.attribution.anchors import VALUE_LINK_RE, value_anchor
 from vestry.attribution.contracts import (
     AUTHORING_RECORD_METADATA_KEY,
     AttributionRunSnapshot,
@@ -50,6 +51,10 @@ def model_references_in(value: Any, *, field: str = "") -> frozenset[str]:
         reference.strip()
         for match in MODEL_EVIDENCE_MARKER_RE.finditer(value)
         for reference in match.group("refs").split(",")
+    ) | frozenset(
+        match.group("reference")
+        for match in VALUE_LINK_RE.finditer(value)
+        if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(match.group("reference"))
     )
 
 
@@ -84,6 +89,12 @@ def rebind_model_references(
             return json.dumps(
                 rebind_model_references(decoded, references), ensure_ascii=False
             )
+    value = VALUE_LINK_RE.sub(
+        lambda match: (
+            f"[{match.group('label')}](value:{references[match.group('reference')]})"
+        ),
+        value,
+    )
     return MODEL_EVIDENCE_MARKER_RE.sub(
         lambda match: "["
         + match.group("kind")
@@ -97,8 +108,8 @@ def rebind_model_references(
 def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, str]:
     """One authoring interface for a canonical value or source observation.
 
-    A citation selects evidence; a value marker additionally renders a typed
-    quantity. Tool views must not invent their own eligibility rules for refs.
+    A citation selects evidence; a value annotation carries the visible label
+    and the identity to validate. Tool views share this authoring contract.
     """
 
     if MODEL_EVIDENCE_REFERENCE_RE.fullmatch(reference) is None:
@@ -110,7 +121,10 @@ def model_evidence_cell(reference: str, item: Mapping[str, Any]) -> dict[str, st
     }
     quantity = item.get("quantity")
     if isinstance(quantity, Mapping):
-        cell.update(formula_ref=reference, value_marker=f"[value:{reference}]")
+        cell.update(
+            formula_ref=reference,
+            value_marker=value_anchor(reference, cell["value"]),
+        )
         # Selection and calculation must see the same producer-owned identity.
         # In particular a period total is not a monthly rate, and 20% resolves
         # to 20, not .2. Do not make the model infer either from display text.
@@ -171,9 +185,7 @@ def _required_field_ids(value: Any) -> tuple[str, ...] | None:
     if not isinstance(value, (list, tuple)):
         return None
     field_ids = tuple(
-        field_id
-        for item in value
-        if (field_id := _nonempty_string(item)) is not None
+        field_id for item in value if (field_id := _nonempty_string(item)) is not None
     )
     if not field_ids or len(field_ids) != len(value):
         return None
@@ -226,10 +238,7 @@ class EvidenceRecordIndex:
                 or isinstance(field_order, bool)
                 or field_order < 0
                 or required_field_ids is None
-                or (
-                    evidence.quantity is None
-                    and evidence.literal is None
-                )
+                or (evidence.quantity is None and evidence.literal is None)
             ):
                 continue
             group_key = (evidence.origin_call_id, schema_id, record_id)
@@ -277,9 +286,7 @@ class EvidenceRecordIndex:
                 continue
             if len(collection_ids) > 1 or len(collection_labels) > 1:
                 continue
-            fields = tuple(
-                fields_by_id[field_id] for field_id in required_field_ids
-            )
+            fields = tuple(fields_by_id[field_id] for field_id in required_field_ids)
             record = EvidenceRecord(
                 schema_id=group_key[1],
                 record_id=group_key[2],

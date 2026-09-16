@@ -1004,7 +1004,7 @@ export function ChatSessionSidebar({
     const isActive = session.id === currentSessionId
     const pendingTitle = isPendingTitle(session)
     const isRunning = runningSessionIds.has(session.id)
-    const showUnread = Boolean(session.isUnread && !isActive)
+    const showUnread = Boolean(session.isUnread)
     const effectiveRowPadClass = pinnedRow ? (embedded ? 'px-2.5' : 'px-6') : rowPadClass
 
     const row = (
@@ -1055,12 +1055,6 @@ export function ChatSessionSidebar({
           <button
             type="button"
             onClick={() => {
-              sessionMutationVersionRef.current += 1
-              setSessions((current) =>
-                current.map((candidate) =>
-                  candidate.id === session.id ? { ...candidate, isUnread: false } : candidate
-                )
-              )
               void onSessionSelect(session.id)
             }}
             className={cn(

@@ -25,7 +25,7 @@ from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.goal import LedgerGoalRepository
 
-_SOURCE_PRODUCER_VERSION = "ledger-goal-observation@2"
+_SOURCE_PRODUCER_VERSION = "ledger-goal-observation@3"
 
 
 def _month_start(value: date) -> date:
@@ -1407,6 +1407,9 @@ class GoalAssessmentService:
 
     @staticmethod
     def _metric_expression(metric_key: str) -> str:
+        # Preserve _flow_metric_values' average-then-subtract operation order.
+        # Algebraically canceling month_count changes finite-precision Decimal
+        # rounding, so the simplified expression cannot prove the stored value.
         expressions = {
             "monthly_income": "assessed_income_total / month_count",
             "monthly_expense": "assessed_expense_total / month_count",
@@ -1415,15 +1418,16 @@ class GoalAssessmentService:
                 "assessed_expense_total / month_count"
             ),
             "savings_rate_percent": (
-                "((assessed_income_total - assessed_expense_total) / "
-                "assessed_income_total) * 100"
+                "((assessed_income_total / month_count - "
+                "assessed_expense_total / month_count) / "
+                "(assessed_income_total / month_count)) * 100"
             ),
             "liquidity_coverage_months": (
                 "liquid_assets / (assessed_expense_total / month_count)"
             ),
             "survival_runway_months": (
-                "liquid_assets / ((assessed_expense_total - "
-                "assessed_income_total) / month_count)"
+                "liquid_assets / (assessed_expense_total / month_count - "
+                "assessed_income_total / month_count)"
             ),
         }
         return expressions[metric_key]

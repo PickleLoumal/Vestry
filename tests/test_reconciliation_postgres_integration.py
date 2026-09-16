@@ -13,10 +13,16 @@ from vestry.application.services.reconciliation import (
     AccountReconciliationService,
     ReconciliationIdempotencyConflictError,
 )
-from vestry.ledger.db import close_ledger_engine, session_scope
+from vestry.application.services.transaction_write import LedgerTransactionModule
+from vestry.ledger.db import (
+    close_ledger_engine,
+    ledger_unit_of_work_scope,
+    session_scope,
+)
 from vestry.ledger.models import (
     AccountModel,
     AccountReconciliationModel,
+    JournalEntryModel,
     LedgerModel,
 )
 from vestry.ledger.repositories.ledger import LedgerRepository
@@ -32,6 +38,101 @@ pytestmark = pytest.mark.skipif(
 async def _dispose_shared_engine_after_test():
     yield
     await close_ledger_engine()
+
+
+@pytest.mark.parametrize("account_type", ["asset", "liability"])
+@pytest.mark.parametrize("direction", [Decimal("1"), Decimal("-1")])
+async def test_delete_reconciliation_reverses_only_its_balance_and_preserves_history(
+    account_type: str,
+    direction: Decimal,
+) -> None:
+    owner = f"reconciliation-delete-{uuid.uuid4().hex[:12]}"
+    with ledger_owner_scope(owner):
+        async with session_scope() as session:
+            # Every row in this scenario is rolled back, including on failure.
+            try:
+                with ledger_unit_of_work_scope(session):
+                    ledger_id = await LedgerRepository(
+                        owner_user_id=owner
+                    ).ensure_primary_ledger()
+                    account = AccountModel(
+                        ledger_id=ledger_id,
+                        name="Reconciliation deletion test",
+                        type=account_type,
+                        currency="HKD",
+                        opening_balance=Decimal("0"),
+                        opening_balance_as_of=date(2020, 1, 1),
+                    )
+                    session.add(account)
+                    await session.flush()
+                    reconciliations = AccountReconciliationService(
+                        ledger_id=str(ledger_id),
+                        owner_user_id=owner,
+                    )
+                    transactions = LedgerTransactionModule(
+                        ledger_id=str(ledger_id),
+                        owner_user_id=owner,
+                    )
+                    request = {
+                        "account_id": str(account.id),
+                        "target_balance": str(100 * direction),
+                        "currency": "HKD",
+                        "expected_current_balance": "0.00",
+                        "idempotency_key": f"delete-test-{uuid.uuid4()}",
+                    }
+                    first = await reconciliations.apply_target_balance(**request)
+                    transaction_id = first["reconciliation"][
+                        "correction_transaction_id"
+                    ]
+                    current = await transactions.get(transaction_id)
+                    journal_id = current["transaction"]["journal_entry_id"]
+                    second = await reconciliations.apply_target_balance(
+                        **{
+                            **request,
+                            "target_balance": str(130 * direction),
+                            "expected_current_balance": str(100 * direction),
+                            "idempotency_key": f"delete-test-later-{uuid.uuid4()}",
+                        }
+                    )
+
+                    with pytest.raises(ValueError, match="revision conflict"):
+                        await transactions.void(
+                            transaction_id, expected_journal_entry_id=str(uuid.uuid4())
+                        )
+                    assert await transactions.void(
+                        transaction_id, expected_journal_entry_id=journal_id
+                    )
+                    assert await transactions.get(transaction_id) is None
+                    assert await transactions.void(transaction_id) is False
+                    snapshot = await reconciliations.get_target_balance_snapshot(
+                        account_id=str(account.id)
+                    )
+                    assert Decimal(snapshot.current_balance) == 30 * direction
+                    assert (
+                        await transactions.get(
+                            second["reconciliation"]["correction_transaction_id"]
+                        )
+                        is not None
+                    )
+
+                    journal = await session.get(
+                        JournalEntryModel, uuid.UUID(journal_id)
+                    )
+                    assert journal.status == "voided"
+                    assert journal.status_change_reason == "transaction_deleted"
+                    replay = await reconciliations.apply_target_balance(**request)
+                    assert replay["idempotent_retry"] is True
+                    assert replay["reconciliation"]["status"] == "voided"
+                    assert (
+                        replay["reconciliation"]["correction_transaction_id"]
+                        == transaction_id
+                    )
+                    snapshot = await reconciliations.get_target_balance_snapshot(
+                        account_id=str(account.id)
+                    )
+                    assert Decimal(snapshot.current_balance) == 30 * direction
+            finally:
+                await session.rollback()
 
 
 async def test_concurrent_ledger_key_race_replays_or_conflicts_without_500() -> None:

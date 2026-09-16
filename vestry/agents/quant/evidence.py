@@ -15,6 +15,7 @@ from vestry.attribution.source_locator import source_record_identifier
 from vestry.attribution.tool_evidence import (
     EvidenceObservation,
 )
+from vestry.domain.goals import GOAL_FACTOR_CATALOG
 
 # Cap category observations so the evidence catalog stays usable.
 _MAX_TOP_EXPENSE_EVIDENCE = 24
@@ -2316,6 +2317,13 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
     ) -> None:
         unit_name = str(factor.get("unit") or "scalar")
         currency = unit_name.upper() if len(unit_name) == 3 else None
+        catalog = GOAL_FACTOR_CATALOG.get(str(factor.get("metric_key") or ""))
+        per_unit = (
+            "month"
+            if catalog is not None
+            and catalog.aggregation.startswith("average_monthly_")
+            else None
+        )
         entity_scope = f"goal:{goal_id}"
         observation = (
             assessment.get("observation") if isinstance(assessment, dict) else None
@@ -2377,6 +2385,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "display_value": display(value, unit_name, currency),
                     "unit": "currency" if currency else unit_name,
                     "currency": currency,
+                    "per_unit": per_unit,
                     "locator": f"{factor_locator}.{field}",
                     "scope": "user_financial",
                     "entity_scope": entity_scope,
@@ -2398,26 +2407,19 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
 
         if observation is None or assessment_locator is None:
             return
-        period_id = (
-            f"{observation.get('window_start')}/{observation.get('window_end')}"
-        )
-        literal_entity_id = (
-            f"goal:{goal_id}:factor:{metadata.get('factor_rule_id')}"
-        )
+        period_id = f"{observation.get('window_start')}/{observation.get('window_end')}"
+        literal_entity_id = f"goal:{goal_id}:factor:{metadata.get('factor_rule_id')}"
         actual_locator = f"{assessment_locator}.observation.canonical_value"
         healthy_locator = f"{factor_locator}.healthy_boundary"
         critical_locator = f"{factor_locator}.critical_boundary"
         evaluator_version = str(observation.get("evaluator_version") or "").strip()
-        evaluation_source_revision = (
-            "goal-factor-evaluation@1:"
-            + scope_fingerprint(
-                {
-                    "producer_source_revision": observation.get("source_revision"),
-                    "definition_revision_id": definition_revision_id,
-                    "factor_rule_id": metadata.get("factor_rule_id"),
-                    "evaluator_version": evaluator_version,
-                }
-            )
+        evaluation_source_revision = "goal-factor-evaluation@1:" + scope_fingerprint(
+            {
+                "producer_source_revision": observation.get("source_revision"),
+                "definition_revision_id": definition_revision_id,
+                "factor_rule_id": metadata.get("factor_rule_id"),
+                "evaluator_version": evaluator_version,
+            }
         )
         append_state_literal(
             label=f"{title} {factor.get('label')} health",
@@ -2492,9 +2494,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                             period_id=period_id,
                         ),
                     ),
-                    "locator": (
-                        f"{assessment_locator}.observation.unavailable_reason"
-                    ),
+                    "locator": (f"{assessment_locator}.observation.unavailable_reason"),
                     "scope": "user_financial",
                     "entity_scope": entity_scope,
                     "temporal_scope": observation.get("window_end") or temporal_scope,
@@ -2554,11 +2554,15 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
         if isinstance(producer_derivation, dict):
             raw_inputs = producer_derivation.get("inputs")
             expression = str(producer_derivation.get("expression") or "").strip()
+            used_input_names = set(
+                re.findall(r"\b[A-Za-z_][A-Za-z0-9_]*\b", expression)
+            )
             input_items = (
                 [
                     (str(name), value)
                     for name, value in raw_inputs.items()
-                    if _coerce_decimal(value) is not None
+                    if str(name) in used_input_names
+                    and _coerce_decimal(value) is not None
                 ]
                 if isinstance(raw_inputs, dict)
                 else []
@@ -2583,9 +2587,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                         f"{input_name}"
                     )
                     input_currency = str(
-                        (payload.get("query_scope") or {}).get(
-                            "reporting_currency"
-                        )
+                        (payload.get("query_scope") or {}).get("reporting_currency")
                         or ""
                     ).upper()
                     is_month_count = input_name == "month_count"
@@ -2600,16 +2602,20 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                             ),
                             "numeric_value": input_value,
                             "display_value": (
-                                f"{input_value} count"
-                                if is_month_count or len(input_currency) != 3
+                                f"{input_value} months"
+                                if is_month_count
+                                else str(input_value)
+                                if len(input_currency) != 3
                                 else _display_currency_amount(
                                     input_value,
                                     input_currency,
                                 )
                             ),
                             "unit": (
-                                "count"
-                                if is_month_count or len(input_currency) != 3
+                                "month"
+                                if is_month_count
+                                else "scalar"
+                                if len(input_currency) != 3
                                 else "currency"
                             ),
                             "currency": (
@@ -2623,7 +2629,13 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                             "temporal_scope": (
                                 observation.get("window_end") or temporal_scope
                             ),
-                            "measure": f"goal_factor_input_{input_name}",
+                            "measure": (
+                                None
+                                if is_month_count
+                                else GOAL_FACTOR_CATALOG["liquid_assets"].measure
+                                if input_name == "liquid_assets"
+                                else GOAL_FACTOR_CATALOG["monthly_income"].measure
+                            ),
                             "metric_id": f"{factor.get('metric_key')}_{input_name}",
                             "entity_id": goal_id,
                             "period_id": (
@@ -2674,6 +2686,7 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                 "display_value": display(actual, unit_name, currency),
                 "unit": "currency" if currency else unit_name,
                 "currency": currency,
+                "per_unit": per_unit,
                 "locator": actual_locator,
                 "scope": "user_financial",
                 "entity_scope": entity_scope,
@@ -2707,21 +2720,18 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "display_value": display(gap, unit_name, currency),
                     "unit": "currency" if currency else unit_name,
                     "currency": currency,
+                    "per_unit": per_unit,
                     "locator": gap_locator,
                     "scope": "derived",
                     "entity_scope": entity_scope,
                     "temporal_scope": observation.get("window_end") or temporal_scope,
-                    "measure": f"{factor.get('metric_key')}_signed_gap",
+                    "measure": str(observation.get("measure") or "") or None,
                     "metric_id": f"{factor.get('metric_key')}_signed_gap",
                     "entity_id": goal_id,
                     "metadata": {
                         **metadata,
-                        "source_record_key": source_record_identifier(
-                            assessment or {}
-                        ),
-                        "producer_source_revision": observation.get(
-                            "source_revision"
-                        ),
+                        "source_record_key": source_record_identifier(assessment or {}),
+                        "producer_source_revision": observation.get("source_revision"),
                         "scope_relation": "comparison",
                     },
                     "derivation": {
@@ -2760,12 +2770,8 @@ def extract_goal_evidence(payload: dict[str, Any]) -> list[EvidenceObservation]:
                     "entity_id": goal_id,
                     "metadata": {
                         **metadata,
-                        "source_record_key": source_record_identifier(
-                            assessment or {}
-                        ),
-                        "producer_source_revision": observation.get(
-                            "source_revision"
-                        ),
+                        "source_record_key": source_record_identifier(assessment or {}),
+                        "producer_source_revision": observation.get("source_revision"),
                         "scope_relation": "comparison",
                     },
                     "derivation": {

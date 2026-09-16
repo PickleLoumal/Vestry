@@ -482,6 +482,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         opening_balance: Decimal = Decimal("0"),
         opening_balance_as_of: date | None = None,
         include_net_worth: bool = True,
+        is_liquid: bool = True,
         notes: str | None = None,
         display_order: int = 0,
         card_network: str = "generic",
@@ -490,6 +491,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         seed_statement: dict[str, Any] | None = None,
         business_date: date | None = None,
     ) -> dict[str, Any]:
+        if not isinstance(is_liquid, bool):
+            raise ValueError("is_liquid must be a boolean")
         account_type = _normalize_account_type(account_type)
         currency_code = normalize_currency_code(currency_code)
         normalized_opening_balance = self._validated_opening_balance(
@@ -550,6 +553,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     else None
                 ),
                 include_in_net_worth=include_net_worth,
+                is_liquid=is_liquid,
                 notes=notes,
                 display_order=display_order,
                 card_network=_normalize_card_network(card_network),
@@ -807,6 +811,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         name: str | None = None,
         currency_code: str | None = None,
         include_net_worth: bool | None = None,
+        is_liquid: bool | object = _UNSET,
         notes: str | None = None,
         opening_balance: Decimal | None = None,
         account_type: str | None = None,
@@ -814,6 +819,11 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         card_last4: str | None | object = _UNSET,
         credit_card: dict[str, Any] | None | object = _UNSET,
     ) -> dict[str, Any] | None:
+        if (
+            is_liquid is not _UNSET
+            and not isinstance(is_liquid, bool)
+        ):
+            raise ValueError("is_liquid must be a boolean")
         async with session_scope() as session:
             stmt = (
                 select(AccountModel)
@@ -831,7 +841,23 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     account_ids=[account.id],
                 )
             )[account.id]
-            if account.is_system:
+            if account.is_system and (
+                is_liquid is _UNSET
+                or any(
+                    value is not None
+                    for value in (
+                        name,
+                        currency_code,
+                        include_net_worth,
+                        notes,
+                        opening_balance,
+                        account_type,
+                        card_network,
+                    )
+                )
+                or card_last4 is not _UNSET
+                or credit_card is not _UNSET
+            ):
                 return None
 
             next_account_type = (
@@ -884,6 +910,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 account.type = next_account_type
             if include_net_worth is not None:
                 account.include_in_net_worth = include_net_worth
+            if is_liquid is not _UNSET:
+                account.is_liquid = is_liquid
             if notes is not None:
                 account.notes = notes
             if opening_balance is not None:
@@ -1464,6 +1492,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "archived_at": account.archived_at,
             "account_role": _account_role_for_type(account.type),
             "include_net_worth": account.include_in_net_worth,
+            "is_liquid": account.is_liquid,
             "is_system": bool(account.is_system),
             "system_purpose": account.system_purpose,
             "managed_by_goal_id": managed_by_goal_id,

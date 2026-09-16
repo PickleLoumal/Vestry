@@ -21,7 +21,7 @@ from vestry.ledger.currencies import (
     quantize_currency_amount,
     validate_currency_amount_precision,
 )
-from vestry.ledger.db import session_scope
+from vestry.ledger.db import ledger_unit_of_work_scope, session_scope
 from vestry.ledger.models import (
     AccountModel,
     CreditCardStatementModel,
@@ -204,14 +204,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             if account is None or account.type != "credit_card":
                 raise ValueError("Statement account is not a credit card")
             business_date = ledger_business_date()
-            if (
-                decision == "reconcile"
-                and self._statement_is_open(statement, business_date)
-            ):
-                raise ValueError(
-                    "Cannot reconcile an open cycle that is still accruing charges"
-                )
-
             funding_id = funding_account_id or (
                 str(account.credit_card_profile.default_funding_account_id)
                 if account.credit_card_profile
@@ -496,18 +488,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     Decimal(statement.cash_paid_amount) + amount,
                     currency=account.currency,
                 )
-            if decision == "reconcile" and paid_amount != original_statement_balance:
-                self._protect_reconciled_statement(
-                    statement,
-                    paid_amount=paid_amount,
-                    currency=account.currency,
-                )
-            statement.status = self._status_for_paid_amount(
-                paid_amount=paid_amount,
-                statement_balance=statement.statement_balance,
-                is_open=self._statement_is_open(statement, ledger_business_date()),
-            )
-
             if decision == "reconcile":
                 correction_difference = self._money(
                     original_statement_balance - paid_amount,
@@ -529,7 +509,29 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     transaction_date=effective_payment_date,
                     session=session,
                 )
+                if self._statement_is_open(statement, business_date):
+                    # The journal owns the correction. Rebuild through the same
+                    # projection used on refresh, in this payment's transaction;
+                    # the open cycle remains mutable as new activity arrives.
+                    with ledger_unit_of_work_scope(session):
+                        await CreditCardStatementRepository(
+                            owner_user_id=self._owner_user_id,
+                        ).list_statements(account_id)
+                elif correction_difference:
+                    # An already-issued statement retains its corrected snapshot.
+                    statement.statement_balance = paid_amount
+                    statement.minimum_payment_due = min(
+                        statement.minimum_payment_due, paid_amount,
+                    )
+                    statement.balance_correction_amount += correction_difference
+                    statement.is_confirmed = True
+                    statement.source = "reconciled"
 
+            statement.status = self._status_for_paid_amount(
+                paid_amount=statement.paid_amount,
+                statement_balance=statement.statement_balance,
+                is_open=self._statement_is_open(statement, business_date),
+            )
             await session.flush()
             response = self._statement_payment_response(
                 statement,
@@ -771,20 +773,6 @@ class CreditCardPaymentService(LedgerRepositoryBase):
             currency=funding_currency,
             validate=True,
         )
-
-    @staticmethod
-    def _protect_reconciled_statement(
-        statement: CreditCardStatementModel,
-        *,
-        paid_amount: Decimal,
-        currency: str,
-    ) -> None:
-        statement.statement_balance = CreditCardPaymentService._money(
-            paid_amount,
-            currency=currency,
-        )
-        statement.is_confirmed = True
-        statement.source = "reconciled"
 
     @staticmethod
     def _status_for_paid_amount(

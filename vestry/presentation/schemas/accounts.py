@@ -173,6 +173,7 @@ class CreditCardStatementResponse(BaseModel):
     cash_paid_amount: float = 0
     effective_paid_amount: float = 0
     statement_credit_amount: float = 0
+    balance_correction_amount: float = 0
     signed_remainder: float = 0
     remaining_due: float = 0
     settlement_remaining_due: float = 0
@@ -274,6 +275,10 @@ class AccountUpdateRequest(BaseModel):
     include_net_worth: bool | None = Field(
         None, description="Whether to include this account in net worth calculation"
     )
+    is_liquid: bool = Field(
+        True,
+        description="Whether positive funds are available for spending",
+    )
     notes: str | None = Field(None, description="Account notes")
     card_network: CardNetwork | None = Field(
         None,
@@ -327,6 +332,10 @@ class AccountCreateRequest(BaseModel):
     )
     opening_balance_as_of: date | None = Field(default=None)
     include_net_worth: bool = Field(default=True)
+    is_liquid: bool = Field(
+        True,
+        description="Whether positive funds are available for spending",
+    )
     notes: str | None = Field(default=None)
     display_order: int = Field(default=0, ge=0)
     card_network: CardNetwork = Field(
@@ -444,6 +453,9 @@ class AccountResponse(BaseModel):
     )
     account_role: str | None = Field(None, description="Account role")
     include_net_worth: bool = Field(..., description="Include in net worth")
+    is_liquid: bool = Field(
+        ..., description="Whether positive funds are available for spending"
+    )
     is_system: bool = Field(
         default=False,
         description="Whether this account is managed by a Vestry system workflow",
