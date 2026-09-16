@@ -1739,7 +1739,6 @@ export function AppLayout({ marketData, marketLoading = false }: AppLayoutProps)
       {USE_SIRI_WELCOME ? (
         <SiriWelcomeDialog
           backdrop="app"
-          buttonStyle="current"
           open={showFirstEntryWelcome}
           onOpenChange={(open) => {
             if (!open && showFirstEntryWelcome) handleFirstEntryWelcomeDismissed()
