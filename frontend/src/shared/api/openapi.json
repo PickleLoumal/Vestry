@@ -41932,9 +41932,10 @@
         "title": "OnboardingStatus"
       },
       "OnboardingStep": {
-        "type": "string",
+        "description": "Recoverable screens in the production onboarding flow.",
         "enum": [
           "profile-setup",
+          "api-keys",
           "source",
           "upload",
           "accounts",
@@ -41944,7 +41945,7 @@
           "review"
         ],
         "title": "OnboardingStep",
-        "description": "Recoverable screens in the production onboarding flow."
+        "type": "string"
       },
       "ParseAccount": {
         "properties": {

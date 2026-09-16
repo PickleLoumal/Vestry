@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from uuid import UUID
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.routers import provider_credentials
+from vestry.runtime.credential_verification import CredentialVerificationError
 
 
 def _provider_credentials_app() -> FastAPI:
@@ -47,6 +49,13 @@ def test_valid_provider_key_reaches_storage_unchanged(monkeypatch) -> None:
     async def _status(_owner_user_id: str) -> dict[str, bool]:
         return {"xai": True}
 
+    async def _verify(provider: str, secret: str, *, owner_user_id: str) -> None:
+        assert owner_user_id == "00000000-0000-0000-0000-000000000001"
+        assert provider == "xai"
+        assert secret == "xai-secret"
+        assert not captured
+
+    monkeypatch.setattr(provider_credentials, "verify_provider_credential", _verify)
     monkeypatch.setattr(provider_credentials, "store_credential", _store)
     monkeypatch.setattr(provider_credentials, "credential_status", _status)
 
@@ -62,3 +71,29 @@ def test_valid_provider_key_reaches_storage_unchanged(monkeypatch) -> None:
         "provider": "xai",
         "secret": "xai-secret",
     }
+
+
+@pytest.mark.parametrize(
+    ("code", "retryable", "status"),
+    [("invalid_key", False, 422), ("verification_timeout", True, 503)],
+)
+def test_failed_verification_never_replaces_saved_key_or_logs_user_out(
+    monkeypatch, code, retryable, status
+) -> None:
+    async def _verify(provider: str, secret: str, *, owner_user_id: str) -> None:
+        assert provider == "glm"
+        assert secret == "private-test-key"
+        assert owner_user_id == "00000000-0000-0000-0000-000000000001"
+        raise CredentialVerificationError(code, retryable=retryable)
+
+    async def _store(*_args) -> None:
+        pytest.fail("Failed verification must not replace an existing credential")
+
+    monkeypatch.setattr(provider_credentials, "verify_provider_credential", _verify)
+    monkeypatch.setattr(provider_credentials, "store_credential", _store)
+    response = TestClient(_provider_credentials_app()).put(
+        "/provider-credentials/glm", json={"apiKey": "private-test-key"}
+    )
+    assert response.status_code == status
+    assert response.json() == {"detail": {"code": code, "retryable": retryable}}
+    assert "private-test-key" not in response.text

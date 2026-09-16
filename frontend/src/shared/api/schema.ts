@@ -12008,7 +12008,7 @@ export interface components {
          * @description Recoverable screens in the production onboarding flow.
          * @enum {string}
          */
-        OnboardingStep: "profile-setup" | "source" | "upload" | "accounts" | "manual-account" | "categories" | "financial-picture" | "review";
+        OnboardingStep: "profile-setup" | "api-keys" | "source" | "upload" | "accounts" | "manual-account" | "categories" | "financial-picture" | "review";
         /** ParseAccount */
         ParseAccount: {
             /** Id */

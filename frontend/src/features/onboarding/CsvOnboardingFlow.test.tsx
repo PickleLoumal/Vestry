@@ -8,12 +8,21 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { makeSession } from '../csv-import/storyMocks'
 import { CsvOnboardingFlow } from './CsvOnboardingFlow'
 
+const credentials = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), delete: vi.fn() }))
+vi.mock('@/lib/userClient', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/userClient')>()),
+  userClient: credentials,
+}))
+
 function render(element: ReactElement) {
   return testingRender(<MemoryRouter>{element}</MemoryRouter>)
 }
 
 describe('CsvOnboardingFlow', () => {
   beforeEach(() => {
+    credentials.get.mockReset().mockResolvedValue({ configured: {} })
+    credentials.put.mockReset().mockResolvedValue({ configured: { deepseek: true } })
+    credentials.delete.mockReset().mockResolvedValue(undefined)
     vi.stubGlobal('matchMedia', () => ({
       matches: false,
       addEventListener() {},
@@ -52,13 +61,11 @@ describe('CsvOnboardingFlow', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => {
-      expect(
-        screen.getByRole('heading', { name: 'How would you like to start?' })
-      ).toBeVisible()
+      expect(screen.getByRole('heading', { name: 'Connect your AI providers' })).toBeVisible()
     })
     expect(container.querySelector('main')).toBe(flow)
     expect(onCheckpoint).toHaveBeenCalledWith(
-      'source',
+      'api-keys',
       expect.objectContaining({ ageBand: '55–64' }),
       undefined
     )
@@ -79,6 +86,34 @@ describe('CsvOnboardingFlow', () => {
     ).toBeVisible()
     expect(screen.getByRole('button', { name: 'Upload a file' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Start from blank' })).toBeVisible()
+  })
+
+  it('restores the key step, saves credentials separately, and checkpoints no secrets', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
+    render(
+      <CsvOnboardingFlow initialStep="api-keys" includeProfileSetup onCheckpoint={onCheckpoint} />
+    )
+    await user.type(screen.getByLabelText('DeepSeek API key'), 'test-secret-not-a-real-key')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'How would you like to start?' })).toBeVisible()
+    )
+    expect(credentials.put).toHaveBeenCalledWith('/provider-credentials/deepseek', {
+      apiKey: 'test-secret-not-a-real-key',
+    })
+    expect(onCheckpoint).toHaveBeenCalledWith('source', expect.anything(), undefined)
+    expect(JSON.stringify(onCheckpoint.mock.calls)).not.toContain('test-secret-not-a-real-key')
+  })
+
+  it('allows key setup later without writing credentials', async () => {
+    const user = userEvent.setup()
+    render(<CsvOnboardingFlow initialStep="api-keys" />)
+    await user.click(screen.getByRole('button', { name: 'Set up later' }))
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'How would you like to start?' })).toBeVisible()
+    )
+    expect(credentials.put).not.toHaveBeenCalled()
   })
 
   it('can prefill the first manual account for the interactive story', async () => {

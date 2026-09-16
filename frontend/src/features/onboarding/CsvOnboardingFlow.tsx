@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
 
 import { VestryLogo } from '@/components/brand/VestryLogo'
+import { DesktopApiKeysCard } from '@/components/desktop/DesktopApiKeysCard'
 import { CurrencyPicker } from '@/components/common/CurrencyPicker'
 import { MoneyParts } from '@/components/common/MoneyParts'
 import { ArrowLeft01Icon } from '@/components/common/sharpArrowIcons'
@@ -39,6 +40,7 @@ export type CsvOnboardingSource = 'csv' | 'manual'
 
 export type CsvOnboardingStep =
   | 'profile-setup'
+  | 'api-keys'
   | 'source'
   | 'upload'
   | 'accounts'
@@ -126,6 +128,7 @@ export type CsvOnboardingCategoryConfirmation = {
 const CURRENCY_CODES = currencyCodes as string[]
 
 const BASE_STEPS: CsvOnboardingStep[] = [
+  'api-keys',
   'source',
   'manual-account',
   'categories',
@@ -135,6 +138,7 @@ const BASE_STEPS: CsvOnboardingStep[] = [
 ]
 
 const CSV_STEPS: CsvOnboardingStep[] = [
+  'api-keys',
   'source',
   'upload',
   'accounts',
@@ -648,6 +652,25 @@ export function CsvOnboardingFlow({
                     : 'max-w-sm'
             )}
           >
+            {step === 'api-keys' ? (
+              <div>
+                <StepHeading title="Connect your AI providers" />
+                <DesktopApiKeysCard
+                  appearance="onboarding"
+                  onBack={includeProfileSetup ? goBack : undefined}
+                  onContinue={async () => {
+                    await onCheckpoint?.('source', values, prefill)
+                    setError(null)
+                    setStep('source')
+                  }}
+                />
+                {error ? (
+                  <p role="alert" className="onboarding-detail mt-3 text-red-600">
+                    {error}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
             {step === 'profile-setup' ? (
               <form
                 className="mx-auto w-full max-w-[320px]"

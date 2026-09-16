@@ -22105,6 +22105,7 @@ export const getOnboardingStateOnboardingStateGetResponse = zod.object({
     zod
       .enum([
         'profile-setup',
+        'api-keys',
         'source',
         'upload',
         'accounts',
@@ -22142,6 +22143,7 @@ export const startOnboardingOnboardingStartPostResponse = zod.object({
     zod
       .enum([
         'profile-setup',
+        'api-keys',
         'source',
         'upload',
         'accounts',
@@ -22177,6 +22179,7 @@ export const replaceOnboardingDraftOnboardingDraftPutBody = zod.object({
   current_step: zod
     .enum([
       'profile-setup',
+      'api-keys',
       'source',
       'upload',
       'accounts',
@@ -22200,6 +22203,7 @@ export const replaceOnboardingDraftOnboardingDraftPutResponse = zod.object({
     zod
       .enum([
         'profile-setup',
+        'api-keys',
         'source',
         'upload',
         'accounts',
@@ -22246,6 +22250,7 @@ export const completeOnboardingOnboardingCompletePostResponse = zod.object({
       zod
         .enum([
           'profile-setup',
+          'api-keys',
           'source',
           'upload',
           'accounts',

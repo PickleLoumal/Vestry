@@ -81,6 +81,35 @@ def test_whole_draft_replace_is_versioned_and_recoverable() -> None:
     assert client.get("/onboarding/state").json()["draft"] == draft
 
 
+def test_api_key_step_is_recoverable_without_credentials_in_draft() -> None:
+    client = _client()
+    client.post("/onboarding/start")
+    draft = {"preferred_name": "Ada"}
+    response = client.put(
+        "/onboarding/draft",
+        json={
+            "current_step": "api-keys",
+            "expected_version": 0,
+            "draft": draft,
+        },
+    )
+    assert response.status_code == 200
+    state = client.get("/onboarding/state").json()
+    assert state["current_step"] == "api-keys"
+    assert state["draft"] == draft
+    assert (
+        client.put(
+            "/onboarding/draft",
+            json={
+                "current_step": "source",
+                "expected_version": state["version"],
+                "draft": draft,
+            },
+        ).status_code
+        == 200
+    )
+
+
 def test_stale_draft_write_returns_the_latest_server_state() -> None:
     client = _client()
     client.post("/onboarding/start")

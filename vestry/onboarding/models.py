@@ -18,6 +18,7 @@ class OnboardingStep(StrEnum):
     """Recoverable screens in the production onboarding flow."""
 
     PROFILE_SETUP = "profile-setup"
+    API_KEYS = "api-keys"
     SOURCE = "source"
     UPLOAD = "upload"
     ACCOUNTS = "accounts"
