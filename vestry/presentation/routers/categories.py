@@ -12,6 +12,7 @@ from vestry.ledger.repositories.category import (
     CategoryHasChildrenError,
     CategoryReorderError,
 )
+from vestry.logging import get_logger
 from vestry.presentation.dependencies.ledger import CategoryRepositoryDep
 from vestry.presentation.schemas.categories import (
     CategoryBulkDeleteRequest,
@@ -25,6 +26,7 @@ from vestry.presentation.schemas.categories import (
 )
 
 router = APIRouter()
+logger = get_logger(__name__)
 
 
 @router.get("")
@@ -43,7 +45,10 @@ async def list_categories(repo: CategoryRepositoryDep) -> CategoryListResponse:
             total=len(categories),
         )
     except Exception as exc:
-        raise HTTPException(status_code=502, detail=str(exc)) from exc
+        logger.exception("category_list_error")
+        raise HTTPException(
+            status_code=502, detail="Failed to fetch categories"
+        ) from exc
 
 
 @router.post("", response_model=CategoryResponse)
