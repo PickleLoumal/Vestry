@@ -767,12 +767,10 @@ class GeminiResponsesClient:
                     attributes={"provider": "gemini", "model": model},
                 )
             if resp.status_code != 200:
-                error_body = b""
-                async for chunk in resp.aiter_bytes():
-                    error_body += chunk
-                raise RuntimeError(
-                    f"Gemini API error {resp.status_code}: "
-                    f"{error_body.decode(errors='replace')[:500]}"
+                raise httpx.HTTPStatusError(
+                    f"Gemini API error {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
                 )
 
             buffer = ""

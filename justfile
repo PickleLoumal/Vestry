@@ -78,6 +78,7 @@ codegen:
 # Option 2: Export OpenAPI schema to file (no server required)
 openapi-export:
     . venv/bin/activate && python scripts/export_openapi_clean.py > frontend/src/shared/api/openapi.json
+    . venv/bin/activate && python scripts/export_sentry_routes.py
     @echo "✅ OpenAPI schema exported to frontend/src/shared/api/openapi.json"
 
 # Option 3: Generate types from local file

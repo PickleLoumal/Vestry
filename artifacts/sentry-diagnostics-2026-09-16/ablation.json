@@ -1,0 +1,281 @@
+{
+  "baseline_commit": "907a5f6b69064a5f1a635b958f3208f541c5cc55",
+  "network_requests": 0,
+  "python": [
+    {
+      "variant": "baseline",
+      "checks": {
+        "http_status": false,
+        "cause_summary": false,
+        "route": false,
+        "method": false,
+        "mechanism": false,
+        "trace": false,
+        "http_breadcrumb": false,
+        "package_file": false,
+        "log_event": false,
+        "framework_route": false
+      },
+      "recovered": 0,
+      "total": 10,
+      "leaking_events": 0,
+      "samples": 1
+    },
+    {
+      "variant": "sdk_default_only",
+      "checks": {
+        "http_status": false,
+        "cause_summary": false,
+        "route": false,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "package_file": false,
+        "log_event": false,
+        "framework_route": true
+      },
+      "recovered": 5,
+      "total": 10,
+      "leaking_events": 1,
+      "samples": 1
+    },
+    {
+      "variant": "raw_messages",
+      "checks": {
+        "http_status": true,
+        "cause_summary": false,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "package_file": true,
+        "log_event": true,
+        "framework_route": true
+      },
+      "recovered": 9,
+      "total": 10,
+      "leaking_events": 1,
+      "samples": 1
+    },
+    {
+      "variant": "raw_breadcrumbs",
+      "checks": {
+        "http_status": true,
+        "cause_summary": true,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "package_file": true,
+        "log_event": true,
+        "framework_route": true
+      },
+      "recovered": 10,
+      "total": 10,
+      "leaking_events": 1,
+      "samples": 1
+    },
+    {
+      "variant": "raw_contexts",
+      "checks": {
+        "http_status": true,
+        "cause_summary": true,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "package_file": true,
+        "log_event": true,
+        "framework_route": true
+      },
+      "recovered": 10,
+      "total": 10,
+      "leaking_events": 1,
+      "samples": 1
+    },
+    {
+      "variant": "raw_stacks",
+      "checks": {
+        "http_status": true,
+        "cause_summary": true,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "package_file": false,
+        "log_event": true,
+        "framework_route": true
+      },
+      "recovered": 9,
+      "total": 10,
+      "leaking_events": 1,
+      "samples": 1
+    },
+    {
+      "variant": "current",
+      "checks": {
+        "http_status": true,
+        "cause_summary": true,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "package_file": true,
+        "log_event": true,
+        "framework_route": true
+      },
+      "recovered": 10,
+      "total": 10,
+      "leaking_events": 0,
+      "samples": 1
+    }
+  ],
+  "javascript": [
+    {
+      "variant": "baseline",
+      "checks": {
+        "http_status": false,
+        "cause_summary": false,
+        "route": false,
+        "method": false,
+        "mechanism": false,
+        "trace": false,
+        "http_breadcrumb": false,
+        "source_map_url": false,
+        "system_code": false,
+        "js_runtime": false,
+        "desktop_exit": false
+      },
+      "recovered": 0,
+      "total": 11,
+      "leaking_events": 1,
+      "samples": 5
+    },
+    {
+      "variant": "no_filter",
+      "checks": {
+        "http_status": false,
+        "cause_summary": false,
+        "route": false,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "source_map_url": true,
+        "system_code": false,
+        "js_runtime": false,
+        "desktop_exit": true
+      },
+      "recovered": 6,
+      "total": 11,
+      "leaking_events": 4,
+      "samples": 5
+    },
+    {
+      "variant": "raw_messages",
+      "checks": {
+        "http_status": true,
+        "cause_summary": false,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "source_map_url": true,
+        "system_code": true,
+        "js_runtime": true,
+        "desktop_exit": true
+      },
+      "recovered": 10,
+      "total": 11,
+      "leaking_events": 3,
+      "samples": 5
+    },
+    {
+      "variant": "raw_breadcrumbs",
+      "checks": {
+        "http_status": true,
+        "cause_summary": true,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "source_map_url": true,
+        "system_code": true,
+        "js_runtime": true,
+        "desktop_exit": true
+      },
+      "recovered": 11,
+      "total": 11,
+      "leaking_events": 1,
+      "samples": 5
+    },
+    {
+      "variant": "raw_contexts",
+      "checks": {
+        "http_status": true,
+        "cause_summary": true,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "source_map_url": true,
+        "system_code": true,
+        "js_runtime": true,
+        "desktop_exit": true
+      },
+      "recovered": 11,
+      "total": 11,
+      "leaking_events": 2,
+      "samples": 5
+    },
+    {
+      "variant": "raw_stacks",
+      "checks": {
+        "http_status": true,
+        "cause_summary": true,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "source_map_url": true,
+        "system_code": true,
+        "js_runtime": true,
+        "desktop_exit": true
+      },
+      "recovered": 11,
+      "total": 11,
+      "leaking_events": 1,
+      "samples": 5
+    },
+    {
+      "variant": "current",
+      "checks": {
+        "http_status": true,
+        "cause_summary": true,
+        "route": true,
+        "method": true,
+        "mechanism": true,
+        "trace": true,
+        "http_breadcrumb": true,
+        "source_map_url": true,
+        "system_code": true,
+        "js_runtime": true,
+        "desktop_exit": true
+      },
+      "recovered": 11,
+      "total": 11,
+      "leaking_events": 0,
+      "samples": 5
+    }
+  ]
+}

@@ -61,6 +61,9 @@ where = ["."]
 include = ["vestry*"]
 exclude = ["tests*", "docs*", "scripts*"]
 
+[tool.setuptools.package-data]
+"vestry.desktop" = ["sentry_routes.json"]
+
 [tool.ruff]
 # Exclude common directories
 exclude = [

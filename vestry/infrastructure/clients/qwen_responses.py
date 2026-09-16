@@ -956,8 +956,10 @@ class QwenResponsesClient:
             headers=self._headers(),
         )
         if response.status_code != 200:
-            raise RuntimeError(
-                f"Qwen API error {response.status_code}: {response.text[:500]}"
+            raise httpx.HTTPStatusError(
+                f"Qwen API error {response.status_code}",
+                request=response.request,
+                response=response,
             )
         payload = response.json()
         if not isinstance(payload, Mapping):
@@ -1157,10 +1159,10 @@ class QwenResponsesClient:
                     attributes={"provider": "qwen", "model": model},
                 )
             if response.status_code != 200:
-                error_body = await response.aread()
-                raise RuntimeError(
-                    f"Qwen API error {response.status_code}: "
-                    f"{error_body.decode(errors='replace')[:500]}"
+                raise httpx.HTTPStatusError(
+                    f"Qwen API error {response.status_code}",
+                    request=response.request,
+                    response=response,
                 )
             provider_byte_observed = False
             async for raw_payload in _iter_sse_payloads(response):

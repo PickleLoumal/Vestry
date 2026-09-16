@@ -19,3 +19,25 @@ export function normalizeDesktopPreferences(value: unknown): DesktopPreferences 
         : DEFAULT_DESKTOP_PREFERENCES.menuBarEnabled,
   }
 }
+
+export interface DesktopTelemetryPreferences {
+  productAnalytics: boolean
+  crashReports: boolean
+  consentGranted: boolean
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+export function normalizeTelemetryPreferences(value: unknown): DesktopTelemetryPreferences {
+  const record = asRecord(value)
+  const consentGranted = record?.consentGranted === true
+  return {
+    productAnalytics: consentGranted && record?.productAnalytics === true,
+    crashReports: consentGranted && record?.crashReports === true,
+    consentGranted,
+  }
+}

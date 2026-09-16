@@ -328,8 +328,10 @@ class XAIResponsesClient:
                 headers={"Authorization": f"Bearer {self._api_key()}"},
             )
             if resp.status_code >= 400:
-                raise RuntimeError(
-                    f"xAI API error {resp.status_code}: {resp.text[:1000]}"
+                raise httpx.HTTPStatusError(
+                    f"xAI API error {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
                 )
             payload = resp.json()
             await record_ai_usage(
@@ -381,10 +383,10 @@ class XAIResponsesClient:
                     attributes={"provider": "xai", "model": model},
                 )
             if resp.status_code >= 400:
-                error_body = await resp.aread()
-                raise RuntimeError(
-                    f"xAI API error {resp.status_code}: "
-                    f"{error_body.decode(errors='replace')[:1000]}"
+                raise httpx.HTTPStatusError(
+                    f"xAI API error {resp.status_code}",
+                    request=resp.request,
+                    response=resp,
                 )
             buffer = ""
             provider_byte_observed = False
