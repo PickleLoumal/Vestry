@@ -18,6 +18,7 @@ from vestry.desktop.mobile_access import (
     authenticate_device,
     device_token_allowed,
     issue_pairing,
+    main,
     write_pairing_qr,
 )
 from vestry.desktop.serve import install_desktop_startup_guard
@@ -36,6 +37,55 @@ def pairing(tmp_path, monkeypatch):
         port=18643,
     )
     return result, tmp_path
+
+
+@pytest.mark.parametrize("actor", [None, "not-a-uuid"])
+def test_pairing_cli_requires_explicit_valid_actor(tmp_path, monkeypatch, actor):
+    argv = [
+        "mobile_access",
+        "--home",
+        str(tmp_path),
+        "--url",
+        "https://localhost:18643",
+        "--output",
+        str(tmp_path / "pairing.json"),
+    ]
+    if actor is not None:
+        argv.extend(["--owner-user-id", actor])
+    monkeypatch.setattr("sys.argv", argv)
+    with pytest.raises(SystemExit) as exc:
+        main()
+    assert exc.value.code == 2
+    assert not (tmp_path / "mobile-access").exists()
+
+
+def test_pairing_cli_binds_each_explicit_actor_and_preserves_prior_grants(
+    tmp_path,
+    monkeypatch,
+):
+    actors = [str(uuid4()), str(uuid4())]
+    for index, actor in enumerate(actors):
+        monkeypatch.setattr(
+            "sys.argv",
+            [
+                "mobile_access",
+                "--home",
+                str(tmp_path),
+                "--url",
+                "https://localhost:18643",
+                "--output",
+                str(tmp_path / f"pairing-{index}.json"),
+                "--owner-user-id",
+                actor,
+            ],
+        )
+        main()
+    monkeypatch.setenv("VESTRY_DATA_HOME", str(tmp_path))
+    for index, actor in enumerate(actors):
+        grant = json.loads((tmp_path / f"pairing-{index}.json").read_text())
+        assert grant["actor"] == actor
+        record = authenticate_device("Bearer " + grant["access_token"])
+        assert record["actor"] == actor
 
 
 def test_pairing_persists_hash_and_supports_revocation(pairing):

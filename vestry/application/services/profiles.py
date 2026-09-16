@@ -9,7 +9,6 @@ from uuid import UUID
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from vestry.config import get_settings
 from vestry.ledger.business_date import DEFAULT_LEDGER_TIMEZONE, normalize_timezone_name
 from vestry.ledger.db import session_scope
 
@@ -43,18 +42,6 @@ class UserProfile:
     created_at: datetime
     updated_at: datetime
     starter_experts_initialized: bool = True
-
-
-class LocalWorkspaceUserConflictError(RuntimeError):
-    """Raised when a local workspace already belongs to another Supabase user."""
-
-    def __init__(self, existing_auth_user_id: str | UUID) -> None:
-        self.existing_auth_user_id = str(existing_auth_user_id)
-        super().__init__(
-            "Local workspace already belongs to another Supabase user. "
-            "Reset or switch the local workspace before signing in as a "
-            "different account."
-        )
 
 
 class ProfileService:
@@ -110,10 +97,6 @@ class ProfileService:
         existing = await self.get_by_auth_user_id(normalized_auth_user_id)
         if existing is not None:
             return existing
-
-        if get_settings().is_local_app_runtime:
-            await self._claim_local_workspace_owner(normalized_auth_user_id)
-            await self._seed_env_provider_credentials(normalized_auth_user_id)
 
         username = _username_from_email_or_id(email, normalized_auth_user_id)
         try:
@@ -180,54 +163,6 @@ class ProfileService:
                 record = result.mappings().one()
         return self._from_mapping(record)
 
-    async def _claim_local_workspace_owner(
-        self,
-        auth_user_id: UUID,
-    ) -> None:
-        async with session_scope() as session:
-            result = await session.execute(
-                text(
-                    """
-                    INSERT INTO local_workspace_owner (id, auth_user_id)
-                    VALUES (1, :auth_user_id)
-                    ON CONFLICT (id) DO NOTHING
-                    RETURNING auth_user_id
-                    """
-                ),
-                {"auth_user_id": auth_user_id},
-            )
-            claimed_auth_user_id = result.scalar_one_or_none()
-            if claimed_auth_user_id is not None:
-                return
-            result = await session.execute(
-                text(
-                    """
-                    SELECT auth_user_id
-                    FROM local_workspace_owner
-                    WHERE id = 1
-                    """
-                )
-            )
-            existing_auth_user_id = result.scalar_one_or_none()
-            if (
-                existing_auth_user_id is not None
-                and existing_auth_user_id != auth_user_id
-            ):
-                raise LocalWorkspaceUserConflictError(existing_auth_user_id)
-
-    async def _seed_env_provider_credentials(self, auth_user_id: UUID) -> None:
-        """First-login half of desktop env-key registration (see app startup).
-
-        The startup seeder cannot run before an owner exists, so a fresh
-        install registers environment keys the moment the owner claims the
-        workspace. Best-effort: profile creation must not fail on this.
-        """
-        from vestry.runtime.provider_credentials import seed_env_credentials_for_owner
-
-        await seed_env_credentials_for_owner(
-            str(auth_user_id), stage="workspace_owner_claim"
-        )
-
     async def update_avatar_only(
         self,
         *,
@@ -269,9 +204,7 @@ class ProfileService:
         normalized_display_name = _normalize_display_name(display_name)
         normalized_avatar_url = _normalize_avatar_url(avatar_url)
         normalized_timezone = (
-            normalize_timezone_name(timezone)
-            if timezone is not None
-            else None
+            normalize_timezone_name(timezone) if timezone is not None else None
         )
         try:
             async with session_scope() as session:

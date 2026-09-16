@@ -15,7 +15,6 @@ from fastapi.testclient import TestClient
 from vestry.application.services import product_auth
 from vestry.application.services import profiles as profile_service_module
 from vestry.application.services.profiles import (
-    LocalWorkspaceUserConflictError,
     ProfileService,
     UserProfile,
 )
@@ -498,9 +497,7 @@ def test_user_session_middleware_preserves_explicit_account_switch_cookie(
         response = client.get(
             "/auth/me",
             headers={
-                "Cookie": (
-                    f"{auth_dep.USER_SESSION_COOKIE_NAME}={previous_cookie}"
-                )
+                "Cookie": (f"{auth_dep.USER_SESSION_COOKIE_NAME}={previous_cookie}")
             },
         )
 
@@ -549,58 +546,65 @@ def test_user_session_middleware_preserves_explicit_logout_cookie(monkeypatch) -
 
 
 @pytest.mark.asyncio
-async def test_local_app_profile_bootstrap_rejects_different_existing_workspace_user(
+async def test_local_app_profile_bootstrap_preserves_existing_users(
     monkeypatch,
 ) -> None:
     requested_auth_user_id = uuid4()
-    existing_auth_user_id = uuid4()
-    calls: list[dict[str, object]] = []
+    records = {}
+    now = datetime.now(timezone.utc)
 
     class MappingResult:
+        def __init__(self, record):
+            self.record = record
+
         def mappings(self):
             return self
 
         def first(self):
-            return None
+            return self.record
 
-    class ScalarResult:
-        def __init__(self, value) -> None:
-            self.value = value
-
-        def scalar_one_or_none(self):
-            return self.value
+        def one(self):
+            return self.record
 
     class FakeSession:
         async def execute(self, query, params=None):
-            calls.append({"query": str(query), "params": params})
-            if len(calls) == 1:
-                return MappingResult()
-            if len(calls) == 2:
-                return ScalarResult(None)
-            return ScalarResult(existing_auth_user_id)
+            assert "local_workspace_owner" not in str(query)
+            actor = params["auth_user_id"]
+            if "INSERT INTO user_profiles" in str(query):
+                records[actor] = {
+                    **params,
+                    "id": uuid4(),
+                    "avatar_url": None,
+                    "is_admin": False,
+                    "is_active": True,
+                    "legacy_app_user_id": None,
+                    "created_at": now,
+                    "updated_at": now,
+                }
+            return MappingResult(records.get(actor))
 
     @asynccontextmanager
     async def fake_session_scope():
         yield FakeSession()
 
     monkeypatch.setattr(profile_service_module, "session_scope", fake_session_scope)
-    monkeypatch.setattr(
-        profile_service_module,
-        "get_settings",
-        lambda: SimpleNamespace(is_local_app_runtime=True),
+    store = AsyncMock()
+    monkeypatch.setattr("vestry.runtime.provider_credentials.store_credential", store)
+    profiles = ProfileService()
+    first = await profiles.get_or_create_from_supabase_claims(
+        auth_user_id=uuid4(), email="first@example.test"
     )
-
-    with pytest.raises(LocalWorkspaceUserConflictError) as exc_info:
-        await ProfileService().get_or_create_from_supabase_claims(
-            auth_user_id=requested_auth_user_id,
-            email="new@example.test",
-        )
-
-    assert exc_info.value.existing_auth_user_id == str(existing_auth_user_id)
-    assert len(calls) == 3
-    assert "local_workspace_owner" in calls[1]["query"]
-    assert "local_workspace_owner" in calls[2]["query"]
-    assert "INSERT INTO user_profiles" not in calls[-1]["query"]
+    second = await profiles.get_or_create_from_supabase_claims(
+        auth_user_id=requested_auth_user_id, email="second@example.test"
+    )
+    returned = await profiles.get_or_create_from_supabase_claims(
+        auth_user_id=first.auth_user_id, email="first@example.test"
+    )
+    assert first == returned
+    assert second.auth_user_id == requested_auth_user_id
+    assert first.id != second.id
+    assert len(records) == 2
+    store.assert_not_awaited()
 
 
 @pytest.mark.asyncio

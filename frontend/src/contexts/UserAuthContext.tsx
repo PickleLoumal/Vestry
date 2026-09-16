@@ -168,8 +168,8 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
           } catch (syncError) {
             // The explicit exchange is the online source of truth. Falling
             // back to the signed local session preserves Electron's offline
-            // mode, but a workspace conflict must remain visible instead of
-            // silently restoring a different account.
+            // mode. Other session-exchange failures must remain visible instead
+            // of silently restoring a different account.
             if (!(syncError instanceof UserApiError) || syncError.status !== 401) {
               throw syncError
             }

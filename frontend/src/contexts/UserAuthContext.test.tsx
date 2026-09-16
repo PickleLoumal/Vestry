@@ -196,11 +196,11 @@ describe('UserAuthContext Supabase auth', () => {
     expect(userClientMocks.get).toHaveBeenCalledWith('/auth/me', { silentOn401: true })
   })
 
-  it('does not restore the previous local user after a workspace conflict', async () => {
+  it('does not restore the previous local user after session exchange fails', async () => {
     vi.stubEnv('VITE_VESTRY_RUNTIME_MODE', 'local_app')
     userClientMocks.syncLocalSession.mockRejectedValue(
-      new UserApiError(409, 'Local workspace belongs to another user', {
-        detail: 'Local workspace belongs to another user',
+      new UserApiError(503, 'User session unavailable', {
+        detail: 'User session unavailable',
       })
     )
 

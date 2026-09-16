@@ -22,6 +22,10 @@ stores the scoped device credential atomically in Keychain, and consumes the
 existing desktop API over its opt-in TLS listener. The Electron loopback API
 and startup cookie remain separate from device access.
 
+New grants require `--owner-user-id <Supabase-user-UUID>` along with `--home`,
+`--url`, and `--output`. Each phone grant belongs to that account; switching the
+desktop login does not change an existing grant's owner.
+
 Use `--render-existing path/to/pairing.json` to render an existing device grant
 without issuing another one. PNG files have owner-only permissions. The QR contains
 the same scoped credential as the JSON; it is private and revocable, not a

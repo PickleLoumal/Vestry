@@ -21,9 +21,10 @@ renderer-process exit metadata remain covered.
 1. Confirm the packaged Supabase project matches the region in the published
    notice. The current invited-beta target is United States (AWS us-west-2).
    Treat any later regional migration as a coordinated data and notice change.
-2. Preserve the existing Supabase Auth user UUID. The local
-   `local_workspace_owner` row rejects a different identity with HTTP 409. Back
-   up the Electron data directory before changing the packaged project URL.
+2. Preserve the existing Supabase Auth user UUID. Local profiles, ledgers, and
+   chat histories are scoped to that identity; signing into another account
+   opens its own data. Back up the Electron data directory before changing the
+   packaged project URL.
 3. Create Sentry DE projects named `vestry-renderer`, `vestry-desktop`, and
    `vestry-sidecar`, with 30-day retention and regression alerts.
 4. Create private Slack channel `#beta-feedback` and an incoming webhook.
