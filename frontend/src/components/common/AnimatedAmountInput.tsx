@@ -1,7 +1,8 @@
 import { cn } from '@/lib/utils'
 import { currencyMinorUnits } from '@/shared/currencyMoney'
-import { AnimatePresence, motion, useReducedMotion, MotionConfig } from 'motion/react'
+import { MotionConfig, motion, useReducedMotion } from 'motion/react'
 import * as React from 'react'
+import { AnimatedAmountCharacters, DIGIT_LAYOUT_SPRING } from './AnimatedAmountCharacters'
 import { ACCOUNT_BALANCE_TYPOGRAPHY } from './MoneyParts'
 
 // Source-restored digit, caret, separator and clear-control motion, shared by all money entry.
@@ -11,55 +12,6 @@ const PANEL_SPRING = {
   stiffness: 560,
   damping: 27,
   mass: 0.5,
-} as const
-const DIGIT_SPRING = {
-  type: 'spring',
-  stiffness: 700,
-  damping: 30,
-  mass: 0.37,
-} as const
-const DIGIT_INITIAL = {
-  opacity: 0,
-  scale: 0.62,
-  rotateX: -26,
-  y: 8,
-  filter: 'blur(6px)',
-} as const
-const DIGIT_ANIMATE = {
-  opacity: 1,
-  scale: 1,
-  rotateX: 0,
-  y: 0,
-  filter: 'blur(0px)',
-} as const
-const DIGIT_EXIT = {
-  opacity: 0,
-  scale: 0.84,
-  rotateX: 20,
-  y: -6,
-  filter: 'blur(4px)',
-} as const
-const SEPARATOR_INITIAL = {
-  opacity: 0,
-  filter: 'blur(1.5px)',
-} as const
-const SEPARATOR_ANIMATE = {
-  opacity: 1,
-  filter: 'blur(0px)',
-} as const
-const SEPARATOR_EXIT = {
-  opacity: 0,
-  filter: 'blur(1.5px)',
-} as const
-const SEPARATOR_TRANSITION = {
-  duration: 0.18,
-  ease: 'easeOut',
-} as const
-const DIGIT_LAYOUT_SPRING = {
-  type: 'spring',
-  stiffness: 1150,
-  damping: 44,
-  mass: 0.4,
 } as const
 function groupThousands(e: string) {
   return e.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
@@ -81,43 +33,6 @@ function formatPaymentInput(e: string) {
     text: i,
     placeholder: false,
   }
-}
-function paymentCharacterKeys(e: string) {
-  const t = e.indexOf('.')
-  const n = t === -1 ? e.length : t
-  const r = []
-  let i = 0
-  let a = 0
-  for (let t = 0; t < e.length; t++) {
-    const o = e.charAt(t)
-    if (o === ',') {
-      let i = 0
-      for (let r = t + 1; r < n; r++) e.charAt(r) !== ',' && i++
-      r.push({
-        ch: o,
-        key: `comma-${i}`,
-        sep: true,
-      })
-    } else
-      o === '.'
-        ? r.push({
-            ch: o,
-            key: 'dot',
-            sep: true,
-          })
-        : t < n
-          ? r.push({
-              ch: o,
-              key: `int-${i++}-${o}`,
-              sep: false,
-            })
-          : r.push({
-              ch: o,
-              key: `dec-${a++}-${o}`,
-              sep: false,
-            })
-  }
-  return r
 }
 function ClearAmountIcon() {
   return (
@@ -253,7 +168,6 @@ export function AnimatedAmountInput({
     if (autoFocus && !n) inputRef.current?.focus()
   }, [autoFocus, n])
   const { text: r, placeholder: i } = formatPaymentInput(e)
-  const a = paymentCharacterKeys(i ? (placeholder ?? (0).toFixed(currencyMinorUnits(currency))) : r)
   const o = i ? 'rgba(13,13,13,0.28)' : INK
   const s = i ? 'rgba(13,13,13,0.28)' : 'rgba(13,13,13,0.55)'
   const c = i || Number.parseFloat(e) === 0
@@ -326,7 +240,6 @@ export function AnimatedAmountInput({
           ...style,
         }}
       >
-
         <div
           style={{
             position: 'relative',
@@ -360,7 +273,14 @@ export function AnimatedAmountInput({
                 initial={false}
                 animate={{ color: sign === '+' ? '#16a34a' : '#dc2626' }}
                 transition={{ color: { duration: reduceMotion ? 0 : 0.2 } }}
-                style={{ ...u, order: 0, flexShrink: 0, marginRight: 8, opacity: 0.6, pointerEvents: 'none' }}
+                style={{
+                  ...u,
+                  order: 0,
+                  flexShrink: 0,
+                  marginRight: 8,
+                  opacity: 0.6,
+                  pointerEvents: 'none',
+                }}
               >
                 {sign}
               </motion.span>
@@ -373,40 +293,10 @@ export function AnimatedAmountInput({
                 order: 2,
               }}
             >
-              <AnimatePresence initial={false} mode={'popLayout'}>
-                {a.map((e) => (
-                  <motion.span
-                    layout={true}
-                    initial={e.sep ? SEPARATOR_INITIAL : DIGIT_INITIAL}
-                    animate={e.sep ? SEPARATOR_ANIMATE : DIGIT_ANIMATE}
-                    exit={e.sep ? SEPARATOR_EXIT : DIGIT_EXIT}
-                    transition={
-                      e.sep
-                        ? {
-                            ...SEPARATOR_TRANSITION,
-                            layout: DIGIT_LAYOUT_SPRING,
-                          }
-                        : {
-                            ...DIGIT_SPRING,
-                            opacity: {
-                              duration: 0.1,
-                            },
-                            filter: {
-                              duration: 0.18,
-                            },
-                            layout: DIGIT_LAYOUT_SPRING,
-                          }
-                    }
-                    style={{
-                      ...u,
-                      color: 'inherit',
-                    }}
-                    key={e.key}
-                  >
-                    {e.ch}
-                  </motion.span>
-                ))}
-              </AnimatePresence>
+              <AnimatedAmountCharacters
+                text={i ? (placeholder ?? (0).toFixed(currencyMinorUnits(currency))) : r}
+                style={u}
+              />
             </div>
             {l}
             <motion.span

@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { CreateAccountMorphingForm } from './CreateAccountMorphingForm'
 import { AccountForm } from './index'
@@ -12,6 +12,14 @@ vi.mock('@/hooks/useReportingCurrency', () => ({
 vi.mock('@/hooks/useProfileTimezone', () => ({
   useProfileTimezone: () => 'Asia/Hong_Kong',
 }))
+
+beforeEach(() => {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+  )
+})
+afterEach(() => vi.unstubAllGlobals())
 
 describe('CreateAccountMorphingForm step advance', () => {
   it.each([
@@ -36,6 +44,11 @@ describe('CreateAccountMorphingForm step advance', () => {
           onSubmit={onSubmit}
         />
       )
+      await userEvent.click(screen.getByRole('button', { name: 'Deep pine' }))
+      expect(document.querySelector('[data-card-side="front"]')).toHaveAttribute(
+        'data-card-color',
+        'pine'
+      )
       await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
       expect(screen.getByRole('combobox', { name: 'Liquidity' })).toHaveTextContent('Non-liquid')
       await userEvent.clear(screen.getByLabelText('Account name'))
@@ -48,6 +61,7 @@ describe('CreateAccountMorphingForm step advance', () => {
         expect.objectContaining({
           name: 'Unlocked time deposit',
           isLiquid: expected,
+          cardColor: 'pine',
         })
       )
     }

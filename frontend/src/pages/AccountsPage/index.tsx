@@ -7,6 +7,7 @@ import { AccountsSummaryKpiRow } from '@/components/accounts/AccountsSummaryKpiR
 import { MostUsedCardsCarousel } from '@/components/accounts/MostUsedCardsCarousel'
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import { CategoryMatrixDrilldown } from '@/components/accounts/CategoryMatrixDrilldown'
+import { setAccountCardColor, type AccountCardColor } from '@/components/accounts/accountCardColor'
 import {
   CategoryMatrixTable,
   type SelectedMatrixCell,
@@ -655,9 +656,12 @@ export function AccountsPage() {
                       seed_statement:
                         data.accountType === 'credit_card' ? (data.seedStatement ?? null) : null,
                     }
-                    await createAccount.mutateAsync({
+                    const created = await createAccount.mutateAsync({
                       data: createPayload,
                     })
+                    if (data.cardColor && typeof created.account?.id === 'string') {
+                      setAccountCardColor(created.account.id, data.cardColor)
+                    }
                   } else {
                     const updatePayload: AccountUpdatePayload = {
                       name: data.name,
@@ -752,6 +756,7 @@ export function AccountForm({
     notes?: string
     cardNetwork: CardNetworkOption
     cardLast4?: string | null
+    cardColor?: AccountCardColor
     creditCard?: CreditCardProfilePayload
     seedStatement?: SeedStatementPayload
   }) => void

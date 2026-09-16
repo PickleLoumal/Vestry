@@ -60,6 +60,68 @@ def test_start_is_idempotent_and_uses_the_form_flow() -> None:
     assert first.json()["version"] == 0
 
 
+def test_duplicate_names_return_safe_error_and_can_be_corrected() -> None:
+    applier = _RecordingApplier()
+    client = _client(
+        service=OnboardingService(
+            repository=InMemoryOnboardingRepository(), applier=applier
+        )
+    )
+    client.post("/onboarding/start")
+    draft = {
+        "source": "manual",
+        "preferred_name": "Ada",
+        "age_band": "25_34",
+        "employment_status": "employed",
+        "reporting_currency": "HKD",
+        "average_monthly_take_home_income": "50000",
+        "average_monthly_all_in_expenses": "28000",
+        "income_stability": "stable",
+        "accounts": [
+            {"name": "test", "currency_code": "HKD", "is_liquid": True},
+            {"name": " TEST ", "currency_code": "HKD", "is_liquid": False},
+        ],
+        "categories": [{"name": "Food", "category_type": "expense"}],
+    }
+    saved = client.put(
+        "/onboarding/draft",
+        json={
+            "current_step": "review",
+            "expected_version": 0,
+            "draft": draft,
+        },
+    ).json()
+    failed = client.post(
+        "/onboarding/complete", json={"expected_version": saved["version"]}
+    )
+    assert failed.status_code == 422
+    detail = failed.json()["detail"]
+    assert detail["code"] == "invalid_stage_draft"
+    assert detail["validation_errors"] == [
+        {
+            "type": "value_error",
+            "loc": [],
+            "msg": "Value error, account names must be unique",
+        }
+    ]
+    assert not applier.calls
+    assert client.get("/onboarding/state").json()["draft"] == draft
+    draft["accounts"][1]["name"] = "Savings"
+    corrected = client.put(
+        "/onboarding/draft",
+        json={
+            "current_step": "review",
+            "expected_version": saved["version"],
+            "draft": draft,
+        },
+    ).json()
+    response = client.post(
+        "/onboarding/complete", json={"expected_version": corrected["version"]}
+    )
+    assert response.status_code == 200
+    assert len(applier.calls) == 1
+
+
 def test_whole_draft_replace_is_versioned_and_recoverable() -> None:
     client = _client()
     client.post("/onboarding/start")

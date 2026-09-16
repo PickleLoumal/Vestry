@@ -115,7 +115,15 @@ vi.mock('./CsvOnboardingFlow', () => ({
               averageMonthlyIncome: '50,000',
               averageMonthlyExpenses: '28,000',
               incomeStability: 'stable',
-              accounts: [],
+              accounts: [
+                {
+                  name: 'Cash',
+                  accountType: 'asset',
+                  currencyCode: 'HKD',
+                  cardNetwork: 'generic',
+                  cardColor: 'pine',
+                },
+              ],
               categories: [],
               categoryTree: [],
             })
@@ -163,7 +171,15 @@ vi.mock('./CsvOnboardingFlow', () => ({
               averageMonthlyIncome: '50000',
               averageMonthlyExpenses: '28000',
               incomeStability: 'stable',
-              accounts: [],
+              accounts: [
+                {
+                  name: 'Cash',
+                  accountType: 'asset',
+                  currencyCode: 'HKD',
+                  cardNetwork: 'generic',
+                  cardColor: 'pine',
+                },
+              ],
               categories: [],
               categoryTree: [],
             })
@@ -328,7 +344,7 @@ describe('OnboardingPage', () => {
     }
     vi.mocked(onboardingApi.complete).mockResolvedValue({
       state: completedState,
-      entityIdsByType: {},
+      entityIdsByType: { accounts: ['created-cash'] },
       healthSnapshot: completedState.initialHealthSnapshot,
       idempotentRetry: false,
     })
@@ -348,6 +364,7 @@ describe('OnboardingPage', () => {
 
     await waitFor(() => expect(onboardingApi.complete).toHaveBeenCalledWith(1))
     await waitFor(() => expect(mocks.updateState).toHaveBeenCalledWith(completedState))
+    expect(window.localStorage.getItem('vestry:account-card-color:created-cash')).toBe('pine')
     expect(window.localStorage.getItem('vestry_onboarding_completion_pending:user-1')).toBe('1')
     expect(window.localStorage.getItem('vestry_getting_started_v2:user-1')).toBeNull()
     expect(window.localStorage.getItem('vestry_first_entry_welcome_v1:user-1')).toBeNull()

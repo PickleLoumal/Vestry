@@ -119,5 +119,7 @@ def validate_onboarding_draft(raw: dict[str, Any]) -> OnboardingDraft:
     except ValidationError as exc:
         raise InvalidStageDraftError(
             "Onboarding details are incomplete or invalid",
-            validation_errors=exc.errors(include_url=False),
+            validation_errors=exc.errors(
+                include_url=False, include_context=False, include_input=False
+            ),
         ) from exc

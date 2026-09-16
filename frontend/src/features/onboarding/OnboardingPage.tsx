@@ -1,3 +1,4 @@
+import { readAccountCardColor, setAccountCardColor } from '@/components/accounts/accountCardColor'
 import { useUserAuth } from '@/contexts/UserAuthContext'
 import {
   confirmCsvImportAccounts,
@@ -192,6 +193,12 @@ export function OnboardingPage() {
       serializeDraft(values, prefill),
       stateRef.current.version
     )
+    if (me) {
+      for (const account of values.accounts) {
+        if (account.cardColor)
+          setAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`, account.cardColor)
+      }
+    }
     stateRef.current = next
     updateState(next)
   }
@@ -205,6 +212,12 @@ export function OnboardingPage() {
   }
 
   const prefill = restoredPrefill(state, restoredSession)
+  if (me && prefill.accounts) {
+    prefill.accounts = prefill.accounts.map((account) => ({
+      ...account,
+      cardColor: readAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`),
+    }))
+  }
   return (
     <>
       {restoreError ? (
@@ -267,6 +280,18 @@ export function OnboardingPage() {
             uploadedAvatarFileRef.current = values.profilePhoto
           }
           const result = await onboardingApi.complete(stateRef.current.version)
+          // Manual completion returns account IDs in draft order (_apply_accounts).
+          if (values.source === 'manual') {
+            values.accounts.forEach((account, index) => {
+              const id = result.entityIdsByType.accounts?.[index]
+              if (id)
+                setAccountCardColor(
+                  id,
+                  account.cardColor ??
+                    readAccountCardColor(`onboarding:${me.id}:${account.name.trim()}`)
+                )
+            })
+          }
           clearCompletedOnboardingStorage(me.id)
           markOnboardingCompletionPending(me.id)
           stateRef.current = result.state

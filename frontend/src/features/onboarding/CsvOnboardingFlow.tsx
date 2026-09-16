@@ -1,7 +1,12 @@
 import { InformationCircleIcon, PencilEdit02Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
-import { type FormEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import {
+  AnimatePresence,
+  motion,
+  useAnimationControls,
+  useReducedMotion,
+} from 'framer-motion'
+import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react'
 
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import { DesktopApiKeysCard } from '@/components/desktop/DesktopApiKeysCard'
@@ -12,6 +17,7 @@ import { Button } from '@/components/ui/Button'
 import { VestrySelection } from '@/components/ui/vestry-selection-menu'
 import { AppearanceLinearSlider } from '@/components/ui/wealthsimple/AppearanceSliderParts.jsx'
 import { cn } from '@/lib/utils'
+import { UserApiError } from '@/lib/userClient'
 import {
   CreateAccountMorphingFormSurface,
   type CreateAccountMorphingSubmitData,
@@ -389,6 +395,41 @@ function StepHeading({ eyebrow, title, copy }: { eyebrow?: string; title: string
   )
 }
 
+function accountNameErrors(accounts: { name: string }[]): (string | undefined)[] {
+  const names = accounts.map((account) => account.name.trim().toLowerCase())
+  return names.map((name, index) => {
+    if (!name) return 'Enter an account name.'
+    if (names.some((other, otherIndex) => otherIndex !== index && other === name)) {
+      return 'Choose a different account name.'
+    }
+    return undefined
+  })
+}
+
+function onboardingSaveError(cause: unknown): string {
+  if (
+    cause instanceof UserApiError &&
+    cause.body &&
+    typeof cause.body === 'object' &&
+    'detail' in cause.body
+  ) {
+    const detail = cause.body.detail
+    if (typeof detail === 'string') return detail
+    if (detail && typeof detail === 'object') {
+      if ('validation_errors' in detail && Array.isArray(detail.validation_errors)) {
+        const messages = detail.validation_errors.flatMap((error: unknown) =>
+          error && typeof error === 'object' && 'msg' in error && typeof error.msg === 'string'
+            ? [error.msg.replace(/^Value error, /, '')]
+            : []
+        )
+        if (messages.length) return messages.join('. ')
+      }
+      if ('message' in detail && typeof detail.message === 'string') return detail.message
+    }
+  }
+  return 'Your details could not be saved. Try again.'
+}
+
 // biome-ignore lint/complexity/noExcessiveCognitiveComplexity: This component owns a finite, explicit onboarding state machine whose branches map one-to-one to screens.
 export function CsvOnboardingFlow({
   initialSource,
@@ -406,6 +447,8 @@ export function CsvOnboardingFlow({
   onEnterApp,
 }: CsvOnboardingFlowProps) {
   const reduceMotion = useReducedMotion()
+  const finishShake = useAnimationControls()
+  const reviewCardRef = useRef<HTMLDivElement>(null)
   const [source, setSource] = useState<CsvOnboardingSource | undefined>(initialSource)
   const [sourceChoice, setSourceChoice] = useState<CsvOnboardingSource | undefined>(initialSource)
   const [step, setStep] = useState<CsvOnboardingStep>(initialStep)
@@ -413,6 +456,7 @@ export function CsvOnboardingFlow({
   const [file, setFile] = useState<File | null>(initialFile ?? null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [editAccountNames, setEditAccountNames] = useState(false)
   const [manualAccountFormKey, setManualAccountFormKey] = useState(0)
   const [avatarPreviewUrl, setAvatarPreviewUrl] = useState<string | null>(null)
   const profilePhotoInputRef = useRef<HTMLInputElement>(null)
@@ -546,14 +590,39 @@ export function CsvOnboardingFlow({
     }
   }
 
+  const animateFinishError = () => {
+    if (reduceMotion) return
+    finishShake.stop()
+    finishShake.set({ x: 0 })
+    void finishShake.start({
+      x: [0, -5, 5, -4, 4, -2, 2, 0],
+      transition: { duration: 0.36, ease: 'easeInOut' },
+    })
+  }
+
   const finish = async () => {
+    if (source === 'manual') {
+      if (accountNameErrors(values.accounts).some(Boolean)) {
+        setEditAccountNames(true)
+        setError(null)
+        animateFinishError()
+        requestAnimationFrame(() => {
+          reviewCardRef.current
+            ?.querySelector<HTMLInputElement>('[aria-invalid="true"]')
+            ?.focus({ preventScroll: true })
+        })
+        return
+      }
+    }
     setBusy(true)
     setError(null)
     try {
+      if (editAccountNames) await onCheckpoint?.('review', values, prefill)
       await onComplete?.(values)
       setStep('complete')
-    } catch {
-      setError('Your details could not be saved. Try again.')
+    } catch (cause) {
+      setError(onboardingSaveError(cause))
+      animateFinishError()
     } finally {
       setBusy(false)
     }
@@ -909,11 +978,13 @@ export function CsvOnboardingFlow({
                 <CreateAccountMorphingFormSurface
                   key={manualAccountFormKey}
                   accounts={[]}
+                  reservedAccountNames={values.accounts.map((account) => account.name)}
                   initialData={values.accounts.length === 0 ? manualAccountPrefill : undefined}
                   reportingCurrency={values.reportingCurrency || null}
                   timezone={Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}
                   onCancel={goBack}
                   onSubmitAndAddAnother={confirmManualAccountAndAddAnother}
+                  onSkip={values.accounts.length > 0 ? goForward : undefined}
                   navigationVariant="onboarding"
                   onSubmit={confirmManualAccount}
                 />
@@ -1157,10 +1228,26 @@ export function CsvOnboardingFlow({
               <div>
                 <div
                   data-testid="financial-profile-card"
+                  ref={reviewCardRef}
                   className="overflow-hidden rounded-[28px] border border-zinc-200 bg-white shadow-[0_20px_60px_rgba(24,24,27,0.10)]"
                 >
                   <FinancialProfileCard
                     values={values}
+                    accountNameErrors={
+                      editAccountNames ? accountNameErrors(values.accounts) : undefined
+                    }
+                    onAccountNameChange={
+                      source === 'manual' && editAccountNames && !busy
+                        ? (index, name) => {
+                            setValues((current) => ({
+                              ...current,
+                              accounts: current.accounts.map((account, accountIndex) =>
+                                accountIndex === index ? { ...account, name } : account
+                              ),
+                            }))
+                          }
+                        : undefined
+                    }
                     accountEmail={accountEmail}
                     avatarPreviewUrl={avatarPreviewUrl}
                     csvAccountSummaries={prefill?.accountSummaries}
@@ -1176,7 +1263,7 @@ export function CsvOnboardingFlow({
                       className="mt-0.5 shrink-0 text-zinc-400"
                       aria-hidden
                     />
-                    <span>You can connect or add accounts after setup.</span>
+                    <span>You can add accounts after setup.</span>
                   </p>
                 ) : null}
                 {error ? (
@@ -1187,6 +1274,7 @@ export function CsvOnboardingFlow({
                 <StepActions
                   onBack={goBack}
                   onContinue={finish}
+                  continueAnimation={finishShake}
                   busy={busy}
                   continueLabel="Finish"
                 />
@@ -1210,6 +1298,7 @@ function StepActions({
   continueLabel = 'Continue',
   busy = false,
   continueDisabled = false,
+  continueAnimation,
 }: {
   onBack?: () => void
   onContinue?: () => void
@@ -1217,6 +1306,7 @@ function StepActions({
   continueLabel?: string
   busy?: boolean
   continueDisabled?: boolean
+  continueAnimation?: ReturnType<typeof useAnimationControls>
 }) {
   return (
     <div className="mt-6 flex items-center justify-between">
@@ -1228,13 +1318,15 @@ function StepActions({
       ) : (
         <span />
       )}
-      <Button
-        type={continueType}
-        disabled={busy || continueDisabled}
-        onClick={continueType === 'button' ? onContinue : undefined}
-      >
-        {busy ? 'Saving…' : continueLabel}
-      </Button>
+      <motion.div className="flex" animate={continueAnimation}>
+        <Button
+          type={continueType}
+          disabled={busy || continueDisabled}
+          onClick={continueType === 'button' ? onContinue : undefined}
+        >
+          {busy ? 'Saving…' : continueLabel}
+        </Button>
+      </motion.div>
     </div>
   )
 }
@@ -1328,6 +1420,8 @@ function buildFinancialReviewMetrics(
 }
 
 export type FinancialProfileCardProps = {
+  onAccountNameChange?: (index: number, name: string) => void
+  accountNameErrors?: (string | undefined)[]
   values: CsvOnboardingValues
   accountEmail?: string
   avatarPreviewUrl?: string | null
@@ -1337,11 +1431,15 @@ export type FinancialProfileCardProps = {
 
 export function FinancialProfileCard({
   values,
+  onAccountNameChange,
+  accountNameErrors = [],
   accountEmail,
   avatarPreviewUrl = null,
   csvAccountSummaries,
   csvAccountMatches,
 }: FinancialProfileCardProps) {
+  const accountNameErrorId = useId()
+  const reduceMotion = useReducedMotion()
   const currency = values.reportingCurrency || 'HKD'
   const accounts = resolveReviewAccounts(values, currency, csvAccountSummaries, csvAccountMatches)
   const metrics = buildFinancialReviewMetrics(values, accounts, currency)
@@ -1371,12 +1469,6 @@ export function FinancialProfileCard({
 
         <div data-testid="financial-profile-identity" className="flex min-w-0 flex-col gap-1.5">
           <h1 className="onboarding-title truncate text-zinc-950">{displayName}</h1>
-          <p className="onboarding-copy truncate text-zinc-400">
-            {readableValue(values.employmentStatus)}
-          </p>
-          {accountEmail ? (
-            <p className="onboarding-copy truncate text-zinc-400">{accountEmail}</p>
-          ) : null}
         </div>
       </section>
 
@@ -1387,7 +1479,7 @@ export function FinancialProfileCard({
         <MetricCell
           label="Monthly surplus"
           value={
-            <span className="onboarding-copy text-zinc-950">
+            <span className="onboarding-detail text-zinc-950">
               <MoneyParts
                 amount={metrics.surplus}
                 currency={currency}
@@ -1398,16 +1490,16 @@ export function FinancialProfileCard({
         />
         <MetricCell
           label="Savings rate"
-          value={<span className="onboarding-copy tabular-nums">{metrics.savingsRate}</span>}
+          value={<span className="onboarding-detail tabular-nums">{metrics.savingsRate}</span>}
         />
         <MetricCell
           label="Cash coverage"
-          value={<span className="onboarding-copy tabular-nums">{metrics.cashCoverage}</span>}
+          value={<span className="onboarding-detail tabular-nums">{metrics.cashCoverage}</span>}
         />
         <MetricCell
           label="Net cash"
           value={
-            <span className="onboarding-copy text-zinc-950">
+            <span className="onboarding-detail text-zinc-950">
               <MoneyParts
                 amount={metrics.netCash}
                 currency={currency}
@@ -1418,38 +1510,61 @@ export function FinancialProfileCard({
         />
         <MetricCell
           label="Liability pressure"
-          value={<span className="onboarding-copy">{metrics.liabilityPressure}</span>}
+          value={<span className="onboarding-detail">{metrics.liabilityPressure}</span>}
         />
         <MetricCell
           label="Credit utilization"
-          value={<span className="onboarding-copy tabular-nums">{metrics.utilization}</span>}
+          value={<span className="onboarding-detail tabular-nums">{metrics.utilization}</span>}
         />
       </dl>
 
       <section className="px-6 py-6 sm:px-7" aria-labelledby="review-accounts-title">
         <div className="mb-3 flex items-center justify-between gap-4">
-          <h2 id="review-accounts-title" className="onboarding-section-title text-zinc-900">
+          <h2 id="review-accounts-title" className="onboarding-label text-zinc-900">
             Accounts
           </h2>
           <span className="onboarding-detail text-zinc-400">{accounts.length}</span>
         </div>
         <ul>
           {accounts.map((account, index) => (
-            <li
-              key={`${account.name}-${account.cardLast4 ?? index}`}
-              className="flex items-center justify-between gap-4 py-3"
-            >
+            <li key={index} className="flex items-center justify-between gap-4 py-3">
               <div className="min-w-0">
-                <p className="onboarding-copy flex min-w-0 items-baseline gap-2 text-zinc-900">
-                  <span className="truncate font-medium">{account.name}</span>
+                <div className="onboarding-detail flex min-w-0 items-baseline gap-2 text-zinc-900">
+                  {onAccountNameChange ? (
+                    <div className="flex min-w-0 w-full flex-col gap-1">
+                      <input
+                        aria-label={`Account ${index + 1} name`}
+                        aria-invalid={Boolean(accountNameErrors[index])}
+                        aria-describedby={
+                          accountNameErrors[index] ? `${accountNameErrorId}-${index}` : undefined
+                        }
+                        className="onboarding-detail min-w-0 w-full rounded-md border border-zinc-200 px-2 py-1"
+                        value={account.name}
+                        onChange={(event) => onAccountNameChange(index, event.target.value)}
+                      />
+                      {accountNameErrors[index] ? (
+                        <motion.p
+                          id={`${accountNameErrorId}-${index}`}
+                          role="alert"
+                          className="onboarding-detail text-red-600"
+                          initial={reduceMotion ? false : { opacity: 0, y: -4 }}
+                          animate={{ opacity: 1, y: 0 }}
+                        >
+                          {accountNameErrors[index]}
+                        </motion.p>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <span className="truncate font-normal">{account.name}</span>
+                  )}
                   {account.cardLast4 ? (
                     <span className="onboarding-detail shrink-0 text-zinc-400">
                       •••• {account.cardLast4}
                     </span>
                   ) : null}
-                </p>
+                </div>
               </div>
-              <span className="onboarding-copy shrink-0 whitespace-nowrap text-zinc-900 tabular-nums">
+              <span className="onboarding-detail shrink-0 whitespace-nowrap text-zinc-900 tabular-nums">
                 {account.balance === undefined ? (
                   'Balance unavailable'
                 ) : (
@@ -1469,9 +1584,4 @@ export function FinancialProfileCard({
       </section>
     </article>
   )
-}
-
-function readableValue(value: string): string {
-  if (!value) return '—'
-  return value.replaceAll('_', ' ').replace(/^./, (character) => character.toUpperCase())
 }

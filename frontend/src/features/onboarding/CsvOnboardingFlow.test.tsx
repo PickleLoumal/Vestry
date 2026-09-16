@@ -6,6 +6,7 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { makeSession } from '../csv-import/storyMocks'
+import { UserApiError } from '@/lib/userClient'
 import { CsvOnboardingFlow } from './CsvOnboardingFlow'
 
 const credentials = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), delete: vi.fn() }))
@@ -19,6 +20,103 @@ function render(element: ReactElement) {
 }
 
 describe('CsvOnboardingFlow', () => {
+  it('lets a saved duplicate-name draft be corrected before checkpointing and completing', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn().mockResolvedValue(undefined)
+    const onComplete = vi.fn().mockResolvedValue(undefined)
+    const account = {
+      name: 'test',
+      accountType: 'asset' as const,
+      currencyCode: 'HKD',
+      cardNetwork: 'generic' as const,
+      openingBalance: 100,
+    }
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="review"
+        prefill={{ accounts: [account, { ...account, name: ' TEST ', cardLast4: '1234' }] }}
+        onCheckpoint={onCheckpoint}
+        onComplete={onComplete}
+      />
+    )
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(screen.getAllByRole('alert')).toHaveLength(2)
+    const profileCard = screen.getByTestId('financial-profile-card')
+    expect(within(profileCard).getAllByRole('alert')).toHaveLength(2)
+    expect(onComplete).not.toHaveBeenCalled()
+    const name = screen.getByRole('textbox', { name: 'Account 2 name' })
+    expect(name).toHaveAccessibleDescription('Choose a different account name.')
+    expect(name.parentElement?.lastElementChild).toHaveAttribute('role', 'alert')
+    await user.clear(name)
+    expect(name).toHaveAccessibleDescription('Enter an account name.')
+    await user.type(name, 'Savings')
+    expect(name).toHaveValue('Savings')
+    expect(name).not.toHaveAccessibleDescription()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    await waitFor(() => expect(onComplete).toHaveBeenCalledOnce())
+    expect(onCheckpoint).toHaveBeenCalledWith(
+      'review',
+      expect.objectContaining({
+        accounts: [account, { ...account, name: 'Savings', cardLast4: '1234' }],
+      }),
+      expect.anything()
+    )
+    expect(onCheckpoint.mock.invocationCallOrder[0]).toBeLessThan(
+      onComplete.mock.invocationCallOrder[0]
+    )
+    expect(onComplete.mock.calls[0][0]).toEqual(onCheckpoint.mock.calls[0][1])
+  })
+
+  it('shows structured validation messages and preserves the review for retry', async () => {
+    const user = userEvent.setup()
+    const onComplete = vi
+      .fn()
+      .mockRejectedValueOnce(
+        new UserApiError(422, '[object Object]', {
+          detail: {
+            code: 'invalid_stage_draft',
+            validation_errors: [{ msg: 'Value error, reporting currency is invalid' }],
+          },
+        })
+      )
+      .mockResolvedValue(undefined)
+    render(
+      <CsvOnboardingFlow initialSource="manual" initialStep="review" onComplete={onComplete} />
+    )
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('reporting currency is invalid')
+    await user.click(screen.getByRole('button', { name: 'Finish' }))
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(2))
+  })
+
+  it('rejects a duplicate account name while adding another account', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="manual-account"
+        prefill={{
+          accounts: [
+            { name: 'test', accountType: 'asset', currencyCode: 'HKD', cardNetwork: 'generic' },
+          ],
+          reportingCurrency: 'HKD',
+        }}
+        onCheckpoint={onCheckpoint}
+      />
+    )
+    await user.type(screen.getByLabelText('Card number'), '1234')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByLabelText('Account name'), ' TEST ')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    expect(
+      await screen.findByText('An account with this name already exists. Choose a different name.')
+    ).toBeVisible()
+    expect(onCheckpoint).not.toHaveBeenCalled()
+  })
+
   beforeEach(() => {
     credentials.get.mockReset().mockResolvedValue({ configured: {} })
     credentials.put.mockReset().mockResolvedValue({ configured: { deepseek: true } })
@@ -81,9 +179,7 @@ describe('CsvOnboardingFlow', () => {
   it('starts by asking whether the user has a CSV', () => {
     render(<CsvOnboardingFlow />)
 
-    expect(
-      screen.getByRole('heading', { name: 'How would you like to start?' })
-    ).toBeVisible()
+    expect(screen.getByRole('heading', { name: 'How would you like to start?' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Upload a file' })).toBeVisible()
     expect(screen.getByRole('button', { name: 'Start from blank' })).toBeVisible()
   })
@@ -133,12 +229,48 @@ describe('CsvOnboardingFlow', () => {
       />
     )
 
+    expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Card number')).toHaveValue('1234')
     expect(screen.getByRole('combobox', { name: 'Currency' })).toHaveTextContent('HKD')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     expect(await screen.findByLabelText('Account name')).toHaveValue('HSBC One')
     expect(screen.getByLabelText('Balance')).toHaveValue('125,000')
+  })
+
+  it('skips an unfinished additional account while retaining saved accounts', async () => {
+    const user = userEvent.setup()
+    const onCheckpoint = vi.fn()
+    const savedAccount = {
+      name: 'Main account',
+      accountType: 'asset' as const,
+      currencyCode: 'HKD',
+      openingBalance: 100,
+      cardLast4: '1234',
+    }
+    render(
+      <CsvOnboardingFlow
+        initialSource="manual"
+        initialStep="manual-account"
+        prefill={{ accounts: [savedAccount], reportingCurrency: 'HKD' }}
+        onCheckpoint={onCheckpoint}
+      />
+    )
+    expect(screen.getByRole('heading', { name: 'Add your second account' })).toBeVisible()
+    await user.type(screen.getByLabelText('Card number'), '5678')
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
+    await user.type(await screen.findByLabelText('Account name'), 'Unfinished account')
+    await user.click(screen.getByRole('button', { name: 'Skip' }))
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Choose a category template' })).toBeVisible()
+    })
+    expect(onCheckpoint).toHaveBeenLastCalledWith(
+      'categories',
+      expect.objectContaining({
+        accounts: [savedAccount],
+      }),
+      expect.anything()
+    )
   })
 
   it('uses the same financial form without CSV prefill', async () => {
@@ -175,9 +307,11 @@ describe('CsvOnboardingFlow', () => {
     await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => {
-      expect(screen.getByText('Add another account after this one?')).toBeVisible()
+      expect(screen.getByRole('switch', { name: 'Create more' })).not.toBeChecked()
     })
-    await user.click(screen.getByRole('button', { name: 'Add another' }))
+    await user.click(screen.getByRole('switch', { name: 'Create more' }))
+    expect(screen.getByRole('heading', { name: 'Add your first account' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: 'Continue' }))
 
     await waitFor(() => {
       expect(screen.getByRole('heading', { name: 'Add your second account' })).toBeVisible()
@@ -387,8 +521,8 @@ describe('CsvOnboardingFlow', () => {
     expect(screen.queryByText('Setup')).not.toBeInTheDocument()
     expect(screen.queryByText('Manual')).not.toBeInTheDocument()
     expect(screen.getByLabelText('17,360.00 HKD')).toBeVisible()
-    expect(screen.getByText('35.7%')).toHaveClass('onboarding-copy')
-    expect(screen.getByText('4.0 months')).toHaveClass('onboarding-copy')
+    expect(screen.getByText('35.7%')).toHaveClass('onboarding-detail')
+    expect(screen.getByText('4.0 months')).toHaveClass('onboarding-detail')
     expect(screen.getByText('HSBC One')).toBeVisible()
     expect(screen.getAllByLabelText('125,000.00 HKD')).toHaveLength(2)
     expect(screen.getByLabelText('Financial metrics')).toHaveClass('sm:grid-cols-3')
