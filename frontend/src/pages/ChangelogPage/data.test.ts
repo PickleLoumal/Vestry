@@ -176,7 +176,7 @@ const MINIMUM_ITEMS_BY_RELEASE: Record<string, number> = {
   '0.2.9': 27,
   '0.2.91': 20,
   '0.2.92': 27,
-  '0.2.93': 1,
+  '0.2.93': 6,
 }
 
 describe('product changelog data', () => {

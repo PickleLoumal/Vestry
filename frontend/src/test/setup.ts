@@ -3,14 +3,25 @@ import { setActiveProfileTimezone } from '@/shared/profileTimezone'
 import { cleanup } from '@testing-library/react'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, vi } from 'vitest'
+import type {} from 'vitest/jsdom'
+
+// Node's Web Storage globals can shadow jsdom's browser implementation.
+// Keep component tests on the same per-window Storage contract as Electron.
+for (const name of ['localStorage', 'sessionStorage'] as const) {
+  Object.defineProperty(globalThis, name, {
+    configurable: true,
+    value: jsdom.window[name],
+  })
+}
 
 setActiveProfileTimezone('Asia/Hong_Kong')
 
-class TestBroadcastChannel {
+class TestBroadcastChannel extends EventTarget {
   private static readonly channels = new Map<string, Set<TestBroadcastChannel>>()
   onmessage: ((event: MessageEvent) => void) | null = null
 
   constructor(private readonly name: string) {
+    super()
     const channels = TestBroadcastChannel.channels.get(name) ?? new Set()
     channels.add(this)
     TestBroadcastChannel.channels.set(name, channels)
@@ -18,7 +29,11 @@ class TestBroadcastChannel {
 
   postMessage(data: unknown): void {
     for (const channel of TestBroadcastChannel.channels.get(this.name) ?? []) {
-      if (channel !== this) channel.onmessage?.({ data } as MessageEvent)
+      if (channel !== this) {
+        const event = new MessageEvent('message', { data: structuredClone(data) })
+        channel.dispatchEvent(event)
+        channel.onmessage?.(event)
+      }
     }
   }
 

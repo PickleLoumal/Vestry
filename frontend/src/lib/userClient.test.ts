@@ -34,6 +34,18 @@ function captureFetch(impl: (url: string, init: RequestInit) => Promise<Response
 }
 
 describe('userClient', () => {
+  it('preserves a non-JSON error response instead of consuming the body twice', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('Upstream database unavailable', { status: 503 }))
+    )
+    const { userFetch } = await import('./userClient')
+    await expect(userFetch('/diagnostic')).rejects.toMatchObject({
+      status: 503,
+      message: 'Upstream database unavailable',
+      body: 'Upstream database unavailable',
+    })
+  })
   let storage: Map<string, string>
 
   beforeEach(() => {

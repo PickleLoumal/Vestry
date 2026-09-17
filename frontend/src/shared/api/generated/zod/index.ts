@@ -2833,6 +2833,10 @@ export const transactionSummaryTransactionsSummaryGetQueryCategoryOperatorDefaul
 export const transactionSummaryTransactionsSummaryGetQueryIncludeDescendantsDefault = true
 
 export const transactionSummaryTransactionsSummaryGetQueryParams = zod.object({
+  account_id: zod
+    .union([zod.string().uuid(), zod.null()])
+    .optional()
+    .describe('Filter summary by account'),
   start_date: zod
     .union([zod.string().date(), zod.null()])
     .optional()

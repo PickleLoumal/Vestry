@@ -63,6 +63,9 @@ export interface TelemetryPreferences {
 export type TelemetryEventName = (typeof TELEMETRY_EVENT_NAMES)[number]
 
 export interface TelemetryEventProperties {
+  session_id?: string
+  run_id?: string
+  stage?: string
   app_version?: string
   build_sha?: string
   platform?: string
@@ -95,6 +98,23 @@ const defaults: TelemetryPreferences = {
 
 let preferences = readPreferences()
 let sentryInitialized = false
+let diagnosticUser: { id: string; username: string } | null = null
+
+export function setTelemetryUser(user: { id: string; username: string } | null): void {
+  const changed = diagnosticUser?.id !== user?.id
+  diagnosticUser = user
+  if (changed) {
+    recentEvents.length = 0
+    if (sentryInitialized) {
+      Sentry.getIsolationScope().clearBreadcrumbs()
+      Sentry.getIsolationScope().setLastEventId(undefined)
+    }
+  }
+  if (sentryInitialized) Sentry.setUser(user ?? { id: getInstallationId() })
+  void window.vestryDesktop?.setTelemetryUser?.(user).catch(() => {
+    // A diagnostics IPC failure cannot change the authenticated session.
+  })
+}
 let commonProperties: TelemetryEventProperties = {
   build_sha: import.meta.env.VITE_BUILD_SHA || undefined,
   locale: typeof navigator === 'undefined' ? undefined : navigator.language,
@@ -151,7 +171,7 @@ export function getInstallationId(): string {
 export function resetInstallationId(): string {
   const next = crypto.randomUUID()
   safeStorageSet(INSTALLATION_ID_KEY, next)
-  if (sentryInitialized) Sentry.setUser({ id: next })
+  if (sentryInitialized && !diagnosticUser) Sentry.setUser({ id: next })
   return next
 }
 
@@ -217,6 +237,9 @@ function initializeSentry(): void {
     environment: import.meta.env.VITE_SENTRY_ENVIRONMENT || 'beta',
     release: import.meta.env.VITE_SENTRY_RELEASE || undefined,
     enableLogs: false,
+    maxBreadcrumbs: 100,
+    maxValueLength: 16384,
+    normalizeDepth: 8,
     profilesSampleRate: 0,
     replaysOnErrorSampleRate: 0,
     replaysSessionSampleRate: 0,
@@ -233,7 +256,7 @@ function initializeSentry(): void {
     integrations: (integrations) =>
       integrations.filter((integration) => integration.name !== 'BrowserSession'),
   })
-  Sentry.setUser({ id: getInstallationId() })
+  Sentry.setUser(diagnosticUser ?? { id: getInstallationId() })
   Sentry.setTags(
     Object.fromEntries(
       Object.entries(commonProperties).filter(
@@ -301,6 +324,9 @@ export function captureTelemetryEvent(
     occurred_at: new Date().toISOString(),
   })
   if (recentEvents.length > MAX_RECENT_EVENTS) recentEvents.shift()
+  if (sentryInitialized) {
+    Sentry.addBreadcrumb({ category: 'vestry', message: name, data: properties, level: 'info' })
+  }
   if (!preferences.productAnalytics) return
   if (!sentryInitialized) initializeSentry()
   if (!sentryInitialized) return
@@ -309,9 +335,16 @@ export function captureTelemetryEvent(
   if (name.startsWith('chat_run_')) captureAiUsageMetrics(properties, attributes)
 }
 
-export function captureTelemetryError(error: unknown, errorCode: string): string | null {
-  if (!preferences.crashReports || !sentryInitialized) return null
-  return Sentry.captureException(error, { tags: { error_code: errorCode } })
+export function captureTelemetryError(
+  error: unknown,
+  errorCode: string,
+  context: Record<string, unknown> = {}
+): string | null {
+  if (!sentryInitialized) return null
+  return Sentry.captureException(error, {
+    tags: { error_code: errorCode },
+    contexts: { operation: context },
+  })
 }
 
 export function getRecentTelemetryEvents(): RecentTelemetryEvent[] {

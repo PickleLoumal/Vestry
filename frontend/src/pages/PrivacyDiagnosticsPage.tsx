@@ -138,7 +138,7 @@ export function PrivacyDiagnosticsPage() {
             />
             <SettingRow
               title="Send crash reports"
-              description="Share scrubbed technical details when Vestry crashes. Screenshots, minidumps, local file paths, conversations, and free-form financial values are excluded."
+              description="Share detailed errors linked to your account ID and username, including operation history, API failures, file paths, and stack traces. Credentials, request bodies, local variables, screenshots, and minidumps are excluded."
               checked={preferences.crashReports}
               onCheckedChange={(crashReports) =>
                 setPreferences((current) => ({ ...current, crashReports }))
@@ -180,7 +180,7 @@ export function PrivacyDiagnosticsPage() {
             />
             <ActionRow
               title="Pseudonymous installation ID"
-              description="Reset the pseudonymous ID this device uses for product analytics and crash reports."
+              description="Reset this device’s random identifier. Signed-in crash reports remain linked to your account."
               action="Reset ID"
               onClick={() => {
                 resetInstallationId()

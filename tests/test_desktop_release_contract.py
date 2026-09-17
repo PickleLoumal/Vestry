@@ -2,8 +2,12 @@
 
 import json
 import re
+import shutil
 import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from vestry.attribution.contracts import (
     CanonicalLiteral,
@@ -66,6 +70,44 @@ def test_runtime_bytecode_pruner_removes_generated_files_and_cache_dirs(
     assert not list(runtime.rglob("*.pyc"))
     assert not list(runtime.rglob("*.pyo"))
     assert not list(runtime.rglob("__pycache__"))
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS resource assembly")
+def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    scripts = repo / "desktop/scripts"
+    scripts.mkdir(parents=True)
+    for name in ("prepare-resources.sh", "prune-runtime-bytecode.sh"):
+        shutil.copy2(ROOT / "desktop/scripts" / name, scripts / name)
+    for directory in ("vestry", "alembic", "supabase/migrations"):
+        (repo / directory).mkdir(parents=True)
+    (repo / "alembic.ini").write_text("[alembic]\n")
+    runtime = repo / "desktop/resources/python"
+    package = runtime / "lib/python3.12/site-packages/demo"
+    cache = package / "__pycache__"
+    cache.mkdir(parents=True)
+    source = package / "module.py"
+    source.write_text("VALUE = 1\n")
+    (cache / "module.cpython-312.pyc").write_bytes(b"local validation")
+    (package / "legacy.pyo").write_bytes(b"local validation")
+
+    subprocess.run(
+        [
+            "bash",
+            str(scripts / "prepare-resources.sh"),
+            "--skip-python",
+            "--skip-frontend",
+        ],
+        check=True,
+    )
+
+    assert source.read_text() == "VALUE = 1\n"
+    assert not list(runtime.rglob("*.pyc"))
+    assert not list(runtime.rglob("*.pyo"))
+    assert not list(runtime.rglob("__pycache__"))
+    assert (repo / "desktop/resources/backend/alembic.ini").is_file()
 
 
 def test_checked_in_release_version_is_unified() -> None:
@@ -974,7 +1016,6 @@ def test_desktop_sentry_disables_unscrubbable_native_payloads() -> None:
     for integration in (
         "SentryMinidump",
         "LocalVariables",
-        "ContextLines",
         "Screenshots",
         "MainProcessSession",
         "PreloadInjection",
@@ -1015,8 +1056,9 @@ def test_desktop_privacy_copy_matches_provider_bound_data_flow() -> None:
     assert "productAnalytics: true" not in consent
     assert "crashReports: true" not in consent
     assert "Optional analytics and crash reporting default to off" in inventory
-    assert "privacy-safe AI" in inventory
-    assert "prompt/response content" in inventory
+    assert "detailed error" in inventory
+    assert "account ID and username" in inventory
+    assert "Credentials are redacted" in inventory
 
 
 def test_desktop_runtime_uses_an_install_bound_startup_secret() -> None:

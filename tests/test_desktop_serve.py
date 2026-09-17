@@ -14,7 +14,6 @@ from fastapi.testclient import TestClient
 
 from vestry.desktop import serve
 from vestry.desktop.embedded_pg import PostgresRuntime, pick_port
-from vestry.desktop.sentry import scrub_sentry_event
 from vestry.desktop.spa import mount_spa
 
 
@@ -53,89 +52,6 @@ def test_serve_import_does_not_materialize_settings() -> None:
         "vestry.desktop.serve imported vestry.config at module scope\n"
         f"{result.stderr}"
     )
-
-
-def test_sentry_scrubber_removes_local_and_free_form_data(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "vestry.infrastructure.telemetry_consent.crash_reports_enabled",
-        lambda: True,
-    )
-    event = {
-        "message": "failed for Alice at /Users/alice/Documents/accounts.csv",
-        "user": {"id": "installation-123", "email": "alice@example.com"},
-        "request": {
-            "url": "https://api.example.com/accounts/Alice-private-profile?token=secret",
-            "data": {"account": "secret"},
-            "headers": {"authorization": "Bearer secret"},
-        },
-        "exception": {
-            "values": [
-                {
-                    "type": "RuntimeError",
-                    "value": "Alice's file failed",
-                    "stacktrace": {
-                        "frames": [
-                            {
-                                "abs_path": "/Users/alice/Vestry/service.py",
-                                "filename": "/Users/alice/Vestry/service.py",
-                                "function": "run",
-                                "lineno": 42,
-                                "vars": {"customer": "Alice"},
-                            }
-                        ]
-                    },
-                }
-            ]
-        },
-        "extra": {"payload": "secret"},
-        "fingerprint": ["Alice private account"],
-        "threads": {"values": [{"name": "Alice private thread"}]},
-        "modules": {"private-package": "1.0"},
-        "breadcrumbs": [{"message": "Alice opened accounts.csv", "category": "ui"}],
-    }
-
-    scrubbed = scrub_sentry_event(event, {})
-
-    assert scrubbed is not None
-    assert scrubbed["message"] == "Application error"
-    assert scrubbed["user"] == {"id": "installation-123"}
-    assert scrubbed["request"] == {"url": "https://api.example.com/accounts/{account_id}"}
-    assert scrubbed["exception"]["values"][0]["value"] == "RuntimeError in run"
-    frame = scrubbed["exception"]["values"][0]["stacktrace"]["frames"][0]
-    assert frame == {
-        "filename": "app:///service.py",
-        "function": "run",
-        "lineno": 42,
-    }
-    assert scrubbed["breadcrumbs"] == [{"category": "ui"}]
-    assert "extra" not in scrubbed
-    assert "fingerprint" not in scrubbed
-    assert "threads" not in scrubbed
-    assert "modules" not in scrubbed
-
-
-def test_sentry_scrubber_labels_log_events_without_an_exception(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "vestry.infrastructure.telemetry_consent.crash_reports_enabled",
-        lambda: True,
-    )
-    scrubbed = scrub_sentry_event(
-        {
-            "logentry": {
-                "message": "Sensitive local failure details",
-                "params": ["/Users/alice/private.csv"],
-            }
-        },
-        {},
-    )
-
-    assert scrubbed is not None
-    assert scrubbed["message"] == "Application error"
-    assert "logentry" not in scrubbed
 
 
 def test_sentry_init_disables_sessions_profiles_logs_and_client_reports() -> None:

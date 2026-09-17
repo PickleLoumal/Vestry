@@ -153,7 +153,9 @@ def _upgrade_evidence_working_set(payload: dict) -> dict:
     return upgraded
 
 
-_V13_MIGRATION_NAME = "20260913-responses-loop-state-v13-proposal-completion"
+# The first shipped v13 still required force_final_synthesis. A new migration
+# identity also reaches installations that already recorded that older contract.
+_V13_MIGRATION_NAME = "20260917-responses-loop-state-v13-retired-latches-v2"
 
 
 def _upgrade_proposal_completion(payload: dict) -> dict:
@@ -161,10 +163,13 @@ def _upgrade_proposal_completion(payload: dict) -> dict:
     from vestry.runtime.loop_state import ResponsesLoopState
 
     state = dict(payload["loop_state"])
-    if state.get("schema_version") != 12:
-        raise ValueError("Proposal completion migration requires v12 state")
+    version = state.get("schema_version")
+    if version not in (12, 13):
+        raise ValueError("Proposal completion migration requires v12 or v13 state")
     for field in ("proposal_text_only_closeout", "force_final_synthesis"):
-        if not isinstance(state.pop(field), bool):
+        if version == 13 and field not in state:
+            continue
+        if not isinstance(state.pop(field, None), bool):
             raise ValueError(f"Legacy {field} state must be boolean")
     state["schema_version"] = 13
     validated = ResponsesLoopState.model_validate(state)
@@ -186,6 +191,41 @@ async def migrate_responses_loop_state_v13(memory: MemoryService) -> bool:
         version=13,
         migration_name=_V13_MIGRATION_NAME,
         upgrade=_upgrade_proposal_completion,
+    )
+
+
+def responses_loop_state_live_check(*, column: str, version: int = 13) -> str:
+    """One SQL contract for fresh tables and upgraded recovery rows."""
+    closeout_check = (
+        f"AND jsonb_typeof({column} #> "
+        "'{loop_state,force_final_synthesis}') = 'boolean'"
+        if version == 12
+        else f"AND NOT ({column}->'loop_state' ?| ARRAY["
+        "'proposal_text_only_closeout', 'force_final_synthesis'])"
+    )
+    state_check = f"""(
+        jsonb_typeof({column}->'loop_state') = 'object'
+        AND {column} #> '{{loop_state,schema_version}}' = '{version}'::jsonb
+        AND jsonb_typeof(
+            {column} #> '{{loop_state,visible_evidence_ids}}'
+        ) = 'array'
+        AND NOT ({column}->'loop_state' ?| ARRAY[
+            'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids',
+            'emitted_source_urls', 'onboarding_text_only_closeout'
+        ])
+        {closeout_check}
+    ) IS TRUE"""
+    if column == "checkpoint":
+        return f"""CHECK (status NOT IN ('active', 'claimed') OR (
+            {state_check} OR (
+                frontier_index = 0 AND checkpoint->>'phase' = 'admitted'
+                AND checkpoint->'frontier_index' = '0'::jsonb
+                AND (NOT (checkpoint ? 'loop_state')
+                     OR checkpoint->'loop_state' = 'null'::jsonb)
+            ) IS TRUE
+        ))"""
+    return (
+        f"CHECK (status NOT IN ('pending', 'resolved', 'claimed') OR ({state_check}))"
     )
 
 
@@ -242,10 +282,13 @@ async def _migrate_live_loop_state(
                 "'pending', 'resolved', 'claimed'",
             ),
         ):
+            source_versions = (
+                "'12'::jsonb, '13'::jsonb" if version == 13 else "'11'::jsonb"
+            )
             rows = await conn.fetch(
                 f"SELECT * FROM {table} WHERE status IN ({statuses}) "
                 f"AND {column} #> '{{loop_state,schema_version}}' "
-                f"= '{version - 1}'::jsonb"
+                f"IN ({source_versions})"
             )
             for row in rows:
                 payload = row[column]
@@ -279,39 +322,10 @@ async def _migrate_live_loop_state(
                         row[key],
                         serialized,
                     )
-            closeout_check = (
-                f"AND jsonb_typeof({column} #> "
-                "'{loop_state,force_final_synthesis}') = 'boolean'"
-                if version == 12
-                else f"AND NOT ({column}->'loop_state' ?| ARRAY["
-                "'proposal_text_only_closeout', 'force_final_synthesis'])"
-            )
-            state_check = f"""(
-                jsonb_typeof({column}->'loop_state') = 'object'
-                AND {column} #> '{{loop_state,schema_version}}' = '{version}'::jsonb
-                AND jsonb_typeof(
-                    {column} #> '{{loop_state,visible_evidence_ids}}'
-                ) = 'array'
-                AND NOT ({column}->'loop_state' ?| ARRAY[
-                    'catalog_seen_evidence_ids', 'catalog_delivered_risk_evidence_ids',
-                    'emitted_source_urls', 'onboarding_text_only_closeout'
-                ])
-                {closeout_check}
-            ) IS TRUE"""
-            admitted = (
-                f""" OR (
-                frontier_index = 0 AND {column}->>'phase' = 'admitted'
-                AND {column}->'frontier_index' = '0'::jsonb
-                AND (NOT ({column} ? 'loop_state')
-                     OR {column}->'loop_state' = 'null'::jsonb)
-            ) IS TRUE"""
-                if column == "checkpoint"
-                else ""
-            )
             await conn.execute(
                 f"ALTER TABLE {table} ADD CONSTRAINT "
                 f"{table}_loop_state_v{version}_live "
-                f"CHECK (status NOT IN ({statuses}) OR ({state_check}{admitted}))"
+                + responses_loop_state_live_check(column=column, version=version)
             )
         await conn.execute(
             "INSERT INTO chat_schema_migrations (name) VALUES ($1)", migration_name
@@ -325,5 +339,6 @@ __all__ = [
     "migrate_responses_loop_state_v12",
     "migrate_responses_loop_state_v13",
     "responses_loop_state_hardcut_sql",
+    "responses_loop_state_live_check",
     "responses_loop_state_v11_hardcut_sql",
 ]

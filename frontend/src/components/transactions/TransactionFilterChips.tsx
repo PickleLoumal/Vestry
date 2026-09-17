@@ -1,5 +1,10 @@
 import { cn } from '@/lib/utils'
-import { Cancel01Icon, HashtagIcon, Layers01Icon } from '@hugeicons/core-free-icons'
+import {
+  Cancel01Icon,
+  HashtagIcon,
+  Layers01Icon,
+  WalletCardsIcon,
+} from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { type ReactNode, useState } from 'react'
@@ -129,6 +134,8 @@ export function TransactionFilterChip({
 }
 
 export function TransactionActiveFilterChips({
+  accountLabel,
+  onClearAccount,
   tagLabels,
   tagOperator,
   onTagOperatorChange,
@@ -138,6 +145,8 @@ export function TransactionActiveFilterChips({
   onCategoryOperatorChange,
   onClearCategory,
 }: {
+  accountLabel?: string | null
+  onClearAccount?: () => void
   tagLabels: string[]
   tagOperator: TransactionFilterOperator
   onTagOperatorChange: (operator: TransactionFilterOperator) => void
@@ -147,7 +156,7 @@ export function TransactionActiveFilterChips({
   onCategoryOperatorChange: (operator: TransactionFilterOperator) => void
   onClearCategory: () => void
 }) {
-  const visible = tagLabels.length > 0 || categoryLabels.length > 0
+  const visible = tagLabels.length > 0 || categoryLabels.length > 0 || Boolean(accountLabel)
   const reduceMotion = useReducedMotion()
   const enterMs = reduceMotion ? 0.12 : 0.22
   const exitMs = reduceMotion ? 0.1 : 0.2
@@ -181,6 +190,27 @@ export function TransactionActiveFilterChips({
             data-transaction-filter-chips
             className="mt-3 mb-3 flex flex-wrap items-center gap-1.5"
           >
+            {accountLabel ? (
+              <TransactionFilterChipShell>
+                <TransactionFilterChipSegment edge="start" className="gap-1 text-zinc-700">
+                  <HugeiconsIcon icon={WalletCardsIcon} size={12} strokeWidth={1.8} aria-hidden />
+                  Account
+                </TransactionFilterChipSegment>
+                <TransactionFilterChipSegment>is</TransactionFilterChipSegment>
+                <TransactionFilterChipSegment className="min-w-0">
+                  <span className="truncate">{accountLabel}</span>
+                </TransactionFilterChipSegment>
+                <button
+                  type="button"
+                  onClick={onClearAccount}
+                  aria-label="Clear account filter"
+                  title="Clear account filter"
+                  className="inline-flex h-full shrink-0 items-center self-stretch border-l border-zinc-200/90 px-1.5 text-zinc-400 transition-colors hover:bg-zinc-50 hover:text-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-zinc-300"
+                >
+                  <HugeiconsIcon icon={Cancel01Icon} size={11} strokeWidth={1.9} aria-hidden />
+                </button>
+              </TransactionFilterChipShell>
+            ) : null}
             {tagLabels.length > 0 ? (
               <TransactionFilterChip
                 fieldLabel="Tag"

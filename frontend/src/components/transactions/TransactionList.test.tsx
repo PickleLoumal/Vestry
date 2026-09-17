@@ -144,6 +144,32 @@ describe('TransactionList — date range and business tag filters', () => {
     vi.useRealTimers()
   })
 
+  it('filters the list and both summary periods by account and clears with All', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({
+      data: { data: [{ id: 'acc-visa', name: 'Visa Gold' }] },
+    })
+    const user = userEvent.setup()
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+    await user.click(screen.getByRole('button', { name: 'Filter', exact: true }))
+    await user.click(screen.getByRole('button', { name: /^Account/ }))
+    await user.click(screen.getByRole('button', { name: 'Visa Gold', exact: true }))
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accountId: 'acc-visa', page: 1 })
+    )
+    for (const [params] of transactionApiMocks.useTransactionSummary.mock.calls.slice(-2)) {
+      expect(params.accountId).toBe('acc-visa')
+    }
+    await user.click(screen.getByRole('button', { name: 'All', exact: true }))
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accountId: undefined })
+    )
+  })
+
   it('uses one shared trend timeline across all summary cards', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: BUSINESS_TAGS_PAYLOAD,
@@ -544,38 +570,45 @@ describe('TransactionList — date range and business tag filters', () => {
 })
 
 describe('TransactionCard — reporting currency display', () => {
-  it('renders installment progress as a ring and fraction without parentheses', async () => {
-    const { TransactionCard } = await import('./TransactionCard')
+  it.each([
+    ['installment_charge', 'Installment:'],
+    ['installment_adjustment', 'Installment:'],
+    ['adjustment', 'Installment fee:'],
+  ])(
+    'renders %s progress as a ring and fraction without parentheses',
+    async (entryKind, prefix) => {
+      const { TransactionCard } = await import('./TransactionCard')
 
-    const { container } = renderWithClient(
-      <TransactionCard
-        transaction={{
-          id: 'tx-installment',
-          type: 'expense',
-          amount: 1200,
-          currency: 'HKD',
-          amount_base: 1200,
-          reporting_currency: 'HKD',
-          description: 'Installment: Kyoto/2026 (5/6)',
-          date: '2026-07-16',
-          source_account: 'Visa Gold',
-          source_account_id: 'acc-1',
-          destination_account: '',
-          destination_account_id: null,
-          entry_kind: 'installment_charge',
-          tags: [],
-        }}
-      />
-    )
+      const { container } = renderWithClient(
+        <TransactionCard
+          transaction={{
+            id: 'tx-installment',
+            type: 'expense',
+            amount: 1200,
+            currency: 'HKD',
+            amount_base: 1200,
+            reporting_currency: 'HKD',
+            description: `${prefix} Kyoto/2026 (5/6)`,
+            date: '2026-07-16',
+            source_account: 'Visa Gold',
+            source_account_id: 'acc-1',
+            destination_account: '',
+            destination_account_id: null,
+            entry_kind: entryKind,
+            tags: [],
+          }}
+        />
+      )
 
-    expect(screen.getByText('Installment: Kyoto/2026')).toBeInTheDocument()
-    expect(screen.getByText('5/6')).toBeInTheDocument()
-    expect(screen.queryByText('(5/6)')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Installment progress: 5 of 6')).toBeInTheDocument()
-    expect(
-      container.querySelector('[data-installment-progress] svg circle:nth-of-type(2)')
-    ).toHaveAttribute('stroke-linecap', 'round')
-  })
+      expect(screen.getByText(`${prefix} Kyoto/2026`)).toBeInTheDocument()
+      expect(screen.getByText('5/6')).toBeInTheDocument()
+      expect(screen.queryByText('(5/6)')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Installment progress: 5 of 6')).toBeInTheDocument()
+      expect(
+        container.querySelector('[data-installment-progress] svg circle:nth-of-type(2)')
+      ).toHaveAttribute('stroke-linecap', 'round')
+    }
+  )
 
   it('keeps an installment description unchanged when progress cannot be parsed', async () => {
     const { TransactionCard } = await import('./TransactionCard')
@@ -707,6 +740,19 @@ describe('TransactionCard — reporting currency display', () => {
 
   it('uses subscription icon metadata from the transaction response', async () => {
     const { TransactionCard } = await import('./TransactionCard')
+    const year = new Date().getFullYear()
+    transactionApiMocks.useTransactionsList.mockReturnValue({
+      data: {
+        transactions: [
+          { id: 'tx-current-1', subscription_id: 'sub-1', date: `${year}-01-01` },
+          { id: 'tx-current-2', subscription_id: 'sub-1', date: `${year}-02-01` },
+          { id: 'tx-previous-year', subscription_id: 'sub-1', date: `${year - 1}-12-31` },
+          { id: 'tx-other-subscription', subscription_id: 'sub-2', date: `${year}-01-01` },
+        ],
+      },
+      isPending: false,
+      isError: false,
+    })
 
     const { container } = renderWithClient(
       <TransactionCard
@@ -736,5 +782,7 @@ describe('TransactionCard — reporting currency display', () => {
     const img = container.querySelector('img')
     expect(img).not.toBeNull()
     expect(img).toHaveAttribute('src', 'https://cdn.example.test/golf-lab.png')
+    expect(screen.getByLabelText('2 recurring charges this year')).toBeInTheDocument()
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith({ limit: 5000 })
   })
 })

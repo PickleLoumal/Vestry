@@ -87,14 +87,14 @@ If enabled, Vestry sends de-identified events to Sentry, hosted in the European 
 
 - **Information collected:** feature access, workflow completion status, coarse timing, error codes, app version, system architecture, and language or region. AI activity records only the provider name, model identifier, token count, and estimated cost, without prompt or response text.
 - **Information not collected:** screenshots, prompts, AI responses, conversation text, account names, counterparties, financial amounts, uploaded-document content, or API keys.
-- **Device identifier:** Vestry uses a randomly generated device identifier for deduplication. It is not linked to your account or identity and can be reset in Settings at any time.
+- **Device identifier:** Vestry uses a randomly generated device identifier for deduplication. It can be reset in Settings at any time. When crash diagnostics are enabled, signed-in error reports are linked to your account ID and username.
 
 ### Crash diagnostics
 
 If enabled, Vestry sends scrubbed technical diagnostic information to Sentry in Germany when the software experiences a serious error.
 
-- **Information collected:** crash type, error code, operating-system version, hardware architecture, runtime stage, and a filtered stack trace.
-- **Data scrubbing:** Vestry automatically filters and removes screenshots, memory dumps, absolute local file paths, local-variable values, source-code context, and network-request bodies.
+- **Information collected:** account ID and username, original exceptions and cause chains, API error responses, operation history, request and run identifiers, operating-system version, hardware architecture, runtime stage, file paths, and stack traces with source context. Exception text may include business values involved in the failure.
+- **Data scrubbing:** Vestry automatically filters and removes credentials, screenshots, memory dumps, attachments, local-variable values, and network-request bodies. Diagnostic error text and technical context are retained.
 
 ## Support and communications
 

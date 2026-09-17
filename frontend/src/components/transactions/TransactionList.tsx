@@ -58,10 +58,12 @@ interface TransactionListProps {
   categoryIds?: string[]
   onCategoryIdsChange?: (categoryIds: string[]) => void
   categoryOperator?: TransactionFilterOperator
+  accountId?: string | null
+  onAccountIdChange?: (accountId: string | null) => void
   className?: string
 }
 
-type FilterCascade = 'tag' | 'category' | null
+type FilterCascade = 'tag' | 'category' | 'account' | null
 
 type CategoryFilterGroup = { parent: CategoryRecord; items: CategoryRecord[] }
 
@@ -321,10 +323,13 @@ export const TransactionList = memo(function TransactionList({
   categoryIds,
   onCategoryIdsChange,
   categoryOperator = 'any',
+  accountId,
+  onAccountIdChange,
   className,
 }: TransactionListProps) {
   const [internalTags, setInternalTags] = useState<string[]>([])
   const [internalCategoryIds, setInternalCategoryIds] = useState<string[]>([])
+  const [internalAccountId, setInternalAccountId] = useState<string | null>(null)
   const [period, setPeriod] = useState<Period>('mtd')
   const [page, setPage] = useState(1)
   const [customStartDate, setCustomStartDate] = useState('')
@@ -340,6 +345,8 @@ export const TransactionList = memo(function TransactionList({
 
   const selectedTags = activeTags ?? internalTags
   const selectedCategoryIds = categoryIds ?? internalCategoryIds
+  const selectedAccountId = accountId === undefined ? internalAccountId : accountId
+  const setSelectedAccountId = onAccountIdChange ?? setInternalAccountId
   const setSelectedTags = onTagsChange ?? setInternalTags
   const setSelectedCategoryIds = onCategoryIdsChange ?? setInternalCategoryIds
 
@@ -364,7 +371,8 @@ export const TransactionList = memo(function TransactionList({
     )
   )
   const selectedCategoryLabel = selectionSummary(selectedCategoryLabels)
-  const filtersActive = selectedTags.length > 0 || selectedCategoryIds.length > 0
+  const filtersActive =
+    selectedTags.length > 0 || selectedCategoryIds.length > 0 || Boolean(selectedAccountId)
   const activeCategoryGroups = categoryType
     ? categoryFilterModel.groups.filter((group) => group.parent.type === categoryType)
     : []
@@ -377,6 +385,9 @@ export const TransactionList = memo(function TransactionList({
     () => new Map((accountsResponse?.data ?? []).map((account) => [account.id, account])),
     [accountsResponse]
   )
+  const selectedAccountLabel = selectedAccountId
+    ? (accountsById.get(selectedAccountId)?.name ?? 'Unknown account')
+    : 'All'
 
   const handleFilterOpenChange = (next: boolean) => {
     setFilterPickerOpen(next)
@@ -414,6 +425,7 @@ export const TransactionList = memo(function TransactionList({
 
   // Fetch transaction list for display
   const { data, isPending, isError, error, refetch } = useTransactionsList({
+    accountId: selectedAccountId || undefined,
     page,
     limit,
     startDate: startDate || undefined,
@@ -426,6 +438,7 @@ export const TransactionList = memo(function TransactionList({
   const showListSkeleton = (isPending && data === undefined) || reportingCurrencyLoading
 
   const summaryParams = {
+    accountId: selectedAccountId || undefined,
     startDate: startDate || undefined,
     endDate: endDate || undefined,
     tag: selectedTags,
@@ -445,6 +458,7 @@ export const TransactionList = memo(function TransactionList({
   const showComparison = comparisonSummaryParams !== null
 
   const { data: priorSummaryData, isPending: priorSummaryPending } = useTransactionSummary({
+    accountId: selectedAccountId || undefined,
     ...(comparisonSummaryParams ?? {}),
     tag: selectedTags,
     categoryId: selectedCategoryIds,
@@ -460,7 +474,7 @@ export const TransactionList = memo(function TransactionList({
   // Reset page when period / tag / category changes
   useEffect(() => {
     setPage(1)
-  }, [period, selectedTags, selectedCategoryIds])
+  }, [period, selectedTags, selectedCategoryIds, selectedAccountId])
 
   const summary = summaryData ?? {
     income: 0,
@@ -549,14 +563,14 @@ export const TransactionList = memo(function TransactionList({
                           selectedCategoryIds.length > 0
                             ? `, category ${selectedCategoryLabel}`
                             : ''
-                        }`
+                        }${selectedAccountId ? `, account ${selectedAccountLabel}` : ''}`
                       : ''
                   }`}
                   title={
                     filtersActive
                       ? `Filter: ${selectedTagLabel}${
                           selectedCategoryIds.length > 0 ? ` · ${selectedCategoryLabel}` : ''
-                        }`
+                        }${selectedAccountId ? ` · ${selectedAccountLabel}` : ''}`
                       : 'Filter'
                   }
                   className={cn(
@@ -593,6 +607,31 @@ export const TransactionList = memo(function TransactionList({
                     active={filterCascade === 'category'}
                     onSelect={() => openFilterCascade('category')}
                   />
+                  <VestrySelectionMenuNavRow
+                    label="Account"
+                    value={selectedAccountLabel}
+                    active={filterCascade === 'account'}
+                    onSelect={() => openFilterCascade('account')}
+                  />
+
+                  {filterCascade === 'account' ? (
+                    <VestrySelectionMenuCascade side="right" style={{ top: 64 }}>
+                      <VestrySelectionMenuLabel>Account</VestrySelectionMenuLabel>
+                      <VestrySelectionMenuOption
+                        label="All"
+                        selected={!selectedAccountId}
+                        onSelect={() => setSelectedAccountId(null)}
+                      />
+                      {(accountsResponse?.data ?? []).map((account) => (
+                        <VestrySelectionMenuOption
+                          key={account.id}
+                          label={account.name}
+                          selected={selectedAccountId === account.id}
+                          onSelect={() => setSelectedAccountId(account.id)}
+                        />
+                      ))}
+                    </VestrySelectionMenuCascade>
+                  ) : null}
 
                   {filterCascade === 'tag' ? (
                     <VestrySelectionMenuCascade side="right" style={{ top: 0 }}>

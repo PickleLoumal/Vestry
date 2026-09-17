@@ -409,6 +409,12 @@ class VestryLoop:
             logger.exception(
                 "vestry_loop_failed",
                 run_id=request.run_id,
+                session_id=request.session_id,
+                user_id=(
+                    request.metadata.get("user_id") or request.metadata.get("actor")
+                ),
+                provider=provider.name.value if provider else str(request.provider),
+                model=provider.model if provider else request.provider_model,
                 stage=stage,
                 error=str(exc),
             )

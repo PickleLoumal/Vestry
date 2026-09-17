@@ -937,6 +937,16 @@ def _handler_failure_outcome(
     call: BufferedToolCall,
     exc: Exception,
 ) -> ToolOutcome:
+    logger.exception(
+        "tool_handler_failed",
+        exc_info=(type(exc), exc, exc.__traceback__),
+        tool_name=call.effective_tool_name,
+        call_id=call.call_id,
+        provider_turn=call.provider_turn,
+        stage="tool_execution",
+        error_type=type(exc).__name__,
+        error_message=str(exc),
+    )
     if isinstance(exc, ValidationError):
         return ToolOutcome.handler_failed(
             tool_name=call.effective_tool_name,
@@ -948,12 +958,6 @@ def _handler_failure_outcome(
                 "Revise the arguments using its declared schema."
             ),
         )
-    logger.warning(
-        "tool_handler_failed",
-        tool_name=call.effective_tool_name,
-        error_type=type(exc).__name__,
-        error_message=str(exc)[:500],
-    )
     mission_conflict = financial_mission_conflict_outcome(
         tool_name=call.effective_tool_name,
         exc=exc,

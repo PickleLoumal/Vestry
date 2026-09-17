@@ -3,6 +3,10 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
+vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
+  useListAccountsAccountsGet: () => ({ data: { data: [{ id: 'acc-visa', name: 'Visa Gold' }] } }),
+}))
+
 vi.mock('@/components/accounts/AccountsWorkspaceHeader', () => ({
   AccountsWorkspaceHeader: ({ actions }: { actions?: ReactNode }) => (
     <div data-testid="workspace-header">{actions}</div>
@@ -142,12 +146,14 @@ vi.mock('../../components/transactions', async () => {
       tagOperator,
       categoryIds,
       categoryOperator,
+      accountId,
     }: {
       onEdit: (transaction: { id: string }) => void
       onAddTransaction?: () => void
       activeTags?: string[]
       onTagsChange?: (tags: string[]) => void
       tagOperator?: string
+      accountId?: string | null
       categoryIds?: string[]
       categoryOperator?: string
     }) => (
@@ -158,6 +164,7 @@ vi.mock('../../components/transactions', async () => {
         <button
           type="button"
           data-active-tags={(activeTags ?? []).join('|')}
+          data-account-id={accountId ?? ''}
           data-tag-operator={tagOperator ?? ''}
           data-category-ids={(categoryIds ?? []).join('|')}
           data-category-operator={categoryOperator ?? ''}
@@ -177,6 +184,28 @@ vi.mock('../../components/transactions', async () => {
 import { TransactionsPage } from './index'
 
 describe('TransactionsPage', () => {
+  it('restores the account filter from the URL and clears only that filter', () => {
+    render(
+      <MemoryRouter initialEntries={['/transactions?account_id=acc-visa&tag=Fixed%20Expenses']}>
+        <TransactionsPage />
+      </MemoryRouter>
+    )
+    expect(screen.getByRole('button', { name: 'Open editor' })).toHaveAttribute(
+      'data-account-id',
+      'acc-visa'
+    )
+    expect(screen.getByText('Visa Gold')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Clear account filter' }))
+    expect(screen.getByRole('button', { name: 'Open editor' })).toHaveAttribute(
+      'data-account-id',
+      ''
+    )
+    expect(screen.getByRole('button', { name: 'Open editor' })).toHaveAttribute(
+      'data-active-tags',
+      'Fixed Expenses'
+    )
+  })
+
   it('constrains the desktop transaction column so its inner list can scroll', () => {
     render(
       <MemoryRouter>

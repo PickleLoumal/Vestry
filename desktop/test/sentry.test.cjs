@@ -1,157 +1,50 @@
 const assert = require('node:assert/strict')
 const test = require('node:test')
+const { readFileSync } = require('node:fs')
+const { transformSync } = require('../../frontend/node_modules/esbuild')
+// Run the actual shared source without depending on a stale desktop build.
+const source = readFileSync(require('node:path').join(__dirname, '../../packages/telemetry/sentry.ts'), 'utf8')
+const compiled = { exports: {} }
+new Function('module', 'exports', transformSync(source, { loader: 'ts', format: 'cjs' }).code)(compiled, compiled.exports)
+const { scrubSentryEvent } = compiled.exports
+const fixture = require('../../benchmarks/sentry_diagnostics/detail_fixture.json')
 
-const { normalizeTelemetryPreferences } = require('../dist/desktop-preferences.js')
-const { scrubSentryEvent } = require('../dist/sentry.js')
-
-test('desktop telemetry defaults to no consent and no crash reporting', () => {
-  assert.deepEqual(
-    normalizeTelemetryPreferences({ productAnalytics: true, crashReports: true }),
-    {
-      productAnalytics: false,
-      crashReports: false,
-      consentGranted: false,
-    }
-  )
+test('detailed diagnostic fields survive; credential and bulk canaries do not', () => {
+  const result = scrubSentryEvent(structuredClone(fixture.event))
+  const serialized = JSON.stringify(result)
+  for (const value of Object.values(fixture.diagnostics)) assert.ok(serialized.includes(value), value)
+  for (const value of fixture.credentials) assert.ok(!serialized.includes(value), value)
+  assert.ok(!serialized.includes('BULK_CONTENT_CANARY'))
 })
 
-test('desktop telemetry preserves independently consented Sentry signals', () => {
-  assert.deepEqual(
-    normalizeTelemetryPreferences({
-      productAnalytics: true,
-      crashReports: false,
-      consentGranted: true,
-    }),
-    {
-      productAnalytics: true,
-      crashReports: false,
-      consentGranted: true,
-    }
-  )
-})
-
-test('desktop crash events exclude local paths and free-form payloads', () => {
-  const scrubbed = scrubSentryEvent({
-    message: 'Migration failed for /Users/alex/private-ledger',
-    request: {
-      url: 'http://127.0.0.1:8642/accounts/Alice-private-account?token=secret',
-      data: { accountName: 'Private account' },
-    },
-    extra: { prompt: 'private prompt' },
-    fingerprint: ['Private account'],
-    threads: { values: [{ name: 'Alice private thread' }] },
-    contexts: {
-      os: { name: 'macOS', username: 'Alice' },
-      custom: { accountName: 'Private account' },
-    },
-    exception: {
-      values: [
-        {
-          type: 'Error',
-          value: 'Could not open /Users/alex/private-ledger',
-          stacktrace: {
-            frames: [
-              {
-                filename: '/Users/alex/Vestry/desktop/dist/main.js',
-                abs_path: '/Users/alex/Vestry/desktop/dist/main.js',
-                function: 'boot',
-                lineno: 42,
-                vars: { token: 'secret' },
-              },
-            ],
-          },
-        },
-      ],
-    },
-  })
-
-  assert.equal(scrubbed.message, 'Application error')
-  assert.deepEqual(scrubbed.request, {
-    url: 'http://127.0.0.1:8642/accounts/{account_id}',
-  })
-  assert.deepEqual(scrubbed.contexts, { os: { name: 'macOS' } })
-  assert.deepEqual(scrubbed.exception.values[0], {
-    type: 'Error',
-    value: 'Error in boot',
-    stacktrace: {
-      frames: [{ filename: 'app:///desktop/dist/main.js', function: 'boot', lineno: 42 }],
-    },
-  })
-  assert.equal('extra' in scrubbed, false)
-  assert.equal('fingerprint' in scrubbed, false)
-  assert.equal('threads' in scrubbed, false)
-  assert.equal(JSON.stringify(scrubbed).includes('/Users/alex'), false)
-  assert.equal(JSON.stringify(scrubbed).includes('Private account'), false)
-})
-
-test('HTTP errors keep status through causes, with no bodies or attachments', () => {
-  const privateValue = 'alice@example.com sk-secret account balance 123456'
-  const cause = Object.assign(new Error(privateValue), { status: 403, body: privateValue })
-  const wrapper = new Error(privateValue, { cause })
-  const hint = { originalException: wrapper, attachments: [{ data: privateValue }] }
-  const result = scrubSentryEvent({
-    request: { url: 'https://alice:secret@example.com/transactions/suggest-defaults?token=secret', method: 'POST', data: privateValue },
-    exception: { values: [
-      { type: 'Error', value: privateValue, mechanism: { type: 'chained', handled: true, exception_id: 1, parent_id: 0, data: privateValue } },
-      { type: 'Error', value: privateValue, mechanism: { type: 'generic', handled: false, exception_id: 0 } },
-    ] },
-    contexts: { trace: { trace_id: 'a'.repeat(32), span_id: 'b'.repeat(16), data: privateValue } },
-    breadcrumbs: [{ category: 'fetch', data: { method: 'POST', status_code: 403, body: privateValue } }],
-  }, hint)
-  assert.equal(result.tags.http_status, 403)
-  assert.equal(result.tags.error_code, 'permission_denied')
-  assert.equal(result.exception.values[0].value, 'HTTP 403 (permission_denied)')
-  assert.equal(result.exception.values[1].value, 'Caused by HTTP 403 (permission_denied)')
-  assert.deepEqual(result.request, { url: 'https://example.com/transactions/suggest-defaults', method: 'POST' })
-  assert.equal(result.exception.values[0].mechanism.parent_id, 0)
-  assert.equal(result.exception.values[1].mechanism.handled, false)
-  assert.equal(result.contexts.trace.trace_id, 'a'.repeat(32))
-  assert.deepEqual(result.breadcrumbs[0].data, { method: 'POST', status_code: 403 })
+test('cause chains retain original descriptions and API error details', () => {
+  const cause = Object.assign(new Error('Model quota exhausted'), { status: 429, body: { error: { code: 'quota_exceeded', api_key: 'SECRET' } } })
+  const wrapper = new Error('Proposal failed', { cause })
+  const hint = { originalException: wrapper, attachments: [{ filename: 'private.csv' }] }
+  const result = scrubSentryEvent({ exception: { values: [{ type: 'Error', value: cause.message }, { type: 'Error', value: wrapper.message }] } }, hint)
+  assert.equal(result.tags.http_status, 429)
+  assert.deepEqual(result.exception.values.map(e => e.value), ['Model quota exhausted', 'Proposal failed'])
+  assert.equal(result.contexts.exception_details.exceptions[0].api_error.error.code, 'quota_exceeded')
+  assert.ok(!JSON.stringify(result).includes('SECRET'))
   assert.deepEqual(hint.attachments, [])
-  assert.ok(!JSON.stringify(result).includes(privateValue))
 })
 
-test('system failures and JavaScript runtime failures have useful fixed diagnoses', () => {
-  for (const [error, code, expected] of [
-    [Object.assign(new Error('private file'), { code: 'ENOSPC', path: '/Users/alice/private.csv' }), 'ENOSPC', 'System error (ENOSPC)'],
-    [new TypeError("Cannot read properties of undefined (reading 'private account')"), 'null_property_access', 'Cannot access a property of null or undefined'],
-    [new TypeError('Failed to fetch'), 'network_error', 'Network transport failed'],
-  ]) {
-    const result = scrubSentryEvent({ exception: { values: [{ type: error.name, value: error.message }] } }, { originalException: error })
-    assert.equal(result.tags.error_code, code)
-    assert.equal(result.exception.values[0].value, expected)
-    assert.ok(!JSON.stringify(result).includes('private'))
-  }
+test('SDK source map coordinates, source lines, and grouping are not rewritten', () => {
+  const event = { debug_meta: { images: [{ type: 'sourcemap', code_file: '/app/dist/main.js', debug_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee' }] }, fingerprint: ['{{ default }}', 'domain-failure'], exception: { values: [{ value: 'Cannot access field liquidity_flag', stacktrace: { frames: [{ filename: '/app/dist/main.js', abs_path: '/app/dist/main.js', context_line: 'read(row.liquidity_flag)', lineno: 10, colno: 3 }] } }] } }
+  assert.deepEqual(scrubSentryEvent(structuredClone(event)).exception, event.exception)
+  assert.deepEqual(scrubSentryEvent(structuredClone(event)).debug_meta, event.debug_meta)
+  assert.deepEqual(scrubSentryEvent(structuredClone(event)).fingerprint, event.fingerprint)
 })
 
-test('source map URLs and static desktop exit messages survive', () => {
-  const result = scrubSentryEvent({
-    message: 'Renderer process exited', tags: { reason: 'crashed', exit_code: 9 },
-    exception: { values: [{ type: 'TypeError', value: 'private', stacktrace: { frames: [{ filename: 'https://app.example.com/assets/index-B123.js?secret=private', lineno: 4, colno: 20 }] } }] },
-  })
-  assert.equal(result.message, 'Renderer process exited')
-  assert.equal(result.tags.exit_code, 9)
-  assert.equal(result.exception.values[0].stacktrace.frames[0].filename, 'https://app.example.com/assets/index-B123.js')
-})
-
-test('diagnostics ignore invalid status/code values and stop cyclic causes', () => {
-  const error = Object.assign(new Error('private'), { status: '403 private', code: 'sk-private' })
+test('nested credentials, URL credentials and circular errors do not escape', () => {
+  const error = Object.assign(new Error('Authorization: Bearer TOKEN_SECRET; api_key="KEY WITH SPACES"; https://alice:DB_SECRET@example.com/db'), { status: 503 })
   error.cause = error
-  const result = scrubSentryEvent({ exception: { values: [{ type: 'Error', value: error.message }] } }, { originalException: error })
-  assert.equal(result.tags.http_status, undefined)
-  assert.equal(result.tags.error_code, undefined)
-  assert.ok(!JSON.stringify(result).includes('private'))
+  const result = scrubSentryEvent({ exception: { values: [{ type: 'Error', value: error.message }] }, extra: { settings: { access_token: 'ACCESS_SECRET' } } }, { originalException: error })
+  for (const secret of ['TOKEN_SECRET', 'KEY WITH SPACES', 'DB_SECRET', 'ACCESS_SECRET']) assert.ok(!JSON.stringify(result).includes(secret), secret)
 })
 
-test('thread stacks and debug IDs remain usable without machine paths', () => {
-  const filename = '/Users/alice/Vestry/desktop/dist/main.js?token=private'
-  const result = scrubSentryEvent({
-    threads: { values: [{ id: 1, name: 'private account', crashed: true, stacktrace: { frames: [{ filename, function: 'boot', vars: { body: 'private account' } }] } }] },
-    debug_meta: { images: [{ type: 'sourcemap', code_file: filename, debug_id: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee', extra: 'private account' }] },
-  })
-  assert.equal(result.threads.values[0].stacktrace.frames[0].filename, 'app:///desktop/dist/main.js')
-  assert.equal(result.debug_meta.images[0].code_file, result.threads.values[0].stacktrace.frames[0].filename)
-  assert.equal(result.debug_meta.images[0].debug_id, 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee')
-  assert.ok(!JSON.stringify(result).includes('private'))
-  assert.ok(!JSON.stringify(result).includes('/Users/alice'))
+test('credentials in serialized structured log messages are also redacted', () => {
+  const value = "{'headers': {'Cookie': 'sid=COOKIE_ONE; csrf=COOKIE_TWO', 'x-api-key': 'API_CREDENTIAL'}, 'client_secret': 'CLIENT_CREDENTIAL'}"
+  const result = scrubSentryEvent({ logentry: { message: value } })
+  for (const secret of ['COOKIE_ONE', 'COOKIE_TWO', 'API_CREDENTIAL', 'CLIENT_CREDENTIAL']) assert.ok(!JSON.stringify(result).includes(secret), secret)
 })

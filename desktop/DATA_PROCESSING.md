@@ -41,11 +41,13 @@ financial data remains on-device while these features are enabled.
 - Vestry hosted FastAPI and PostgreSQL: beta feedback the user explicitly
   submits, optional allowlisted diagnostics, and private notification delivery
   state. Feedback is deleted no later than 12 months after receipt.
-- Sentry DE: optional allowlisted pseudonymous product metrics, privacy-safe AI
-  usage aggregates, and scrubbed crash metadata. Screenshots, replay, native
-  minidumps, local paths, attachments, prompt/response content, tool payloads,
-  conversation text, account-user/session/run identifiers, and free-form
-  financial values are disabled or removed before sending
+- Sentry DE: optional product metrics, AI usage aggregates, and detailed error
+  reports linked to the signed-in account ID and username. Error reports retain
+  original exception text, cause chains, source context and paths, breadcrumbs,
+  request/run/session identifiers, and API error responses. Exception messages
+  may contain business values involved in the failure. Credentials are redacted;
+  request bodies, local variables, bulk prompt/tool payloads, attachments,
+  screenshots, replay and native minidumps remain excluded.
 
 Optional analytics and crash reporting default to off. The sidecar may
 configure a dormant Sentry client before consent, but no metric or crash event

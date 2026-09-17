@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+const scopeMock = vi.hoisted(() => ({ clearBreadcrumbs: vi.fn(), setLastEventId: vi.fn() }))
+
 const sentryMock = vi.hoisted(() => ({
   captureException: vi.fn(() => 'event-id'),
+  addBreadcrumb: vi.fn(),
+  getIsolationScope: vi.fn(() => scopeMock),
   init: vi.fn(),
   lastEventId: vi.fn(() => 'event-id'),
   metrics: {
@@ -139,9 +143,9 @@ describe('desktop telemetry', () => {
     )
     expect(result).toMatchObject({
       tags: { http_status: 429 },
-      exception: { values: [{ value: 'HTTP 429 (rate_limited)' }] },
+      exception: { values: [{ value: 'private account' }] },
     })
-    expect(JSON.stringify(result)).not.toContain('private account')
+    expect(result).toHaveProperty('contexts.exception_details')
   })
 
   it('rotates the pseudonymous installation id in Sentry', async () => {
@@ -162,81 +166,59 @@ describe('desktop telemetry', () => {
     expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: nextId })
   })
 
-  it('removes local paths and free-form values from renderer crash events', async () => {
-    localStorage.setItem('vestry_privacy_notice_v1', 'accepted')
-    localStorage.setItem(
-      'vestry_telemetry_preferences_v1',
-      JSON.stringify({
-        productAnalytics: false,
-        crashReports: true,
-        includeDiagnosticsByDefault: false,
+  it('records operation breadcrumbs even when analytics is disabled', async () => {
+    const telemetry = await import('./telemetry')
+    await telemetry.setTelemetryPreferences({
+      productAnalytics: false,
+      crashReports: true,
+      includeDiagnosticsByDefault: false,
+    })
+    telemetry.captureTelemetryEvent('chat_run_failed', { run_id: 'run-123', stage: 'verification' })
+    expect(sentryMock.addBreadcrumb).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        message: 'chat_run_failed',
+        data: { run_id: 'run-123', stage: 'verification' },
       })
     )
+    expect(sentryMock.metrics.count).not.toHaveBeenCalled()
+  })
+
+  it('retains the authenticated user across installation reset and clears on logout', async () => {
     const telemetry = await import('./telemetry')
-    await telemetry.initializeTelemetry()
-    const options = sentryMock.init.mock.calls[0]?.[0] as {
-      beforeSend: (
-        event: Record<string, unknown>,
-        hint: { attachments?: unknown[] }
-      ) => Record<string, unknown> | null
-    }
-    const hint = { attachments: [{ filename: 'private.csv', data: 'account data' }] }
-
-    const scrubbed = options.beforeSend(
-      {
-        message: 'Balance import failed for Alex at /Users/alex/private.csv',
-        extra: { prompt: 'private prompt' },
-        contexts: {
-          os: { name: 'macOS' },
-          custom: { accountName: 'Private account' },
-        },
-        exception: {
-          values: [
-            {
-              type: 'Error',
-              value: 'Could not open /Users/alex/private.csv',
-              stacktrace: {
-                frames: [
-                  {
-                    filename: 'file:///Users/alex/Vestry/dist/app.js',
-                    function: 'loadPrivateFile',
-                    lineno: 42,
-                    vars: { accountName: 'Private account' },
-                  },
-                ],
-              },
-            },
-          ],
-        },
-      },
-      hint
-    )
-
-    expect(scrubbed).toMatchObject({
-      message: 'Application error',
-      contexts: { os: { name: 'macOS' } },
-      exception: {
-        values: [
-          {
-            type: 'Error',
-            value: 'Error in loadPrivateFile',
-            stacktrace: {
-              frames: [
-                {
-                  filename: 'app:///app.js',
-                  function: 'loadPrivateFile',
-                  lineno: 42,
-                },
-              ],
-            },
-          },
-        ],
-      },
+    telemetry.setTelemetryUser({ id: 'user-a', username: 'Alice' })
+    await telemetry.setTelemetryPreferences({
+      productAnalytics: false,
+      crashReports: true,
+      includeDiagnosticsByDefault: false,
     })
-    expect(scrubbed).not.toHaveProperty('extra')
-    expect(hint.attachments).toEqual([])
-    expect(JSON.stringify(scrubbed)).not.toContain('/Users/alex')
-    expect(JSON.stringify(scrubbed)).not.toContain('Private account')
+    expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: 'user-a', username: 'Alice' })
+    telemetry.captureTelemetryEvent('chat_run_started')
+    telemetry.resetInstallationId()
+    expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: 'user-a', username: 'Alice' })
+    telemetry.setTelemetryUser({ id: 'user-b', username: 'Bob' })
+    expect(telemetry.getRecentTelemetryEvents()).toEqual([])
+    expect(scopeMock.clearBreadcrumbs).toHaveBeenCalled()
+    expect(scopeMock.setLastEventId).toHaveBeenLastCalledWith(undefined)
+    telemetry.setTelemetryUser(null)
+    expect(sentryMock.setUser).toHaveBeenLastCalledWith({ id: telemetry.getInstallationId() })
+  })
+
+  it('passes component and request context to the SDK', async () => {
+    const telemetry = await import('./telemetry')
+    await telemetry.setTelemetryPreferences({
+      productAnalytics: false,
+      crashReports: true,
+      includeDiagnosticsByDefault: false,
+    })
+    const error = new Error('Cannot render proposal')
+    telemetry.captureTelemetryError(error, 'renderer_tree_failed', {
+      componentStack: 'ProposalReviewCard',
+      request_id: 'request-123',
+    })
+    expect(sentryMock.captureException).toHaveBeenLastCalledWith(error, {
+      tags: { error_code: 'renderer_tree_failed' },
+      contexts: { operation: { componentStack: 'ProposalReviewCard', request_id: 'request-123' } },
+    })
   })
 
   it('sends allowlisted product and AI aggregates through Sentry Metrics', async () => {
@@ -303,6 +285,9 @@ describe('desktop telemetry', () => {
     telemetry.captureTelemetryEvent('feedback_opened', { feature_area: 'settings' })
 
     expect(sentryMock.metrics.count).not.toHaveBeenCalled()
-    expect(telemetry.captureTelemetryError(new Error('private'), 'test')).toBeNull()
+    const options = sentryMock.init.mock.calls[0][0] as {
+      beforeSend: (event: object, hint: object) => unknown
+    }
+    expect(options.beforeSend({ message: 'private' }, {})).toBeNull()
   })
 })

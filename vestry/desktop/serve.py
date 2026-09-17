@@ -72,15 +72,14 @@ def _init_sentry() -> None:
         send_default_pii=False,
         traces_sample_rate=0,
         include_local_variables=False,
+        max_request_body_size="never",
+        max_breadcrumbs=100,
+        max_value_length=16384,
         before_send=scrub_sentry_event,
     )
 
 
 def _capture_exception(exc: BaseException, *, stage: str) -> None:
-    from vestry.infrastructure.telemetry_consent import crash_reports_enabled
-
-    if not crash_reports_enabled() or not os.environ.get("SENTRY_DSN", "").strip():
-        return
     import sentry_sdk
 
     with sentry_sdk.push_scope() as scope:

@@ -1,98 +1,131 @@
-# Beta error diagnostics — 2026-09-16
+# Detailed beta error diagnostics — 2026-09-17
 
-The renderer, Electron main process, and Python sidecar now retain structured
-technical diagnoses instead of replacing every exception with `Application error`.
-For example, an injected Qwen 403 is reported as `qwen HTTP 403
-(permission_denied)`, with the wrapper labelled `Caused by …` and the endpoint
-retained as `POST /transactions/suggest-defaults`. This example is a synthetic
-failure, not a recovered explanation for the historical Sentry issue.
+The beta now retains original exception descriptions and cause chains, signed-in
+account ID and username, operation breadcrumbs, full diagnostic URLs, source
+context and paths, React component stacks, request IDs, runtime IDs, model/stage
+information, and provider error responses. SDK-native grouping and source-map
+identities are preserved. No alternate diagnostic mode or second event pipeline
+was introduced.
 
-## Canonical owners
+## Owners and removals
 
-- `packages/telemetry/sentry.ts` is the only JavaScript crash-event boundary.
-  Both renderer and main-process `beforeSend` callbacks call it directly.
-- `vestry/desktop/sentry.py` owns the sidecar boundary and its send-time consent
-  gate. It has no settings imports at module scope.
-- `vestry/desktop/sentry_routes.json` contains route templates exported from the
-  canonical OpenAPI schema. `just openapi-export` refreshes it; the regression suite
-  detects drift. It is included in both the JavaScript bundle and Python package.
-- The existing HTTP clients use `httpx.HTTPStatusError` at previously untyped
-  HTTP failure sites. DeepSeek's existing structured exception is retained;
-  no additional provider exception hierarchy or retry layer was added.
+- `packages/telemetry/sentry.ts`: shared JavaScript credential/bulk-payload boundary.
+  Removed the context/tag allowlists, message replacement, hand-rebuilt stack and
+  debug-image schemas, custom fingerprint override, and route-template matcher.
+- `vestry/desktop/sentry.py`: Python send-time consent and event boundary. It keeps
+  the SDK's original exception structure, enriches from the existing runtime
+  identity scope and structured log record, and reads provider error metadata
+  from the live exception. It does not import application settings at module load.
+- Deleted `sentry_routes.json`, its exporter, and packaging/OpenAPI export hooks.
+- Removed duplicate capture-site consent checks in desktop/sidecar and renderer
+  error capture. Each SDK retains its send-time crash-report switch. Product
+  metrics retain their independent analytics switch. Defaults remain off.
+- The original 2026-09-16 experiment remains in its dated artifact directory as
+  historical evidence. The one executable runner now tests the detailed contract.
 
-The old `desktop/src/sentry-scrub.ts` file, its build entry, the duplicate renderer
-scrubber, and `serve._scrub_sentry_event` are deleted. There are no re-exports,
-old-name aliases, version switches, or parallel old/new handlers. The historical
-code used by the ablation is read from Git into temporary files only.
+## Collection fixes found by deeper inspection
 
-Renderer-to-Electron consent migration and cached-consent fallback on IPC failure
-are also removed. Electron is authoritative for desktop consent. An installation
-with only an old renderer consent record must make a fresh explicit choice.
+1. `structlog` formatted and consumed `exc_info` before stdlib/Sentry saw it.
+   The formatter adapter now forwards the live exception to stdlib and formats
+   the display copy afterward. This restores cause chains and navigable stacks.
+2. SessionActor failures and tool-handler failures were warnings; tool messages
+   were also truncated at 500 characters. Actual exceptions now reach error
+   capture with stage/run/session or tool/call metadata. Tool outcome semantics,
+   retries, permissions, and cancellation are unchanged.
+3. React's root boundary received `ErrorInfo` but the entry callback discarded
+   it. `componentStack` now accompanies the original error.
+4. Generated API and account/auth requests now report handled failures with
+   method, URL, status, elapsed time and a request ID. That UUID is sent to the
+   backend and returned in `X-Request-ID` on normal/handled responses. Expected aborts and silent auth probes
+   remain excluded from error reporting. Non-JSON auth/API error responses are
+   read once and retained; the former JSON-then-text attempt consumed the body.
+5. Product events now also become error breadcrumbs even if analytics is off.
+   Chat terminal breadcrumbs include session and run identity; ordinary SDK
+   click/navigation/network breadcrumbs retain their original detail.
+6. Renderer identity follows authenticated state and reaches Electron through
+   trusted IPC. On account change, SDK **isolation-scope** breadcrumbs and last
+   event ID are cleared, as is the recent feedback event list. Resetting the
+   installation ID does not replace a signed-in identity.
+7. The SDK-native ASGI request scope isolates concurrent users. An additional
+   candidate scope was rejected after it lost user/request context during
+   automatic exception capture; the final middleware reuses the SDK scope. Existing runtime context owns
+   background run identity; it overrides a stale inherited request identity.
+   Legacy development bearer strings are not used as Sentry user identifiers.
+8. Electron updater callbacks discarded the original exception. They now pass
+   it through to captureException; renderer exits include renderer/backend state.
 
-## Details retained
+## Controlled ablation
 
-- HTTP status/category and recognized model provider; network/timeout categories;
-  database SQLSTATE; Node filesystem/network codes; fixed JavaScript runtime
-  diagnoses and schema-validation category.
-- Exception type, module, cause-chain order and handled/group mechanism metadata.
-  Unknown free-text exceptions retain their type and triggering function.
-- Request method and canonical route, safe HTTP breadcrumb method/status, trace
-  identifiers, release/runtime metadata, and structured log-event name.
-- Package-relative Python stack paths, safe thread stacks, JavaScript asset URLs,
-  source-map debug IDs, line/column numbers and function names. Debug-image file
-  references and frames use the same path normalization.
+Source baseline: `f7f57655145a99a41412b5be61304bd6fe41b976`.
+Both language boundaries receive the same fixture. Twelve diagnostic assertions
+cover original description, username/ID, operation, route, stage, run/request IDs,
+React component, model, stack function and source context. Five distinct synthetic
+credential values and one bulk-payload marker are negative controls.
 
-Exception bodies, SQL/bind values, account/chat/prompt contents, cookies/headers,
-query strings, locals, machine-directory prefixes, custom contexts, and attachments
-remain excluded. Arbitrary provider messages are not interpreted as facts. A
-status category narrows the failure; it does not prove a provider's internal cause.
-No performance collection, native minidumps, or new telemetry consent is enabled.
+| Variant | JS retained / 12 | Python retained / 12 | Credential markers retained | Bulk payload retained |
+| --- | ---: | ---: | ---: | --- |
+| Baseline | 2 | 2 | 0 | No |
+| Restore original exception only | 4 | 4 | 1 | Yes |
+| Restore user only | 3 | 3 | 0 | No |
+| Restore breadcrumbs only | 4 | 4 | 1 | No |
+| Restore contexts only | 4 | 4 | 1 | No |
+| Restore extra only | 4 | 4 | 0 | No |
+| No filter | 12 | 12 | 5 | Yes |
+| Detailed boundary | 12 | 12 | 0 | No |
 
-## Ablation
+A separate real Python SDK logging experiment holds the detailed boundary fixed:
+original logging processors produce **no typed exception chain or stack**;
+forwarding `exc_info` produces **ValueError → RuntimeError with stacks**, retaining
+the same run ID. These are specific field/transport experiments, not production
+reproduction rates or proof that arbitrary secrets in free text are detectable.
 
-Baseline: `907a5f6b69064a5f1a635b958f3208f541c5cc55`.
-The experiment executes the old and new boundaries, plus one-field-at-a-time
-removals of the new boundary. All events are synthetic and remain local.
-
-| Variant | Python diagnostic checks / 10 | JavaScript diagnostic checks / 11 | Events containing the sensitive marker / 6 |
-| --- | ---: | ---: | ---: |
-| Original boundary | 0 | 0 | 1 |
-| SDK default only (Python) / no application boundary (JS) | 5 | 6 | 5 |
-| Restore raw exception messages | 9 | 10 | 4 |
-| Restore raw breadcrumbs | 10 | 11 | 2 |
-| Restore raw contexts | 10 | 11 | 3 |
-| Restore raw stacks | 9 | 11 | 2 |
-| Final boundary | 10 | 11 | 0 |
-
-These are counts of selected diagnostic fields, not a success rate over every
-possible production failure. The six events include nested-value injection into
-otherwise permitted JavaScript context/tag keys; the old key-only filter leaked
-that synthetic payload. Scalar validation closes it. Real provider fault injection
-separately covers streaming/non-streaming 400, 401, 403, 404, 429, 500 and 503.
-
-The experiments support deleting blanket loss of technical metadata and duplicate
-handlers. They do **not** support forwarding raw bodies, breadcrumbs, contexts or
-locals. Those removals recovered no necessary information beyond the final scheme
-and introduced marker leakage.
-
-Reproduce:
+Reproduce without building or sending network telemetry:
 
 ```sh
-cd desktop && npm run build && cd ..
 source venv/bin/activate
-python benchmarks/sentry_diagnostics/ablation.py \
-  --baseline-ref 907a5f6b69064a5f1a635b958f3208f541c5cc55
+python benchmarks/sentry_diagnostics/ablation.py
+node --test desktop/test/sentry.test.cjs
+cd frontend
+npm exec vitest -- run src/lib/telemetry.test.ts src/lib/sentryDiagnostics.test.ts
 ```
 
-Machine-readable results: `artifacts/sentry-diagnostics-2026-09-16/ablation.json`.
-There are no production experiment flags. Regression tests also inspect an actual
-Sentry SDK envelope through an in-memory transport, including attachment removal
-and SDK schema validity. HTTP provider tests use `httpx.MockTransport`.
+Results: `artifacts/sentry-diagnostics-2026-09-17/detail-ablation.json`.
+The JavaScript runner transpiles the source in memory; it never loads stale
+`desktop/dist` output. Both SDK envelope tests use in-memory transports.
 
-## Rollout boundary
+## Retained boundaries and limits
 
-The changes are local and must be included in the next desktop release. No issue
-was closed, no event was sent to Sentry, and no release was uploaded. Server-side
-ingestion, uploaded source-map resolution and a packaged beta crash still need
-the normal release smoke test. Already scrubbed historical event text cannot be
-recovered by this change.
+- Original diagnostic text can contain business values or usernames involved in
+  an error. Product notices and the data inventory now say so explicitly.
+- Credentials in structured fields and recognized credential text patterns are
+  redacted. Request bodies, bulk prompt/tool payload fields, frame locals and
+  attachments remain excluded. Replay, screenshots, minidumps and profiling
+  remain disabled. No financial-write, login, or tool-permission gate is removed.
+- SDK event-size and normalization limits still apply (JS strings 16,384 chars,
+  normalization depth 8, breadcrumbs 100; Python strings 16,384 chars). This is
+  detailed diagnostic capture, not an unrestricted dump of process memory.
+- A JavaScript/HTTP operation trail is not an exact replay of user inputs. Import
+  parsing and other domain-specific internal milestones require their own event
+  producers; restoring the boundary cannot invent those steps.
+- This change does not install Sentry in iOS or initialize it for a standalone
+  uvicorn backend. It improves the existing renderer/Electron/sidecar pipeline.
+- No production event was sent, no package built, no release uploaded, and no
+  Sentry server-side setting changed. Real ingestion, uploaded source-map
+  resolution and a packaged failure remain release acceptance checks. Already
+  discarded historical error data cannot be recovered.
+
+## Verification completed
+
+- Python: 137 passing tests across diagnostics, send-time consent, launcher,
+  logging, release contracts, loop, tool scheduler and auth migration contracts.
+- Frontend: 43 passing tests across telemetry, real SDK envelopes, HTTP clients,
+  auth transitions, privacy settings and the root error boundary.
+- Shared JS/Electron boundary: 5 passing source-level tests.
+- Frontend desktop-release TypeScript check and Electron TypeScript check pass.
+- Ruff checks for the rewritten Python boundary/experiment/tests and Git diff
+  whitespace checks pass.
+- `synthetic-example-event.json` in the dated artifact directory is an in-memory
+  SDK event suitable for reviewing the final payload shape, not a user incident.
+- Existing generated privacy PDFs were not rebuilt; their editable source was
+  updated. Other concurrent workspace edits were preserved and are not part of
+  this diagnostics change.

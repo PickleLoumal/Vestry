@@ -1,9 +1,9 @@
-"""Exercise the real provider -> SDK -> privacy scrubber boundary, offline."""
+"""Offline real-SDK diagnostics, exception chains, and credential counterexamples."""
 
 from __future__ import annotations
 
 import json
-from typing import Any
+from pathlib import Path
 
 import httpx
 import pytest
@@ -12,11 +12,12 @@ from sentry_sdk.utils import event_from_exception
 from vestry.desktop.sentry import scrub_sentry_event
 from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
 
-PRIVATE = "alice@example.com sk-private-secret /Users/alice/bank.csv"
+BULK_CONTENT = "BULK_" + "CONTENT_CANARY"
+ATTACHMENT_CONTENT = b"PRIVATE_" + b"FILE"
 
 
 @pytest.fixture(autouse=True)
-def allow_crash_reports(monkeypatch: pytest.MonkeyPatch) -> None:
+def allow_crash_reports(monkeypatch):
     monkeypatch.setattr(
         "vestry.infrastructure.telemetry_consent.crash_reports_enabled", lambda: True
     )
@@ -24,23 +25,20 @@ def allow_crash_reports(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("stream", [False, True])
-@pytest.mark.parametrize(
-    ("status", "code"),
-    [
-        (400, "invalid_request"),
-        (401, "authentication_failed"),
-        (403, "permission_denied"),
-        (404, "not_found"),
-        (429, "rate_limited"),
-        (500, "upstream_server_error"),
-        (503, "upstream_server_error"),
-    ],
-)
-async def test_qwen_error_survives_wrapping_and_scrubbing_without_private_data(
-    stream: bool, status: int, code: str
-) -> None:
-    async def handler(_request: httpx.Request) -> httpx.Response:
-        return httpx.Response(status, json={"error": {"message": PRIVATE}})
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 429, 500, 503])
+async def test_provider_failure_preserves_original_cause_and_response(stream, status):
+    async def handler(_request):
+        return httpx.Response(
+            status,
+            json={
+                "error": {
+                    "code": "quota_exceeded",
+                    "message": "Model quota exhausted",
+                    "api_key": "CREDENTIAL",
+                }
+            },
+            headers={"x-request-id": "provider-request-1"},
+        )
 
     client = QwenResponsesClient(api_key="test-key", base_url="https://example.com/v1")
     client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
@@ -48,193 +46,67 @@ async def test_qwen_error_survives_wrapping_and_scrubbing_without_private_data(
         try:
             result = await client.create(
                 model="Qwen3.6-27B",
-                input=[{"role": "user", "content": PRIVATE}],
+                input=[{"role": "user", "content": BULK_CONTENT}],
                 stream=stream,
             )
             if stream:
                 _ = [item async for item in result]
         except Exception as cause:
-            raise RuntimeError(
-                "Transaction suggestions could not be loaded."
-            ) from cause
+            raise RuntimeError("Transaction suggestions could not be loaded") from cause
     except RuntimeError as exc:
         event, hint = event_from_exception(exc)
     finally:
         await client.close()
-
-    event["request"] = {
-        "url": "http://127.0.0.1:58512/transactions/suggest-defaults?token=private",
-        "method": "POST",
-        "data": PRIVATE,
-        "headers": {"Authorization": PRIVATE},
-    }
-    event["message"] = PRIVATE
-    event["tags"] = {"provider": PRIVATE, "http_status": PRIVATE}
-    event["contexts"] = {"failure": {"body": PRIVATE}}
-    event["fingerprint"] = [PRIVATE]
-    scrubbed = scrub_sentry_event(event, hint)
-
-    assert scrubbed is not None
-    assert scrubbed["tags"]["provider"] == "qwen"
-    assert scrubbed["tags"]["http_status"] == status
-    assert scrubbed["tags"]["error_code"] == code
-    assert scrubbed["message"] == f"qwen HTTP {status} ({code})"
-    assert scrubbed["exception"]["values"][0]["value"] == scrubbed["message"]
-    assert scrubbed["exception"]["values"][-1]["value"] == (
-        f"Caused by {scrubbed['message']}"
+    result = scrub_sentry_event(event, hint)
+    assert result["tags"]["http_status"] == status
+    assert result["tags"]["provider"] == "qwen"
+    assert (
+        result["exception"]["values"][-1]["value"]
+        == "Transaction suggestions could not be loaded"
     )
-    assert scrubbed["exception"]["values"][-1]["mechanism"]["handled"] is True
-    assert scrubbed["request"] == {
-        "url": "http://127.0.0.1:58512/transactions/suggest-defaults",
-        "method": "POST",
-    }
-    assert scrubbed["fingerprint"] == ["{{ default }}", "qwen", code, str(status)]
-    payload = json.dumps(scrubbed)
-    for secret in [*PRIVATE.split(), "Authorization", "token="]:
-        assert secret not in payload
+    assert result["exception"]["values"][0]["stacktrace"]["frames"]
+    serialized = json.dumps(result)
+    assert "quota_exceeded" in serialized
+    assert "provider-request-1" in serialized
+    assert "CREDENTIAL" not in serialized
+    assert "BULK_CONTENT_CANARY" not in serialized
+
+
+def test_fixture_preserves_all_diagnostic_fields_but_no_credentials():
+    fixture = json.loads(
+        Path("benchmarks/sentry_diagnostics/detail_fixture.json").read_text()
+    )
+    result = scrub_sentry_event(fixture["event"], {})
+    serialized = json.dumps(result)
+    assert all(value in serialized for value in fixture["diagnostics"].values())
+    assert all(value not in serialized for value in fixture["credentials"])
+    assert "BULK_CONTENT_CANARY" not in serialized
 
 
 @pytest.mark.parametrize(
-    ("exc", "code", "summary"),
+    "text,secret",
     [
-        (httpx.ReadTimeout(PRIVATE), "network_timeout", "Network request timed out"),
-        (httpx.ConnectError(PRIVATE), "network_error", "Network transport failed"),
-        (
-            PermissionError(PRIVATE),
-            "filesystem_permission_denied",
-            "Filesystem access denied",
-        ),
-        (FileNotFoundError(PRIVATE), "file_not_found", "Required file not found"),
+        ("Authorization: Bearer ABC_CREDENTIAL", "ABC_CREDENTIAL"),
+        ('api_key="KEY WITH SPACES"', "KEY WITH SPACES"),
+        ("https://alice:DB_PASSWORD@example.com/db", "DB_PASSWORD"),
+        ("Bearer eyJheader.payload.signature", "eyJheader.payload.signature"),
+        ("token=QUERY_SECRET&attempt=2", "QUERY_SECRET"),
     ],
 )
-def test_common_failures_keep_safe_categories(
-    exc: Exception, code: str, summary: str
-) -> None:
-    event, hint = event_from_exception(exc)
-    scrubbed = scrub_sentry_event(event, hint)
-    assert scrubbed is not None
-    assert scrubbed["tags"]["error_code"] == code
-    assert scrubbed["exception"]["values"][0]["value"] == summary
-    assert PRIVATE not in json.dumps(scrubbed)
+def test_credentials_inside_original_error_text_are_redacted(text, secret):
+    event, hint = event_from_exception(RuntimeError(text))
+    result = scrub_sentry_event(event, hint)
+    assert secret not in json.dumps(result)
 
 
-def test_free_form_error_text_is_not_treated_as_diagnostics() -> None:
-    exc = RuntimeError(f"Qwen API error 403: {PRIVATE}")
-    exc.provider = PRIVATE
-    event, hint = event_from_exception(exc)
-    scrubbed = scrub_sentry_event(event, hint)
-    assert scrubbed is not None
-    assert (
-        scrubbed["exception"]["values"][0]["value"] == "RuntimeError (details redacted)"
-    )
-    assert not scrubbed["tags"]
-    assert "fingerprint" not in scrubbed
-    assert PRIVATE not in json.dumps(scrubbed)
-
-
-def test_sdk_breadcrumb_shape_keeps_http_method_and_status_without_payloads() -> None:
-    event: dict[str, Any] = {
-        "breadcrumbs": {
-            "values": [
-                {
-                    "category": "httplib",
-                    "type": "http",
-                    "level": "info",
-                    "message": PRIVATE,
-                    "data": {
-                        "url": f"https://example.com/{PRIVATE}",
-                        "method": "POST",
-                        "status_code": 429,
-                        "body": PRIVATE,
-                        "headers": {"Authorization": PRIVATE},
-                    },
-                }
-            ]
-        }
-    }
-    scrubbed = scrub_sentry_event(event, {})
-    assert scrubbed is not None
-    assert scrubbed["breadcrumbs"][0]["data"] == {"method": "POST", "status_code": 429}
-    assert PRIVATE not in json.dumps(scrubbed)
-
-
-def test_diagnostics_respect_current_consent(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_consent_is_checked_at_send_time(monkeypatch):
     monkeypatch.setattr(
         "vestry.infrastructure.telemetry_consent.crash_reports_enabled", lambda: False
     )
-    event, hint = event_from_exception(httpx.ReadTimeout(PRIVATE))
-    assert scrub_sentry_event(event, hint) is None
+    assert scrub_sentry_event({"message": "diagnostic"}, {}) is None
 
 
-def test_exported_routes_match_the_canonical_api() -> None:
-    from scripts.export_sentry_routes import ROOT, route_templates
-
-    assert (
-        json.loads((ROOT / "vestry/desktop/sentry_routes.json").read_text())
-        == route_templates()
-    )
-
-
-def test_non_exception_log_events_keep_thread_stacks_without_thread_names() -> None:
-    event = {
-        "threads": {
-            "values": [
-                {
-                    "id": 1,
-                    "current": True,
-                    "name": PRIVATE,
-                    "stacktrace": {
-                        "frames": [
-                            {
-                                "filename": (
-                                    "/Users/alice/vestry/logging.py?token=secret"
-                                ),
-                                "function": "emit",
-                                "lineno": 7,
-                                "vars": {"body": PRIVATE},
-                            }
-                        ]
-                    },
-                }
-            ]
-        }
-    }
-    result = scrub_sentry_event(event, {})
-    assert result["threads"]["values"] == [
-        {
-            "id": 1,
-            "current": True,
-            "stacktrace": {
-                "frames": [
-                    {
-                        "filename": "app:///vestry/logging.py",
-                        "function": "emit",
-                        "lineno": 7,
-                    }
-                ]
-            },
-        }
-    ]
-    assert PRIVATE not in json.dumps(result)
-
-
-def test_sqlstate_survives_without_query_or_bind_values() -> None:
-    from sqlalchemy.exc import IntegrityError
-
-    original = RuntimeError(PRIVATE)
-    original.sqlstate = "23505"
-    event, hint = event_from_exception(
-        IntegrityError(PRIVATE, {"name": PRIVATE}, original)
-    )
-    result = scrub_sentry_event(event, hint)
-    assert result["tags"]["db_sqlstate"] == "23505"
-    assert (
-        result["exception"]["values"][0]["value"] == "Database error (SQLSTATE 23505)"
-    )
-    assert PRIVATE not in json.dumps(result)
-
-
-def test_live_sdk_envelope_preserves_diagnostics_and_excludes_attachments() -> None:
+def test_live_sdk_envelope_preserves_details_and_excludes_attachments():
     from sentry_sdk import Client
     from sentry_sdk.attachments import Attachment
     from sentry_sdk.transport import Transport
@@ -245,26 +117,250 @@ def test_live_sdk_envelope_preserves_diagnostics_and_excludes_attachments() -> N
         def capture_envelope(self, envelope):
             envelopes.append(envelope)
 
-    request = httpx.Request("POST", "https://example.com/private", content=PRIVATE)
-    error = httpx.HTTPStatusError(
-        PRIVATE, request=request, response=httpx.Response(429, request=request)
-    )
-    event, hint = event_from_exception(error)
-    hint["attachments"] = [Attachment(bytes=PRIVATE.encode(), filename="private.csv")]
+    try:
+        raise ValueError("Missing field liquidity_flag; api_key=sk-secret-value")
+    except ValueError as exc:
+        event, hint = event_from_exception(exc)
+    event["user"] = {"id": "account-a", "username": "Alice"}
+    event["contexts"] = {"operation": {"run_id": "run-1"}}
+    hint["attachments"] = [Attachment(bytes=ATTACHMENT_CONTENT, filename="private.csv")]
     client = Client(
         dsn="https://public@example.com/1",
         transport=MemoryTransport,
         default_integrations=False,
         before_send=scrub_sentry_event,
+        include_local_variables=False,
         send_client_reports=False,
     )
     try:
         assert client.capture_event(event, hint=hint)
-        assert len(envelopes) == 1
-        assert [item.type for item in envelopes[0].items] == ["event"]
         payload = envelopes[0].get_event()
-        assert payload["tags"]["http_status"] == 429
-        assert payload["exception"]["values"][0]["mechanism"]["handled"] is True
-        assert PRIVATE not in json.dumps(payload)
+        assert [item.type for item in envelopes[0].items] == ["event"]
+        assert payload["user"]["username"] == "Alice"
+        assert payload["contexts"]["operation"]["run_id"] == "run-1"
+        assert (
+            "Missing field liquidity_flag" in payload["exception"]["values"][0]["value"]
+        )
+        assert "sk-secret-value" not in json.dumps(payload)
+        assert "PRIVATE_FILE" not in json.dumps(payload)
     finally:
         client.close()
+
+
+def test_structlog_exception_reaches_sdk_as_exception_not_only_a_string():
+    import logging
+
+    import sentry_sdk
+    import structlog
+    from sentry_sdk.integrations.logging import LoggingIntegration
+    from sentry_sdk.transport import Transport
+
+    from vestry.logging import _wrap_for_formatter
+
+    envelopes = []
+
+    class MemoryTransport(Transport):
+        def capture_envelope(self, envelope):
+            envelopes.append(envelope)
+
+    # Same terminal processor as configure_logging, without altering app logging.
+    logger = structlog.wrap_logger(
+        logging.getLogger("diagnostic-test"), processors=[_wrap_for_formatter]
+    )
+    with sentry_sdk.init(
+        dsn="https://public@example.com/1",
+        transport=MemoryTransport,
+        default_integrations=False,
+        integrations=[LoggingIntegration()],
+        before_send=scrub_sentry_event,
+        include_local_variables=False,
+        send_client_reports=False,
+    ):
+        try:
+            try:
+                raise ValueError("Inner diagnostic cause")
+            except ValueError as cause:
+                raise RuntimeError("Outer operation failure") from cause
+        except RuntimeError:
+            logger.exception(
+                "vestry_loop_failed", run_id="run-42", stage="verification"
+            )
+        sentry_sdk.flush()
+    payload = envelopes[0].get_event()
+    assert [entry["type"] for entry in payload["exception"]["values"]] == [
+        "ValueError",
+        "RuntimeError",
+    ]
+    assert payload["tags"]["run_id"] == "run-42"
+    assert payload["tags"]["stage"] == "verification"
+    assert payload["contexts"]["log"]["event"] == "vestry_loop_failed"
+    assert payload["exception"]["values"][0]["stacktrace"]["frames"]
+
+
+@pytest.mark.asyncio
+async def test_concurrent_requests_keep_user_and_request_context_isolated(monkeypatch):
+    import asyncio
+    from uuid import UUID
+
+    import sentry_sdk
+    from fastapi import Depends, FastAPI
+    from sentry_sdk.integrations.fastapi import FastApiIntegration
+    from sentry_sdk.integrations.starlette import StarletteIntegration
+    from sentry_sdk.transport import Transport
+
+    from vestry.presentation.app import _logging_middleware
+    from vestry.presentation.dependencies import auth
+
+    envelopes = []
+
+    class MemoryTransport(Transport):
+        def capture_envelope(self, envelope):
+            envelopes.append(envelope)
+
+    ids = [str(UUID(int=1)), str(UUID(int=2))]
+
+    async def resolve(_authorization, _session_cookie, request):
+        user_id = request.headers["x-test-user"]
+        return auth.CurrentUser(
+            id=UUID(user_id),
+            username=f"beta-{user_id[-1]}",
+            display_name=None,
+            avatar_url=None,
+            is_admin=False,
+        )
+
+    monkeypatch.setattr(auth, "_resolve_current_user", resolve)
+    app = FastAPI()
+    app.middleware("http")(_logging_middleware)
+
+    async def endpoint(user=Depends(auth.get_current_user)):
+        await asyncio.sleep(0.01)
+        sentry_sdk.capture_exception(
+            RuntimeError(f"Failure for beta-{str(user.id)[-1]}")
+        )
+        return {"ok": True}
+
+    app.get("/diagnostic")(endpoint)
+    with sentry_sdk.init(
+        dsn="https://public@example.com/1",
+        transport=MemoryTransport,
+        default_integrations=False,
+        integrations=[StarletteIntegration(), FastApiIntegration()],
+        before_send=scrub_sentry_event,
+        include_local_variables=False,
+        send_client_reports=False,
+    ):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://local"
+        ) as client:
+            responses = await asyncio.gather(
+                *[
+                    client.get(
+                        "/diagnostic",
+                        headers={"x-test-user": user_id, "X-Request-ID": user_id},
+                    )
+                    for user_id in ids
+                ]
+            )
+        sentry_sdk.flush()
+    assert [response.headers["X-Request-ID"] for response in responses] == ids
+    events = [envelope.get_event() for envelope in envelopes if envelope.get_event()]
+    assert len(events) == 2
+    for event in events:
+        assert event["user"]["id"] == event["contexts"]["http_request"]["request_id"]
+        assert event["user"]["username"] in event["exception"]["values"][0]["value"]
+
+
+def test_background_runtime_identity_overrides_stale_request_user():
+    from vestry.orchestrator.runtime_context import set_runtime_identity
+
+    owner = "00000000-0000-0000-0000-000000000002"
+    with set_runtime_identity(
+        user_id=owner,
+        session_id="session-b",
+        run_id="run-b",
+        provider="qwen",
+        provider_model="Qwen3.6-27B",
+    ):
+        result = scrub_sentry_event(
+            {"user": {"id": "old-user", "username": "Old name"}}, {}
+        )
+    assert result["user"] == {"id": owner}
+    assert result["contexts"]["run"]["run_id"] == "run-b"
+    assert result["contexts"]["run"]["model"] == "Qwen3.6-27B"
+    assert "Old name" not in json.dumps(result)
+    assert "run" not in scrub_sentry_event({}, {})["contexts"]
+
+
+def test_structured_log_extra_remains_json_serializable_and_handles_cycles():
+    import logging
+    from uuid import UUID
+
+    data = {"event": "diagnostic_log", "record_id": UUID(int=1)}
+    data["cycle"] = data
+    record = logging.LogRecord("test", logging.ERROR, __file__, 1, data, (), None)
+    result = scrub_sentry_event({}, {"log_record": record})
+    assert "[Circular]" in json.dumps(result)
+    assert str(UUID(int=1)) in json.dumps(result)
+
+
+def test_credentials_in_serialized_structured_log_messages_are_redacted():
+    value = (
+        "{'Cookie': 'sid=COOKIE_ONE; csrf=COOKIE_TWO', "
+        "'x-api-key': 'API_CREDENTIAL', 'client_secret': 'CLIENT_CREDENTIAL'}"
+    )
+    result = scrub_sentry_event({"logentry": {"message": value}}, {})
+    for secret in ["COOKIE_ONE", "COOKIE_TWO", "API_CREDENTIAL", "CLIENT_CREDENTIAL"]:
+        assert secret not in json.dumps(result)
+
+
+@pytest.mark.asyncio
+async def test_unhandled_http_exception_retains_request_context():
+    import sentry_sdk
+    from fastapi import FastAPI
+    from sentry_sdk.integrations.fastapi import FastApiIntegration
+    from sentry_sdk.integrations.starlette import StarletteIntegration
+    from sentry_sdk.transport import Transport
+
+    from vestry.presentation.app import _logging_middleware
+
+    envelopes = []
+
+    class MemoryTransport(Transport):
+        def capture_envelope(self, envelope):
+            envelopes.append(envelope)
+
+    app = FastAPI()
+    app.middleware("http")(_logging_middleware)
+
+    @app.get("/diagnostic-failure")
+    async def fail():
+        sentry_sdk.set_user({"id": "user-a", "username": "Alice"})
+        raise RuntimeError("Unhandled database connection failure")
+
+    request_id = "00000000-0000-0000-0000-000000000003"
+    with sentry_sdk.init(
+        dsn="https://public@example.com/1",
+        transport=MemoryTransport,
+        default_integrations=False,
+        integrations=[StarletteIntegration(), FastApiIntegration()],
+        before_send=scrub_sentry_event,
+        include_local_variables=False,
+        send_client_reports=False,
+    ):
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app, raise_app_exceptions=False),
+            base_url="http://local",
+        ) as client:
+            response = await client.get(
+                "/diagnostic-failure", headers={"X-Request-ID": request_id}
+            )
+        sentry_sdk.flush()
+    assert response.status_code == 500
+    event = envelopes[0].get_event()
+    assert event["user"]["username"] == "Alice"
+    assert event["contexts"]["http_request"]["request_id"] == request_id
+    assert (
+        event["exception"]["values"][-1]["value"]
+        == "Unhandled database connection failure"
+    )

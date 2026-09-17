@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 from uuid import UUID
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -165,7 +166,10 @@ def test_transactions_list_passes_tag_filter_to_date_range_repo(monkeypatch):
     ]
 
 
-def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
+@pytest.mark.parametrize("account_id", [None, "00000000-0000-0000-0000-000000000001"])
+def test_transactions_summary_endpoint_returns_tag_scoped_metrics(
+    monkeypatch, account_id
+):
     calls: list[tuple] = []
 
     async def _summary(
@@ -178,6 +182,7 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
         include_descendants=True,
         tag_operator="any",
         category_operator="any",
+        account_id=None,
     ):
         calls.append(
             (
@@ -189,6 +194,7 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
                 include_descendants,
                 tag_operator,
                 category_operator,
+                account_id,
             )
         )
         return {
@@ -205,7 +211,8 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
 
     response = client.get(
         "/transactions/summary?start_date=2026-02-01&end_date=2026-02-28"
-        "&tag=%E6%84%8F%E5%A4%96%E6%94%AF%E5%87%BA&tag=Fixed%20Expenses",
+        "&tag=%E6%84%8F%E5%A4%96%E6%94%AF%E5%87%BA&tag=Fixed%20Expenses"
+        + (f"&account_id={account_id}" if account_id else ""),
         headers={"Authorization": "Bearer dev-token"},
     )
 
@@ -220,6 +227,7 @@ def test_transactions_summary_endpoint_returns_tag_scoped_metrics(monkeypatch):
             True,
             "any",
             "any",
+            account_id,
         )
     ]
     assert response.json() == {

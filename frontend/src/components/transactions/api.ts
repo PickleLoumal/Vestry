@@ -70,6 +70,7 @@ export const transactionKeys = {
     includeDescendants?: boolean
   }) => [...transactionKeys.all, 'list', params] as const,
   summary: (params: {
+    accountId?: string
     startDate?: string
     endDate?: string
     tag?: TransactionFilterParam
@@ -273,6 +274,7 @@ export function useCategoryMatrix(
 
 export function useTransactionSummary(
   params: {
+    accountId?: string
     startDate?: string
     endDate?: string
     tag?: TransactionFilterParam
@@ -283,6 +285,7 @@ export function useTransactionSummary(
   } = {}
 ) {
   const {
+    accountId,
     startDate,
     endDate,
     tag,
@@ -294,6 +297,7 @@ export function useTransactionSummary(
 
   return useQuery({
     queryKey: transactionKeys.summary({
+      accountId,
       startDate,
       endDate,
       tag,
@@ -304,6 +308,7 @@ export function useTransactionSummary(
     enabled,
     queryFn: async () => {
       const searchParams = new URLSearchParams()
+      if (accountId) searchParams.set('account_id', accountId)
       if (startDate) searchParams.set('start_date', startDate)
       if (endDate) searchParams.set('end_date', endDate)
       appendRepeatedFilter(searchParams, 'tag', tag, { dropAll: true })
@@ -319,7 +324,7 @@ export function useTransactionSummary(
         { method: 'GET' }
       )
     },
-    placeholderData: keepPreviousData,
+    placeholderData: accountId ? undefined : keepPreviousData,
     staleTime: 30_000,
   })
 }

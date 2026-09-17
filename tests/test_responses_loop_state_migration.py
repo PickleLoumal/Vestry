@@ -11,6 +11,7 @@ from vestry.infrastructure.rag.responses_loop_state_migration import (
     migrate_responses_loop_state_v10,
     migrate_responses_loop_state_v11,
     responses_loop_state_hardcut_sql,
+    responses_loop_state_live_check,
     responses_loop_state_v11_hardcut_sql,
 )
 
@@ -77,7 +78,11 @@ def test_hardcut_uses_shared_closure_and_covers_every_live_frontier() -> None:
     assert "payload->'schema_version' = '10'::jsonb" in core
     assert "persisted_frontier_index = 0" in core
     assert "unscoped.matched_run_count <> 1" in core
-    for source in (core, memory, bootstrap):
+    for source in (
+        core,
+        responses_loop_state_live_check(column="checkpoint"),
+        bootstrap,
+    ):
         lowered = source.lower()
         assert "force_final_synthesis" in lowered
         assert "emitted_source_urls" in lowered
@@ -117,7 +122,8 @@ def test_v11_hardcut_retires_v10_and_fences_current_runtime_schema() -> None:
     assert memory.index("migrate_responses_loop_state_v10") < memory.index(
         "migrate_responses_loop_state_v11"
     )
-    for source, version in ((core, 11), (memory, 13), (bootstrap, 13)):
+    local_schema = memory + responses_loop_state_live_check(column="checkpoint")
+    for source, version in ((core, 11), (local_schema, 13), (bootstrap, 13)):
         lowered = source.lower()
         assert f"rag_intent_checkpoints_loop_state_v{version}_live" in lowered
         assert f"rag_tool_continuations_loop_state_v{version}_live" in lowered

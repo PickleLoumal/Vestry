@@ -35,6 +35,9 @@ from vestry.infrastructure.rag.models import (
     MemoryEntity,
     SessionDigest,
 )
+from vestry.infrastructure.rag.responses_loop_state_migration import (
+    responses_loop_state_live_check,
+)
 from vestry.ledger.tenancy import get_ledger_owner_user_id
 from vestry.logging import get_logger
 
@@ -669,7 +672,7 @@ class MemoryService:
             WHERE source_kind = 'automation' AND archived_at IS NULL
         """)
 
-        await conn.execute("""
+        await conn.execute(f"""
             CREATE TABLE IF NOT EXISTS rag_tool_continuations (
                 user_id TEXT NOT NULL,
                 session_id TEXT NOT NULL,
@@ -686,29 +689,8 @@ class MemoryService:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, call_id),
-                CONSTRAINT rag_tool_continuations_loop_state_v13_live CHECK (
-                    status NOT IN ('pending', 'resolved', 'claimed')
-                    OR (
-                        jsonb_typeof(snapshot->'loop_state') = 'object'
-                        AND snapshot #> '{loop_state,schema_version}' = '13'::jsonb
-                        AND jsonb_typeof(
-                            snapshot #> '{loop_state,visible_evidence_ids}'
-                        ) = 'array'
-                        AND NOT (snapshot->'loop_state' ?| ARRAY[
-                            'catalog_seen_evidence_ids',
-                            'catalog_delivered_risk_evidence_ids',
-                            'proposal_text_only_closeout',
-                            'force_final_synthesis'
-                        ])
-                        AND NOT (
-                            snapshot->'loop_state' ? 'emitted_source_urls'
-                        )
-                        AND NOT (
-                            snapshot->'loop_state'
-                            ? 'onboarding_text_only_closeout'
-                        )
-                    ) IS TRUE
-                )
+                CONSTRAINT rag_tool_continuations_loop_state_v13_live
+                {responses_loop_state_live_check(column="snapshot")}
             )
         """)
         await conn.execute("""
@@ -731,7 +713,7 @@ class MemoryService:
             WHERE decision_id IS NOT NULL
         """)
 
-        await conn.execute("""
+        await conn.execute(f"""
             CREATE TABLE IF NOT EXISTS rag_intent_checkpoints (
                 user_id TEXT NOT NULL,
                 session_id TEXT NOT NULL,
@@ -748,46 +730,8 @@ class MemoryService:
                 created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
                 PRIMARY KEY (user_id, session_id, run_id),
-                CONSTRAINT rag_intent_checkpoints_loop_state_v13_live CHECK (
-                    status NOT IN ('active', 'claimed')
-                    OR (
-                        (
-                            frontier_index = 0
-                            AND checkpoint->'phase' = '"admitted"'::jsonb
-                            AND checkpoint->'frontier_index' = '0'::jsonb
-                            AND (
-                                NOT (checkpoint ? 'loop_state')
-                                OR jsonb_typeof(
-                                    checkpoint->'loop_state'
-                                ) = 'null'
-                            )
-                        ) IS TRUE
-                        OR (
-                            jsonb_typeof(
-                                checkpoint->'loop_state'
-                            ) = 'object'
-                            AND checkpoint #> '{loop_state,schema_version}'
-                                = '13'::jsonb
-                        AND jsonb_typeof(
-                            checkpoint #> '{loop_state,visible_evidence_ids}'
-                        ) = 'array'
-                        AND NOT (checkpoint->'loop_state' ?| ARRAY[
-                            'catalog_seen_evidence_ids',
-                            'catalog_delivered_risk_evidence_ids',
-                            'proposal_text_only_closeout',
-                            'force_final_synthesis'
-                        ])
-                            AND NOT (
-                                checkpoint->'loop_state'
-                                ? 'emitted_source_urls'
-                            )
-                            AND NOT (
-                                checkpoint->'loop_state'
-                                ? 'onboarding_text_only_closeout'
-                            )
-                        ) IS TRUE
-                    )
-                )
+                CONSTRAINT rag_intent_checkpoints_loop_state_v13_live
+                {responses_loop_state_live_check(column="checkpoint")}
             )
         """)
         await conn.execute("""

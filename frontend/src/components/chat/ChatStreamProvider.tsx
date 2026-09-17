@@ -133,7 +133,7 @@ function reportTurnCompletedTelemetry(
       : message.turn.status === 'interrupted'
         ? 'chat_run_interrupted'
         : 'chat_run_failed'
-  captureTelemetryEvent(eventName, { result: message.turn.status })
+  captureTelemetryEvent(eventName, { result: message.turn.status, session_id: sessionId, run_id: message.turn.id })
 }
 
 function clearTurnTiming(

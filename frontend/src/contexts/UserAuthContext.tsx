@@ -1,5 +1,5 @@
 import { getSupabaseClient } from '@/lib/supabaseClient'
-import { captureTelemetryError, captureTelemetryEvent } from '@/lib/telemetry'
+import { captureTelemetryError, captureTelemetryEvent, setTelemetryUser } from '@/lib/telemetry'
 import { UserApiError, onUserUnauthorized, userClient } from '@/lib/userClient'
 import { isLocalAppMode } from '@/shared/api/runtime'
 import { setActiveProfileTimezone } from '@/shared/profileTimezone'
@@ -134,6 +134,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const applyRefreshSuccess = useCallback((data: UserMe) => {
     setActiveProfileTimezone(data.authenticated ? data.timezone : null)
+    setTelemetryUser(data.authenticated ? { id: data.id, username: data.username } : null)
     setMe(data)
     setStatus(data.authenticated ? 'authed' : 'unauthed')
     setError(null)
@@ -141,6 +142,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const applyRefreshFailure = useCallback((err: unknown) => {
     if (isUnauthorizedSessionError(err)) {
+      setTelemetryUser(null)
       setMe(null)
       setActiveProfileTimezone(null)
       setStatus('unauthed')
@@ -148,6 +150,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
       return
     }
     if (err instanceof UserApiError && err.status === 409) {
+      setTelemetryUser(null)
       setMe(null)
       setActiveProfileTimezone(null)
       setStatus('unauthed')
@@ -216,6 +219,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         if (!mountedRef.current) return
         if (event === 'SIGNED_OUT') {
           bumpAuthEpoch()
+          setTelemetryUser(null)
           setMe(null)
           setActiveProfileTimezone(null)
           setStatus('unauthed')
@@ -230,6 +234,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         //   across token refreshes. Re-fetching on every silent rotation was
         //   one of the sources of duplicate /auth/me calls.
         if (event === 'SIGNED_IN') {
+          setTelemetryUser(null)
           bumpAuthEpoch()
           void refresh()
         }
@@ -247,6 +252,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
     return onUserUnauthorized(() => {
       if (!mountedRef.current) return
       bumpAuthEpoch()
+      setTelemetryUser(null)
       setMe(null)
       setActiveProfileTimezone(null)
       setStatus('expired')
@@ -255,6 +261,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(
     async (email: string, password: string) => {
+      setTelemetryUser(null)
       setError(null)
       captureTelemetryEvent('auth_started')
       try {
@@ -278,6 +285,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
   )
 
   const logout = useCallback(async () => {
+    setTelemetryUser(null)
     bumpAuthEpoch()
     if (isLocalAppMode()) {
       try {
@@ -309,6 +317,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         bumpAuthEpoch()
         if (mountedRef.current) {
           setActiveProfileTimezone(data.timezone)
+          setTelemetryUser(data.authenticated ? { id: data.id, username: data.username } : null)
           setMe(data)
           setStatus('authed')
         }
@@ -333,6 +342,7 @@ export function UserAuthProvider({ children }: { children: ReactNode }) {
         bumpAuthEpoch()
         if (mountedRef.current) {
           setActiveProfileTimezone(data.timezone)
+          setTelemetryUser(data.authenticated ? { id: data.id, username: data.username } : null)
           setMe(data)
           setStatus('authed')
         }
