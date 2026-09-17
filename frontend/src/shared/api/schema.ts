@@ -6334,6 +6334,11 @@ export interface components {
             /** Paid Amount */
             paid_amount: number;
             /**
+             * Cash Payment Transaction Ids
+             * @description Explicit payments owned by this statement's original cash window, unaffected by manual close
+             */
+            cash_payment_transaction_ids?: string[];
+            /**
              * Cash Paid Amount
              * @default 0
              */

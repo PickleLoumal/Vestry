@@ -122,7 +122,7 @@ def test_future_manual_close_does_not_finalize_statement_early() -> None:
     assert not CreditCardPaymentService._statement_is_open(statement, date(2026, 7, 25))
 
 
-def test_statement_cash_ownership_respects_manual_close_boundary() -> None:
+def test_targeted_cash_ownership_survives_manual_close() -> None:
     statement = CreditCardStatementModel(
         cycle_start_date=date(2026, 7, 1),
         due_date=date(2026, 8, 8),
@@ -133,9 +133,13 @@ def test_statement_cash_ownership_respects_manual_close_boundary() -> None:
         statement,
         date(2026, 7, 17),
     )
-    assert not CreditCardPaymentService._statement_owns_cash_payment(
+    assert CreditCardPaymentService._statement_owns_cash_payment(
         statement,
         date(2026, 7, 18),
+    )
+    assert not CreditCardPaymentService._statement_owns_cash_payment(
+        statement,
+        date(2026, 8, 9),
     )
 
 

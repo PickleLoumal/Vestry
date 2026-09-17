@@ -302,14 +302,18 @@ function isCardChargeTransaction(tx: TransactionResponse, accountId: string): bo
 }
 
 /**
- * Statement a credit belongs to, mirroring the backend `credit_cycle` allocation:
- * a payment in the grace window (closing..due) pays the prior statement first,
+ * Use the server-owned payment binding first; unbound credits mirror backend
+ * `credit_cycle` allocation: a payment in the grace window (closing..due) pays the prior statement first,
  * otherwise it falls into the cycle that contains its date.
  */
 function creditOwningStatement(
   tx: TransactionResponse,
   statements: CreditCardStatement[]
 ): CreditCardStatement | null {
+  const boundStatement = statements.find((statement) =>
+    statement.cash_payment_transaction_ids?.includes(tx.id)
+  )
+  if (boundStatement) return boundStatement
   const day = isoDateOnly(tx.date)
   for (const statement of statements) {
     if (day >= statement.closing_date && day <= statement.due_date) {

@@ -824,6 +824,95 @@ describe('AccountDetailPage', () => {
     expect(await screen.findByRole('heading', { name: 'Statement July 2026' })).toBeInTheDocument()
   })
 
+  it.each([true, false])(
+    'keeps explicitly bound payment details with their statement (closed=%s)',
+    async (closed) => {
+      Object.assign(accountHooks.account, {
+        name: 'Pluse HKD',
+        type: 'credit_card',
+        account_role: 'liability',
+        currency_code: 'HKD',
+        current_balance: -591.3,
+        card_network: 'visa',
+        credit_card: { statement_day: 19, payment_due_day: 3, credit_limit: 10000 },
+      })
+      accountHooks.transactions = [
+        transactionFixture({
+          id: 'bound-payment',
+          type: 'transfer',
+          entry_kind: 'transfer',
+          description: 'Payment for September',
+          date: '2026-09-17',
+          amount: 893.71,
+          source_account_id: 'funding',
+          destination_account_id: 'acct_cash',
+        }),
+        transactionFixture({
+          id: 'unbound-credit',
+          type: 'transfer',
+          entry_kind: 'transfer',
+          description: 'Unbound transfer',
+          date: '2026-09-17',
+          amount: 10,
+          source_account_id: 'funding',
+          destination_account_id: 'acct_cash',
+        }),
+      ]
+      vi.mocked(customFetch).mockImplementation((url: string) => {
+        if (url === '/accounts/acct_cash/statements')
+          return Promise.resolve([
+            ...(closed
+              ? [
+                  statementFixture({
+                    id: 'october',
+                    cycle_start_date: '2026-09-19',
+                    closing_date: '2026-10-19',
+                    due_date: '2026-11-03',
+                    is_open: true,
+                    cycle_state: 'open',
+                    status: 'open',
+                    statement_balance: 591.3,
+                  }),
+                ]
+              : []),
+            statementFixture({
+              id: 'september',
+              cycle_start_date: '2026-08-19',
+              closing_date: '2026-09-19',
+              due_date: '2026-10-03',
+              manual_close_date: closed ? '2026-09-17' : null,
+              is_open: !closed,
+              manually_closed: closed,
+              cycle_state: closed ? 'manually_closed' : 'open',
+              cash_payment_transaction_ids: ['bound-payment'],
+              cash_paid_amount: 893.71,
+              paid_amount: 893.71,
+              payments_credits: 893.71,
+              payment_progress_paid_percent: 60,
+              payment_progress_label: '60% paid',
+              statement_balance: 1485.01,
+            }),
+          ])
+        return Promise.resolve([])
+      })
+      renderAccountDetailPage()
+      const september = (
+        await screen.findByRole('heading', { name: 'Statement September 2026' })
+      ).closest('section')!
+      expect(within(september).getByText('Payment for September')).toBeInTheDocument()
+      expect(within(september).getByText('60% paid')).toBeInTheDocument()
+      if (closed) {
+        const october = screen
+          .getByRole('heading', { name: 'Statement October 2026' })
+          .closest('section')!
+        expect(within(october).queryByText('Payment for September')).not.toBeInTheDocument()
+        expect(within(october).getByText('Unbound transfer')).toBeInTheDocument()
+      } else {
+        expect(within(september).getByText('Unbound transfer')).toBeInTheDocument()
+      }
+    }
+  )
+
   it('edits credit card last 4 digits from card setup', async () => {
     Object.assign(accountHooks.account, {
       name: 'HSBC Visa',

@@ -1294,3 +1294,126 @@ async def test_overdue_status_persists_through_real_statement_constraint() -> No
         finally:
             if ledger_id is not None:
                 await _delete_test_ledger(ledger_id)
+
+
+@pytest.mark.parametrize("legacy_state", [None, "reopened", "closed"])
+async def test_payment_close_reopen_close_preserves_binding_and_next_cycle(
+    monkeypatch,
+    legacy_state,
+) -> None:
+    from datetime import datetime
+
+    import vestry.ledger.repositories.account as account_module
+    import vestry.ledger.repositories.credit_card_statement as statement_module
+
+    today = date(2026, 9, 17)
+    monkeypatch.setattr(statement_module, "ledger_business_date", lambda: today)
+    monkeypatch.setattr(account_module, "ledger_business_date", lambda: today)
+    owner = f"close-reopen-{uuid.uuid4().hex}"
+    ledger_id = None
+    with ledger_owner_scope(owner):
+        try:
+            ledger_id = await LedgerRepository(
+                owner_user_id=owner
+            ).ensure_primary_ledger()
+            async with session_scope() as db:
+                card = AccountModel(
+                    ledger_id=ledger_id,
+                    name="Close/reopen card",
+                    type="credit_card",
+                    currency="HKD",
+                    opening_balance=Decimal("-1485.01"),
+                    opening_balance_as_of=date(2026, 8, 19),
+                    created_at=datetime(2026, 8, 20),
+                )
+                funding = AccountModel(
+                    ledger_id=ledger_id,
+                    name="Close/reopen funding",
+                    type="asset",
+                    currency="HKD",
+                    opening_balance=Decimal("5000"),
+                    opening_balance_as_of=date(2026, 8, 19),
+                )
+                db.add_all([card, funding])
+                await db.flush()
+                db.add(
+                    CreditCardProfileModel(
+                        account_id=card.id,
+                        statement_day=19,
+                        payment_due_day=3,
+                        minimum_payment_rule="issuer_default",
+                    )
+                )
+                card_id, funding_id = str(card.id), str(funding.id)
+            repo = CreditCardStatementRepository(owner_user_id=owner)
+            september = (await repo.list_statements(card_id, as_of=today))[0]
+            statement_id = september["id"]
+            payment = await CreditCardPaymentService(owner_user_id=owner).pay_statement(
+                account_id=card_id,
+                statement_id=statement_id,
+                mode="custom",
+                custom_amount=Decimal("893.71"),
+                funding_account_id=funding_id,
+                decision="carry",
+                payment_date=today,
+                idempotency_key=f"close-reopen-{uuid.uuid4()}",
+            )
+            tx_id = payment["transaction"]["id"]
+            if legacy_state:
+                # Persisted shape left by the old close -> reopen bug.
+                async with session_scope() as db:
+                    row = await db.get(
+                        CreditCardStatementModel, uuid.UUID(statement_id)
+                    )
+                    row.status = "partially_paid"
+                    row.cash_paid_amount = Decimal("0")
+                    row.payments_credits = Decimal("0")
+                    row.manual_close_date = today if legacy_state == "closed" else None
+            for closed in (False, True, False, True):
+                await repo.update_manual_close(
+                    account_id=card_id,
+                    statement_id=statement_id,
+                    closed=closed,
+                    close_date=today,
+                    as_of=today,
+                )
+                rows = await repo.list_statements(card_id, as_of=today)
+                original = next(row for row in rows if row["id"] == statement_id)
+                assert original["cash_paid_amount"] == Decimal("893.71")
+                assert original["payments_credits"] == Decimal("893.71")
+                assert original["payment_progress_paid_percent"] == 60
+                assert original["remaining_due"] == Decimal("591.30")
+                assert original["cash_payment_transaction_ids"] == [tx_id]
+                if closed:
+                    next_cycle = rows[0]
+                    assert next_cycle["id"] != statement_id
+                    assert next_cycle["statement_balance"] == Decimal("591.30")
+                    assert next_cycle["cash_paid_amount"] == 0
+                    assert next_cycle["payment_progress_paid_percent"] == 0
+                    assert next_cycle["cash_payment_transaction_ids"] == []
+                    async with session_scope() as db:
+                        card = await repo._load_credit_card_account(db, card_id)
+                        summary = await LedgerAccountRepository(
+                            owner_user_id=owner
+                        )._statement_summary_for_accounts_batch(db, [card])
+                        assert Decimal(
+                            str(summary[card.id]["next_statement_amount"])
+                        ) == Decimal("591.30")
+            async with session_scope() as db:
+                links = (
+                    (
+                        await db.execute(
+                            select(CreditCardStatementPaymentModel).where(
+                                CreditCardStatementPaymentModel.statement_id
+                                == uuid.UUID(statement_id)
+                            )
+                        )
+                    )
+                    .scalars()
+                    .all()
+                )
+                assert len(links) == 1
+                assert str(links[0].transaction_id) == tx_id
+        finally:
+            if ledger_id is not None:
+                await _delete_test_ledger(ledger_id)

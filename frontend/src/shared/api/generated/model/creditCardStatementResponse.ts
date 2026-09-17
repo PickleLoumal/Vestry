@@ -37,6 +37,8 @@ export interface CreditCardStatementResponse {
   statement_balance: number
   minimum_payment_due: number
   paid_amount: number
+  /** Explicit payments owned by this statement's original cash window, unaffected by manual close */
+  cash_payment_transaction_ids?: string[]
   cash_paid_amount?: number
   effective_paid_amount?: number
   statement_credit_amount?: number

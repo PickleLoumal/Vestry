@@ -170,6 +170,13 @@ class CreditCardStatementResponse(BaseModel):
     statement_balance: float
     minimum_payment_due: float
     paid_amount: float
+    cash_payment_transaction_ids: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Explicit payments owned by this statement's original cash window, "
+            "unaffected by manual close"
+        ),
+    )
     cash_paid_amount: float = 0
     effective_paid_amount: float = 0
     statement_credit_amount: float = 0

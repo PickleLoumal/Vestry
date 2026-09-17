@@ -4627,6 +4627,12 @@ export const listCreditCardStatementsAccountsAccountIdStatementsGetResponseItem 
   statement_balance: zod.number(),
   minimum_payment_due: zod.number(),
   paid_amount: zod.number(),
+  cash_payment_transaction_ids: zod
+    .array(zod.string())
+    .optional()
+    .describe(
+      "Explicit payments owned by this statement's original cash window, unaffected by manual close"
+    ),
   cash_paid_amount: zod.number().optional(),
   effective_paid_amount: zod.number().optional(),
   statement_credit_amount: zod.number().optional(),
@@ -4789,6 +4795,12 @@ export const payCreditCardStatementAccountsAccountIdStatementsStatementIdPayPost
       statement_balance: zod.number(),
       minimum_payment_due: zod.number(),
       paid_amount: zod.number(),
+      cash_payment_transaction_ids: zod
+        .array(zod.string())
+        .optional()
+        .describe(
+          "Explicit payments owned by this statement's original cash window, unaffected by manual close"
+        ),
       cash_paid_amount: zod.number().optional(),
       effective_paid_amount: zod.number().optional(),
       statement_credit_amount: zod.number().optional(),
@@ -4916,6 +4928,12 @@ export const updateCreditCardStatementCarryForwardAccountsAccountIdStatementsSta
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
     paid_amount: zod.number(),
+    cash_payment_transaction_ids: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "Explicit payments owned by this statement's original cash window, unaffected by manual close"
+      ),
     cash_paid_amount: zod.number().optional(),
     effective_paid_amount: zod.number().optional(),
     statement_credit_amount: zod.number().optional(),
@@ -5042,6 +5060,12 @@ export const updateCreditCardStatementManualCloseAccountsAccountIdStatementsStat
     statement_balance: zod.number(),
     minimum_payment_due: zod.number(),
     paid_amount: zod.number(),
+    cash_payment_transaction_ids: zod
+      .array(zod.string())
+      .optional()
+      .describe(
+        "Explicit payments owned by this statement's original cash window, unaffected by manual close"
+      ),
     cash_paid_amount: zod.number().optional(),
     effective_paid_amount: zod.number().optional(),
     statement_credit_amount: zod.number().optional(),

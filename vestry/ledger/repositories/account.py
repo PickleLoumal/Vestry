@@ -29,6 +29,7 @@ from vestry.ledger.models import (
     AccountReconciliationModel,
     CreditCardProfileModel,
     CreditCardStatementModel,
+    CreditCardStatementPaymentModel,
     CurrentTransactionModel,
     GoalFundingBindingModel,
     GoalFundingSourceModel,
@@ -1365,6 +1366,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     PostingModel.account_id.label("touch_account_id"),
                     PostingModel.amount_signed.label("card_amount_signed"),
                     PostingModel.currency.label("card_currency"),
+                    CreditCardStatementModel.closing_date.label("payment_closing_date"),
                 )
                 .join(
                     PostingModel,
@@ -1372,6 +1374,23 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     & (
                         PostingModel.journal_entry_id
                         == CurrentTransactionModel.journal_entry_id
+                    ),
+                )
+                .outerjoin(
+                    CreditCardStatementPaymentModel,
+                    CreditCardStatementPaymentModel.transaction_id
+                    == CurrentTransactionModel.id,
+                )
+                .outerjoin(
+                    CreditCardStatementModel,
+                    (
+                        CreditCardStatementModel.id
+                        == CreditCardStatementPaymentModel.statement_id
+                    )
+                    & (CreditCardStatementModel.account_id == PostingModel.account_id)
+                    & (
+                        CreditCardStatementModel.ledger_id
+                        == CurrentTransactionModel.ledger_id
                     ),
                 )
                 .where(
@@ -1402,6 +1421,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 "card_currency": row.card_currency,
                 "entry_kind": row.entry_kind,
                 "source_type": row.source_type,
+                "payment_closing_date": row.payment_closing_date,
             }
             if (
                 row.touch_account_id in flows_by_account

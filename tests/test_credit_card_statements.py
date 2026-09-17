@@ -1041,3 +1041,94 @@ def test_merchant_credit_is_not_called_cash_paid() -> None:
     assert open_draft.previous_balance == Decimal("400.00")
     assert open_draft.payments_credits == Decimal("0.00")
     assert open_draft.statement_balance == Decimal("400.00")
+
+
+@pytest.mark.parametrize("closed", [False, True, False, True])
+def test_targeted_payment_stays_with_statement_across_close_reopen(closed):
+    drafts = _build_statement_drafts(
+        statement_day=19,
+        payment_due_day=3,
+        first_cycle_start=date(2026, 8, 19),
+        opening_owed=Decimal("1485.01"),
+        minimum_payment_fixed_amount=None,
+        as_of=date(2026, 9, 17),
+        currency="HKD",
+        manual_close_dates_by_closing_date=(
+            {date(2026, 9, 19): date(2026, 9, 17)} if closed else {}
+        ),
+        flows=[
+            {
+                "date": date(2026, 9, 17),
+                "card_amount_signed": Decimal("893.71"),
+                "card_currency": "HKD",
+                "entry_kind": "transfer",
+                "payment_closing_date": date(2026, 9, 19),
+            }
+        ],
+    )
+    september = drafts[0]
+    assert september.cash_payments == Decimal("893.71")
+    assert september.payments_credits == Decimal("893.71")
+    if closed:
+        october = drafts[1]
+        assert october.cash_payments == 0
+        assert october.paid_amount == 0
+        assert october.previous_balance == Decimal("591.30")
+
+
+@pytest.mark.parametrize("currency,payment", [("JPY", "894"), ("KWD", "893.711")])
+@pytest.mark.parametrize("carry_disabled", [False, True])
+def test_bound_payment_manual_close_preserves_currency_precision_and_carry(
+    currency, payment, carry_disabled
+):
+    drafts = _build_statement_drafts(
+        statement_day=19,
+        payment_due_day=3,
+        currency=currency,
+        first_cycle_start=date(2026, 8, 19),
+        as_of=date(2026, 9, 17),
+        opening_owed=Decimal("1485"),
+        minimum_payment_fixed_amount=None,
+        manual_close_dates_by_closing_date={date(2026, 9, 19): date(2026, 9, 17)},
+        carry_forward_disabled_closing_dates={date(2026, 9, 19)}
+        if carry_disabled
+        else set(),
+        flows=[
+            {
+                "date": date(2026, 9, 17),
+                "card_amount_signed": Decimal(payment),
+                "card_currency": currency,
+                "entry_kind": "transfer",
+                "payment_closing_date": date(2026, 9, 19),
+            }
+        ],
+    )
+    assert drafts[0].cash_payments == Decimal(payment)
+    assert drafts[1].cash_payments == 0
+    assert drafts[1].previous_balance == (
+        0 if carry_disabled else Decimal("1485") - Decimal(payment)
+    )
+
+
+def test_explicit_late_payment_keeps_date_owned_cash_and_fifo_settlement():
+    drafts = _build_statement_drafts(
+        statement_day=19,
+        payment_due_day=3,
+        currency="HKD",
+        first_cycle_start=date(2026, 8, 19),
+        as_of=date(2026, 10, 4),
+        opening_owed=Decimal("1000"),
+        minimum_payment_fixed_amount=None,
+        flows=[
+            {
+                "date": date(2026, 10, 4),
+                "card_amount_signed": Decimal("300"),
+                "card_currency": "HKD",
+                "entry_kind": "transfer",
+                "payment_closing_date": date(2026, 9, 19),
+            }
+        ],
+    )
+    assert drafts[0].cash_payments == 0
+    assert drafts[0].paid_amount == 300
+    assert drafts[1].cash_payments == 300

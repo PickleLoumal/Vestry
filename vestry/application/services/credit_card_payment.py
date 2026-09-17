@@ -718,11 +718,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
         statement: CreditCardStatementModel,
         payment_date: date,
     ) -> bool:
-        if payment_date < statement.cycle_start_date:
-            return False
-        if statement.manual_close_date is not None:
-            return payment_date < statement.manual_close_date
-        return payment_date <= statement.due_date
+        return statement.cycle_start_date <= payment_date <= statement.due_date
 
     @staticmethod
     def _money(
