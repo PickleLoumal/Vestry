@@ -22,7 +22,8 @@ import {
 const TX_LIST_DECIMALS = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
 
 const SUBSCRIPTION_DESCRIPTION_PREFIX = /^subscription:\s*/i
-const INSTALLMENT_DESCRIPTION_PATTERN = /^(Installment:\s*.+?)\s+\((\d+)\s*\/\s*(\d+)\)\s*$/i
+const INSTALLMENT_DESCRIPTION_PATTERN =
+  /^(Installment(?: fee)?:\s*.+?)\s+\((\d+)\s*\/\s*(\d+)\)\s*$/i
 
 interface InstallmentProgress {
   label: string
@@ -35,7 +36,8 @@ function resolveInstallmentProgress(
 ): InstallmentProgress | null {
   if (
     transaction.entry_kind !== 'installment_charge' &&
-    transaction.entry_kind !== 'installment_adjustment'
+    transaction.entry_kind !== 'installment_adjustment' &&
+    !(transaction.entry_kind === 'adjustment' && /^Installment fee:/i.test(transaction.description))
   ) {
     return null
   }

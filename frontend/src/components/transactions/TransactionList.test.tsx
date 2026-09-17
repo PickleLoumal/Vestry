@@ -570,38 +570,45 @@ describe('TransactionList — date range and business tag filters', () => {
 })
 
 describe('TransactionCard — reporting currency display', () => {
-  it('renders installment progress as a ring and fraction without parentheses', async () => {
-    const { TransactionCard } = await import('./TransactionCard')
+  it.each([
+    ['installment_charge', 'Installment:'],
+    ['installment_adjustment', 'Installment:'],
+    ['adjustment', 'Installment fee:'],
+  ])(
+    'renders %s progress as a ring and fraction without parentheses',
+    async (entryKind, prefix) => {
+      const { TransactionCard } = await import('./TransactionCard')
 
-    const { container } = renderWithClient(
-      <TransactionCard
-        transaction={{
-          id: 'tx-installment',
-          type: 'expense',
-          amount: 1200,
-          currency: 'HKD',
-          amount_base: 1200,
-          reporting_currency: 'HKD',
-          description: 'Installment: Kyoto/2026 (5/6)',
-          date: '2026-07-16',
-          source_account: 'Visa Gold',
-          source_account_id: 'acc-1',
-          destination_account: '',
-          destination_account_id: null,
-          entry_kind: 'installment_charge',
-          tags: [],
-        }}
-      />
-    )
+      const { container } = renderWithClient(
+        <TransactionCard
+          transaction={{
+            id: 'tx-installment',
+            type: 'expense',
+            amount: 1200,
+            currency: 'HKD',
+            amount_base: 1200,
+            reporting_currency: 'HKD',
+            description: `${prefix} Kyoto/2026 (5/6)`,
+            date: '2026-07-16',
+            source_account: 'Visa Gold',
+            source_account_id: 'acc-1',
+            destination_account: '',
+            destination_account_id: null,
+            entry_kind: entryKind,
+            tags: [],
+          }}
+        />
+      )
 
-    expect(screen.getByText('Installment: Kyoto/2026')).toBeInTheDocument()
-    expect(screen.getByText('5/6')).toBeInTheDocument()
-    expect(screen.queryByText('(5/6)')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('Installment progress: 5 of 6')).toBeInTheDocument()
-    expect(
-      container.querySelector('[data-installment-progress] svg circle:nth-of-type(2)')
-    ).toHaveAttribute('stroke-linecap', 'round')
-  })
+      expect(screen.getByText(`${prefix} Kyoto/2026`)).toBeInTheDocument()
+      expect(screen.getByText('5/6')).toBeInTheDocument()
+      expect(screen.queryByText('(5/6)')).not.toBeInTheDocument()
+      expect(screen.getByLabelText('Installment progress: 5 of 6')).toBeInTheDocument()
+      expect(
+        container.querySelector('[data-installment-progress] svg circle:nth-of-type(2)')
+      ).toHaveAttribute('stroke-linecap', 'round')
+    }
+  )
 
   it('keeps an installment description unchanged when progress cannot be parsed', async () => {
     const { TransactionCard } = await import('./TransactionCard')
