@@ -5388,14 +5388,38 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
   release(
     '0.2.93',
     'September 17, 2026',
-    ['Desktop', 'Hotfix'],
-    'Open your workspace after updating',
-    'This hotfix restores startup for existing workspaces that could not complete the account update in 0.2.92. Your accounts and financial history stay in place.',
+    ['Desktop', 'Transactions', 'Diagnostics'],
+    'Open your workspace and follow each account',
+    'This update restores startup for affected 0.2.92 workspaces, lets you review transactions and summaries for one account, and makes subscription and installment progress easier to follow. Opt-in diagnostics retain more context when something goes wrong.',
     [
+      group('Added', [
+        item(
+          'Review transactions for one account',
+          'Choose an account to filter the journal and both current and comparison-period summaries together. The selection stays in the page URL and can be cleared with the other filters.'
+        ),
+        item(
+          'See this year\'s subscription charges',
+          'Subscription transaction rows show the same annual charge count as the subscription preview, using your profile timezone. Counts stay hidden while history is loading or unavailable.'
+        ),
+      ]),
       group('Fixed', [
         item(
           'Complete the account update and start Vestry',
           'Existing workspaces with previously unclassified accounts can finish the update and open normally. Explicit Non-liquid choices remain unchanged, and the update continues to protect your data with the existing backup and integrity checks.'
+        ),
+        item(
+          'Recover saved Chat progress after upgrading',
+          'Previously upgraded workspaces receive the updated recovery checks as well, preserving saved progress and active ownership while removing obsolete checkpoint fields.'
+        ),
+        item(
+          'Follow installment fees through their payment period',
+          'Recognized installment fee adjustments display their period fraction and progress indicator alongside other installment entries.'
+        ),
+      ]),
+      group('Security', [
+        item(
+          'More useful diagnostics when you opt in',
+          'Error reports preserve original causes, source context and related request, run and signed-in account identifiers across the app. Credentials and bulk payloads are redacted, and your diagnostics consent is checked before sending. The privacy notice now describes this detail.'
         ),
       ]),
     ]
