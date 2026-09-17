@@ -12,6 +12,10 @@ depends_on = None
 
 def upgrade() -> None:
     op.execute("UPDATE accounts SET is_liquid = true WHERE is_liquid IS NULL")
+    # 0085 installs this deferred constraint trigger on every account update.
+    # Validate the queued events before DDL, without committing the backfill or
+    # disabling journal integrity checks. Restore its normal timing afterwards.
+    op.execute("SET CONSTRAINTS accounts_journal_shape_gate IMMEDIATE")
     op.alter_column(
         "accounts",
         "is_liquid",
@@ -19,6 +23,7 @@ def upgrade() -> None:
         nullable=False,
         server_default=sa.true(),
     )
+    op.execute("SET CONSTRAINTS accounts_journal_shape_gate DEFERRED")
     # Persisted setup drafts follow the same one-time policy, retaining explicit
     # false values, account order and every other draft field.
     op.execute("""

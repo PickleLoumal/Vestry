@@ -419,6 +419,8 @@ jobs:
             tests/test_ai_usage.py \
             tests/test_desktop_backups.py \
             tests/test_desktop_serve.py \
+            tests/test_account_liquidity_migration.py \
+            tests/test_desktop_migration_upgrade.py \
             tests/test_desktop_release_contract.py \
             tests/test_telemetry_consent.py
 
