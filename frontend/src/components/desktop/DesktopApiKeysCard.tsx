@@ -327,7 +327,13 @@ export function DesktopApiKeysCard({
                     aria-label="Key verification failed"
                     className="pointer-events-none absolute right-3 top-1/2 flex -translate-y-1/2 text-red-500"
                   >
-                    <HugeiconsIcon icon={CancelCircleIcon} size={17} strokeWidth={1.9} aria-hidden />
+                    <HugeiconsIcon
+                      icon={CancelCircleIcon}
+                      size={17}
+                      strokeWidth={1.9}
+                      className="[&>path:first-child]:fill-current [&>path:last-child]:stroke-white"
+                      aria-hidden
+                    />
                   </span>
                 ) : showSavedIcon ? (
                   <span
