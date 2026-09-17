@@ -134,6 +134,7 @@ export interface VestryDesktopApi {
     }
   }>
   getPerformanceSnapshot(): Promise<DesktopPerformanceSnapshot>
+  setTelemetryUser(user: { id: string; username: string } | null): Promise<void>
   getTelemetryPreferences(): Promise<{
     productAnalytics: boolean
     crashReports: boolean

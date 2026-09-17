@@ -77,6 +77,9 @@ const api = {
   getPerformanceSnapshot: (): Promise<DesktopPerformanceSnapshot> =>
     ipcRenderer.invoke('performance:snapshot'),
 
+  setTelemetryUser: (user: { id: string; username: string } | null): Promise<void> =>
+    ipcRenderer.invoke('telemetry:user:set', user),
+
   getTelemetryPreferences: (): Promise<{
     productAnalytics: boolean
     crashReports: boolean

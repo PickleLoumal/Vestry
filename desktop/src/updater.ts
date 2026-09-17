@@ -28,7 +28,7 @@ export async function setupAutoUpdater(
   config: NonNullable<AppConfig['updates']>,
   mainWindow: BrowserWindow,
   logFile: string,
-  onFailure: () => void,
+  onFailure: (error: unknown) => void,
   onStatusChange: (status: DesktopUpdateState) => void
 ): Promise<DesktopUpdaterController> {
   const channel: UpdateChannel = config.channel === 'stable' ? 'stable' : 'beta'
@@ -89,10 +89,10 @@ export async function setupAutoUpdater(
         if (result.response !== 1) return
         appendUpdateLog(logFile, 'download-requested', { version: info.version })
         onStatusChange(downloadingUpdateState(info.version, { percent: 0 }))
-        void autoUpdater.downloadUpdate().catch(() => {
+        void autoUpdater.downloadUpdate().catch((error) => {
           appendUpdateLog(logFile, 'download-rejected', { version: info.version })
           onStatusChange({ phase: 'failed' })
-          onFailure()
+          onFailure(error)
         })
       })
   })
@@ -119,12 +119,12 @@ export async function setupAutoUpdater(
     })
     onStatusChange(downloadingUpdateState(availableVersion, progress))
   })
-  autoUpdater.on('error', () => {
+  autoUpdater.on('error', (error) => {
     const shouldNotify = manualCheckPending
     manualCheckPending = false
     appendUpdateLog(logFile, 'failed', { channel })
     onStatusChange({ phase: 'failed' })
-    onFailure()
+    onFailure(error)
     if (shouldNotify) showManualCheckFailure()
   })
   autoUpdater.on('update-downloaded', (info) => {

@@ -1,0 +1,25 @@
+{
+  "diagnostics": {
+    "original_error": "Unknown column liquidity_flag in revision 0102",
+    "username": "beta-reviewer",
+    "user_id": "account-123",
+    "action": "proposal.approve",
+    "route": "/agents/proposal-groups/group-123/approve-all",
+    "stage": "ledger_posting",
+    "run_id": "run-123",
+    "component_stack": "ProposalReviewCard",
+    "model": "Qwen3.6-27B",
+    "request_id": "request-123",
+    "stack_function": "approveProposal",
+    "source_context": "await postProposal(groupId)"
+  },
+  "credentials": ["sk-fixture-credential", "COOKIE_CREDENTIAL", "QUERY_CREDENTIAL", "PASSWORD_CREDENTIAL", "NESTED_CREDENTIAL"],
+  "event": {
+    "user": {"id": "account-123", "username": "beta-reviewer"},
+    "exception": {"values": [{"type": "Error", "value": "Unknown column liquidity_flag in revision 0102; api_key=sk-fixture-credential", "stacktrace": {"frames": [{"filename": "https://app.example/assets/index.js", "function": "approveProposal", "lineno": 42, "context_line": "await postProposal(groupId)", "vars": {"payload": "BULK_CONTENT_CANARY"}}]}}]},
+    "request": {"url": "https://app.example/agents/proposal-groups/group-123/approve-all?token=QUERY_CREDENTIAL", "method": "POST", "headers": {"Cookie": "COOKIE_CREDENTIAL"}, "data": "BULK_CONTENT_CANARY"},
+    "breadcrumbs": [{"category": "vestry", "message": "proposal.approve", "timestamp": 1, "data": {"stage": "ledger_posting", "password": "PASSWORD_CREDENTIAL"}}],
+    "contexts": {"run": {"run_id": "run-123", "model": "Qwen3.6-27B", "nested": {"api_key": "NESTED_CREDENTIAL"}}},
+    "extra": {"componentStack": "ProposalReviewCard", "request_id": "request-123"}
+  }
+}

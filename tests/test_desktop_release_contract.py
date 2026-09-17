@@ -974,7 +974,6 @@ def test_desktop_sentry_disables_unscrubbable_native_payloads() -> None:
     for integration in (
         "SentryMinidump",
         "LocalVariables",
-        "ContextLines",
         "Screenshots",
         "MainProcessSession",
         "PreloadInjection",
@@ -1015,8 +1014,9 @@ def test_desktop_privacy_copy_matches_provider_bound_data_flow() -> None:
     assert "productAnalytics: true" not in consent
     assert "crashReports: true" not in consent
     assert "Optional analytics and crash reporting default to off" in inventory
-    assert "privacy-safe AI" in inventory
-    assert "prompt/response content" in inventory
+    assert "detailed error" in inventory
+    assert "account ID and username" in inventory
+    assert "Credentials are redacted" in inventory
 
 
 def test_desktop_runtime_uses_an_install_bound_startup_secret() -> None:

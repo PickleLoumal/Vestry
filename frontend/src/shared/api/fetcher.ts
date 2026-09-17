@@ -1,3 +1,4 @@
+import { captureTelemetryError } from '@/lib/telemetry'
 /**
  * Custom Fetch Mutator for Orval
  *
@@ -96,123 +97,142 @@ export async function customFetch<TResponse>(
   options: FetcherOptions = {},
   signal?: AbortSignal
 ): Promise<TResponse> {
-  const { body, headers: customHeaders, zodSchema, responseType, ...restOptions } = options
-
-  const baseUrl = getApiBaseUrl()
-
-  // Build headers
-  const headers = new Headers(customHeaders)
-  if (!headers.has('Accept')) {
-    headers.set('Accept', 'application/json')
-  }
-  const hasBody = body !== undefined
-  const isFormBody = typeof FormData !== 'undefined' && body instanceof FormData
-  const isUrlSearchParamsBody =
-    typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams
-  const isBlobBody = typeof Blob !== 'undefined' && body instanceof Blob
-  if (
-    hasBody &&
-    !isFormBody &&
-    !isUrlSearchParamsBody &&
-    !isBlobBody &&
-    !headers.has('Content-Type')
-  ) {
-    headers.set('Content-Type', 'application/json')
-  }
-  const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
-  if (accessToken && !headers.has('Authorization')) {
-    headers.set('Authorization', `Bearer ${accessToken}`)
-  }
-  const method = String(restOptions.method ?? 'GET').toUpperCase()
-  const isUnsafe = UNSAFE_METHODS.has(method)
-  if (isUnsafe && isAdminPath(url) && !headers.has('X-Vestry-Admin')) {
-    headers.set('X-Vestry-Admin', '1')
-  } else if (isUnsafe && !headers.has('X-Vestry-User')) {
-    headers.set('X-Vestry-User', '1')
-  }
-
-  // Build request body
-  // Orval-generated endpoints may pass an already-stringified JSON body.
-  const requestBody =
-    body === undefined
-      ? undefined
-      : typeof body === 'string' || isFormBody || isUrlSearchParamsBody || isBlobBody
-        ? body
-        : JSON.stringify(body)
-
-  // Build request
-  const requestInit: RequestInit = {
-    ...restOptions,
-    headers,
-    ...(restOptions.cache === undefined && (method === 'GET' || method === 'HEAD')
-      ? { cache: 'no-store' as RequestCache }
-      : {}),
-    credentials: restOptions.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
-    signal,
-    ...(requestBody !== undefined && { body: requestBody }),
-  }
-
-  const response = await fetch(`${baseUrl}${url}`, requestInit)
-
-  // Handle errors
-  if (!response.ok) {
-    let errorBody: unknown
-    const errorText = await response.text()
-    try {
-      errorBody = errorText ? JSON.parse(errorText) : null
-    } catch {
-      errorBody = errorText
-    }
-
-    const message =
-      typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody
-        ? String((errorBody as { detail: unknown }).detail)
-        : `API Error ${response.status}`
-
-    throw new ApiError(response.status, message, errorBody)
-  }
-
-  // Parse response
-  if (responseType === 'response') return response as TResponse
-  // Handle empty responses (204 No Content)
-  if (response.status === 204) {
-    return undefined as TResponse
-  }
-
-  const responseText = await response.text()
-  let data: unknown
+  const requestId = crypto.randomUUID()
+  const startedAt = performance.now()
+  let responseStatus: number | undefined
   try {
-    data = responseText ? JSON.parse(responseText) : null
-  } catch {
-    const contentType = response.headers.get('content-type')
-    throw new ApiError(
-      response.status,
-      `Expected a JSON API response from ${url} but received ${contentType || 'invalid JSON'}`,
-      {
-        contentType,
-        responseExcerpt: responseText.slice(0, 200),
-      }
-    )
-  }
+    const { body, headers: customHeaders, zodSchema, responseType, ...restOptions } = options
 
-  // =========================================================================
-  // Zod Runtime Validation (Phase 3)
-  // =========================================================================
-  if (zodSchema) {
-    const result = zodSchema.safeParse(data)
+    const baseUrl = getApiBaseUrl()
 
-    if (!result.success) {
-      if (import.meta.env.DEV) {
-        console.error('[API] Zod validation failed:', result.error.format())
-        console.error('[API] Raw data:', data)
-      }
-      throw new ValidationError(result.error, data)
+    // Build headers
+    const headers = new Headers(customHeaders)
+    if (!headers.has('Accept')) {
+      headers.set('Accept', 'application/json')
+    }
+    const hasBody = body !== undefined
+    const isFormBody = typeof FormData !== 'undefined' && body instanceof FormData
+    const isUrlSearchParamsBody =
+      typeof URLSearchParams !== 'undefined' && body instanceof URLSearchParams
+    const isBlobBody = typeof Blob !== 'undefined' && body instanceof Blob
+    if (
+      hasBody &&
+      !isFormBody &&
+      !isUrlSearchParamsBody &&
+      !isBlobBody &&
+      !headers.has('Content-Type')
+    ) {
+      headers.set('Content-Type', 'application/json')
+    }
+    const accessToken = isLocalAppMode() ? null : await getSupabaseAccessToken()
+    if (accessToken && !headers.has('Authorization')) {
+      headers.set('Authorization', `Bearer ${accessToken}`)
+    }
+    const method = String(restOptions.method ?? 'GET').toUpperCase()
+    const isUnsafe = UNSAFE_METHODS.has(method)
+    if (isUnsafe && isAdminPath(url) && !headers.has('X-Vestry-Admin')) {
+      headers.set('X-Vestry-Admin', '1')
+    } else if (isUnsafe && !headers.has('X-Vestry-User')) {
+      headers.set('X-Vestry-User', '1')
     }
 
-    return result.data as TResponse
-  }
+    // Build request body
+    // Orval-generated endpoints may pass an already-stringified JSON body.
+    const requestBody =
+      body === undefined
+        ? undefined
+        : typeof body === 'string' || isFormBody || isUrlSearchParamsBody || isBlobBody
+          ? body
+          : JSON.stringify(body)
 
-  return data as TResponse
+    // Build request
+    const requestInit: RequestInit = {
+      ...restOptions,
+      headers,
+      ...(restOptions.cache === undefined && (method === 'GET' || method === 'HEAD')
+        ? { cache: 'no-store' as RequestCache }
+        : {}),
+      credentials: restOptions.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
+      signal,
+      ...(requestBody !== undefined && { body: requestBody }),
+    }
+
+    headers.set('X-Request-ID', requestId)
+    const response = await fetch(`${baseUrl}${url}`, requestInit)
+
+    responseStatus = response.status
+
+    // Handle errors
+    if (!response.ok) {
+      let errorBody: unknown
+      const errorText = await response.text()
+      try {
+        errorBody = errorText ? JSON.parse(errorText) : null
+      } catch {
+        errorBody = errorText
+      }
+
+      const message =
+        typeof errorBody === 'object' && errorBody !== null && 'detail' in errorBody
+          ? String((errorBody as { detail: unknown }).detail)
+          : `API Error ${response.status}`
+
+      throw new ApiError(response.status, message, errorBody)
+    }
+
+    // Parse response
+    if (responseType === 'response') return response as TResponse
+    // Handle empty responses (204 No Content)
+    if (response.status === 204) {
+      return undefined as TResponse
+    }
+
+    const responseText = await response.text()
+    let data: unknown
+    try {
+      data = responseText ? JSON.parse(responseText) : null
+    } catch {
+      const contentType = response.headers.get('content-type')
+      throw new ApiError(
+        response.status,
+        `Expected a JSON API response from ${url} but received ${contentType || 'invalid JSON'}`,
+        {
+          contentType,
+          responseExcerpt: responseText.slice(0, 200),
+        }
+      )
+    }
+
+    // =========================================================================
+    // Zod Runtime Validation (Phase 3)
+    // =========================================================================
+    if (zodSchema) {
+      const result = zodSchema.safeParse(data)
+
+      if (!result.success) {
+        if (import.meta.env.DEV) {
+          console.error('[API] Zod validation failed:', result.error.format())
+          console.error('[API] Raw data:', data)
+        }
+        throw new ValidationError(result.error, data)
+      }
+
+      return result.data as TResponse
+    }
+
+    return data as TResponse
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'AbortError')) {
+      captureTelemetryError(error, 'api_request_failed', {
+        request_id: requestId,
+        method: options.method ?? 'GET',
+        url,
+        http_status: responseStatus,
+        duration_ms: Math.round(performance.now() - startedAt),
+      })
+    }
+    throw error
+  }
 }
 
 /**

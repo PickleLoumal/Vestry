@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+const captureTelemetryErrorMock = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/telemetry', () => ({ captureTelemetryError: captureTelemetryErrorMock }))
+
 const getSupabaseAccessTokenMock = vi.hoisted(() => vi.fn())
 
 vi.mock('@/lib/supabaseClient', () => ({
@@ -34,6 +37,28 @@ function captureFetch(impl: (url: string, init: RequestInit) => Promise<Response
 }
 
 describe('customFetch', () => {
+  it('reports handled HTTP failures with the same request id sent to the backend', async () => {
+    const { calls } = captureFetch(async () =>
+      makeJsonResponse(503, { detail: 'Database unavailable' })
+    )
+    await expect(
+      customFetch('/accounts', { method: 'POST', body: { password: 'never-log' } })
+    ).rejects.toThrow('Database unavailable')
+    expect(captureTelemetryErrorMock).toHaveBeenCalledWith(
+      expect.any(Error),
+      'api_request_failed',
+      expect.objectContaining({
+        request_id: new Headers(calls[0].init.headers).get('X-Request-ID'),
+        method: 'POST',
+        url: '/accounts',
+        http_status: 503,
+      })
+    )
+    expect(JSON.stringify(captureTelemetryErrorMock.mock.calls.at(-1)?.[2])).not.toContain(
+      'never-log'
+    )
+  })
+
   let storage: Map<string, string>
 
   beforeEach(() => {

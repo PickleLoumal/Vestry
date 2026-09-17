@@ -38,11 +38,13 @@ export function PrivacyNoticePage() {
           <strong>Settings → Privacy and diagnostics</strong>.
         </p>
         <p>
-          When enabled, Vestry sends allowlisted product events or scrubbed technical errors to
-          Sentry&apos;s Germany-hosted service. Vestry excludes screen recordings, prompts,
-          responses, account names, transaction descriptions and amounts, uploaded files, local file
-          paths, credentials, and request bodies. Sentry events are configured for a 30-day
-          retention period.
+          When enabled, Vestry sends product metrics or detailed error reports to Sentry&apos;s
+          Germany-hosted service. Error reports can include your account ID and username, original
+          exception messages, API error responses, operation history, request and run identifiers,
+          file paths, and stack traces with source context. Exception text may contain values
+          involved in the failure. Credentials are filtered; request bodies, local variables,
+          uploaded files, screen recordings, screenshots, and memory dumps are excluded. Sentry
+          events are configured for a 30-day retention period.
         </p>
       </LegalSection>
 

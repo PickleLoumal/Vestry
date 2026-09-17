@@ -1341,9 +1341,12 @@ class SessionActor:
                     self._schedule_continuation_recovery(0.05)
             raise
         except Exception as exc:
-            logger.warning(
+            logger.exception(
                 "session_actor_turn_failed",
                 session_id=self.session_id,
+                run_id=run_id,
+                user_id=self.owner_user_id,
+                stage="session_actor",
                 error=str(exc),
             )
             if run_id is not None:

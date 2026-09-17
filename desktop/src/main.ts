@@ -168,7 +168,6 @@ function writeDesktopPreferences(preferences: DesktopPreferences): void {
 let sentryInitialized = false
 const DISALLOWED_SENTRY_INTEGRATIONS = new Set([
   'ChildProcess',
-  'ContextLines',
   'ElectronMinidump',
   'LocalVariables',
   'MainProcessSession',
@@ -187,6 +186,9 @@ function initializeDesktopSentry(): void {
     environment: appConfig.sentry.environment ?? 'beta',
     release: `com.vestry.desktop@${app.getVersion()}`,
     enableLogs: false,
+    maxBreadcrumbs: 100,
+    maxValueLength: 16384,
+    normalizeDepth: 8,
     profilesSampleRate: 0,
     sendClientReports: false,
     sendDefaultPii: false,
@@ -342,12 +344,11 @@ function createWindow(): BrowserWindow {
   win.webContents.on('did-navigate', publishNavigationState)
   win.webContents.on('did-navigate-in-page', publishNavigationState)
   win.webContents.on('render-process-gone', (_event, details) => {
-    if (readTelemetryPreferences().crashReports) {
-      Sentry.captureMessage('Renderer process exited', {
-        level: 'error',
-        tags: { reason: details.reason, exit_code: String(details.exitCode) },
-      })
-    }
+    Sentry.captureMessage('Renderer process exited', {
+      level: 'error',
+      tags: { reason: details.reason, exit_code: String(details.exitCode) },
+      contexts: { renderer: { url: win.webContents.getURL() }, backend: { ...sidecar?.getStatus() } },
+    })
   })
 
   return win
@@ -652,6 +653,18 @@ function registerIpc(): void {
     })),
   }))
 
+  registerTrustedIpcHandler('telemetry:user:set', (_event, user: unknown) => {
+    if (user === null) {
+      Sentry.setUser(null)
+      Sentry.getIsolationScope().clearBreadcrumbs()
+      return
+    }
+    if (typeof user !== 'object' || !('id' in user) || !('username' in user) ||
+        typeof user.id !== 'string' || typeof user.username !== 'string') {
+      throw new Error('Invalid diagnostic user')
+    }
+    Sentry.setUser({ id: user.id, username: user.username })
+  })
   registerTrustedIpcHandler('telemetry:preferences:get', () => readTelemetryPreferences())
   registerTrustedIpcHandler('telemetry:preferences:set', (_event, value: unknown) => {
     if (
@@ -1027,13 +1040,8 @@ async function boot(): Promise<void> {
       appConfig.updates,
       mainWindow,
       path.join(app.getPath('logs'), 'vestry-updates.log'),
-      () => {
-        if (readTelemetryPreferences().crashReports) {
-          Sentry.captureMessage('Desktop update failed', {
-            level: 'error',
-            tags: { stage: 'desktop_update' },
-          })
-        }
+      (error) => {
+        Sentry.captureException(error, { tags: { stage: 'desktop_update' } })
       },
       publishDesktopUpdateStatus
     )
@@ -1041,13 +1049,8 @@ async function boot(): Promise<void> {
         manualUpdateCheck = controller.checkForUpdates
         installApplicationMenu()
       })
-      .catch(() => {
-        if (readTelemetryPreferences().crashReports) {
-          Sentry.captureMessage('Desktop updater setup failed', {
-            level: 'error',
-            tags: { stage: 'desktop_update_setup' },
-          })
-        }
+      .catch((error) => {
+        Sentry.captureException(error, { tags: { stage: 'desktop_update_setup' } })
       })
   }
 
@@ -1071,9 +1074,7 @@ async function boot(): Promise<void> {
 
 function handleDesktopBootFailure(error: unknown): void {
   const message = error instanceof Error ? error.message : String(error)
-  if (readTelemetryPreferences().crashReports) {
-    Sentry.captureException(error, { tags: { stage: 'desktop_boot' } })
-  }
+  Sentry.captureException(error, { tags: { stage: 'desktop_boot' } })
   console.error(`[vestry] desktop boot failed: ${message}`)
   // showErrorBox is a synchronous native modal; on a headless CI runner
   // nobody can dismiss it and the process hangs until the job times out.

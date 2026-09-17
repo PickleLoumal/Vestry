@@ -6,7 +6,7 @@ import '@fontsource-variable/inter/index.css'
 import '@fontsource/instrument-serif/400.css'
 import './index.css'
 
-function reportRendererFailure(error: unknown, errorCode: string) {
+function reportRendererFailure(error: unknown, errorCode: string, componentStack?: string | null) {
   // Keep the original failure inspectable even when crash reporting is disabled or unavailable.
   console.error(
     `[Vestry:${errorCode}]`,
@@ -18,7 +18,7 @@ function reportRendererFailure(error: unknown, errorCode: string) {
     .then((telemetry) => {
       // biome-ignore lint/style/useNamingConvention: telemetry event properties are snake_case.
       telemetry.captureTelemetryEvent('app_start_failed', { error_code: errorCode })
-      telemetry.captureTelemetryError(error, errorCode)
+      telemetry.captureTelemetryError(error, errorCode, { componentStack })
     })
     .catch(() => {
       // The fatal-error UI must remain available even when telemetry itself cannot load.
@@ -48,7 +48,11 @@ async function bootstrap() {
 
   createRoot(root).render(
     <StrictMode>
-      <RootErrorBoundary onError={(error) => reportRendererFailure(error, 'renderer_tree_failed')}>
+      <RootErrorBoundary
+        onError={(error, info) =>
+          reportRendererFailure(error, 'renderer_tree_failed', info.componentStack)
+        }
+      >
         <ThemeProvider attribute="class" defaultTheme="light" enableSystem>
           <App />
         </ThemeProvider>

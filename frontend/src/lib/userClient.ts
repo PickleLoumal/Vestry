@@ -1,3 +1,4 @@
+import { captureTelemetryError } from '@/lib/telemetry'
 import { getApiBaseUrl, isLocalAppMode } from '@/shared/api/runtime'
 import { getSupabaseAccessToken } from './supabaseClient'
 
@@ -20,21 +21,20 @@ export class UserApiError extends Error {
 }
 
 async function parseError(response: Response): Promise<unknown> {
+  const text = await response.text()
   try {
-    return await response.json()
+    return JSON.parse(text)
   } catch {
-    try {
-      return await response.text()
-    } catch {
-      return null
-    }
+    return text || null
   }
 }
 
 function messageFromBody(status: number, body: unknown): string {
   return typeof body === 'object' && body !== null && 'detail' in body
     ? String((body as { detail: unknown }).detail)
-    : `API Error ${status}`
+    : typeof body === 'string' && body
+      ? body
+      : `API Error ${status}`
 }
 
 function serializeUserFetchBody(body: unknown): BodyInit | undefined {
@@ -80,24 +80,49 @@ async function buildUserFetchHeaders(
 }
 
 export async function userFetch<T>(url: string, options: UserFetchOptions = {}) {
-  const { body, headers: customHeaders, silentOn401, ...rest } = options
-  const fullUrl = resolveUserFetchUrl(url)
-  const headers = await buildUserFetchHeaders(body, customHeaders, rest.method)
-  const resolvedBody = serializeUserFetchBody(body)
+  const requestId = crypto.randomUUID()
+  const startedAt = performance.now()
+  let responseStatus: number | undefined
+  try {
+    const { body, headers: customHeaders, silentOn401, ...rest } = options
+    const fullUrl = resolveUserFetchUrl(url)
+    const headers = await buildUserFetchHeaders(body, customHeaders, rest.method)
+    const resolvedBody = serializeUserFetchBody(body)
 
-  const response = await fetch(fullUrl, {
-    ...rest,
-    headers,
-    credentials: rest.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
-    ...(resolvedBody !== undefined && { body: resolvedBody }),
-  })
-  if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(fullUrl)
-  if (!response.ok) {
-    const errorBody = await parseError(response)
-    throw new UserApiError(response.status, messageFromBody(response.status, errorBody), errorBody)
+    headers.set('X-Request-ID', requestId)
+    const response = await fetch(fullUrl, {
+      ...rest,
+      headers,
+      credentials: rest.credentials ?? (isLocalAppMode() ? 'include' : 'omit'),
+      ...(resolvedBody !== undefined && { body: resolvedBody }),
+    })
+    responseStatus = response.status
+    if (response.status === 401 && !silentOn401) dispatchUserUnauthorized(fullUrl)
+    if (!response.ok) {
+      const errorBody = await parseError(response)
+      throw new UserApiError(
+        response.status,
+        messageFromBody(response.status, errorBody),
+        errorBody
+      )
+    }
+    if (response.status === 204) return undefined as T
+    return (await response.json()) as T
+  } catch (error) {
+    if (
+      !(error instanceof Error && error.name === 'AbortError') &&
+      !(options.silentOn401 && responseStatus === 401)
+    ) {
+      captureTelemetryError(error, 'api_request_failed', {
+        request_id: requestId,
+        method: options.method ?? 'GET',
+        url,
+        http_status: responseStatus,
+        duration_ms: Math.round(performance.now() - startedAt),
+      })
+    }
+    throw error
   }
-  if (response.status === 204) return undefined as T
-  return (await response.json()) as T
 }
 
 async function syncLocalSession<T>(): Promise<T> {

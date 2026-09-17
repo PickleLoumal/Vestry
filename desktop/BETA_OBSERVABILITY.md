@@ -11,10 +11,11 @@ preference changes take effect without restarting the app, local database, or
 API; their send gates read the main-process-owned consent file immediately
 before every metric or crash event. The renderer Sentry client remains
 uninitialized until the corresponding purpose is enabled.
-Electron native minidumps, screenshots, local variables, source context,
-profiling, and persisted offline Sentry envelopes are disabled because those
-payloads cannot be reliably scrubbed. JavaScript exceptions and sanitized
-renderer-process exit metadata remain covered.
+Detailed error reports retain signed-in identity, original exception text, cause
+chains, source context, paths, operation breadcrumbs, and request/run correlation.
+Only credentials and bulk payloads are stripped at the event boundary. Native
+minidumps, screenshots, local variables, profiling and persisted offline envelopes
+remain disabled. See `SENTRY_DIAGNOSTICS.md` for the offline ablation and limits.
 
 ## Hosted projects
 

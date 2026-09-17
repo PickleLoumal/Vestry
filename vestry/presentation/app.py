@@ -805,7 +805,13 @@ async def _logging_middleware(
     """
     clear_contextvars()
 
-    request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+    import sentry_sdk
+
+    supplied_id = request.headers.get("X-Request-ID", "")
+    try:
+        request_id = str(uuid.UUID(supplied_id))
+    except ValueError:
+        request_id = str(uuid.uuid4())
     bind_contextvars(request_id=request_id)
 
     # Bind other useful context
@@ -815,7 +821,16 @@ async def _logging_middleware(
         client_ip=request.client.host if request.client else "unknown",
     )
 
+    # The Sentry ASGI integration already owns a request isolation scope. A nested
+    # scope here would disappear before its outer exception handler captures.
+    scope = sentry_sdk.get_isolation_scope()
+    scope.set_user(None)
+    scope.set_context(
+        "http_request",
+        {"request_id": request_id, "method": request.method, "url": str(request.url)},
+    )
     response = await call_next(request)
+    response.headers["X-Request-ID"] = request_id
 
     # In production, we might want to log every request
     # For now, let's rely on specific agent logs to avoid noise

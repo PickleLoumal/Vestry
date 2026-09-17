@@ -129,6 +129,17 @@ def _shorten_logger_name(logger: Any, method_name: str, event_dict: dict) -> dic
     return event_dict
 
 
+def _wrap_for_formatter(logger: Any, method_name: str, event_dict: dict) -> tuple:
+    # Pass the original exception to stdlib/Sentry before the console formatter
+    # turns it into text. Keep the event dict for existing JSON/pretty output.
+    args, kwargs = structlog.stdlib.ProcessorFormatter.wrap_for_formatter(
+        logger, method_name, event_dict
+    )
+    if event_dict.get("exc_info"):
+        kwargs["exc_info"] = event_dict["exc_info"]
+    return args, kwargs
+
+
 def configure_logging() -> None:
     """
     Configure structured logging for the application.
@@ -143,7 +154,6 @@ def configure_logging() -> None:
         structlog.stdlib.add_log_level,  # Add log level
         structlog.stdlib.PositionalArgumentsFormatter(),
         structlog.processors.StackInfoRenderer(),
-        structlog.processors.format_exc_info,  # Format exceptions
         structlog.processors.TimeStamper(fmt="iso"),  # ISO 8601 timestamps
     ]
 
@@ -172,7 +182,7 @@ def configure_logging() -> None:
     structlog.configure(
         processors=[
             *shared_processors,
-            structlog.stdlib.ProcessorFormatter.wrap_for_formatter,
+            _wrap_for_formatter,
         ],
         logger_factory=structlog.stdlib.LoggerFactory(),
         wrapper_class=structlog.stdlib.BoundLogger,
@@ -185,6 +195,7 @@ def configure_logging() -> None:
         foreign_pre_chain=shared_processors,
         processors=[
             structlog.stdlib.ProcessorFormatter.remove_processors_meta,
+            structlog.processors.format_exc_info,
             *dev_processors,  # Dev-specific filtering (empty list in production)
             renderer,
         ],

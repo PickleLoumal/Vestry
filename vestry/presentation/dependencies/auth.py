@@ -482,6 +482,21 @@ async def get_current_user(
     session_cookie: str | None = Cookie(default=None, alias=USER_SESSION_COOKIE_NAME),
     request: Request = None,
 ) -> CurrentUser:
+    import sentry_sdk
+
+    user = await _resolve_current_user(authorization, session_cookie, request)
+    # Legacy development bearer principals use the secret itself as their id.
+    # Only real account UUIDs are identities suitable for diagnostics.
+    if isinstance(user.id, UUID):
+        sentry_sdk.set_user({"id": str(user.id), "username": user.username})
+    return user
+
+
+async def _resolve_current_user(
+    authorization: str | None = Header(default=None),
+    session_cookie: str | None = Cookie(default=None, alias=USER_SESSION_COOKIE_NAME),
+    request: Request = None,
+) -> CurrentUser:
     if authorization and authorization.startswith("Bearer vestry-device."):
         from vestry.desktop.mobile_access import (
             authenticate_device,
