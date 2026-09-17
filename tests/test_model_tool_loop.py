@@ -1364,7 +1364,12 @@ async def test_phase_less_tool_turn_becomes_commentary_before_next_final() -> No
 
 
 @pytest.mark.asyncio
-async def test_phase_less_tool_enabled_turn_without_calls_is_terminal_final() -> None:
+@pytest.mark.parametrize(
+    "chunks", [("Terminal answer.",), ("Term", "inal ", "answer.")]
+)
+async def test_phase_less_tool_enabled_turn_without_calls_is_terminal_final(
+    chunks: tuple[str, ...],
+) -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         RuntimeAssistantMessageDelta,
@@ -1385,11 +1390,14 @@ async def test_phase_less_tool_enabled_turn_without_calls_is_terminal_final() ->
                     phase=None,
                     output_index=0,
                 ),
-                ResponseAssistantMessageDelta(
-                    item_id="msg-terminal",
-                    phase=None,
-                    text="Terminal answer.",
-                    output_index=0,
+                *(
+                    ResponseAssistantMessageDelta(
+                        item_id="msg-terminal",
+                        phase=None,
+                        text=chunk,
+                        output_index=0,
+                    )
+                    for chunk in chunks
                 ),
                 ResponseAssistantMessageDone(
                     item_id="msg-terminal",
@@ -1417,9 +1425,11 @@ async def test_phase_less_tool_enabled_turn_without_calls_is_terminal_final() ->
     start = next(
         event for event in events if isinstance(event, RuntimeAssistantMessageStart)
     )
-    delta = next(
+    deltas = [
         event for event in events if isinstance(event, RuntimeAssistantMessageDelta)
-    )
+    ]
+    assert len(deltas) == 1
+    delta = deltas[0]
     assert (start.item_id, start.phase) == ("msg-terminal", "final_answer")
     assert (delta.item_id, delta.phase, delta.text) == (
         "msg-terminal",

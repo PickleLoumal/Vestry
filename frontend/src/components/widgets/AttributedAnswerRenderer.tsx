@@ -2390,6 +2390,7 @@ const useAnswerReveal = (source: RevealDescriptor) => {
   const shouldReduceMotion = useReducedMotion()
   const [state, setState] = useState<RevealState>(() => initialRevealState(source))
   const fallback = reconcileRevealState(state, source)
+  const isRevealing = fallback.animate && fallback.revealedChars !== fallback.target.length
 
   useEffect(() => {
     setState((current) => {
@@ -2407,37 +2408,34 @@ const useAnswerReveal = (source: RevealDescriptor) => {
   }, [source])
 
   useEffect(() => {
-    if (!fallback.animate || fallback.revealedChars === fallback.target.length) return undefined
+    if (!isRevealing) return undefined
     if (shouldReduceMotion) {
-      setState((current) =>
-        current.itemId === fallback.itemId
-          ? { ...current, revealedChars: current.target.length }
-          : current
-      )
+      setState((current) => ({ ...current, revealedChars: current.target.length }))
       return undefined
     }
 
-    const remaining = fallback.target.length - fallback.revealedChars
-    const step = Math.min(
-      STREAM_REVEAL_MAX_CHARS,
-      Math.max(STREAM_REVEAL_MIN_CHARS, Math.ceil(remaining / STREAM_REVEAL_TARGET_FRAMES))
-    )
-    const timer = window.setTimeout(() => {
+    // Stream updates extend the target, not the frame deadline. Resetting a
+    // timeout on each new source starves first paint during buffered bursts.
+    const timer = window.setInterval(() => {
       setState((current) => {
-        if (current.itemId !== fallback.itemId || current.revealedChars === current.target.length)
-          return current
+        const remaining = current.target.length - current.revealedChars
+        if (!current.animate || remaining <= 0) return current
+        const step = Math.min(
+          STREAM_REVEAL_MAX_CHARS,
+          Math.max(STREAM_REVEAL_MIN_CHARS, Math.ceil(remaining / STREAM_REVEAL_TARGET_FRAMES))
+        )
         return {
           ...current,
           revealedChars: Math.min(current.target.length, current.revealedChars + step),
         }
       })
     }, STREAM_REVEAL_FRAME_MS)
-    return () => window.clearTimeout(timer)
-  }, [fallback, shouldReduceMotion])
+    return () => window.clearInterval(timer)
+  }, [isRevealing, shouldReduceMotion])
 
   return {
     revealedChars: fallback.revealedChars,
-    isRevealing: fallback.animate && fallback.revealedChars !== fallback.target.length,
+    isRevealing,
   }
 }
 

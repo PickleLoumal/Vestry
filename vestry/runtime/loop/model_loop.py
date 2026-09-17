@@ -2164,16 +2164,20 @@ class ModelToolLoop:
                         output_index=state.output_index,
                     )
                 ]
-                events.extend(
-                    RuntimeAssistantMessageDelta(
-                        item_id=state.item_id,
-                        phase=phase,
-                        text=chunk,
-                        output_index=state.output_index,
+                # Once an unpublished item's phase is resolved, its buffered
+                # prefix is already available. Publish it atomically rather
+                # than replaying token boundaries (e.g. a bare Markdown '##')
+                # as a burst of artificial stream updates. Subsequent live
+                # deltas still pass through _append_assistant_delta unchanged.
+                if state.text:
+                    events.append(
+                        RuntimeAssistantMessageDelta(
+                            item_id=state.item_id,
+                            phase=phase,
+                            text=state.text,
+                            output_index=state.output_index,
+                        )
                     )
-                    for chunk in state.chunks
-                    if chunk
-                )
                 return tuple(events)
 
             def _append_assistant_delta(
