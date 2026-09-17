@@ -1,0 +1,97 @@
+.wealth-insights-content {
+  display: grid;
+  gap: 32px;
+}
+.wealth-insights-title {
+  max-width: 17ch;
+  font-family: var(--font-serif);
+  font-size: clamp(24px, 2.5vw, 30px);
+  font-weight: 600;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+  color: #18181b;
+}
+.wealth-insights-hero {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  align-items: center;
+  gap: 28px;
+  min-height: 300px;
+}
+.wealth-insights-number {
+  display: flex;
+  align-items: baseline;
+  white-space: nowrap;
+  font-size: clamp(58px, 6vw, 78px);
+  font-weight: 550;
+  line-height: 1.05;
+  letter-spacing: -0.065em;
+  color: #344b60;
+}
+.wealth-insights-prefix,
+.wealth-insights-suffix {
+  font-size: 0.43em;
+  font-weight: 400;
+  letter-spacing: -0.035em;
+}
+.wealth-insights-statement {
+  color: #18181b;
+  font-size: clamp(32px, 3vw, 40px);
+  line-height: 1.04;
+  letter-spacing: -0.045em;
+}
+.wealth-insights-statement strong {
+  font-weight: 650;
+}
+.wealth-insights-prefix {
+  margin-right: 5px;
+}
+.wealth-insights-suffix {
+  margin-left: 4px;
+}
+.wealth-insights-unit {
+  max-width: 26ch;
+  margin-top: 16px;
+  color: #27272a;
+  font-size: 18px;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+}
+.wealth-insights-scope {
+  min-height: 60px;
+  max-width: 85ch;
+}
+.wealth-insights-illustration {
+  display: block;
+  width: 100%;
+  height: 300px;
+  object-fit: contain;
+  user-select: none;
+}
+@media (max-width: 639px) {
+  .wealth-insights-content {
+    gap: 24px;
+  }
+  .wealth-insights-hero {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .wealth-insights-title {
+    max-width: 21ch;
+  }
+  .wealth-insights-message {
+    max-width: 100%;
+  }
+  .wealth-insights-number {
+    font-size: 64px;
+  }
+  .wealth-insights-illustration {
+    width: min(100%, 320px);
+    height: 240px;
+    justify-self: center;
+  }
+  .wealth-insights-scope {
+    min-height: 0;
+  }
+}

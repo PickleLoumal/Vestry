@@ -127,6 +127,12 @@ type Story = StoryObj<typeof meta>
 
 export const FirstLogin: Story = {}
 
+export const CompletionInsights: Story = {
+  args: {
+    initialStep: 'complete',
+  },
+}
+
 export const CsvPrefilled: Story = {
   args: {
     initialSource: 'csv',

@@ -36,7 +36,7 @@ import type {
   CsvImportSession,
 } from '../csv-import/types'
 import { NEW_USER_CHECKLIST_L2_BLUE_BACKGROUND } from '../guidance/checklistVisuals'
-import { OnboardingCompletionWelcome } from './OnboardingCompletionWelcome'
+import { OnboardingCompletionInsights } from './OnboardingCompletionInsights'
 import sourceBlankIllustration from './assets/source-blank.png'
 import sourceImportIllustration from './assets/source-import.png'
 import './onboarding-age-range.css'
@@ -1282,7 +1282,7 @@ export function CsvOnboardingFlow({
             ) : null}
 
             {step === 'complete' ? (
-              <OnboardingCompletionWelcome onEnter={() => onEnterApp?.()} />
+              <OnboardingCompletionInsights onEnter={() => onEnterApp?.()} />
             ) : null}
           </motion.section>
         </AnimatePresence>

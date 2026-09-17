@@ -5,8 +5,8 @@ import type { ReactElement } from 'react'
 import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { makeSession } from '../csv-import/storyMocks'
 import { UserApiError } from '@/lib/userClient'
+import { makeSession } from '../csv-import/storyMocks'
 import { CsvOnboardingFlow } from './CsvOnboardingFlow'
 
 const credentials = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn(), delete: vi.fn() }))
@@ -489,8 +489,12 @@ describe('CsvOnboardingFlow', () => {
     expect(submittedValues).not.toHaveProperty('riskPosture')
     expect(submittedValues).not.toHaveProperty('offLedgerAssets')
     await waitFor(() => {
-      expect(screen.getByRole('heading', { name: 'Hello' })).toBeVisible()
-      expect(screen.getByRole('button', { name: 'Enter Vestry' })).toBeVisible()
+      expect(
+        screen.getByRole('heading', {
+          name: 'Master your personal finances to build lasting wealth.',
+        })
+      ).toBeVisible()
+      expect(screen.getByRole('button', { name: 'Continue' })).toBeVisible()
     })
   })
 
