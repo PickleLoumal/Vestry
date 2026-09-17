@@ -3759,6 +3759,25 @@
         "operationId": "transaction_summary_transactions_summary_get",
         "parameters": [
           {
+            "name": "account_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter summary by account",
+              "title": "Account Id"
+            },
+            "description": "Filter summary by account"
+          },
+          {
             "name": "start_date",
             "in": "query",
             "required": false,

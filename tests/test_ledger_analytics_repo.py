@@ -446,8 +446,10 @@ async def test_connect_initializes_engine():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("account_id", [None, "00000000-0000-0000-0000-000000000001"])
 async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
     monkeypatch,
+    account_id,
 ):
     repo = LedgerAnalyticsRepository()
     flow_rows_mock = AsyncMock(
@@ -484,7 +486,7 @@ async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="USD"))
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
 
-    summary = await repo.get_transaction_summary()
+    summary = await repo.get_transaction_summary(account_id=account_id)
 
     assert summary["income"] == 120.0
     assert summary["expense"] == 45.5
@@ -512,6 +514,7 @@ async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
         },
     ]
     assert flow_rows_mock.await_args.kwargs["respect_ei_exclusion"] is True
+    assert flow_rows_mock.await_args.kwargs["account_id"] == account_id
 
 
 @pytest.mark.asyncio

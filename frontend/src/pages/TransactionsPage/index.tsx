@@ -8,6 +8,7 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { useCategories } from '@/features/categories/hooks'
+import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
 
@@ -57,6 +58,7 @@ export function TransactionsPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const layoutContext = useOutletContext<AppLayoutChatOutletContext | null>()
   const categoriesQuery = useCategories()
+  const { data: accountsResponse } = useListAccountsAccountsGet()
   const { data: businessTagsData } = useTransactionBusinessTags()
   const activeTags = useMemo(() => normalizedSearchParamValues(searchParams, 'tag'), [searchParams])
   const categoryIds = useMemo(
@@ -65,6 +67,20 @@ export function TransactionsPage() {
   )
   const tagOperator = readFilterOperator(searchParams, 'tag_operator')
   const categoryOperator = readFilterOperator(searchParams, 'category_operator')
+  const accountId = searchParams.get('account_id')?.trim() || null
+  const accountLabel = accountId
+    ? (accountsResponse?.data.find((account) => account.id === accountId)?.name ??
+      'Unknown account')
+    : null
+  const handleAccountIdChange = useCallback(
+    (id: string | null) => {
+      const next = new URLSearchParams(searchParams)
+      if (id) next.set('account_id', id)
+      else next.delete('account_id')
+      setSearchParams(next, { replace: true })
+    },
+    [searchParams, setSearchParams]
+  )
 
   useEffect(() => {
     if (searchParams.get('new') !== '1') return
@@ -148,6 +164,8 @@ export function TransactionsPage() {
         >
           <section className="relative flex min-h-[calc(100vh-7rem)] w-full max-w-6xl flex-col overflow-visible xl:h-full xl:min-h-0">
             <TransactionActiveFilterChips
+              accountLabel={accountLabel}
+              onClearAccount={() => handleAccountIdChange(null)}
               tagLabels={tagLabels}
               tagOperator={tagOperator}
               onTagOperatorChange={(operator) => setFilterOperator('tag_operator', operator)}
@@ -162,6 +180,8 @@ export function TransactionsPage() {
             <div className="scrollbar-hide -mx-2 flex min-h-0 flex-1 flex-col overflow-visible px-2 xl:overflow-y-auto xl:pr-3">
               <div className="flex min-h-0 flex-1 flex-col pb-4 pt-5">
                 <TransactionList
+                  accountId={accountId}
+                  onAccountIdChange={handleAccountIdChange}
                   onEdit={handleEdit}
                   onAddTransaction={handleAddTransaction}
                   activeTags={activeTags}

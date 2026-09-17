@@ -51,12 +51,14 @@ describe('invalidateLedgerDerivedQueries', () => {
     renderHook(
       () => {
         useTransactionsList({
+          accountId: 'account-a',
           tag: ['Fixed Expenses', 'Daily Expenses'],
           categoryId: ['cat-food', 'cat-travel'],
           tagOperator: 'not',
           categoryOperator: 'not',
         })
         useTransactionSummary({
+          accountId: 'account-a',
           tag: ['Fixed Expenses', 'Daily Expenses'],
           categoryId: ['cat-food', 'cat-travel'],
           tagOperator: 'not',
@@ -70,6 +72,7 @@ describe('invalidateLedgerDerivedQueries', () => {
     const urls = apiMocks.customFetch.mock.calls.map(([url]) => String(url))
     for (const url of urls) {
       const params = new URL(url, 'http://vestry.test').searchParams
+      expect(params.get('account_id')).toBe('account-a')
       expect(params.getAll('tag')).toEqual(['Fixed Expenses', 'Daily Expenses'])
       expect(params.getAll('category_id')).toEqual(['cat-food', 'cat-travel'])
       expect(params.get('tag_operator')).toBe('not')
@@ -77,32 +80,42 @@ describe('invalidateLedgerDerivedQueries', () => {
     }
   })
 
-  it('filters before pagination and never carries rows across account switches', async () => {
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    apiMocks.customFetch.mockResolvedValueOnce({ transactions: [{ id: 'first' }], total: 1 })
-    const next = deferred<unknown>()
-    apiMocks.customFetch.mockImplementationOnce(() => next.promise)
-    const { result, rerender } = renderHook(
-      ({ accountId }) => useTransactionsList({ accountId, limit: 10, page: 1 }),
-      {
-        initialProps: { accountId: 'account-a' },
-        wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
-      }
-    )
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiMocks.customFetch).toHaveBeenCalledWith(
-      '/transactions/list?page=1&limit=10&account_id=account-a',
-      { method: 'GET' }
-    )
-    rerender({ accountId: 'account-b' })
-    expect(result.current.data).toBeUndefined()
-    next.resolve({ transactions: [], total: 0 })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(apiMocks.customFetch).toHaveBeenLastCalledWith(
-      '/transactions/list?page=1&limit=10&account_id=account-b',
-      { method: 'GET' }
-    )
-  })
+  it.each(['list', 'summary'] as const)(
+    'never carries %s data across account switches',
+    async (kind) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      apiMocks.customFetch.mockResolvedValueOnce({ transactions: [{ id: 'first' }], total: 1 })
+      const next = deferred<unknown>()
+      apiMocks.customFetch.mockImplementationOnce(() => next.promise)
+      const { result, rerender } = renderHook(
+        ({ accountId }) =>
+          kind === 'list'
+            ? useTransactionsList({ accountId, limit: 10, page: 1 })
+            : useTransactionSummary({ accountId }),
+        {
+          initialProps: { accountId: 'account-a' },
+          wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+        }
+      )
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(apiMocks.customFetch).toHaveBeenCalledWith(
+        kind === 'list'
+          ? '/transactions/list?page=1&limit=10&account_id=account-a'
+          : '/transactions/summary?account_id=account-a',
+        { method: 'GET' }
+      )
+      rerender({ accountId: 'account-b' })
+      expect(result.current.data).toBeUndefined()
+      next.resolve({ transactions: [], total: 0 })
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+      expect(apiMocks.customFetch).toHaveBeenLastCalledWith(
+        kind === 'list'
+          ? '/transactions/list?page=1&limit=10&account_id=account-b'
+          : '/transactions/summary?account_id=account-b',
+        { method: 'GET' }
+      )
+    }
+  )
 
   it('invalidates the budget plan cache used by the app toolbar', async () => {
     const queryClient = new QueryClient({

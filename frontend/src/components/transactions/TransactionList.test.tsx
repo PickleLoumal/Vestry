@@ -144,6 +144,32 @@ describe('TransactionList — date range and business tag filters', () => {
     vi.useRealTimers()
   })
 
+  it('filters the list and both summary periods by account and clears with All', async () => {
+    businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
+      data: BUSINESS_TAGS_PAYLOAD,
+      isLoading: false,
+    })
+    accountsApiMocks.useListAccountsAccountsGet.mockReturnValue({
+      data: { data: [{ id: 'acc-visa', name: 'Visa Gold' }] },
+    })
+    const user = userEvent.setup()
+    const { TransactionList } = await import('./TransactionList')
+    renderWithClient(<TransactionList />)
+    await user.click(screen.getByRole('button', { name: 'Filter', exact: true }))
+    await user.click(screen.getByRole('button', { name: /^Account/ }))
+    await user.click(screen.getByRole('button', { name: 'Visa Gold', exact: true }))
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accountId: 'acc-visa', page: 1 })
+    )
+    for (const [params] of transactionApiMocks.useTransactionSummary.mock.calls.slice(-2)) {
+      expect(params.accountId).toBe('acc-visa')
+    }
+    await user.click(screen.getByRole('button', { name: 'All', exact: true }))
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith(
+      expect.objectContaining({ accountId: undefined })
+    )
+  })
+
   it('uses one shared trend timeline across all summary cards', async () => {
     businessTagsMocks.useTransactionBusinessTags.mockReturnValue({
       data: BUSINESS_TAGS_PAYLOAD,

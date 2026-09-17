@@ -351,6 +351,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         tag_operator: Literal["any", "not"] = "any",
         respect_budget_exclusion: bool = False,
         respect_ei_exclusion: bool = False,
+        account_id: str | None = None,
     ) -> list[dict[str, Any]]:
         normalized_tags = _normalize_filter_values(tag)
         rate_cache: dict[tuple[str, str, str], Decimal] = {}
@@ -372,6 +373,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             ledger_id=ledger_id,
             start_date=start_bound,
             end_date=end_bound,
+            **({"account_id": uuid.UUID(account_id)} if account_id else {}),
         )
 
         rows: list[dict[str, Any]] = []
@@ -2280,6 +2282,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         include_descendants: bool = True,
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
+        account_id: str | None = None,
     ) -> dict[str, Any]:
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
@@ -2300,6 +2303,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 tag=tag,
                 tag_operator=tag_operator,
                 respect_ei_exclusion=True,
+                account_id=account_id,
             )
             if category_ids is not None:
                 allowed = {str(cid) for cid in category_ids}

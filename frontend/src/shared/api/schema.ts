@@ -16304,6 +16304,8 @@ export interface operations {
     transaction_summary_transactions_summary_get: {
         parameters: {
             query?: {
+                /** @description Filter summary by account */
+                account_id?: string | null;
                 /** @description Filter by start date */
                 start_date?: string | null;
                 /** @description Filter by end date */

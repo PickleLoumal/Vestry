@@ -385,6 +385,7 @@ async def list_transactions(
 
 @router.get("/summary", dependencies=[Depends(get_current_user)])
 async def transaction_summary(
+    account_id: UUID | None = Query(None, description="Filter summary by account"),
     start_date: date | None = Query(None, description="Filter by start date"),
     end_date: date | None = Query(None, description="Filter by end date"),
     tag: list[str] | None = Query(
@@ -414,6 +415,7 @@ async def transaction_summary(
     try:
         analytics = LedgerAnalyticsRepository()
         summary = await analytics.get_transaction_summary(
+            **({"account_id": str(account_id)} if account_id else {}),
             start_date=start_date,
             end_date=end_date,
             tag=_normalize_filter_values(tag),
