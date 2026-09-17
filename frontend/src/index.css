@@ -129,6 +129,17 @@
     -webkit-app-region: no-drag;
   }
 
+  /* Electron combines native drag rectangles independently of CSS z-index.
+     The workspace is later in DOM order than the floating sidebar, so its
+     header can overwrite the sidebar's no-drag region. While the peek is
+     open, keep those underlying surfaces out of native window hit testing.
+     The existing peek state restores dragging as soon as the pointer leaves. */
+  [data-app-shell]:has([data-app-sidebar-peek-layer][aria-hidden="false"])
+    [data-app-shell-workspace]
+    .electron-drag-region {
+    -webkit-app-region: no-drag !important;
+  }
+
   .electron-no-drag,
   .electron-no-drag *,
   .electron-drag-region

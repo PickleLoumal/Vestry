@@ -1,3 +1,4 @@
+import { markFirstEntryWelcomeSeen } from '@/shared/userStorage'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -93,6 +94,7 @@ describe('AppLayout sidebar resize', () => {
     routeRenderCount = 0
     runtimeState.localAppMode = false
     window.localStorage.clear()
+    markFirstEntryWelcomeSeen('user-1')
   })
 
   it('uses the Codex resize lifecycle without re-rendering the active route', () => {
