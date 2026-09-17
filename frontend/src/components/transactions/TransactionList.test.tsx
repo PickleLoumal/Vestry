@@ -740,6 +740,19 @@ describe('TransactionCard — reporting currency display', () => {
 
   it('uses subscription icon metadata from the transaction response', async () => {
     const { TransactionCard } = await import('./TransactionCard')
+    const year = new Date().getFullYear()
+    transactionApiMocks.useTransactionsList.mockReturnValue({
+      data: {
+        transactions: [
+          { id: 'tx-current-1', subscription_id: 'sub-1', date: `${year}-01-01` },
+          { id: 'tx-current-2', subscription_id: 'sub-1', date: `${year}-02-01` },
+          { id: 'tx-previous-year', subscription_id: 'sub-1', date: `${year - 1}-12-31` },
+          { id: 'tx-other-subscription', subscription_id: 'sub-2', date: `${year}-01-01` },
+        ],
+      },
+      isPending: false,
+      isError: false,
+    })
 
     const { container } = renderWithClient(
       <TransactionCard
@@ -769,5 +782,7 @@ describe('TransactionCard — reporting currency display', () => {
     const img = container.querySelector('img')
     expect(img).not.toBeNull()
     expect(img).toHaveAttribute('src', 'https://cdn.example.test/golf-lab.png')
+    expect(screen.getByLabelText('2 recurring charges this year')).toBeInTheDocument()
+    expect(transactionApiMocks.useTransactionsList).toHaveBeenLastCalledWith({ limit: 5000 })
   })
 })

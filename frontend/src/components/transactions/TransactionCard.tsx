@@ -9,7 +9,9 @@ import { type KeyboardEvent, memo } from 'react'
 import { toast } from 'sonner'
 import { cn } from '../../lib/utils'
 import { MoneyParts } from '../common/MoneyParts'
+import { RecurringChargeCount } from '../subscriptions/RecurringChargeCount'
 import { SubscriptionBrandMark } from '../subscriptions/SubscriptionBrandMark'
+import { useSubscriptionYearChargeCount } from '../subscriptions/ledger'
 import { useDeleteTransaction } from './api'
 import { resolveCategoryIcon } from './categoryResolve'
 import { CATEGORY_ICON_DISPLAY, splitCategoryPath } from './categoryUi'
@@ -62,6 +64,17 @@ interface TransactionCardProps {
 }
 
 type TransactionAccountMeta = Pick<AccountOption, 'name' | 'card_network' | 'card_last4'>
+
+function SubscriptionYearChargeCount({ subscriptionId }: { subscriptionId: string }) {
+  const count = useSubscriptionYearChargeCount(subscriptionId)
+  if (count === null) return null
+  return (
+    <RecurringChargeCount
+      count={count}
+      label={`${count} recurring ${count === 1 ? 'charge' : 'charges'} this year`}
+    />
+  )
+}
 
 /**
  * Leading mark — the row's identity at a glance:
@@ -196,6 +209,8 @@ export const TransactionCard = memo(function TransactionCard({
     : null
   const visibleTags = (transaction.tags ?? []).filter(Boolean)
   const installmentProgress = resolveInstallmentProgress(transaction)
+  const subscriptionId =
+    transaction.entry_kind === 'subscription_charge' ? transaction.subscription_id : null
 
   const type = transaction.type as 'expense' | 'income' | 'transfer'
   const sourceAccount = transaction.source_account_id
@@ -260,7 +275,7 @@ export const TransactionCard = memo(function TransactionCard({
         <div
           className={cn(
             'min-w-0 text-[13px] font-normal leading-snug',
-            installmentProgress ? 'flex items-center gap-1.5' : 'truncate',
+            installmentProgress || subscriptionId ? 'flex items-center gap-1.5' : 'truncate',
             readOnly ? 'text-zinc-500' : 'text-zinc-900'
           )}
         >
@@ -280,6 +295,13 @@ export const TransactionCard = memo(function TransactionCard({
                   {installmentProgress.current}/{installmentProgress.total}
                 </span>
               </span>
+            </>
+          ) : subscriptionId ? (
+            <>
+              <span className="min-w-0 truncate">
+                {transaction.description || transaction.subscription_name || '\u2014'}
+              </span>
+              <SubscriptionYearChargeCount subscriptionId={subscriptionId} />
             </>
           ) : (
             transaction.description || (readOnly ? 'Balance reconciliation' : '\u2014')

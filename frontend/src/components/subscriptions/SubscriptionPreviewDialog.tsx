@@ -5,9 +5,9 @@ import { VestryLightDialogContent } from '@/components/ui/VestryLightDialog'
 import { Dialog, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import type { SubscriptionResponse } from '@/shared/api/generated/model'
-import { RepeatIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import type { ReactNode } from 'react'
+import { RecurringChargeCount } from './RecurringChargeCount'
 import { SubscriptionBrandMark } from './SubscriptionBrandMark'
 import type { SubscriptionChargeStats } from './ledger'
 import { FREQUENCY_LABEL } from './utils'
@@ -157,13 +157,11 @@ export function SubscriptionPreviewDialog({
             <DetailRow label="Paid this year">
               {stats ? (
                 <span className="inline-flex items-center justify-end gap-2.5">
-                  <span
-                    className="vestry-type-small inline-flex items-center gap-1 rounded-md bg-emerald-50 px-2 py-0.5 font-normal text-emerald-700"
-                    aria-label={`${stats.paidYearCount} recurring ${stats.paidYearCount === 1 ? 'charge' : 'charges'} this year`}
-                  >
-                    <HugeiconsIcon icon={RepeatIcon} size={12} strokeWidth={1.8} aria-hidden />
-                    <span className="normal-nums">{stats.paidYearCount}</span>
-                  </span>
+                  <RecurringChargeCount
+                    count={stats.paidYearCount}
+                    label={`${stats.paidYearCount} recurring ${stats.paidYearCount === 1 ? 'charge' : 'charges'} this year`}
+                    variant="badge"
+                  />
                   <MoneyParts
                     amount={stats.paidYearToDate}
                     currency={subscription.currency}

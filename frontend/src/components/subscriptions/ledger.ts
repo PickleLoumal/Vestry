@@ -43,6 +43,15 @@ function matchesSubscription(tx: TransactionResponse, subscription: Subscription
   return tx.subscription_id === subscription.id
 }
 
+function chargesThisYear<T extends { date: string }>(
+  charges: T[],
+  timezone: string,
+  now: Date
+): T[] {
+  const yearStartISO = `${getLocalDateKey(now, timezone).slice(0, 4)}-01-01`
+  return charges.filter((charge) => charge.date >= yearStartISO)
+}
+
 function hasFiniteNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
@@ -120,8 +129,7 @@ export function computeSubscriptionStats(
     .sort((a, b) => b.date.localeCompare(a.date))
 
   const todayKey = getLocalDateKey(now, timezone)
-  const yearStartISO = `${todayKey.slice(0, 4)}-01-01`
-  const paidYearCharges = charges.filter((c) => c.date >= yearStartISO)
+  const paidYearCharges = chargesThisYear(charges, timezone, now)
   const paidYearToDate = paidYearCharges.reduce((sum, c) => sum + c.amount, 0)
   const paidLifetime = charges.reduce((sum, c) => sum + c.amount, 0)
 
@@ -162,6 +170,18 @@ export function useSubscriptionChargeStats(subscription: SubscriptionResponse | 
   }, [subscription, data, timezone])
 
   return { stats, isLoading }
+}
+
+/** Shares the subscription detail's history query and calendar-year counting rule. */
+export function useSubscriptionYearChargeCount(subscriptionId: string): number | null {
+  const timezone = useProfileTimezone()
+  const { data, isPending, isError } = useTransactionsList({ limit: 5000 })
+  if (!data || isPending || isError) return null
+  return chargesThisYear(
+    data.transactions.filter((tx) => tx.subscription_id === subscriptionId),
+    timezone,
+    new Date()
+  ).length
 }
 
 /* ────────────────────────── aggregate ledger view ────────────────────────── */
