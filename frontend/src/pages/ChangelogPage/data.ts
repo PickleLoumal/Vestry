@@ -5385,4 +5385,19 @@ export const CHANGELOG_DATA: ChangelogEntry[] = [
       ]),
     ]
   ),
+  release(
+    '0.2.93',
+    'September 17, 2026',
+    ['Desktop', 'Hotfix'],
+    'Open your workspace after updating',
+    'This hotfix restores startup for existing workspaces that could not complete the account update in 0.2.92. Your accounts and financial history stay in place.',
+    [
+      group('Fixed', [
+        item(
+          'Complete the account update and start Vestry',
+          'Existing workspaces with previously unclassified accounts can finish the update and open normally. Explicit Non-liquid choices remain unchanged, and the update continues to protect your data with the existing backup and integrity checks.'
+        ),
+      ]),
+    ]
+  ),
 ]
