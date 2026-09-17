@@ -13,6 +13,7 @@ from vestry.infrastructure.rag.responses_loop_state_migration import (
     _upgrade_proposal_completion,
     migrate_responses_loop_state_v12,
     migrate_responses_loop_state_v13,
+    responses_loop_state_live_check,
 )
 from vestry.runtime.durable_intent import stable_payload_sha256
 from vestry.runtime.loop_state import ResponsesLoopState
@@ -214,3 +215,186 @@ async def test_v13_corrupt_checkpoint_preserves_v12_frontier_and_constraint(data
         )
         == 1
     )
+
+
+async def _seed_installed_v13(conn, memory, *, force_final_synthesis=False):
+    """Reproduce the installed v13 contract that retained the removed latch."""
+    await _seed(conn)
+    await migrate_responses_loop_state_v12(memory)
+    for table, column in (
+        ("rag_intent_checkpoints", "checkpoint"),
+        ("rag_tool_continuations", "snapshot"),
+    ):
+        await conn.execute(
+            f"ALTER TABLE {table} DROP CONSTRAINT {table}_loop_state_v12_live"
+        )
+        payload = _upgrade_proposal_completion(_upgrade_evidence_working_set(_legacy()))
+        payload["loop_state"]["force_final_synthesis"] = force_final_synthesis
+        if column == "checkpoint":
+            await conn.execute(
+                f"UPDATE {table} SET {column}=$1::jsonb, checkpoint_hash=$2",
+                json.dumps(payload),
+                stable_payload_sha256(payload),
+            )
+        else:
+            await conn.execute(
+                f"UPDATE {table} SET {column}=$1::jsonb", json.dumps(payload)
+            )
+        await conn.execute(
+            f"ALTER TABLE {table} ADD CONSTRAINT {table}_loop_state_v13_live CHECK (("
+            f"{column} #> '{{loop_state,schema_version}}' = '13'::jsonb AND "
+            f"jsonb_typeof({column} #> '{{loop_state,force_final_synthesis}}') "
+            "= 'boolean'"
+            ") IS TRUE)"
+        )
+    await conn.execute(
+        "INSERT INTO chat_schema_migrations (name) VALUES "
+        "('20260913-responses-loop-state-v13-proposal-completion')"
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("legacy_latch", [False, True])
+async def test_installed_v13_repair_preserves_frontier_and_accepts_current_state(
+    database,
+    legacy_latch,
+):
+    conn, memory = database
+    await _seed_installed_v13(conn, memory, force_final_synthesis=legacy_latch)
+    before = dict(await conn.fetchrow("SELECT * FROM rag_intent_checkpoints"))
+    current = _upgrade_proposal_completion(_upgrade_evidence_working_set(_legacy()))
+    with pytest.raises(asyncpg.CheckViolationError):
+        await conn.execute(
+            "UPDATE rag_intent_checkpoints SET checkpoint=$1::jsonb",
+            json.dumps(current),
+        )
+
+    assert await migrate_responses_loop_state_v13(memory)
+    after = dict(await conn.fetchrow("SELECT * FROM rag_intent_checkpoints"))
+    assert json.loads(after.pop("checkpoint")) == current
+    assert after.pop("checkpoint_hash") == stable_payload_sha256(current)
+    before.pop("checkpoint")
+    before.pop("checkpoint_hash")
+    assert after == before
+    continuation = await conn.fetchrow("SELECT * FROM rag_tool_continuations")
+    assert json.loads(continuation["snapshot"]) == current
+    assert (
+        continuation["version"],
+        continuation["lease_id"],
+        continuation["decision_id"],
+    ) == (7, "lease", "decision")
+    assert await migrate_responses_loop_state_v13(memory) is False
+
+    for table, column in (
+        ("rag_intent_checkpoints", "checkpoint"),
+        ("rag_tool_continuations", "snapshot"),
+    ):
+        await conn.execute(
+            f"UPDATE {table} SET {column}=$1::jsonb", json.dumps(current)
+        )
+        for invalid in (
+            _legacy(),
+            {
+                **current,
+                "loop_state": {**current["loop_state"], "force_final_synthesis": False},
+            },
+        ):
+            with pytest.raises(asyncpg.CheckViolationError):
+                await conn.execute(
+                    f"UPDATE {table} SET {column}=$1::jsonb", json.dumps(invalid)
+                )
+
+
+@pytest.mark.asyncio
+async def test_installed_v13_corruption_rolls_back_repair(database):
+    conn, memory = database
+    await _seed_installed_v13(conn, memory)
+    await conn.execute("UPDATE rag_intent_checkpoints SET checkpoint_hash='corrupt'")
+    before = await conn.fetchrow("SELECT * FROM rag_tool_continuations")
+    with pytest.raises(ValueError, match="corrupt"):
+        await migrate_responses_loop_state_v13(memory)
+    assert await conn.fetchrow("SELECT * FROM rag_tool_continuations") == before
+    assert await conn.fetchval("SELECT count(*) FROM chat_schema_migrations") == 2
+    current = _upgrade_proposal_completion(_upgrade_evidence_working_set(_legacy()))
+    with pytest.raises(asyncpg.CheckViolationError):
+        await conn.execute(
+            "UPDATE rag_tool_continuations SET snapshot=$1::jsonb", json.dumps(current)
+        )
+
+
+@pytest.mark.asyncio
+async def test_current_v13_rows_survive_new_migration_identity(database):
+    conn, memory = database
+    await _seed(conn)
+    await migrate_responses_loop_state_v12(memory)
+    await migrate_responses_loop_state_v13(memory)
+    before = await conn.fetchrow("SELECT * FROM rag_intent_checkpoints")
+    await conn.execute("DELETE FROM chat_schema_migrations WHERE name LIKE '%v13%'")
+    await conn.execute(
+        "INSERT INTO chat_schema_migrations VALUES "
+        "('20260913-responses-loop-state-v13-proposal-completion')"
+    )
+    assert await migrate_responses_loop_state_v13(memory)
+    assert await conn.fetchrow("SELECT * FROM rag_intent_checkpoints") == before
+
+
+@pytest.mark.asyncio
+async def test_fresh_and_upgraded_constraints_preserve_recovery_boundary(database):
+    conn, memory = database
+    await migrate_responses_loop_state_v12(memory)
+    await migrate_responses_loop_state_v13(memory)
+    current = {"loop_state": ResponsesLoopState.create().to_payload()}
+    invalid_states = [
+        {},
+        {"loop_state": None},
+        {"loop_state": {**current["loop_state"], "schema_version": 12}},
+        {"loop_state": {**current["loop_state"], "visible_evidence_ids": None}},
+        *[
+            {"loop_state": {**current["loop_state"], field: False}}
+            for field in (
+                "force_final_synthesis",
+                "proposal_text_only_closeout",
+                "catalog_seen_evidence_ids",
+                "catalog_delivered_risk_evidence_ids",
+                "emitted_source_urls",
+                "onboarding_text_only_closeout",
+            )
+        ],
+    ]
+    for table, column in (
+        ("rag_intent_checkpoints", "checkpoint"),
+        ("rag_tool_continuations", "snapshot"),
+    ):
+        fresh = "fresh_" + column
+        await conn.execute(
+            f"CREATE TEMP TABLE {fresh} "
+            f"(status text, frontier_index int, {column} jsonb, "
+            + responses_loop_state_live_check(column=column)
+            + ")"
+        )
+        for target in (table, fresh):
+            for payload in invalid_states:
+                with pytest.raises(asyncpg.CheckViolationError):
+                    await conn.execute(
+                        f"INSERT INTO {target} (status,{column}) "
+                        "VALUES ('claimed',$1::jsonb)",
+                        json.dumps(payload),
+                    )
+            await conn.execute(
+                f"INSERT INTO {target} (status,{column}) VALUES ('claimed',$1::jsonb)",
+                json.dumps(current),
+            )
+            # Completed rows need not retain a resumable payload.
+            await conn.execute(
+                f"INSERT INTO {target} (status,{column}) VALUES ('completed','{{}}')"
+            )
+            if column == "checkpoint":
+                for admitted in (
+                    {"phase": "admitted", "frontier_index": 0},
+                    {"phase": "admitted", "frontier_index": 0, "loop_state": None},
+                ):
+                    await conn.execute(
+                        f"INSERT INTO {target} (status,frontier_index,{column}) "
+                        "VALUES ('claimed',0,$1::jsonb)",
+                        json.dumps(admitted),
+                    )
