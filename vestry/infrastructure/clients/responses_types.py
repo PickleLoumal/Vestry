@@ -37,11 +37,6 @@ class ResponseAssistantMessageDone:
 
 
 @dataclass(frozen=True, slots=True)
-class ResponseTextDelta:
-    text: str
-
-
-@dataclass(frozen=True, slots=True)
 class ResponseToolCall:
     call_id: str
     tool_name: str
@@ -267,10 +262,7 @@ def response_web_search_activity_from_item(
     if not (isinstance(error, str) and error.strip()):
         reason = item.get("reason")
         error = reason if isinstance(reason, str) else None
-    if (
-        not (isinstance(error, str) and error.strip())
-        and normalized_status == "failed"
-    ):
+    if not (isinstance(error, str) and error.strip()) and normalized_status == "failed":
         error = "Web search did not complete."
     return ResponseWebSearchActivity(
         item_id=item_id,
@@ -297,7 +289,7 @@ class ResponseCompleted:
     response_id: str
     usage: dict[str, int]
     # True only when ``usage`` came from an explicit provider response payload.
-    # The safe default keeps legacy/test producers out of strict token
+    # The safe default keeps synthetic test producers out of strict token
     # accounting instead of treating locally inferred zeroes as evidence.
     usage_reported: bool = False
     # Provider-reported total active context for this response. This is the
@@ -318,7 +310,6 @@ ResponseStreamEvent = (
     ResponseAssistantMessageStart
     | ResponseAssistantMessageDelta
     | ResponseAssistantMessageDone
-    | ResponseTextDelta
     | ResponseToolCall
     | ResponseToolOutput
     | ResponseReasoningDelta

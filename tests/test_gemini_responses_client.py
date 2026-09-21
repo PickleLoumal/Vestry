@@ -144,12 +144,8 @@ async def test_gemini_stream_marks_only_provider_usage_as_reported() -> None:
 async def test_gemini_maps_tool_choice_none_to_native_none_mode(
     streaming: bool,
 ) -> None:
-    response_payload = {
-        "candidates": [{"content": {"parts": [{"text": "Done."}]}}]
-    }
-    stream = _FakeStreamResponse(
-        text_body=_sse_payload(response_payload)
-    )
+    response_payload = {"candidates": [{"content": {"parts": [{"text": "Done."}]}}]}
+    stream = _FakeStreamResponse(text_body=_sse_payload(response_payload))
     http = _FakeHttpClient(
         stream_response=stream,
         post_response=_FakePostResponse(payload=response_payload),
@@ -166,7 +162,7 @@ async def test_gemini_maps_tool_choice_none_to_native_none_mode(
                 "type": "function",
                 "name": "read_data",
                 "parameters": {"type": "object", "properties": {}},
-            }
+            },
         ],
         tool_choice="none",
         stream=streaming,
@@ -190,9 +186,7 @@ async def test_gemini_maps_tool_choice_none_to_native_none_mode(
             ]
         }
     ]
-    assert body["toolConfig"] == {
-        "functionCallingConfig": {"mode": "NONE"}
-    }
+    assert body["toolConfig"] == {"functionCallingConfig": {"mode": "NONE"}}
     assert "includeServerSideToolInvocations" not in body["toolConfig"]
     assert "google_search" not in json.dumps(body)
     assert "googleSearch" not in json.dumps(body)
@@ -288,8 +282,7 @@ async def test_gemini_stream_preserves_optional_native_phase_on_tool_turn(
     assert tool_call.item_id != tool_call.call_id
     assert tool_call.output_index == 1
     assert all(
-        getattr(event, "text", None) != "private analysis"
-        for event in output_events
+        getattr(event, "text", None) != "private analysis" for event in output_events
     )
 
 
@@ -297,13 +290,7 @@ async def test_gemini_stream_preserves_optional_native_phase_on_tool_turn(
 async def test_gemini_client_supports_non_stream_structured_json_output() -> None:
     payload = {
         "candidates": [
-            {
-                "content": {
-                    "parts": [
-                        {"text": json.dumps({"ops": [{"op": "no_op"}]})}
-                    ]
-                }
-            }
+            {"content": {"parts": [{"text": json.dumps({"ops": [{"op": "no_op"}]})}]}}
         ],
         "usageMetadata": {
             "promptTokenCount": 7,
@@ -350,10 +337,7 @@ async def test_gemini_client_supports_non_stream_structured_json_output() -> Non
         },
     )
 
-    assert (
-        response["output"][0]["content"][0]["text"]
-        == '{"ops": [{"op": "no_op"}]}'
-    )
+    assert response["output"][0]["content"][0]["text"] == '{"ops": [{"op": "no_op"}]}'
     assert response["usage"] == {
         "input_tokens": 7,
         "cached_input_tokens": 0,
@@ -644,13 +628,13 @@ async def test_gemini_maps_web_search_to_rest_field() -> None:
         event
         async for event in await client.create(
             model="gemini-3-flash-preview",
-            input=[{"role": "user", "content": "Research Tokyo travel costs."}],
+            input=[{"role": "user", "content": "Research current HKD exchange rates."}],
             tools=[
                 {"type": "web_search"},
                 {
                     "type": "function",
-                    "name": "travel_budget_builder",
-                    "description": "Build a travel budget.",
+                    "name": "market_fx_rates",
+                    "description": "Read current foreign exchange rates.",
                     "parameters": {"type": "object", "properties": {}},
                 },
             ],
@@ -666,8 +650,8 @@ async def test_gemini_maps_web_search_to_rest_field() -> None:
     assert {
         "functionDeclarations": [
             {
-                "name": "travel_budget_builder",
-                "description": "Build a travel budget.",
+                "name": "market_fx_rates",
+                "description": "Read current foreign exchange rates.",
                 "parameters": {"type": "object", "properties": {}},
             }
         ]
@@ -830,9 +814,7 @@ async def test_gemini_fresh_client_replays_complete_private_thought_part() -> No
     assert checkpoint["contents"][-1]["parts"] == model_parts
 
     resumed_http = _FakeHttpClient(
-        stream_response=_FakeStreamResponse(
-            text_body=_sse_payload({"candidates": []})
-        )
+        stream_response=_FakeStreamResponse(text_body=_sse_payload({"candidates": []}))
     )
     resumed_client = GeminiResponsesClient(api_key="test-key")
     resumed_client._http = resumed_http
@@ -883,7 +865,7 @@ async def test_gemini_preserves_search_context_and_function_id() -> None:
                                     "toolCall": {
                                         "id": "search-1",
                                         "toolType": "GOOGLE_SEARCH",
-                                        "args": {"query": "Tokyo hotels"},
+                                        "args": {"query": "current HKD exchange rates"},
                                     }
                                 },
                                 {
@@ -896,8 +878,8 @@ async def test_gemini_preserves_search_context_and_function_id() -> None:
                                 {
                                     "functionCall": {
                                         "id": "fn-1",
-                                        "name": "travel_budget_builder",
-                                        "args": {"destination": "Tokyo"},
+                                        "name": "market_fx_rates",
+                                        "args": {"base_currency": "HKD"},
                                     }
                                 },
                             ]
@@ -915,13 +897,13 @@ async def test_gemini_preserves_search_context_and_function_id() -> None:
         event
         async for event in await client.create(
             model="gemini-3-flash-preview",
-            input=[{"role": "user", "content": "Research Tokyo travel costs."}],
+            input=[{"role": "user", "content": "Research current HKD exchange rates."}],
             tools=[
                 {"type": "web_search"},
                 {
                     "type": "function",
-                    "name": "travel_budget_builder",
-                    "description": "Build a travel budget.",
+                    "name": "market_fx_rates",
+                    "description": "Read current foreign exchange rates.",
                     "parameters": {"type": "object", "properties": {}},
                 },
             ],
@@ -952,7 +934,7 @@ async def test_gemini_preserves_search_context_and_function_id() -> None:
             input=[
                 {
                     "call_id": "fn-1",
-                    "output": json.dumps({"budget_total": 1000}),
+                    "output": json.dumps({"USD": 0.128}),
                 }
             ],
             previous_response_id=completed.response_id,
@@ -960,8 +942,8 @@ async def test_gemini_preserves_search_context_and_function_id() -> None:
                 {"type": "web_search"},
                 {
                     "type": "function",
-                    "name": "travel_budget_builder",
-                    "description": "Build a travel budget.",
+                    "name": "market_fx_rates",
+                    "description": "Read current foreign exchange rates.",
                     "parameters": {"type": "object", "properties": {}},
                 },
             ],
@@ -973,7 +955,7 @@ async def test_gemini_preserves_search_context_and_function_id() -> None:
         "functionResponse"
     ]
     assert function_response["id"] == "fn-1"
-    assert function_response["name"] == "travel_budget_builder"
+    assert function_response["name"] == "market_fx_rates"
 
 
 @pytest.mark.asyncio

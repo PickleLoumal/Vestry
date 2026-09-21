@@ -39,7 +39,6 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
-    ResponseTextDelta,
     ResponseToolCall,
     ResponseWebSearchAction,
     ResponseWebSearchActivity,
@@ -139,16 +138,14 @@ def _native_assistant_phase(data: dict[str, Any]) -> AssistantMessagePhase | Non
 def _typed_assistant_turn_events(
     *,
     response_id: str,
-    buffered_events: list[
-        tuple[ResponseStreamEvent, AssistantMessagePhase | None]
-    ],
+    buffered_events: list[tuple[ResponseStreamEvent, AssistantMessagePhase | None]],
 ) -> list[ResponseStreamEvent]:
     """Preserve Gemini's native optional assistant phase on one item lifecycle."""
     native_phase = next(
         (
             phase
             for event, phase in buffered_events
-            if isinstance(event, ResponseTextDelta) and phase is not None
+            if isinstance(event, ResponseAssistantMessageDelta) and phase is not None
         ),
         None,
     )
@@ -160,7 +157,7 @@ def _typed_assistant_turn_events(
     results: list[ResponseStreamEvent] = []
 
     for event, _ in buffered_events:
-        if isinstance(event, ResponseTextDelta):
+        if isinstance(event, ResponseAssistantMessageDelta):
             if assistant_output_index is None:
                 assistant_output_index = next_output_index
                 next_output_index += 1
@@ -191,8 +188,7 @@ def _typed_assistant_turn_events(
                     tool_name=event.tool_name,
                     arguments=event.arguments,
                     item_id=(
-                        event.item_id
-                        or f"gemini_tool_{response_id}_{output_index}"
+                        event.item_id or f"gemini_tool_{response_id}_{output_index}"
                     ),
                     output_index=output_index,
                 )
@@ -244,11 +240,14 @@ def _collect_grounding_sources(
         web = chunk.get("web")
         if not isinstance(web, dict):
             continue
-        aggregate.observed = merge_web_search_source(
-            aggregate.sources,
-            url=web.get("uri") or web.get("url"),
-            title=web.get("title"),
-        ) or aggregate.observed
+        aggregate.observed = (
+            merge_web_search_source(
+                aggregate.sources,
+                url=web.get("uri") or web.get("url"),
+                title=web.get("title"),
+            )
+            or aggregate.observed
+        )
 
 
 class _ConversationState:
@@ -291,9 +290,7 @@ class _ConversationState:
             isinstance(item, dict) for item in contents
         ):
             raise ValueError("Gemini continuation state is missing contents")
-        if system_instruction is not None and not isinstance(
-            system_instruction, dict
-        ):
+        if system_instruction is not None and not isinstance(system_instruction, dict):
             raise ValueError("Gemini continuation system instruction is invalid")
         state = cls(copy.deepcopy(system_instruction), copy.deepcopy(contents))
         if isinstance(pending_calls, list):
@@ -339,8 +336,7 @@ class GeminiResponsesClient:
     def _require_enabled(self) -> None:
         if not self.enabled:
             raise RuntimeError(
-                "Gemini API not configured. "
-                "Set GEMINI_API_KEY in config/.env.local"
+                "Gemini API not configured. Set GEMINI_API_KEY in config/.env.local"
             )
 
     def _get_http(self) -> httpx.AsyncClient:
@@ -691,11 +687,7 @@ class GeminiResponsesClient:
             has_function_declarations = any(
                 "functionDeclarations" in tool for tool in gemini_tools
             )
-            if (
-                has_google_search
-                and has_function_declarations
-                and not self._use_vertex
-            ):
+            if has_google_search and has_function_declarations and not self._use_vertex:
                 tool_config["includeServerSideToolInvocations"] = True
             if function_calling_config is not None:
                 tool_config["functionCallingConfig"] = function_calling_config
@@ -835,10 +827,15 @@ class GeminiResponsesClient:
                         thinking_started,
                         web_search,
                         max_function_calls=max_function_calls,
+                        response_id=response_id,
+                        phase=native_phase,
                     ):
                         if isinstance(event, ResponseReasoningUpdate):
                             thinking_started = True
-                        if isinstance(event, ResponseTextDelta | ResponseToolCall):
+                        if isinstance(
+                            event,
+                            ResponseAssistantMessageDelta | ResponseToolCall,
+                        ):
                             buffered_output_events.append((event, native_phase))
                         else:
                             yield event
@@ -915,6 +912,8 @@ class GeminiResponsesClient:
         web_search: _WebSearchAggregate,
         *,
         max_function_calls: int | None,
+        response_id: str,
+        phase: AssistantMessagePhase | None,
     ) -> list[ResponseStreamEvent]:
         results: list[ResponseStreamEvent] = []
 
@@ -936,7 +935,14 @@ class GeminiResponsesClient:
                 elif "text" in part:
                     text = part["text"]
                     if text:
-                        results.append(ResponseTextDelta(text=text))
+                        results.append(
+                            ResponseAssistantMessageDelta(
+                                item_id=f"gemini_message_{response_id}_0",
+                                phase=phase,
+                                text=text,
+                                output_index=0,
+                            )
+                        )
                     model_parts.append(dict(part))
 
                 elif "functionCall" in part:

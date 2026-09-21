@@ -13,6 +13,7 @@ from vestry.config import (
 from .contracts import (
     ProviderCapabilities,
     ProviderClientProtocol,
+    ProviderGenerationPolicy,
     ProviderName,
     ResolvedProvider,
     normalize_optional_model,
@@ -31,6 +32,15 @@ class ProviderDefaults:
     qwen_context_window_override: int | None = field(
         default_factory=lambda: settings.qwen_context_window_override
     )
+    glm_fresh_chain_fallback_model: str | None = field(
+        default_factory=lambda: settings.glm_fallback_model
+    )
+    deepseek_thinking_output_token_floor: int = field(
+        default_factory=lambda: settings.deepseek_thinking_max_output_tokens
+    )
+    qwen_thinking_output_token_floor: int = field(
+        default_factory=lambda: settings.qwen_thinking_max_output_tokens
+    )
 
     def __post_init__(self) -> None:
         normalized_xai_model = normalize_optional_model(self.xai_model)
@@ -48,16 +58,13 @@ class ProviderDefaults:
             raise ValueError("ProviderDefaults.deepseek_model must not be blank")
         if normalized_qwen_model is None:
             raise ValueError("ProviderDefaults.qwen_model must not be blank")
-        if (
-            self.qwen_context_window_override is not None
-            and (
-                isinstance(self.qwen_context_window_override, bool)
-                or not isinstance(self.qwen_context_window_override, int)
-                or not (
-                    QWEN_CONTEXT_WINDOW_MIN
-                    <= self.qwen_context_window_override
-                    <= QWEN_CONTEXT_WINDOW_MAX
-                )
+        if self.qwen_context_window_override is not None and (
+            isinstance(self.qwen_context_window_override, bool)
+            or not isinstance(self.qwen_context_window_override, int)
+            or not (
+                QWEN_CONTEXT_WINDOW_MIN
+                <= self.qwen_context_window_override
+                <= QWEN_CONTEXT_WINDOW_MAX
             )
         ):
             raise ValueError(
@@ -69,6 +76,18 @@ class ProviderDefaults:
         object.__setattr__(self, "glm_model", normalized_glm_model)
         object.__setattr__(self, "deepseek_model", normalized_deepseek_model)
         object.__setattr__(self, "qwen_model", normalized_qwen_model)
+        object.__setattr__(
+            self,
+            "glm_fresh_chain_fallback_model",
+            normalize_optional_model(self.glm_fresh_chain_fallback_model),
+        )
+        for field_name in (
+            "deepseek_thinking_output_token_floor",
+            "qwen_thinking_output_token_floor",
+        ):
+            value = getattr(self, field_name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+                raise ValueError(f"ProviderDefaults.{field_name} must be non-negative")
 
 
 class BaseProviderAdapter:
@@ -79,6 +98,7 @@ class BaseProviderAdapter:
         client: ProviderClientProtocol,
         default_model: str,
         capabilities: ProviderCapabilities,
+        generation_policy: ProviderGenerationPolicy | None = None,
     ) -> None:
         normalized_default_model = normalize_optional_model(default_model)
         if normalized_default_model is None:
@@ -89,6 +109,7 @@ class BaseProviderAdapter:
         self._client = client
         self._default_model = normalized_default_model
         self._capabilities = capabilities
+        self._generation_policy = generation_policy or ProviderGenerationPolicy()
 
     @property
     def provider(self) -> ProviderName:
@@ -117,6 +138,7 @@ class BaseProviderAdapter:
             model=model,
             client=self.client,
             capabilities=self.capabilities,
+            generation_policy=self._generation_policy,
             model_info=resolve_provider_model_info(
                 provider=self.provider.value,
                 model=model,
@@ -225,32 +247,69 @@ class ProviderRegistry:
                 default_model=self._defaults.gemini_model,
             )
         if provider is ProviderName.GLM:
+            from vestry.infrastructure.clients.glm_responses import GLMResponsesClient
+
             from .glm import GLMProviderAdapter
 
-            client = self._glm_factory() if self._glm_factory is not None else None
+            client = (
+                self._glm_factory()
+                if self._glm_factory is not None
+                else GLMResponsesClient()
+            )
             return GLMProviderAdapter(
                 client=client,
                 default_model=self._defaults.glm_model,
+                generation_policy=ProviderGenerationPolicy(
+                    fresh_chain_fallback_models=(
+                        (self._defaults.glm_fresh_chain_fallback_model,)
+                        if self._defaults.glm_fresh_chain_fallback_model is not None
+                        else ()
+                    )
+                ),
             )
         if provider is ProviderName.DEEPSEEK:
+            from vestry.infrastructure.clients.deepseek_responses import (
+                DeepSeekResponsesClient,
+            )
+
             from .deepseek import DeepSeekProviderAdapter
 
             client = (
-                self._deepseek_factory() if self._deepseek_factory is not None else None
+                self._deepseek_factory()
+                if self._deepseek_factory is not None
+                else DeepSeekResponsesClient()
             )
             return DeepSeekProviderAdapter(
                 client=client,
                 default_model=self._defaults.deepseek_model,
+                generation_policy=ProviderGenerationPolicy(
+                    thinking_output_token_floor=(
+                        self._defaults.deepseek_thinking_output_token_floor
+                    )
+                ),
             )
         if provider is ProviderName.QWEN:
+            from vestry.infrastructure.clients.qwen_responses import QwenResponsesClient
+
             from .qwen import QwenProviderAdapter
 
-            client = self._qwen_factory() if self._qwen_factory is not None else None
+            client = (
+                self._qwen_factory()
+                if self._qwen_factory is not None
+                else QwenResponsesClient(
+                    thinking_max_output_tokens=(
+                        self._defaults.qwen_thinking_output_token_floor
+                    )
+                )
+            )
             return QwenProviderAdapter(
                 client=client,
                 default_model=self._defaults.qwen_model,
-                context_window_override=(
-                    self._defaults.qwen_context_window_override
+                context_window_override=(self._defaults.qwen_context_window_override),
+                generation_policy=ProviderGenerationPolicy(
+                    thinking_output_token_floor=(
+                        self._defaults.qwen_thinking_output_token_floor
+                    )
                 ),
             )
 

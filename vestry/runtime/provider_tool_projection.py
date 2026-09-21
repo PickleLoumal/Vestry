@@ -30,6 +30,24 @@ class ProviderToolProjection:
         return declarations
 
 
+@dataclass(frozen=True, slots=True)
+class ProviderToolPolicy:
+    """Provider declarations plus Vestry-owned tool-selection semantics."""
+
+    projection: ProviderToolProjection
+    allowed_names: frozenset[str]
+    requires_call: bool
+    selection: Literal["auto", "none", "required", "specific"]
+    required_name: str | None = None
+
+    @property
+    def declarations(self) -> tuple[Mapping[str, Any], ...]:
+        return self.projection.declarations
+
+    def mutable_declarations(self) -> list[dict[str, Any]]:
+        return self.projection.mutable_declarations()
+
+
 def sanitize_gemini_schema(schema: Mapping[str, Any]) -> dict[str, Any]:
     """Project JSON Schema into the subset accepted by Gemini Schema."""
 
@@ -102,6 +120,18 @@ def requires_gemini_json_schema(schema: object) -> bool:
     return False
 
 
+def _function_name_and_parameters(
+    tool: Mapping[str, Any],
+) -> tuple[str, Mapping[str, Any]]:
+    name = tool.get("name")
+    if not isinstance(name, str) or not name:
+        raise TypeError("function tool declaration requires a non-empty name")
+    parameters = tool.get("parameters")
+    if not isinstance(parameters, Mapping) or parameters.get("type") != "object":
+        raise TypeError(f"function tool {name!r} requires a JSON Schema object root")
+    return name, parameters
+
+
 def _openai_chat_declarations(
     tools: Iterable[Mapping[str, Any]],
 ) -> list[dict[str, Any]]:
@@ -109,19 +139,14 @@ def _openai_chat_declarations(
     for tool in tools:
         if tool.get("type") != "function":
             continue
-        name = tool.get("name")
-        if not isinstance(name, str) or not name:
-            continue
-        parameters = tool.get("parameters")
+        name, parameters = _function_name_and_parameters(tool)
         declarations.append(
             {
                 "type": "function",
                 "function": {
                     "name": name,
                     "description": tool.get("description", "") or "",
-                    "parameters": thaw_json_value(parameters)
-                    if isinstance(parameters, Mapping)
-                    else {"type": "object", "properties": {}},
+                    "parameters": thaw_json_value(parameters),
                 },
             }
         )
@@ -169,11 +194,38 @@ def _deepseek_responses_declarations(
             "web_search_2025_08_26",
         }:
             continue
+        if tool_type == "function":
+            _function_name_and_parameters(tool)
         thawed = thaw_json_value(tool)
         if not isinstance(thawed, dict):
             raise TypeError("provider tool declaration must be a JSON object")
         projected.append(thawed)
     return projected
+
+
+def _gemini_projection(
+    tools: tuple[Mapping[str, Any], ...],
+    *,
+    vertex: bool,
+) -> list[dict[str, Any]]:
+    projected = _gemini_declarations(tools)
+    if vertex:
+        for declaration in projected:
+            if "google_search" in declaration:
+                declaration["googleSearch"] = declaration.pop("google_search")
+    return projected
+
+
+def _freeze_declarations(
+    declarations: Iterable[Mapping[str, Any]],
+) -> tuple[Mapping[str, Any], ...]:
+    frozen: list[Mapping[str, Any]] = []
+    for declaration in declarations:
+        value = freeze_json_value(declaration)
+        if not isinstance(value, Mapping):
+            raise TypeError("provider tool declaration must be a JSON object")
+        frozen.append(value)
+    return tuple(frozen)
 
 
 def project_provider_tools(
@@ -193,11 +245,7 @@ def project_provider_tools(
         projected = _deepseek_responses_declarations(materialized)
     elif provider == "gemini":
         wire_format = "gemini"
-        projected = _gemini_declarations(materialized)
-        if gemini_vertex:
-            for declaration in projected:
-                if "google_search" in declaration:
-                    declaration["googleSearch"] = declaration.pop("google_search")
+        projected = _gemini_projection(materialized, vertex=gemini_vertex)
     else:
         wire_format = "responses"
         projected = []
@@ -207,18 +255,200 @@ def project_provider_tools(
                 raise TypeError("provider tool declaration must be a JSON object")
             projected.append(thawed)
 
-    frozen: list[Mapping[str, Any]] = []
-    for declaration in projected:
-        value = freeze_json_value(declaration)
-        if not isinstance(value, Mapping):
-            raise TypeError("provider tool declaration must be a JSON object")
-        frozen.append(value)
-    return ProviderToolProjection(wire_format, tuple(frozen))
+    return ProviderToolProjection(wire_format, _freeze_declarations(projected))
+
+
+def _responses_function_names(
+    declarations: Iterable[Mapping[str, Any]],
+) -> set[str]:
+    return {
+        name
+        for declaration in declarations
+        if declaration.get("type") == "function"
+        and isinstance(name := declaration.get("name"), str)
+    }
+
+
+def _openai_chat_function_names(
+    declarations: Iterable[Mapping[str, Any]],
+) -> set[str]:
+    names: set[str] = set()
+    for declaration in declarations:
+        function = declaration.get("function")
+        if not isinstance(function, Mapping):
+            continue
+        name = function.get("name")
+        if isinstance(name, str):
+            names.add(name)
+    return names
+
+
+def _gemini_function_names(
+    declarations: Iterable[Mapping[str, Any]],
+) -> set[str]:
+    names: set[str] = set()
+    for declaration in declarations:
+        functions = declaration.get("functionDeclarations")
+        if not isinstance(functions, (list, tuple)):
+            continue
+        for function in functions:
+            if not isinstance(function, Mapping):
+                continue
+            name = function.get("name")
+            if isinstance(name, str):
+                names.add(name)
+    return names
+
+
+def _projected_function_names(
+    projection: ProviderToolProjection,
+) -> frozenset[str]:
+    if projection.wire_format == "responses":
+        names = _responses_function_names(projection.declarations)
+    elif projection.wire_format == "openai_chat":
+        names = _openai_chat_function_names(projection.declarations)
+    else:
+        names = _gemini_function_names(projection.declarations)
+    return frozenset(names)
+
+
+def _normalize_tool_choice(tool_choice: Any | None) -> str | None:
+    if tool_choice is None or isinstance(tool_choice, Mapping):
+        return None
+    if not isinstance(tool_choice, str):
+        raise ValueError(f"Unsupported tool choice: {tool_choice!r}")
+    normalized = tool_choice.strip().lower()
+    if normalized not in {"auto", "none", "required"}:
+        raise ValueError(f"Unsupported tool choice: {tool_choice!r}")
+    return normalized
+
+
+def _specific_function_name(tool_choice: Any | None) -> str | None:
+    if not isinstance(tool_choice, Mapping):
+        return None
+    raw_name = tool_choice.get("name")
+    if tool_choice.get("type") != "function" or not isinstance(raw_name, str):
+        raise ValueError("Specific tool choice must use the canonical function shape")
+    name = raw_name.strip()
+    if not name:
+        raise ValueError("Specific tool choice requires a function name")
+    return name
+
+
+def _has_native_required_candidate(
+    provider: str | None,
+    projection: ProviderToolProjection,
+    *,
+    required_name: str | None,
+) -> bool:
+    return (
+        provider == "deepseek"
+        and required_name is None
+        and any(
+            declaration.get("type") in {"web_search", "web_search_2025_08_26"}
+            for declaration in projection.declarations
+        )
+    )
+
+
+def _specific_glm_projection(
+    provider: str | None,
+    tools: tuple[Mapping[str, Any], ...],
+    *,
+    required_name: str | None,
+    gemini_vertex: bool,
+) -> ProviderToolProjection | None:
+    if provider != "glm" or required_name is None:
+        return None
+    return project_provider_tools(
+        provider,
+        (
+            tool
+            for tool in tools
+            if tool.get("type") == "function" and tool.get("name") == required_name
+        ),
+        gemini_vertex=gemini_vertex,
+    )
+
+
+def resolve_provider_tool_policy(
+    provider: str | None,
+    tools: Iterable[Mapping[str, Any]],
+    tool_choice: Any | None,
+    *,
+    gemini_vertex: bool = False,
+) -> ProviderToolPolicy:
+    """Resolve canonical none/auto/required/specific-function semantics."""
+
+    materialized_tools = tuple(tools)
+    normalized_choice = _normalize_tool_choice(tool_choice)
+
+    if normalized_choice == "none":
+        projection = project_provider_tools(
+            provider,
+            materialized_tools if provider in {"deepseek", "qwen"} else (),
+            gemini_vertex=gemini_vertex,
+        )
+        return ProviderToolPolicy(
+            projection,
+            frozenset(),
+            False,
+            selection="none",
+        )
+
+    projection = project_provider_tools(
+        provider,
+        materialized_tools,
+        gemini_vertex=gemini_vertex,
+    )
+    projected_names = _projected_function_names(projection)
+
+    required_name = _specific_function_name(tool_choice)
+
+    allowed_names = (
+        frozenset({required_name}) if required_name is not None else projected_names
+    )
+    requires_call = normalized_choice == "required" or required_name is not None
+    has_native_required_candidate = _has_native_required_candidate(
+        provider,
+        projection,
+        required_name=required_name,
+    )
+    if (
+        requires_call
+        and not allowed_names.intersection(projected_names)
+        and not has_native_required_candidate
+    ):
+        raise ValueError("Required tool choice has no declared tool")
+    glm_projection = _specific_glm_projection(
+        provider,
+        materialized_tools,
+        required_name=required_name,
+        gemini_vertex=gemini_vertex,
+    )
+    if glm_projection is not None:
+        projection = glm_projection
+    selection: Literal["auto", "required", "specific"]
+    if required_name is not None:
+        selection = "specific"
+    elif normalized_choice == "required":
+        selection = "required"
+    else:
+        selection = "auto"
+    return ProviderToolPolicy(
+        projection,
+        allowed_names,
+        requires_call,
+        selection=selection,
+        required_name=required_name,
+    )
 
 
 __all__ = [
+    "ProviderToolPolicy",
     "ProviderToolProjection",
     "project_provider_tools",
     "requires_gemini_json_schema",
+    "resolve_provider_tool_policy",
     "sanitize_gemini_schema",
 ]

@@ -16,7 +16,7 @@ import time
 import uuid
 from collections.abc import AsyncGenerator, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -40,11 +40,13 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
     ResponseStreamEvent,
-    ResponseTextDelta,
     ResponseToolCall,
 )
+from vestry.infrastructure.clients.sse import iter_sse_data_payloads
 from vestry.infrastructure.clients.streaming_tool_calls import (
     StreamingToolCallBuffers,
+    ToolCallProtocolError,
+    parse_openai_chat_tool_calls,
 )
 from vestry.infrastructure.credit_costs import (
     ProviderUsageAttempt,
@@ -56,7 +58,10 @@ from vestry.runtime.provider_credentials import (
     MeteredProviderCredential,
     resolve_metered_provider_credential,
 )
-from vestry.runtime.provider_tool_projection import project_provider_tools
+from vestry.runtime.provider_tool_projection import (
+    ProviderToolPolicy,
+    resolve_provider_tool_policy,
+)
 from vestry.runtime.run_latency import run_id_from_metadata, run_latency_registry
 
 logger = get_logger(__name__)
@@ -64,10 +69,6 @@ _GLM_MAX_TOKENS = 100_000
 _uncertain_attempt_tasks: set[asyncio.Task[None]] = set()
 
 
-# Continuation states for finished runs are never popped by a follow-up turn,
-# so retention must be bounded or the client leaks full message histories
-# (including preserved thinking blocks) for the lifetime of the process.
-_MAX_RETAINED_CONVERSATIONS = 64
 _CONTINUATION_SCHEMA_VERSION = 1
 _CONTINUATION_PROVIDER = "glm"
 _GLM_REASONING_EFFORT_ALIASES = {
@@ -81,51 +82,16 @@ _GLM_REASONING_EFFORT_ALIASES = {
 }
 
 
-@dataclass
-class _SSEDataDecoder:
-    """Incremental SSE decoder with optional-space and EOF-tail support."""
+class _GLMRetryableProtocolError(RuntimeError):
+    """A structurally invalid terminal generation that is safe to retry."""
 
-    buffer: str = ""
-    data_lines: list[str] = field(default_factory=list)
-
-    def feed(self, chunk: str, *, eof: bool = False) -> list[str]:
-        self.buffer += chunk
-        payloads: list[str] = []
-        while "\n" in self.buffer:
-            line, self.buffer = self.buffer.split("\n", 1)
-            self._accept_line(line.removesuffix("\r"), payloads)
-        if eof:
-            if self.buffer:
-                self._accept_line(self.buffer.removesuffix("\r"), payloads)
-                self.buffer = ""
-            self._dispatch(payloads)
-        return payloads
-
-    def _accept_line(self, line: str, payloads: list[str]) -> None:
-        if line == "":
-            self._dispatch(payloads)
-            return
-        if line.startswith(":") or not line.startswith("data:"):
-            return
-        value = line[5:]
-        if value.startswith(" "):
-            value = value[1:]
-        self.data_lines.append(value)
-
-    def _dispatch(self, payloads: list[str]) -> None:
-        if not self.data_lines:
-            return
-        payloads.append("\n".join(self.data_lines))
-        self.data_lines.clear()
+    retryable = True
 
 
-async def _iter_sse_payloads(response: httpx.Response) -> AsyncGenerator[str, None]:
-    decoder = _SSEDataDecoder()
-    async for chunk in response.aiter_text():
-        for payload in decoder.feed(chunk):
-            yield payload
-    for payload in decoder.feed("", eof=True):
-        yield payload
+class _GLMUsageMissingError(RuntimeError):
+    """The provider completed generation without billable usage evidence."""
+
+    retryable = False
 
 
 def _supports_reasoning_effort(model: str) -> bool:
@@ -139,14 +105,19 @@ def _reasoning_effort(extra_body: Mapping[str, Any] | None) -> str | None:
     if options.get("thinking") is not True:
         return None
     raw = options.get("reasoning_effort")
+    if raw is None:
+        # Omit the field when the caller did not choose a profile. Z.AI's
+        # documented GLM-5.2 default is ``max``; the transport must not invent a
+        # different hidden default.
+        return None
     if isinstance(raw, str):
         normalized = raw.strip().lower()
         if normalized in _GLM_REASONING_EFFORT_ALIASES:
             return _GLM_REASONING_EFFORT_ALIASES[normalized]
-    # Omit the field when the caller did not choose a profile. Z.AI's
-    # documented GLM-5.2 default is ``max``; the transport must not invent a
-    # different hidden default.
-    return None
+    raise ValueError(
+        "GLM reasoning effort must be one of: "
+        "none, minimal, low, medium, high, xhigh, max"
+    )
 
 
 def _usage_reasoning_effort(
@@ -203,6 +174,22 @@ class _AttemptObservation:
 
 def _coerce_usage(raw: object | None) -> dict[str, int]:
     return normalized_usage_dict(raw)
+
+
+def _has_billable_usage(raw: object | None) -> bool:
+    if not isinstance(raw, Mapping):
+        return False
+    for input_key, output_key in (
+        ("prompt_tokens", "completion_tokens"),
+        ("input_tokens", "output_tokens"),
+    ):
+        values = (raw.get(input_key), raw.get(output_key))
+        if all(
+            isinstance(value, int) and not isinstance(value, bool) and value >= 0
+            for value in values
+        ):
+            return True
+    return False
 
 
 def _normalize_base_url(base_url: str) -> str:
@@ -277,7 +264,7 @@ def _provider_occurred_at(
     raw = payload.get("created")
     if isinstance(raw, int | float) and not isinstance(raw, bool):
         try:
-            return datetime.fromtimestamp(raw, tz=timezone.utc)
+            return datetime.fromtimestamp(raw, tz=UTC)
         except (OverflowError, OSError, ValueError):
             pass
     return fallback
@@ -320,6 +307,253 @@ async def _preserve_uncertain_attempt(
     await mark_provider_usage_attempt_uncertain(attempt, **kwargs)
 
 
+def _decode_glm_stream_payload(payload: str) -> Mapping[str, Any] | None:
+    if payload == "[DONE]":
+        return None
+    try:
+        data = json.loads(payload)
+    except json.JSONDecodeError as exc:
+        raise _GLMRetryableProtocolError(
+            "GLM emitted invalid Chat Completions SSE JSON"
+        ) from exc
+    if not isinstance(data, Mapping):
+        raise _GLMRetryableProtocolError(
+            "GLM emitted a non-object Chat Completions SSE event"
+        )
+    return data
+
+
+async def _iter_glm_stream_payloads(
+    response: httpx.Response,
+    *,
+    run_id: str | None,
+    model: str,
+) -> AsyncGenerator[Mapping[str, Any], None]:
+    first_byte_observed = False
+    async for payload in iter_sse_data_payloads(response):
+        if not first_byte_observed:
+            first_byte_observed = True
+            if run_id is not None:
+                run_latency_registry.mark(
+                    run_id,
+                    "first_provider_byte",
+                    attributes={"provider": "glm", "model": model},
+                )
+        decoded = _decode_glm_stream_payload(payload)
+        if decoded is not None:
+            yield decoded
+
+
+def _observe_glm_stream_payload(
+    data: Mapping[str, Any],
+    observation: _AttemptObservation,
+) -> None:
+    request_id = data.get("id")
+    if isinstance(request_id, str) and request_id.strip():
+        observation.provider_request_id = request_id.strip()
+    observation.provider_occurred_at = _provider_occurred_at(
+        data,
+        fallback=observation.provider_occurred_at,
+    )
+
+
+def _empty_runtime_usage() -> dict[str, int]:
+    return {
+        "input_tokens": 0,
+        "cached_input_tokens": 0,
+        "output_tokens": 0,
+        "reasoning_tokens": 0,
+    }
+
+
+@dataclass
+class _GLMStreamAssembler:
+    """Own GLM delta assembly, validation, and assistant replay state."""
+
+    response_id: str
+    tool_policy: ProviderToolPolicy
+    assistant_content: str = ""
+    assistant_reasoning_content: str = ""
+    reasoning_started: bool = False
+    tool_buffers: StreamingToolCallBuffers = field(
+        default_factory=StreamingToolCallBuffers
+    )
+    usage: dict[str, int] = field(default_factory=_empty_runtime_usage)
+    usage_reported: bool = False
+    active_context_tokens: int | None = None
+    assistant_message_phase: AssistantMessagePhase | None = None
+    assistant_message_started: bool = False
+    emitted_tool_call_count: int = 0
+    finish_reason: str | None = None
+
+    @property
+    def assistant_item_id(self) -> str:
+        return f"glm_message_{self.response_id}_0"
+
+    def accept(self, data: Mapping[str, Any]) -> list[ResponseStreamEvent]:
+        self.finish_reason = _finish_reason(data) or self.finish_reason
+        self._accept_usage(data.get("usage"))
+        events = self._reasoning_events(data)
+        native_phase = _native_assistant_phase(data)
+        choices = data.get("choices")
+        if not isinstance(choices, list):
+            return events
+        for choice in choices:
+            events.extend(self._choice_events(choice, native_phase))
+        return events
+
+    def _accept_usage(self, raw_usage: object) -> None:
+        if not _has_billable_usage(raw_usage):
+            return
+        self.usage_reported = True
+        self.active_context_tokens = reported_active_context_tokens(raw_usage)
+        self.usage.update(_coerce_usage(raw_usage))
+
+    def _reasoning_events(
+        self,
+        data: Mapping[str, Any],
+    ) -> list[ResponseStreamEvent]:
+        raw_reasoning = _raw_reasoning_text(data)
+        if not raw_reasoning:
+            return []
+        self.assistant_reasoning_content += raw_reasoning
+        events: list[ResponseStreamEvent] = []
+        if not self.reasoning_started:
+            self.reasoning_started = True
+            events.append(ResponseReasoningUpdate(reasoning_tokens=0))
+        events.append(ResponseReasoningDelta(text=raw_reasoning))
+        return events
+
+    def _choice_events(
+        self,
+        choice: object,
+        native_phase: AssistantMessagePhase | None,
+    ) -> list[ResponseStreamEvent]:
+        if not isinstance(choice, Mapping):
+            return []
+        delta = choice.get("delta")
+        if not isinstance(delta, Mapping):
+            return []
+        events = self._content_events(delta.get("content"), native_phase)
+        events.extend(self._tool_delta_events(delta.get("tool_calls")))
+        return events
+
+    def _content_events(
+        self,
+        content: object,
+        native_phase: AssistantMessagePhase | None,
+    ) -> list[ResponseStreamEvent]:
+        if not isinstance(content, str) or not content:
+            return []
+        self.assistant_content += content
+        if self.assistant_message_phase is None and native_phase is not None:
+            self.assistant_message_phase = native_phase
+        events: list[ResponseStreamEvent] = []
+        if not self.assistant_message_started:
+            self.assistant_message_started = True
+            events.append(
+                ResponseAssistantMessageStart(
+                    item_id=self.assistant_item_id,
+                    phase=self.assistant_message_phase,
+                    output_index=0,
+                )
+            )
+        events.append(
+            ResponseAssistantMessageDelta(
+                item_id=self.assistant_item_id,
+                phase=self.assistant_message_phase,
+                text=content,
+                output_index=0,
+            )
+        )
+        return events
+
+    def _tool_delta_events(self, raw_tool_calls: object) -> list[ResponseStreamEvent]:
+        self.tool_buffers.apply_deltas(raw_tool_calls)
+        # Execution is terminal-gated, so keep the provider index as the sole
+        # ordering source instead of emitting whichever parallel call happens
+        # to finish assembling first.
+        return []
+
+    def _new_tool_events(self) -> list[ResponseStreamEvent]:
+        calls = self.tool_buffers.pop_completed(
+            allowed_tool_names=self.tool_policy.allowed_names,
+        )
+        events: list[ResponseStreamEvent] = []
+        for call in calls:
+            self.emitted_tool_call_count += 1
+            events.append(
+                ResponseToolCall(
+                    call_id=call.call_id,
+                    tool_name=call.name,
+                    arguments=call.arguments,
+                    item_id=f"glm_tool_{self.response_id}_{call.provider_index + 1}",
+                    output_index=call.provider_index + 1,
+                )
+            )
+        return events
+
+    def finalize(self) -> tuple[list[ResponseStreamEvent], dict[str, Any]]:
+        events = self._new_tool_events()
+        protocol_error = self.tool_buffers.terminal_protocol_error(
+            allowed_tool_names=self.tool_policy.allowed_names,
+        )
+        if protocol_error is not None:
+            raise _GLMRetryableProtocolError(f"GLM {protocol_error}")
+        events.extend(self._assistant_done_events())
+        events.extend(self._reasoning_done_events())
+        tool_calls = self.tool_buffers.assistant_tool_calls_openai(
+            emitted_only=True,
+            allowed_tool_names=self.tool_policy.allowed_names,
+        )
+        self._validate_terminal_content(tool_calls)
+        return events, self._assistant_message(tool_calls)
+
+    def _assistant_done_events(self) -> list[ResponseStreamEvent]:
+        if not self.assistant_message_started:
+            return []
+        return [
+            ResponseAssistantMessageDone(
+                item_id=self.assistant_item_id,
+                phase=self.assistant_message_phase,
+                text=self.assistant_content,
+                output_index=0,
+            )
+        ]
+
+    def _reasoning_done_events(self) -> list[ResponseStreamEvent]:
+        reasoning_tokens = self.usage.get("reasoning_tokens", 0)
+        if not self.reasoning_started or reasoning_tokens <= 0:
+            return []
+        return [ResponseReasoningUpdate(reasoning_tokens=reasoning_tokens)]
+
+    def _validate_terminal_content(self, tool_calls: list[dict[str, Any]]) -> None:
+        if self.tool_policy.requires_call and not tool_calls:
+            raise _GLMRetryableProtocolError(
+                "GLM returned final content when a tool call was required"
+            )
+        if not self.assistant_content.strip() and not tool_calls:
+            raise _GLMRetryableProtocolError(
+                "GLM returned a completion without final content or a valid tool call"
+            )
+
+    def _assistant_message(
+        self,
+        tool_calls: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        message: dict[str, Any] = {
+            "role": "assistant",
+            "content": self.assistant_content or None,
+        }
+        if self.assistant_reasoning_content:
+            message["reasoning_content"] = self.assistant_reasoning_content
+        if tool_calls:
+            message["tool_calls"] = tool_calls
+        elif message["content"] is None:
+            message["content"] = ""
+        return message
+
+
 class GLMResponsesClient:
     def __init__(
         self,
@@ -332,7 +566,6 @@ class GLMResponsesClient:
         self._base_url = _normalize_base_url(base_url or settings.glm_base_url)
         self._timeout = timeout
         self._http: httpx.AsyncClient | None = None
-        self._conversations: dict[str, _GLMConversationState] = {}
 
     @property
     def enabled(self) -> bool:
@@ -392,15 +625,6 @@ class GLMResponsesClient:
         return responses_input_to_openai_chat(messages)
 
     @staticmethod
-    def _tools_to_openai(
-        tools: list[dict[str, Any]] | None,
-    ) -> list[dict[str, Any]] | None:
-        if not tools:
-            return None
-        projected = project_provider_tools("glm", tools).mutable_declarations()
-        return projected or None
-
-    @staticmethod
     def _response_format(text: dict[str, Any] | None) -> dict[str, Any] | None:
         if not isinstance(text, dict):
             return None
@@ -440,10 +664,18 @@ class GLMResponsesClient:
             return float(value)
         return None
 
-    def _initial_state(self, input_payload: Any) -> _GLMConversationState:
+    def _initial_state(
+        self,
+        input_payload: Any,
+        *,
+        instructions: str | None,
+    ) -> _GLMConversationState:
         if not isinstance(input_payload, list):
             raise TypeError("GLM expected list input on first turn")
-        return _GLMConversationState(messages=self._messages_to_openai(input_payload))
+        messages = self._messages_to_openai(input_payload)
+        if instructions is not None:
+            messages.insert(0, {"role": "system", "content": instructions})
+        return _GLMConversationState(messages=messages)
 
     def _state_for_turn(
         self,
@@ -451,25 +683,18 @@ class GLMResponsesClient:
         input_payload: Any,
         previous_response_id: str | None,
         continuation_state: dict[str, Any] | None = None,
+        instructions: str | None = None,
     ) -> _GLMConversationState:
         if continuation_state is not None:
             state = _GLMConversationState.from_continuation_state(continuation_state)
             if isinstance(input_payload, list):
                 state.messages.extend(self._messages_to_openai(input_payload))
             return state
-        if previous_response_id and previous_response_id in self._conversations:
-            # Borrow the prior state for this attempt; consume it only after a
-            # successful terminal response. A 429/socket failure before then
-            # must leave the exact preserved-thinking chain retryable.
-            state = copy.deepcopy(self._conversations[previous_response_id])
-            if isinstance(input_payload, list):
-                state.messages.extend(self._messages_to_openai(input_payload))
-            return state
         if previous_response_id is not None:
             raise RuntimeError(
-                "GLM continuation state is unavailable for the prior response"
+                "GLM continuation state is required for the prior response"
             )
-        return self._initial_state(input_payload)
+        return self._initial_state(input_payload, instructions=instructions)
 
     async def create(
         self,
@@ -493,8 +718,16 @@ class GLMResponsesClient:
         continuation_state: dict[str, Any] | None = None,
     ) -> Any | AsyncGenerator[ResponseStreamEvent, None]:
         credential = self._require_enabled()
-        _ = (include, reasoning, instructions)
+        # GLM exposes neither parallel-call nor max-call request controls.
+        # ModelToolLoop owns the cross-turn limit and must observe every call.
+        _ = (
+            include,
+            reasoning,
+            parallel_tool_calls,
+            max_tool_calls,
+        )
         raw_tools = list(tools) if tools is not None else None
+        tool_policy = resolve_provider_tool_policy("glm", raw_tools or (), tool_choice)
         started_at = time.perf_counter()
         if not stream:
             usage_context = resolve_ai_usage_context(metadata)
@@ -512,26 +745,30 @@ class GLMResponsesClient:
             provider_request_id: str | None = None
             occurred_at = attempt.request_started_at
             try:
-                response, state, response_id = await self._create_non_stream(
+                response = await self._create_non_stream(
                     model=model,
                     input_payload=input,
-                    tools=raw_tools,
+                    tool_policy=tool_policy,
                     previous_response_id=previous_response_id,
                     continuation_state=continuation_state,
+                    instructions=instructions,
                     temperature=temperature,
                     max_output_tokens=max_output_tokens,
                     text=text,
-                    tool_choice=tool_choice,
-                    parallel_tool_calls=parallel_tool_calls,
                     extra_body=extra_body,
                     provider_occurred_fallback=attempt.request_started_at,
                 )
                 provider_request_id = str(response["_provider_request_id"])
                 occurred_at = response["_provider_occurred_at"]
+                raw_usage = response.get("usage_metadata")
+                if not _has_billable_usage(raw_usage):
+                    raise _GLMUsageMissingError(
+                        "GLM response omitted required prompt/completion token usage"
+                    )
                 await record_ai_usage(
                     provider="glm",
                     model=model,
-                    usage=response.get("usage_metadata") or response.get("usage"),
+                    usage=raw_usage,
                     metadata=metadata,
                     duration_ms=int((time.perf_counter() - started_at) * 1000),
                     reasoning_effort=_usage_reasoning_effort(model, extra_body),
@@ -540,11 +777,6 @@ class GLMResponsesClient:
                     provider_occurred_at=occurred_at,
                     provider_attempt=attempt,
                     strict_credit_receipt=True,
-                )
-                self._commit_conversation(
-                    response_id=response_id,
-                    state=state,
-                    previous_response_id=previous_response_id,
                 )
                 response.pop("_provider_occurred_at", None)
                 return response
@@ -559,15 +791,13 @@ class GLMResponsesClient:
         return self._stream_turn(
             model=model,
             input_payload=input,
-            tools=raw_tools,
+            tool_policy=tool_policy,
             previous_response_id=previous_response_id,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
-            tool_choice=tool_choice,
-            parallel_tool_calls=parallel_tool_calls,
-            max_tool_calls=max_tool_calls,
             extra_body=extra_body,
             continuation_state=continuation_state,
+            instructions=instructions,
             metadata=metadata,
             provider_account_id=credential.provider_account_id,
         )
@@ -577,29 +807,26 @@ class GLMResponsesClient:
         *,
         model: str,
         messages: list[dict[str, Any]],
-        tools: list[dict[str, Any]] | None,
+        tool_policy: ProviderToolPolicy,
         stream: bool,
         temperature: float | None,
         max_output_tokens: int | None,
         text: dict[str, Any] | None,
-        tool_choice: Any | None,
-        parallel_tool_calls: bool | None,
         extra_body: Mapping[str, Any] | None,
     ) -> dict[str, Any]:
-        openai_tools = self._tools_to_openai(tools)
         body: dict[str, Any] = {
             "model": model,
             "messages": messages,
             "stream": stream,
             "thinking": self._thinking_config(extra_body),
         }
-        _ = max_output_tokens
         if _supports_reasoning_effort(model):
             reasoning_effort = _reasoning_effort(extra_body)
             if reasoning_effort is not None:
                 body["reasoning_effort"] = reasoning_effort
-        if openai_tools:
-            body["tools"] = openai_tools
+        if tool_policy.declarations:
+            body["tools"] = tool_policy.mutable_declarations()
+            body["tool_choice"] = "auto"
             if stream:
                 body["tool_stream"] = True
         if temperature is not None:
@@ -607,11 +834,9 @@ class GLMResponsesClient:
         top_p = self._provider_float_option(extra_body, "top_p")
         if top_p is not None:
             body["top_p"] = top_p
-        body["max_tokens"] = _GLM_MAX_TOKENS
-        if tool_choice is not None:
-            body["tool_choice"] = tool_choice
-        if parallel_tool_calls is not None:
-            body["parallel_tool_calls"] = parallel_tool_calls
+        body["max_tokens"] = (
+            max_output_tokens if max_output_tokens is not None else _GLM_MAX_TOKENS
+        )
         response_format = self._response_format(text)
         if response_format is not None:
             body["response_format"] = response_format
@@ -624,32 +849,30 @@ class GLMResponsesClient:
         *,
         model: str,
         input_payload: Any,
-        tools: list[dict[str, Any]] | None,
+        tool_policy: ProviderToolPolicy,
         previous_response_id: str | None,
         continuation_state: dict[str, Any] | None,
+        instructions: str | None,
         temperature: float | None,
         max_output_tokens: int | None,
         text: dict[str, Any] | None,
-        tool_choice: Any | None,
-        parallel_tool_calls: bool | None,
         extra_body: Mapping[str, Any] | None,
         provider_occurred_fallback: datetime,
-    ) -> tuple[dict[str, Any], _GLMConversationState, str]:
+    ) -> dict[str, Any]:
         state = self._state_for_turn(
             input_payload=input_payload,
             previous_response_id=previous_response_id,
             continuation_state=continuation_state,
+            instructions=instructions,
         )
         body = self._request_body(
             model=model,
             messages=state.messages,
-            tools=tools,
+            tool_policy=tool_policy,
             stream=False,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
             text=text,
-            tool_choice=tool_choice,
-            parallel_tool_calls=parallel_tool_calls,
             extra_body=extra_body,
         )
         response = await self._get_http().post(
@@ -658,32 +881,50 @@ class GLMResponsesClient:
             headers=self._headers(),
         )
         response.raise_for_status()
-        payload = response.json()
-        message = self._message_from_completion(payload)
+        try:
+            payload = response.json()
+        except json.JSONDecodeError as exc:
+            raise _GLMRetryableProtocolError(
+                "GLM returned invalid Chat Completions JSON"
+            ) from exc
+        if not isinstance(payload, Mapping):
+            raise _GLMRetryableProtocolError(
+                "GLM returned a non-object Chat Completions payload"
+            )
+        message = self._message_from_completion(
+            payload,
+            allowed_tool_names=tool_policy.allowed_names,
+        )
+        if tool_policy.requires_call and not message.get("tool_calls"):
+            raise _GLMRetryableProtocolError(
+                "GLM returned final content when a tool call was required"
+            )
+        if not str(message.get("content") or "").strip() and not message.get(
+            "tool_calls"
+        ):
+            raise _GLMRetryableProtocolError(
+                "GLM returned a completion without final content or a valid tool call"
+            )
         state.messages.append(message)
         response_id = str(uuid.uuid4())
-        response_shape = self._responses_shape_from_completion(payload)
+        response_shape = self._responses_shape_from_completion(
+            payload,
+            message=message,
+        )
+        response_shape["id"] = response_id
+        response_shape["continuation_state"] = state.to_continuation_state()
         response_shape["_provider_occurred_at"] = _provider_occurred_at(
             payload,
             fallback=provider_occurred_fallback,
         )
-        return response_shape, state, response_id
-
-    def _commit_conversation(
-        self,
-        *,
-        response_id: str,
-        state: _GLMConversationState,
-        previous_response_id: str | None,
-    ) -> None:
-        self._conversations[response_id] = state
-        if previous_response_id is not None:
-            self._conversations.pop(previous_response_id, None)
-        while len(self._conversations) > _MAX_RETAINED_CONVERSATIONS:
-            self._conversations.pop(next(iter(self._conversations)))
+        return response_shape
 
     @staticmethod
-    def _message_from_completion(payload: Mapping[str, Any]) -> dict[str, Any]:
+    def _message_from_completion(
+        payload: Mapping[str, Any],
+        *,
+        allowed_tool_names: frozenset[str],
+    ) -> dict[str, Any]:
         choices = payload.get("choices")
         if not isinstance(choices, list) or not choices:
             return {"role": "assistant", "content": ""}
@@ -693,39 +934,66 @@ class GLMResponsesClient:
         raw_message = first.get("message")
         if not isinstance(raw_message, Mapping):
             return {"role": "assistant", "content": ""}
+        raw_content = raw_message.get("content")
         message: dict[str, Any] = {
             "role": "assistant",
-            "content": raw_message.get("content") or "",
+            "content": raw_content if isinstance(raw_content, str) else "",
         }
         reasoning_content = raw_message.get("reasoning_content")
         if isinstance(reasoning_content, str):
             message["reasoning_content"] = reasoning_content
-        tool_calls = raw_message.get("tool_calls")
-        if isinstance(tool_calls, list) and tool_calls:
+        try:
+            tool_calls = [
+                call.to_openai_chat()
+                for call in parse_openai_chat_tool_calls(
+                    raw_message.get("tool_calls"),
+                    allowed_tool_names=allowed_tool_names,
+                )
+            ]
+        except ToolCallProtocolError as exc:
+            raise _GLMRetryableProtocolError(f"GLM returned {exc}") from exc
+        if tool_calls:
             message["tool_calls"] = tool_calls
             if not message["content"]:
                 message["content"] = None
         return message
 
     @staticmethod
-    def _responses_shape_from_completion(payload: Mapping[str, Any]) -> dict[str, Any]:
-        message = GLMResponsesClient._message_from_completion(payload)
+    def _responses_shape_from_completion(
+        payload: Mapping[str, Any],
+        *,
+        message: Mapping[str, Any],
+    ) -> dict[str, Any]:
         text = message.get("content")
+        output: list[dict[str, Any]] = []
+        if isinstance(text, str) and text.strip():
+            output.append(
+                {
+                    "type": "message",
+                    "content": [{"type": "output_text", "text": text}],
+                }
+            )
+        raw_tool_calls = message.get("tool_calls")
+        if isinstance(raw_tool_calls, list):
+            for raw_call in raw_tool_calls:
+                if not isinstance(raw_call, Mapping):
+                    continue
+                function = raw_call.get("function")
+                if not isinstance(function, Mapping):
+                    continue
+                output.append(
+                    {
+                        "type": "function_call",
+                        "call_id": raw_call["id"],
+                        "name": function["name"],
+                        "arguments": function["arguments"],
+                    }
+                )
         provider_request_id = payload.get("id")
         if not isinstance(provider_request_id, str) or not provider_request_id.strip():
             provider_request_id = f"glm:{uuid.uuid4()}"
         return {
-            "output": [
-                {
-                    "type": "message",
-                    "content": [
-                        {
-                            "type": "output_text",
-                            "text": text if isinstance(text, str) else "",
-                        }
-                    ],
-                }
-            ],
+            "output": output,
             "usage": _coerce_usage(payload.get("usage")),
             "usage_metadata": payload.get("usage") or {},
             "_provider_request_id": provider_request_id,
@@ -755,6 +1023,7 @@ class GLMResponsesClient:
             provider_request_id=attempt.fallback_provider_request_id,
             provider_occurred_at=attempt.request_started_at,
         )
+        usage_recorded = False
         try:
             async for event in self._stream_turn_accounted(
                 attempt=attempt,
@@ -765,14 +1034,17 @@ class GLMResponsesClient:
                 observation=observation,
                 **kwargs,
             ):
+                if isinstance(event, ResponseCompleted) and event.usage_reported:
+                    usage_recorded = True
                 yield event
         except BaseException as exc:
-            await _preserve_uncertain_attempt(
-                attempt,
-                exc,
-                provider_request_id=observation.provider_request_id,
-                provider_occurred_at=observation.provider_occurred_at,
-            )
+            if not usage_recorded:
+                await _preserve_uncertain_attempt(
+                    attempt,
+                    exc,
+                    provider_request_id=observation.provider_request_id,
+                    provider_occurred_at=observation.provider_occurred_at,
+                )
             raise
 
     async def _stream_turn_accounted(
@@ -780,15 +1052,13 @@ class GLMResponsesClient:
         *,
         model: str,
         input_payload: Any,
-        tools: list[dict[str, Any]] | None,
+        tool_policy: ProviderToolPolicy,
         previous_response_id: str | None,
         temperature: float | None,
         max_output_tokens: int | None,
-        tool_choice: Any | None,
-        parallel_tool_calls: bool | None,
-        max_tool_calls: int | None,
         extra_body: Mapping[str, Any] | None,
         continuation_state: dict[str, Any] | None,
+        instructions: str | None,
         metadata: dict[str, str] | None,
         started_at: float,
         attempt: ProviderUsageAttempt,
@@ -799,55 +1069,36 @@ class GLMResponsesClient:
             input_payload=input_payload,
             previous_response_id=previous_response_id,
             continuation_state=continuation_state,
+            instructions=instructions,
         )
         body = self._request_body(
             model=model,
             messages=state.messages,
-            tools=tools,
+            tool_policy=tool_policy,
             stream=True,
             temperature=temperature,
             max_output_tokens=max_output_tokens,
             text=None,
-            tool_choice=tool_choice,
-            parallel_tool_calls=parallel_tool_calls,
             extra_body=extra_body,
         )
-
+        response_id = str(uuid.uuid4())
+        assembler = _GLMStreamAssembler(
+            response_id=response_id,
+            tool_policy=tool_policy,
+        )
         logger.info(
             "glm_stream_start",
             model=model,
             url=self._url(),
             messages_len=len(state.messages),
-            has_tools=bool(tools),
+            has_tools=bool(tool_policy.declarations),
         )
-        response_id = str(uuid.uuid4())
-        provider_request_id = attempt.fallback_provider_request_id
-        observation.provider_request_id = provider_request_id
-        provider_occurred_at = attempt.request_started_at
-        assistant_content = ""
-        assistant_reasoning_content = ""
-        reasoning_started = False
-        tool_buffers = StreamingToolCallBuffers()
-        usage = {
-            "input_tokens": 0,
-            "cached_input_tokens": 0,
-            "output_tokens": 0,
-            "reasoning_tokens": 0,
-        }
-        usage_reported = False
-        active_context_tokens: int | None = None
-        assistant_message_phase: AssistantMessagePhase | None = None
-        assistant_message_started = False
-        assistant_item_id = f"glm_message_{response_id}_0"
-        emitted_tool_call_count = 0
-        finish_reason: str | None = None
-
         async with self._get_http().stream(
             "POST",
             self._url(),
             content=json.dumps(body, ensure_ascii=False),
             headers=self._headers(),
-        ) as resp:
+        ) as response:
             run_id = run_id_from_metadata(metadata)
             if run_id is not None:
                 run_latency_registry.mark(
@@ -855,234 +1106,58 @@ class GLMResponsesClient:
                     "provider_headers",
                     attributes={"provider": "glm", "model": model},
                 )
-            if resp.status_code != 200:
-                raise httpx.HTTPStatusError(
-                    f"GLM API error {resp.status_code}",
-                    request=resp.request,
-                    response=resp,
+            if response.status_code != 200:
+                error_body = await response.aread()
+                raise RuntimeError(
+                    f"GLM API error {response.status_code}: "
+                    f"{error_body.decode(errors='replace')[:500]}"
                 )
+            async for data in _iter_glm_stream_payloads(
+                response,
+                run_id=run_id,
+                model=model,
+            ):
+                _observe_glm_stream_payload(data, observation)
+                for event in assembler.accept(data):
+                    yield event
 
-            provider_byte_observed = False
-            async for payload in _iter_sse_payloads(resp):
-                if not provider_byte_observed:
-                    provider_byte_observed = True
-                    if run_id is not None:
-                        run_latency_registry.mark(
-                            run_id,
-                            "first_provider_byte",
-                            attributes={"provider": "glm", "model": model},
-                        )
-                if payload != "[DONE]":
-                    try:
-                        data = json.loads(payload)
-                    except json.JSONDecodeError:
-                        logger.warning(
-                            "glm_invalid_sse_chunk",
-                            preview=payload[:200],
-                        )
-                        continue
-
-                    native_request_id = data.get("id")
-                    if isinstance(native_request_id, str) and native_request_id.strip():
-                        provider_request_id = native_request_id.strip()
-                        observation.provider_request_id = provider_request_id
-                    provider_occurred_at = _provider_occurred_at(
-                        data,
-                        fallback=provider_occurred_at,
-                    )
-                    observation.provider_occurred_at = provider_occurred_at
-
-                    finish_reason = _finish_reason(data) or finish_reason
-                    raw_usage = data.get("usage")
-                    if isinstance(raw_usage, Mapping):
-                        usage_reported = True
-                        active_context_tokens = reported_active_context_tokens(
-                            raw_usage
-                        )
-                    raw_reasoning = _raw_reasoning_text(data)
-                    if raw_reasoning:
-                        assistant_reasoning_content += raw_reasoning
-                        if not reasoning_started:
-                            yield ResponseReasoningUpdate(reasoning_tokens=0)
-                            reasoning_started = True
-                        # Stream the raw thinking text upstream so the UI can
-                        # render live collapsible thinking rows.
-                        yield ResponseReasoningDelta(text=raw_reasoning)
-
-                    native_phase = _native_assistant_phase(data)
-                    for event in self._process_stream_payload(
-                        data,
-                        tool_buffers=tool_buffers,
-                        usage=usage,
-                        max_tool_calls=(
-                            None
-                            if max_tool_calls is None
-                            else max(0, max_tool_calls - emitted_tool_call_count)
-                        ),
-                    ):
-                        if isinstance(event, ResponseTextDelta):
-                            assistant_content += event.text
-                            if native_phase is None:
-                                # GLM's Chat Completions transport does not
-                                # always label assistant phases. Do not hold
-                                # visible text until stream completion merely
-                                # to classify a later tool call.
-                                yield event
-                            else:
-                                if assistant_message_phase is None:
-                                    assistant_message_phase = native_phase
-                                if not assistant_message_started:
-                                    assistant_message_started = True
-                                    yield ResponseAssistantMessageStart(
-                                        item_id=assistant_item_id,
-                                        phase=assistant_message_phase,
-                                        output_index=0,
-                                    )
-                                yield ResponseAssistantMessageDelta(
-                                    item_id=assistant_item_id,
-                                    phase=assistant_message_phase,
-                                    text=event.text,
-                                    output_index=0,
-                                )
-                        elif isinstance(event, ResponseToolCall):
-                            emitted_tool_call_count += 1
-                            yield ResponseToolCall(
-                                call_id=event.call_id,
-                                tool_name=event.tool_name,
-                                arguments=event.arguments,
-                                item_id=(
-                                    event.item_id
-                                    or (
-                                        f"glm_tool_{response_id}_"
-                                        f"{emitted_tool_call_count}"
-                                    )
-                                ),
-                                output_index=emitted_tool_call_count,
-                            )
-                        else:
-                            yield event
-
-        for call_id, name, arguments in tool_buffers.pop_completed(
-            max_tool_calls=(
-                None
-                if max_tool_calls is None
-                else max(0, max_tool_calls - emitted_tool_call_count)
-            )
-        ):
-            emitted_tool_call_count += 1
-            yield ResponseToolCall(
-                call_id=call_id,
-                tool_name=name,
-                arguments=arguments,
-                item_id=f"glm_tool_{response_id}_{emitted_tool_call_count}",
-                output_index=emitted_tool_call_count,
-            )
-
-        if assistant_message_phase is not None:
-            yield ResponseAssistantMessageDone(
-                item_id=assistant_item_id,
-                phase=assistant_message_phase,
-                text=assistant_content,
-                output_index=0,
-            )
-
-        # Report the final reasoning token count so the runtime can close the
-        # thinking window with an accurate summary row.
-        if reasoning_started and usage.get("reasoning_tokens", 0) > 0:
-            yield ResponseReasoningUpdate(reasoning_tokens=usage["reasoning_tokens"])
-
-        assistant_tool_calls = tool_buffers.assistant_tool_calls_openai(
-            emitted_only=True
-        )
-        assistant_msg: dict[str, Any] = {"role": "assistant"}
-        assistant_msg["content"] = assistant_content if assistant_content else None
-        if assistant_reasoning_content:
-            assistant_msg["reasoning_content"] = assistant_reasoning_content
-        if assistant_tool_calls:
-            assistant_msg["tool_calls"] = assistant_tool_calls
-        elif assistant_msg["content"] is None:
-            assistant_msg["content"] = ""
-        state.messages.append(assistant_msg)
-
+        terminal_events, assistant_message = assembler.finalize()
+        for event in terminal_events:
+            yield event
+        state.messages.append(assistant_message)
         logger.info(
             "glm_stream_end",
             response_id=response_id,
-            tool_calls=len(assistant_tool_calls),
-            usage=usage,
+            tool_calls=assembler.emitted_tool_call_count,
+            usage=assembler.usage,
         )
+        if not assembler.usage_reported:
+            raise _GLMUsageMissingError(
+                "GLM response omitted required prompt/completion token usage"
+            )
         await record_ai_usage(
             provider="glm",
             model=model,
-            usage=usage,
+            usage=assembler.usage,
             metadata=metadata,
             duration_ms=int((time.perf_counter() - started_at) * 1000),
             reasoning_effort=_usage_reasoning_effort(model, extra_body),
-            provider_request_id=provider_request_id,
+            provider_request_id=observation.provider_request_id,
             provider_account_id=provider_account_id,
-            provider_occurred_at=provider_occurred_at,
+            provider_occurred_at=observation.provider_occurred_at,
             provider_attempt=attempt,
             strict_credit_receipt=True,
         )
-        self._commit_conversation(
-            response_id=response_id,
-            state=state,
-            previous_response_id=previous_response_id,
-        )
         yield ResponseCompleted(
             response_id=response_id,
-            usage=usage,
-            usage_reported=usage_reported,
-            active_context_tokens=active_context_tokens,
+            usage=assembler.usage,
+            usage_reported=True,
+            active_context_tokens=assembler.active_context_tokens,
             continuation_state=state.to_continuation_state(),
-            finish_reason=finish_reason,
+            finish_reason=assembler.finish_reason,
         )
 
-    @staticmethod
-    def _process_stream_payload(
-        data: Mapping[str, Any],
-        *,
-        tool_buffers: StreamingToolCallBuffers,
-        usage: dict[str, int],
-        max_tool_calls: int | None,
-    ) -> list[ResponseStreamEvent]:
-        events: list[ResponseStreamEvent] = []
-        raw_usage = data.get("usage")
-        if raw_usage is not None:
-            usage.update(_coerce_usage(raw_usage))
-
-        choices = data.get("choices")
-        if not isinstance(choices, list):
-            return events
-        for choice in choices:
-            if not isinstance(choice, Mapping):
-                continue
-            delta = choice.get("delta")
-            if not isinstance(delta, Mapping):
-                continue
-
-            content = delta.get("content")
-            if isinstance(content, str) and content:
-                events.append(ResponseTextDelta(text=content))
-
-            raw_tool_calls = delta.get("tool_calls")
-            if isinstance(raw_tool_calls, list):
-                for raw_tool_call in raw_tool_calls:
-                    if isinstance(raw_tool_call, Mapping):
-                        tool_buffers.apply_delta(raw_tool_call)
-                for call_id, name, arguments in tool_buffers.pop_completed(
-                    max_tool_calls=max_tool_calls
-                ):
-                    events.append(
-                        ResponseToolCall(
-                            call_id=call_id,
-                            tool_name=name,
-                            arguments=arguments,
-                        )
-                    )
-        return events
-
     async def close(self) -> None:
-        self._conversations.clear()
         if self._http and not self._http.is_closed:
             await self._http.aclose()
             self._http = None

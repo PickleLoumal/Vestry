@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any, Protocol
 
@@ -44,12 +44,23 @@ class ProviderCapabilities:
 
 
 @dataclass(frozen=True, slots=True)
+class ProviderGenerationPolicy:
+    """Resolved provider generation limits consumed by the model loop."""
+
+    fresh_chain_fallback_models: tuple[str, ...] = ()
+    thinking_output_token_floor: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ResolvedProvider:
     name: ProviderName
     model: str
     client: ProviderClientProtocol
     capabilities: ProviderCapabilities
     model_info: ProviderModelInfo | None = None
+    generation_policy: ProviderGenerationPolicy = field(
+        default_factory=ProviderGenerationPolicy
+    )
 
     @property
     def enabled(self) -> bool:
@@ -59,6 +70,7 @@ class ResolvedProvider:
 __all__ = [
     "ProviderCapabilities",
     "ProviderClientProtocol",
+    "ProviderGenerationPolicy",
     "ProviderModelInfo",
     "ProviderName",
     "ResolvedProvider",

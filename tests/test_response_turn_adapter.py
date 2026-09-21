@@ -8,7 +8,6 @@ from vestry.infrastructure.clients.response_turn_adapter import (
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
-    ResponseTextDelta,
 )
 
 TYPED_HISTORY = [
@@ -38,7 +37,7 @@ TYPED_HISTORY = [
 ]
 
 
-def test_response_delta_text_accepts_canonical_and_legacy_delta_contracts() -> None:
+def test_response_delta_text_accepts_identified_assistant_delta() -> None:
     assert (
         extract_response_delta_text(
             ResponseAssistantMessageDelta(
@@ -50,7 +49,6 @@ def test_response_delta_text_accepts_canonical_and_legacy_delta_contracts() -> N
         )
         == "canonical"
     )
-    assert extract_response_delta_text(ResponseTextDelta(text="legacy")) == "legacy"
 
 
 def test_response_delta_text_excludes_terminal_message_snapshot() -> None:

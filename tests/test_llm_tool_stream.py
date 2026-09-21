@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import vestry.infrastructure.clients.llm as llm_module
+from tests.support.responses import assistant_message_events
 from vestry.config import settings
 
 
@@ -393,9 +394,7 @@ async def test_xai_responses_client_stream_normalizes_events_and_sources(
                 "type": "message",
                 "role": "assistant",
                 "status": "completed",
-                "content": [
-                    {"type": "output_text", "text": "Runway is healthy."}
-                ],
+                "content": [{"type": "output_text", "text": "Runway is healthy."}],
             },
         ],
         "instructions": None,
@@ -986,9 +985,7 @@ async def test_xai_sdk_fails_closed_when_privacy_options_are_unsupported() -> No
         ) -> object:
             raise AssertionError((model, messages, tools))
 
-    client = XAISDKResponsesClient(
-        sdk_client=SimpleNamespace(chat=LegacyChatAPI())
-    )
+    client = XAISDKResponsesClient(sdk_client=SimpleNamespace(chat=LegacyChatAPI()))
 
     with pytest.raises(RuntimeError, match="store_messages"):
         await client.create(
@@ -1011,9 +1008,7 @@ async def test_xai_restores_stateless_continuation_without_remote_store(
         sequence_number=1,
     )
     fake_http = _FakeHttpClient(
-        stream_response=_FakeStreamResponse(
-            text_body=_sse_payload(completed_event)
-        )
+        stream_response=_FakeStreamResponse(text_body=_sse_payload(completed_event))
     )
     monkeypatch.setattr(settings, "xai_api_key", "xai-test-key")
     client = responses_module.XAIResponsesClient()
@@ -1214,6 +1209,8 @@ async def test_chat_stream_with_tools_maps_responses_events(
 ) -> None:
     from vestry.infrastructure.clients.responses_types import (
         ResponseAssistantMessageDelta,
+        ResponseAssistantMessageDone,
+        ResponseAssistantMessageStart,
         ResponseCompleted,
         ResponseToolCall,
     )
@@ -1228,6 +1225,11 @@ async def test_chat_stream_with_tools_maps_responses_events(
             create_calls.append(kwargs)
 
             async def _generator() -> AsyncGenerator[object, None]:
+                yield ResponseAssistantMessageStart(
+                    item_id="message-1",
+                    phase=None,
+                    output_index=0,
+                )
                 yield ResponseAssistantMessageDelta(
                     item_id="message-1",
                     phase=None,
@@ -1243,6 +1245,12 @@ async def test_chat_stream_with_tools_maps_responses_events(
                     item_id="message-1",
                     phase=None,
                     text="stable.",
+                    output_index=0,
+                )
+                yield ResponseAssistantMessageDone(
+                    item_id="message-1",
+                    phase=None,
+                    text="Runway is stable.",
                     output_index=0,
                 )
                 yield ResponseCompleted(
@@ -1292,9 +1300,7 @@ async def test_chat_stream_with_tools_maps_responses_events(
         "ToolCallDelta",
         "TextDelta",
     ]
-    assert [
-        item.text for item in stream_items if hasattr(item, "text")
-    ] == [
+    assert [item.text for item in stream_items if hasattr(item, "text")] == [
         "Runway is ",
         "stable.",
     ]
@@ -1315,7 +1321,6 @@ async def test_deepseek_chat_stream_yields_canonical_assistant_deltas(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.infrastructure.clients.responses_types import (
-        ResponseAssistantMessageDelta,
         ResponseCompleted,
     )
 
@@ -1329,18 +1334,14 @@ async def test_deepseek_chat_stream_yields_canonical_assistant_deltas(
             create_calls.append(kwargs)
 
             async def _generator() -> AsyncGenerator[object, None]:
-                yield ResponseAssistantMessageDelta(
+                for event in assistant_message_events(
+                    "现金跑道",
+                    "正在缩短。",
                     item_id="deepseek-message-1",
                     phase=None,
-                    text="现金跑道",
                     output_index=0,
-                )
-                yield ResponseAssistantMessageDelta(
-                    item_id="deepseek-message-1",
-                    phase=None,
-                    text="正在缩短。",
-                    output_index=0,
-                )
+                ):
+                    yield event
                 yield ResponseCompleted(
                     response_id="deepseek-response-1",
                     usage={
@@ -1353,9 +1354,7 @@ async def test_deepseek_chat_stream_yields_canonical_assistant_deltas(
             return _generator()
 
     monkeypatch.setattr(settings, "deepseek_api_key", "deepseek-test-key")
-    monkeypatch.setattr(
-        settings, "deepseek_model", "deepseek-v4-flash-vision-exp"
-    )
+    monkeypatch.setattr(settings, "deepseek_model", "deepseek-v4-flash-vision-exp")
     monkeypatch.setattr(
         llm_module,
         "DeepSeekResponsesClient",
@@ -1380,7 +1379,6 @@ async def test_deepseek_chat_stream_with_tools_keeps_canonical_text_and_tool_cal
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from vestry.infrastructure.clients.responses_types import (
-        ResponseAssistantMessageDelta,
         ResponseCompleted,
         ResponseToolCall,
     )
@@ -1391,12 +1389,11 @@ async def test_deepseek_chat_stream_with_tools_keeps_canonical_text_and_tool_cal
 
         async def create(self, **_kwargs: object) -> AsyncGenerator[object, None]:
             async def _generator() -> AsyncGenerator[object, None]:
-                yield ResponseAssistantMessageDelta(
+                for event in assistant_message_events(
+                    "我先核对数据。",
                     item_id="deepseek-message-2",
-                    phase=None,
-                    text="我先核对数据。",
-                    output_index=0,
-                )
+                ):
+                    yield event
                 yield ResponseToolCall(
                     call_id="deepseek-call-1",
                     tool_name="quant_get_balance",
@@ -1529,7 +1526,6 @@ async def test_model_tool_loop_omits_instructions_on_followup_turns() -> None:
     """
     from vestry.infrastructure.clients.responses_types import (
         ResponseCompleted,
-        ResponseTextDelta,
         ResponseToolCall,
     )
     from vestry.runtime.loop.model_loop import ModelToolLoop
@@ -1563,7 +1559,8 @@ async def test_model_tool_loop_omits_instructions_on_followup_turns() -> None:
                 return _first_stream()
 
             async def _second_stream():
-                yield ResponseTextDelta(text="Done.")
+                for event in assistant_message_events("Done."):
+                    yield event
                 yield ResponseCompleted(
                     response_id="resp_2",
                     usage={
@@ -1623,15 +1620,19 @@ async def test_model_tool_loop_omits_instructions_on_followup_turns() -> None:
 
     assert len(create_calls) == 2
 
-    assert create_calls[0].get("instructions") == "You are helpful.", \
+    assert create_calls[0].get("instructions") == "You are helpful.", (
         "first turn must include instructions"
-    assert create_calls[0].get("previous_response_id") is None, \
+    )
+    assert create_calls[0].get("previous_response_id") is None, (
         "first turn must not have previous_response_id"
+    )
 
-    assert create_calls[1].get("instructions") is None, \
+    assert create_calls[1].get("instructions") is None, (
         "follow-up turn must NOT include instructions (xAI rejects the combination)"
-    assert create_calls[1].get("previous_response_id") == "resp_1", \
+    )
+    assert create_calls[1].get("previous_response_id") == "resp_1", (
         "follow-up turn must chain via previous_response_id"
+    )
 
 
 @pytest.mark.asyncio
@@ -1641,6 +1642,8 @@ async def test_xai_keeps_reasoning_usage_without_live_reasoning_events(
     import vestry.infrastructure.clients.xai_responses as responses_module
     from vestry.infrastructure.clients.responses_types import (
         ResponseAssistantMessageDelta,
+        ResponseAssistantMessageDone,
+        ResponseAssistantMessageStart,
         ResponseCompleted,
     )
 
@@ -1659,13 +1662,32 @@ async def test_xai_keeps_reasoning_usage_without_live_reasoning_events(
             sequence_number=1,
         ),
         _event(
+            "response.output_item.added",
+            item=SimpleNamespace(
+                id="msg_1",
+                type="message",
+                role="assistant",
+                status="in_progress",
+                phase=None,
+                content=[],
+            ),
+            output_index=1,
+            sequence_number=2,
+        ),
+        _event(
             "response.output_text.delta",
             item_id="msg_1",
             output_index=1,
             content_index=0,
             delta="The answer is 42.",
             logprobs=[],
-            sequence_number=2,
+            sequence_number=3,
+        ),
+        _event(
+            "response.output_item.done",
+            item=_message_item("The answer is 42."),
+            output_index=1,
+            sequence_number=4,
         ),
         _event(
             "response.completed",
@@ -1674,7 +1696,7 @@ async def test_xai_keeps_reasoning_usage_without_live_reasoning_events(
                 output=[],
                 usage=_usage(reasoning_tokens=150),
             ),
-            sequence_number=3,
+            sequence_number=5,
         ),
     ]
 
@@ -1690,16 +1712,29 @@ async def test_xai_keeps_reasoning_usage_without_live_reasoning_events(
     events = [event async for event in result_stream]
 
     assert [type(event).__name__ for event in events] == [
+        "ResponseAssistantMessageStart",
         "ResponseAssistantMessageDelta",
+        "ResponseAssistantMessageDone",
         "ResponseCompleted",
     ]
-    assert events[0] == ResponseAssistantMessageDelta(
+    assert events[0] == ResponseAssistantMessageStart(
+        item_id="msg_1",
+        phase=None,
+        output_index=1,
+    )
+    assert events[1] == ResponseAssistantMessageDelta(
         item_id="msg_1",
         phase=None,
         text="The answer is 42.",
         output_index=1,
     )
-    completed = events[1]
+    assert events[2] == ResponseAssistantMessageDone(
+        item_id="msg_1",
+        phase=None,
+        text="The answer is 42.",
+        output_index=1,
+    )
+    completed = events[3]
     assert isinstance(completed, ResponseCompleted)
     assert completed.usage["reasoning_tokens"] == 150
 

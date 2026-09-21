@@ -36,6 +36,9 @@ def _registry(
     deepseek: _Client | None = None,
     qwen: _Client | None = None,
     qwen_context_window_override: int | None = None,
+    glm_fresh_chain_fallback_model: str | None = "glm-fallback-test",
+    deepseek_thinking_output_token_floor: int = 32_768,
+    qwen_thinking_output_token_floor: int = 81_920,
 ) -> ProviderRegistry:
     return ProviderRegistry(
         defaults=ProviderDefaults(
@@ -46,6 +49,9 @@ def _registry(
             deepseek_model="deepseek-test",
             qwen_model="qwen-test",
             qwen_context_window_override=qwen_context_window_override,
+            glm_fresh_chain_fallback_model=glm_fresh_chain_fallback_model,
+            deepseek_thinking_output_token_floor=(deepseek_thinking_output_token_floor),
+            qwen_thinking_output_token_floor=qwen_thinking_output_token_floor,
         ),
         xai_factory=lambda: xai or _Client("xai"),
         gemini_factory=lambda: gemini or _Client("gemini"),
@@ -177,6 +183,18 @@ def test_registry_resolves_each_native_provider_adapter(
     assert resolved.client is clients[provider]
     assert resolved.capabilities.supports_request_metadata is False
     assert resolved.capabilities.supports_non_streaming is supports_non_streaming
+
+
+def test_registry_injects_provider_generation_policy() -> None:
+    registry = _registry()
+
+    glm = registry.resolve(provider=ProviderName.GLM)
+    deepseek = registry.resolve(provider=ProviderName.DEEPSEEK)
+    qwen = registry.resolve(provider=ProviderName.QWEN)
+
+    assert glm.generation_policy.fresh_chain_fallback_models == ("glm-fallback-test",)
+    assert deepseek.generation_policy.thinking_output_token_floor == 32_768
+    assert qwen.generation_policy.thinking_output_token_floor == 81_920
 
 
 def test_registry_rejects_unknown_and_disabled_providers() -> None:

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
@@ -17,10 +17,10 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
-    ResponseTextDelta,
     ResponseToolCall,
 )
 from vestry.infrastructure.credit_costs import ProviderUsageAttempt
+from vestry.runtime.provider_tool_projection import resolve_provider_tool_policy
 
 
 @pytest.fixture(autouse=True)
@@ -47,7 +47,7 @@ def recorded_credit_usage(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any
             run_id=kwargs["run_id"],
             session_id=kwargs["session_id"],
             provider_pricing_version="zai-on-demand-2026-07-18",
-            request_started_at=datetime(2026, 7, 23, tzinfo=timezone.utc),
+            request_started_at=datetime(2026, 7, 23, tzinfo=UTC),
             status="started",
             payload_hash=f"attempt-hash-{attempt_number}",
         )
@@ -75,6 +75,57 @@ def _json_response(payload: dict[str, Any]) -> httpx.Response:
         json=payload,
         headers={"content-type": "application/json"},
     )
+
+
+def test_glm_stream_assembler_preserves_provider_tool_index_order() -> None:
+    policy = resolve_provider_tool_policy(
+        "glm",
+        (
+            {
+                "type": "function",
+                "name": "analysis_exec",
+                "parameters": {"type": "object"},
+            },
+        ),
+        "auto",
+    )
+    assembler = glm_responses_module._GLMStreamAssembler(
+        response_id="response",
+        tool_policy=policy,
+    )
+    for index in (1, 0):
+        events = assembler.accept(
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": index,
+                                    "id": f"call_{index}",
+                                    "function": {
+                                        "name": "analysis_exec",
+                                        "arguments": json.dumps({"index": index}),
+                                    },
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+        )
+        assert events == []
+
+    terminal_events, assistant_message = assembler.finalize()
+    calls = [event for event in terminal_events if isinstance(event, ResponseToolCall)]
+    assert [(call.call_id, call.output_index) for call in calls] == [
+        ("call_0", 1),
+        ("call_1", 2),
+    ]
+    assert [call["id"] for call in assistant_message["tool_calls"]] == [
+        "call_0",
+        "call_1",
+    ]
 
 
 @pytest.mark.asyncio
@@ -127,6 +178,189 @@ async def test_glm_non_stream_request_uses_zai_chat_completion_shape() -> None:
 
 
 @pytest.mark.asyncio
+async def test_glm_non_stream_returns_declared_function_call_output() -> None:
+    requests: list[dict[str, Any]] = []
+    arguments = json.dumps(
+        {
+            "cmd": "python -c 'print(min([120, 80]))'",
+            "inputs": [],
+        }
+    )
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(json.loads((await request.aread()).decode()))
+        return _json_response(
+            {
+                "id": "glm-provider-tool-call",
+                "choices": [
+                    {
+                        "message": {
+                            "role": "assistant",
+                            "content": None,
+                            "reasoning_content": "I should calculate this.",
+                            "tool_calls": [
+                                {
+                                    "id": "call_analysis",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "analysis_exec",
+                                        "arguments": arguments,
+                                    },
+                                },
+                            ],
+                        }
+                    }
+                ],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 3},
+            }
+        )
+
+    client = GLMResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    response = await client.create(
+        model="glm-5.2",
+        input=[{"role": "user", "content": "calculate"}],
+        tools=[
+            {
+                "type": "function",
+                "name": "analysis_exec",
+                "description": "Run constrained analysis code.",
+                "parameters": {"type": "object"},
+            },
+            {
+                "type": "function",
+                "name": "other_tool",
+                "description": "A different declared function.",
+                "parameters": {"type": "object"},
+            },
+        ],
+        stream=False,
+        tool_choice={"type": "function", "name": "analysis_exec"},
+        parallel_tool_calls=True,
+    )
+
+    assert requests[0]["tool_choice"] == "auto"
+    assert [tool["function"]["name"] for tool in requests[0]["tools"]] == [
+        "analysis_exec",
+    ]
+    assert "parallel_tool_calls" not in requests[0]
+    assert response["output"] == [
+        {
+            "type": "function_call",
+            "call_id": "call_analysis",
+            "name": "analysis_exec",
+            "arguments": arguments,
+        }
+    ]
+    assert response["continuation_state"]["messages"][-1] == {
+        "role": "assistant",
+        "content": None,
+        "reasoning_content": "I should calculate this.",
+        "tool_calls": [
+            {
+                "id": "call_analysis",
+                "type": "function",
+                "function": {
+                    "name": "analysis_exec",
+                    "arguments": arguments,
+                },
+            }
+        ],
+    }
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_glm_required_tool_choice_rejects_text_only_completion() -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        return _json_response(
+            {
+                "id": "glm-required-without-call",
+                "choices": [
+                    {"message": {"role": "assistant", "content": "No call needed."}}
+                ],
+                "usage": {"prompt_tokens": 2, "completion_tokens": 3},
+            }
+        )
+
+    client = GLMResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+
+    with pytest.raises(RuntimeError) as error:
+        await client.create(
+            model="glm-5.2",
+            input=[{"role": "user", "content": "calculate"}],
+            tools=[
+                {
+                    "type": "function",
+                    "name": "analysis_exec",
+                    "parameters": {"type": "object"},
+                }
+            ],
+            stream=False,
+            tool_choice="required",
+        )
+
+    assert getattr(error.value, "retryable", False) is True
+    await client.close()
+
+
+@pytest.mark.asyncio
+async def test_glm_stream_required_rejects_text_and_undeclared_tool_terminal() -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        chunks = [
+            {"choices": [{"delta": {"reasoning_content": "Trying a tool."}}]},
+            {"choices": [{"delta": {"content": "No valid call."}}]},
+            {
+                "choices": [
+                    {
+                        "delta": {
+                            "tool_calls": [
+                                {
+                                    "index": 0,
+                                    "id": "call_unknown",
+                                    "function": {
+                                        "name": "undeclared_tool",
+                                        "arguments": "{}",
+                                    },
+                                },
+                            ]
+                        },
+                        "finish_reason": "tool_calls",
+                    }
+                ]
+            },
+        ]
+        content = (
+            "".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks)
+            + "data: [DONE]\n\n"
+        )
+        return httpx.Response(200, content=content.encode())
+
+    client = GLMResponsesClient(api_key="test-key")
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    stream = await client.create(
+        model="glm-5.2",
+        input=[{"role": "user", "content": "calculate"}],
+        tools=[
+            {
+                "type": "function",
+                "name": "analysis_exec",
+                "parameters": {"type": "object"},
+            }
+        ],
+        stream=True,
+        tool_choice="required",
+    )
+
+    with pytest.raises(RuntimeError) as error:
+        _ = [event async for event in stream]
+
+    assert getattr(error.value, "retryable", False) is True
+    await client.close()
+
+
+@pytest.mark.asyncio
 async def test_glm_credit_receipt_is_strict_and_uses_provider_request_id(
     recorded_credit_usage: list[dict[str, Any]],
 ) -> None:
@@ -164,14 +398,24 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     requests: list[dict[str, Any]] = []
-    raw_reasoning = "raw GLM reasoning"
+    raw_reasoning = " raw GLM reasoning\n"
+    raw_answer = " answer \n"
     receipt_persisted = False
+    uncertain_attempts: list[dict[str, Any]] = []
 
     async def record_receipt(**_kwargs: Any) -> None:
         nonlocal receipt_persisted
         receipt_persisted = True
 
+    async def mark_uncertain(*_args: Any, **kwargs: Any) -> None:
+        uncertain_attempts.append(kwargs)
+
     monkeypatch.setattr(glm_responses_module, "record_ai_usage", record_receipt)
+    monkeypatch.setattr(
+        glm_responses_module,
+        "mark_provider_usage_attempt_uncertain",
+        mark_uncertain,
+    )
 
     async def handler(request: httpx.Request) -> httpx.Response:
         body = json.loads((await request.aread()).decode())
@@ -179,7 +423,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
         if len(requests) == 1:
             chunks = [
                 {"choices": [{"delta": {"reasoning_content": raw_reasoning}}]},
-                {"choices": [{"delta": {"content": "answer"}}]},
+                {"choices": [{"delta": {"content": raw_answer}}]},
                 {
                     "choices": [
                         {
@@ -253,6 +497,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
     stream = await client.create(
         model="glm-5.2",
         input=[{"role": "user", "content": "use a tool"}],
+        instructions="Follow the GLM system contract.",
         tools=[
             {
                 "type": "function",
@@ -265,6 +510,7 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
             }
         ],
         stream=True,
+        parallel_tool_calls=True,
         extra_body={"provider_options": {"thinking": True}},
     )
     events = []
@@ -272,6 +518,9 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
         if isinstance(event, ResponseToolCall):
             assert receipt_persisted is False
         events.append(event)
+        if isinstance(event, ResponseCompleted):
+            break
+    await stream.aclose()
 
     completed = next(event for event in events if isinstance(event, ResponseCompleted))
     assert receipt_persisted is True
@@ -294,12 +543,19 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
             ),
         )
     ]
-    assert [type(event).__name__ for event in output_events] == ["ResponseToolCall"]
-    tool_call = output_events[0]
-    assert isinstance(tool_call, ResponseToolCall)
-    assert [event.text for event in events if isinstance(event, ResponseTextDelta)] == [
-        "answer"
+    assert [type(event).__name__ for event in output_events] == [
+        "ResponseAssistantMessageStart",
+        "ResponseAssistantMessageDelta",
+        "ResponseToolCall",
+        "ResponseAssistantMessageDone",
     ]
+    tool_call = output_events[2]
+    assert isinstance(tool_call, ResponseToolCall)
+    assert [
+        event.text
+        for event in events
+        if isinstance(event, ResponseAssistantMessageDelta)
+    ] == [raw_answer]
     assert tool_call.call_id == "call_1"
     assert tool_call.tool_name == "lookup"
     assert tool_call.arguments == '{"x":1}'
@@ -314,11 +570,18 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
         "reasoning_tokens": 2,
     }
     assert completed.usage_reported is True
+    assert uncertain_attempts == []
     assert requests[0]["thinking"] == {"type": "enabled", "clear_thinking": False}
+    assert requests[0]["messages"][0] == {
+        "role": "system",
+        "content": "Follow the GLM system contract.",
+    }
     # No profile means no transport-side override; Z.AI applies its documented
     # GLM-5.2 default (max).
     assert "reasoning_effort" not in requests[0]
     assert requests[0]["tool_stream"] is True
+    assert requests[0]["tool_choice"] == "auto"
+    assert "parallel_tool_calls" not in requests[0]
     assert requests[0]["max_tokens"] == 100000
 
     checkpoint = completed.continuation_state
@@ -346,7 +609,21 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
         ],
         previous_response_id=completed.response_id,
         continuation_state=checkpoint,
+        instructions="Do not inject this continuation instruction.",
+        tools=[
+            {
+                "type": "function",
+                "name": "lookup",
+                "description": "Lookup data",
+                "parameters": {
+                    "type": "object",
+                    "properties": {"x": {"type": "integer"}},
+                },
+            }
+        ],
         stream=True,
+        tool_choice="none",
+        parallel_tool_calls=False,
         extra_body={"provider_options": {"thinking": False}},
     )
     followup_events = [event async for event in followup_stream]
@@ -363,14 +640,20 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
             ),
         )
     ]
-    assert followup_assistant_events == []
+    assert [type(event).__name__ for event in followup_assistant_events] == [
+        "ResponseAssistantMessageStart",
+        "ResponseAssistantMessageDelta",
+        "ResponseAssistantMessageDone",
+    ]
     assert [
-        event.text for event in followup_events if isinstance(event, ResponseTextDelta)
+        event.text
+        for event in followup_events
+        if isinstance(event, ResponseAssistantMessageDelta)
     ] == ["done"]
 
     assert requests[1]["messages"][-3] == {
         "role": "assistant",
-        "content": "answer",
+        "content": raw_answer,
         "reasoning_content": raw_reasoning,
         "tool_calls": [
             {
@@ -393,14 +676,28 @@ async def test_glm_stream_emits_reasoning_and_replays_tool_output(
             "</evidence-authoring-closure>"
         ),
     }
+    assert [
+        message
+        for message in requests[1]["messages"]
+        if message.get("role") == "system"
+    ] == [
+        {
+            "role": "system",
+            "content": "Follow the GLM system contract.",
+        }
+    ]
     assert requests[1]["thinking"] == {"type": "disabled"}
+    assert "tools" not in requests[1]
+    assert "tool_choice" not in requests[1]
+    assert "tool_stream" not in requests[1]
+    assert "parallel_tool_calls" not in requests[1]
 
     await client.close()
     await resumed_client.close()
 
 
 @pytest.mark.asyncio
-async def test_glm_failed_followup_does_not_consume_previous_response_state() -> None:
+async def test_glm_failed_followup_keeps_durable_continuation_retryable() -> None:
     requests: list[dict[str, Any]] = []
 
     async def handler(request: httpx.Request) -> httpx.Response:
@@ -410,6 +707,8 @@ async def test_glm_failed_followup_does_not_consume_previous_response_state() ->
                 'data: {"choices":[{"delta":{"tool_calls":[{'
                 '"index":0,"id":"call_safe","function":{'
                 '"name":"lookup","arguments":"{}"}}]}}]}\n\n'
+                'data: {"choices":[],"usage":{'
+                '"prompt_tokens":2,"completion_tokens":1}}\n\n'
                 "data: [DONE]\n\n"
             )
             return httpx.Response(200, content=content.encode())
@@ -418,7 +717,10 @@ async def test_glm_failed_followup_does_not_consume_previous_response_state() ->
         return httpx.Response(
             200,
             content=(
-                b'data: {"choices":[{"delta":{"content":"done"}}]}\n\ndata: [DONE]\n\n'
+                b'data: {"choices":[{"delta":{"content":"done"}}]}\n\n'
+                b'data: {"choices":[],"usage":{'
+                b'"prompt_tokens":3,"completion_tokens":1}}\n\n'
+                b"data: [DONE]\n\n"
             ),
         )
 
@@ -441,6 +743,8 @@ async def test_glm_failed_followup_does_not_consume_previous_response_state() ->
     completed = next(
         event for event in first_events if isinstance(event, ResponseCompleted)
     )
+    continuation = completed.continuation_state
+    assert continuation is not None
     tool_output = [
         {
             "type": "function_call_output",
@@ -453,6 +757,7 @@ async def test_glm_failed_followup_does_not_consume_previous_response_state() ->
         model="glm-5.2",
         input=tool_output,
         previous_response_id=completed.response_id,
+        continuation_state=continuation,
         stream=True,
     )
     with pytest.raises(httpx.HTTPStatusError, match="503"):
@@ -462,12 +767,15 @@ async def test_glm_failed_followup_does_not_consume_previous_response_state() ->
         model="glm-5.2",
         input=tool_output,
         previous_response_id=completed.response_id,
+        continuation_state=continuation,
         stream=True,
     )
     retried_events = [event async for event in retried]
 
     assert [
-        event.text for event in retried_events if isinstance(event, ResponseTextDelta)
+        event.text
+        for event in retried_events
+        if isinstance(event, ResponseAssistantMessageDelta)
     ] == ["done"]
     assert requests[1]["messages"] == requests[2]["messages"]
     assert requests[2]["messages"][-1] == {
@@ -489,7 +797,8 @@ async def test_glm_visible_text_is_yielded_before_provider_stream_completes() ->
             yield b'data: {"choices":[{"delta":{"content":"first"}}]}\n\n'
             await release_completion.wait()
             yield (
-                b'data: {"choices":[],"usage":{"completion_tokens":1}}\n\n'
+                b'data: {"choices":[],"usage":{'
+                b'"prompt_tokens":1,"completion_tokens":1}}\n\n'
                 b"data: [DONE]\n\n"
             )
 
@@ -506,8 +815,19 @@ async def test_glm_visible_text_is_yielded_before_provider_stream_completes() ->
     )
 
     first_event = await asyncio.wait_for(anext(stream), timeout=0.5)
+    first_delta = await asyncio.wait_for(anext(stream), timeout=0.5)
     assert first_chunk_sent.is_set()
-    assert first_event == ResponseTextDelta(text="first")
+    assert first_event == ResponseAssistantMessageStart(
+        item_id=first_delta.item_id,
+        phase=None,
+        output_index=0,
+    )
+    assert first_delta == ResponseAssistantMessageDelta(
+        item_id=first_delta.item_id,
+        phase=None,
+        text="first",
+        output_index=0,
+    )
     release_completion.set()
     remaining = [event async for event in stream]
     assert any(isinstance(event, ResponseCompleted) for event in remaining)
@@ -549,17 +869,27 @@ async def test_glm_request_normalizes_reasoning_effort_alias_and_top_p() -> None
     assert requests[0]["reasoning_effort"] == "high"
     assert requests[0]["temperature"] == 1.0
     assert requests[0]["top_p"] == 0.95
-    assert requests[0]["max_tokens"] == 100000
+    assert requests[0]["max_tokens"] == 4096
 
     await client.close()
 
 
+def test_glm_rejects_unknown_reasoning_effort() -> None:
+    with pytest.raises(ValueError, match="none, minimal, low"):
+        glm_responses_module._reasoning_effort(
+            {"provider_options": {"thinking": True, "reasoning_effort": "ultra"}}
+        )
+
+
 @pytest.mark.asyncio
-async def test_glm_stream_parses_optional_space_and_eof_tail() -> None:
+async def test_glm_stream_parses_optional_space_and_rejects_missing_usage() -> None:
     payload = {
         "choices": [
             {
-                "delta": {"reasoning_content": "tail reasoning"},
+                "delta": {
+                    "reasoning_content": "tail reasoning",
+                    "content": "done",
+                },
                 "finish_reason": "length",
             }
         ]
@@ -577,12 +907,20 @@ async def test_glm_stream_parses_optional_space_and_eof_tail() -> None:
         stream=True,
         extra_body={"provider_options": {"thinking": True}},
     )
-    events = [event async for event in stream]
+    events: list[Any] = []
+    with pytest.raises(RuntimeError) as error:
+        async for event in stream:
+            events.append(event)
 
     assert [
         event.text for event in events if isinstance(event, ResponseReasoningDelta)
     ] == ["tail reasoning"]
-    completed = next(event for event in events if isinstance(event, ResponseCompleted))
-    assert completed.finish_reason == "length"
-    assert completed.usage_reported is False
+    assert [
+        event.text
+        for event in events
+        if isinstance(event, ResponseAssistantMessageDelta)
+    ] == ["done"]
+    assert getattr(error.value, "retryable", None) is False
+    assert "omitted required" in str(error.value)
+    assert not any(isinstance(event, ResponseCompleted) for event in events)
     await client.close()
