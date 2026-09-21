@@ -1,4 +1,4 @@
-import { type ChildProcess, spawn } from 'node:child_process'
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as net from 'node:net'
@@ -23,6 +23,37 @@ import type { RuntimePaths } from './paths'
 
 export const DEFAULT_API_PORT = 8642
 export const DESKTOP_SIDECAR_PROTOCOL = 3
+const OWNED_PROCESS_GROUP_KILL_WAIT_MS = 2_000
+const MACOS_SESSION_QUERY_TIMEOUT_MS = 1_000
+// Darwin's `ps sess` value is not the POSIX session ID and becomes zero after
+// the session leader exits. The fixed bundled interpreter exposes getsid(2),
+// while `/bin/ps` supplies the live PID/PGID table without consulting PATH.
+const MACOS_SESSION_PROCESS_GROUP_QUERY = `
+import os
+import subprocess
+import sys
+
+session_id = int(sys.argv[1])
+process_table = subprocess.run(
+    ["/bin/ps", "-axo", "pid=,pgid="],
+    check=True,
+    capture_output=True,
+    text=True,
+).stdout
+process_group_ids = set()
+for row in process_table.splitlines():
+    fields = row.split()
+    if len(fields) != 2:
+        continue
+    try:
+        process_id, process_group_id = map(int, fields)
+        if process_group_id > 0 and os.getsid(process_id) == session_id:
+            process_group_ids.add(process_group_id)
+    except OSError:
+        continue
+for process_group_id in sorted(process_group_ids):
+    print(process_group_id)
+`
 
 /** Observe this launch's protocol without owning the detached writer's lifetime. */
 function followSidecarLog(logFile: string, offset: number, onLine: (line: string) => void): () => void {
@@ -69,8 +100,8 @@ export function desktopRuntimeEnvironment(
 ): NodeJS.ProcessEnv {
   const cacheRoot = path.join(dataHome, 'cache')
   const directories = {
+    VESTRY_ANALYSIS_WORKSPACE_ROOT: path.join(dataHome, 'analysis-workspaces'),
     VESTRY_AUTOMATION_ROOT: path.join(dataHome, 'automations'),
-    VESTRY_SCOUT_MEMORY_ROOT: path.join(dataHome, 'scout-memory'),
     MPLCONFIGDIR: path.join(cacheRoot, 'matplotlib'),
     XDG_CACHE_HOME: path.join(cacheRoot, 'xdg'),
     NUMBA_CACHE_DIR: path.join(cacheRoot, 'numba'),
@@ -137,6 +168,9 @@ interface BackupHelperResult {
 export class SidecarManager {
   private child: ChildProcess | null = null
   private childDetached = false
+  private ownedProcessGroupId: number | null = null
+  private ownedSessionId: number | null = null
+  private readonly stopRequestedChildren = new WeakSet<ChildProcess>()
   /** True only when this manager spawned the child and should reap it. */
   private ownsChild = false
   private status: SidecarStatus = {
@@ -147,7 +181,6 @@ export class SidecarManager {
     lastError: null,
   }
   private readyResolvers: Array<(status: SidecarStatus) => void> = []
-  private stopRequested = false
 
   constructor(
     private readonly paths: RuntimePaths,
@@ -165,9 +198,13 @@ export class SidecarManager {
     return { ...this.status }
   }
 
-  /** True when this manager owns a child process it should stop on quit. */
+  /** True while this manager owns a backend process tree it must reap. */
   isProcessOwner(): boolean {
-    return this.ownsChild && this.child !== null
+    return (
+      (this.ownsChild && this.child !== null) ||
+      this.ownedProcessGroupId !== null ||
+      this.ownedSessionId !== null
+    )
   }
 
   preferredApiPort(): number {
@@ -284,6 +321,8 @@ export class SidecarManager {
 
   private attach(apiPort: number): void {
     this.ownsChild = false
+    this.ownedProcessGroupId = null
+    this.ownedSessionId = null
     this.transition({
       state: 'ready',
       apiPort,
@@ -340,14 +379,24 @@ export class SidecarManager {
       env.VESTRY_PG_BIN = this.paths.pgBinDir
     }
 
+    // Packaged backends keep fd 0 as a parent-liveness pipe. The kernel closes
+    // its only writer even when Electron is killed before JavaScript teardown,
+    // allowing the backend to enter its normal bounded shutdown path on EOF.
+    // Dev hot reload intentionally keeps the long-lived detached backend.
+    const parentPipeEnabled = env.VESTRY_DESKTOP_DEV !== '1'
+    if (parentPipeEnabled) env.VESTRY_DESKTOP_PARENT_PIPE = '1'
+    else delete env.VESTRY_DESKTOP_PARENT_PIPE
+
     fs.mkdirSync(path.dirname(this.logFile), { recursive: true })
     fs.appendFileSync(this.logFile, `\n--- sidecar start ${new Date().toISOString()} ---\n`)
     const logStream = fs.createWriteStream(this.logFile, { flags: 'a' })
 
-    // Detach in unpackaged runs so a hard Electron kill (tsup --onSuccess)
-    // does not tear down the API while Vite is still proxying to it.
+    // Every packaged backend owns a session. Electron can therefore terminate
+    // every process group in the local runtime, including independent analysis
+    // groups. Development keeps its existing opt-out because tsup restarts
+    // intentionally reuse the detached backend while Vite remains alive.
     const detachChild =
-      env.VESTRY_DESKTOP_DEV === '1' &&
+      env.VESTRY_DESKTOP_DEV !== '1' ||
       process.env.VESTRY_DESKTOP_DETACH_SIDECAR !== '0'
     // A detached process must own durable output descriptors. Pipes owned by
     // Electron break on a dev restart and Python's flushed startup prints can
@@ -359,7 +408,7 @@ export class SidecarManager {
         return spawn(this.paths.python, args, {
           cwd: this.paths.backendRoot,
           env,
-          stdio: outputFd === null ? ['ignore', 'pipe', 'pipe'] : ['ignore', outputFd, outputFd],
+          stdio: outputFd === null ? [parentPipeEnabled ? 'pipe' : 'ignore', 'pipe', 'pipe'] : [parentPipeEnabled ? 'pipe' : 'ignore', outputFd, outputFd],
           detached: detachChild,
         })
       } finally {
@@ -368,6 +417,10 @@ export class SidecarManager {
     })()
     this.child = child
     this.childDetached = detachChild
+    this.ownedProcessGroupId =
+      detachChild && process.platform !== 'win32' ? (child.pid ?? null) : null
+    this.ownedSessionId =
+      detachChild && process.platform === 'darwin' ? (child.pid ?? null) : null
     this.transition({ pid: child.pid ?? null })
 
     const consumeLine = (line: string) => {
@@ -388,55 +441,134 @@ export class SidecarManager {
       })
     }
 
+    child.stdin?.on('error', () => {
+      // Parent-liveness pipe may close before the child exit event.
+    })
+
     child.on('error', (error) => {
+      if (this.child !== child) return
       stopFollowingLog()
       logStream.end()
       this.ownsChild = false
+      this.ownedProcessGroupId = null
+      this.ownedSessionId = null
       this.transition({ state: 'failed', lastError: error.message })
       this.flushReady()
     })
+    const childPid = child.pid ?? null
     child.on('exit', (code, signal) => {
       stopFollowingLog()
+      const isCurrentChild = this.child === child
+      const stopRequested = this.stopRequestedChildren.has(child)
+      const unexpectedOwnedRuntimeExit =
+        !stopRequested && detachChild && childPid !== null
       logStream.write(`--- sidecar exit code=${code} signal=${signal} ---\n`)
       logStream.end()
-      this.child = null
-      this.childDetached = false
-      this.ownsChild = false
-      if (this.status.state !== 'failed') {
-        const state = this.stopRequested ? 'stopped' : 'failed'
-        this.transition({
-          state,
-          lastError:
-            state === 'failed' ? `Backend exited unexpectedly (code ${code})` : null,
-          pid: null,
-        })
+      if (isCurrentChild) {
+        this.child = null
+        this.childDetached = false
+        this.ownsChild = false
+        if (this.status.state !== 'failed') {
+          const state = stopRequested ? 'stopped' : 'failed'
+          this.transition({
+            state,
+            lastError:
+              state === 'failed'
+                ? `Backend exited unexpectedly (code ${code})`
+                : null,
+            pid: null,
+          })
+        }
+        this.flushReady()
       }
-      this.flushReady()
-      this.stopRequested = false
+      if (unexpectedOwnedRuntimeExit) {
+        const cleanup =
+          process.platform === 'darwin'
+            ? terminateOwnedSession(
+                this.paths.python,
+                childPid,
+                OWNED_PROCESS_GROUP_KILL_WAIT_MS
+              )
+            : terminateOwnedProcessGroup(
+                childPid,
+                OWNED_PROCESS_GROUP_KILL_WAIT_MS
+              )
+        void cleanup
+          .then((terminated) => {
+            if (terminated) this.clearOwnedRuntime(childPid)
+            if (!terminated) {
+              this.appendLog(
+                `--- sidecar runtime cleanup failed owner=${childPid} ---\n`
+              )
+            }
+          })
+          .catch((error: unknown) => {
+            if (process.platform === 'darwin') {
+              signalSessionSync(this.paths.python, childPid, 'SIGKILL')
+            } else {
+              signalProcessGroup(childPid, 'SIGKILL')
+            }
+            this.appendLog(
+              `--- sidecar runtime cleanup error owner=${childPid}` +
+                ` error=${String(error)} ---\n`
+            )
+          })
+      } else if (!detachChild) {
+        this.ownedProcessGroupId = null
+        this.ownedSessionId = null
+      }
     })
   }
 
   async stop(timeoutMs = 25_000): Promise<void> {
     const child = this.child
-    if (!child || !this.ownsChild) {
+    const processGroupId = this.ownedProcessGroupId
+    const sessionId = this.ownedSessionId
+    if (
+      (!child || !this.ownsChild) &&
+      processGroupId === null &&
+      sessionId === null
+    ) {
       // Attached (not owned) sidecars survive Electron restarts in dev.
       if (!child && this.status.state === 'ready') {
         this.transition({ state: 'stopped', lastError: null, pid: null })
       }
       return
     }
-    this.stopRequested = true
-    signalOwnedChild(child, this.childDetached, 'SIGTERM')
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(() => {
-        signalOwnedChild(child, this.childDetached, 'SIGKILL')
-        resolve()
-      }, timeoutMs)
-      child.once('exit', () => {
-        clearTimeout(timer)
-        resolve()
-      })
-    })
+    if (child) this.stopRequestedChildren.add(child)
+    if (sessionId !== null) {
+      const terminated = await terminateOwnedSession(
+        this.paths.python,
+        sessionId,
+        timeoutMs
+      )
+      if (terminated) {
+        this.clearOwnedRuntime(sessionId)
+      } else {
+        this.appendLog(
+          `--- sidecar session cleanup failed sid=${sessionId} ---\n`
+        )
+      }
+      return
+    }
+    if (processGroupId !== null) {
+      const terminated = await terminateOwnedProcessGroup(processGroupId, timeoutMs)
+      if (terminated) {
+        this.clearOwnedRuntime(processGroupId)
+      } else {
+        this.appendLog(
+          `--- sidecar process-group cleanup failed pgid=${processGroupId} ---\n`
+        )
+      }
+      return
+    }
+    if (!child) return
+    signalOwnedChild(child, false, 'SIGTERM')
+    await waitForChildToExit(child, timeoutMs)
+    if (child.exitCode === null && child.signalCode === null) {
+      signalOwnedChild(child, false, 'SIGKILL')
+      await waitForChildToExit(child, OWNED_PROCESS_GROUP_KILL_WAIT_MS)
+    }
   }
 
   async restart(secretsEnv: Record<string, string | undefined>): Promise<void> {
@@ -592,7 +724,11 @@ export class SidecarManager {
 
   /** Force-stop an owned child, or a positively identified Vestry dev sidecar. */
   private async stopOwnedOrKillPort(): Promise<void> {
-    if (this.child && this.ownsChild) {
+    if (
+      (this.child && this.ownsChild) ||
+      this.ownedProcessGroupId !== null ||
+      this.ownedSessionId !== null
+    ) {
       await this.stop()
       return
     }
@@ -604,6 +740,11 @@ export class SidecarManager {
     await killListenersOnPort(port)
     this.child = null
     this.ownsChild = false
+  }
+
+  private clearOwnedRuntime(ownerId: number): void {
+    if (this.ownedProcessGroupId === ownerId) this.ownedProcessGroupId = null
+    if (this.ownedSessionId === ownerId) this.ownedSessionId = null
   }
 
   private handleProtocolLine(line: string): void {
@@ -870,6 +1011,208 @@ function signalOwnedChild(
   } catch {
     // Already gone.
   }
+}
+
+async function terminateOwnedSession(
+  python: string,
+  sessionId: number,
+  timeoutMs: number
+): Promise<boolean> {
+  await signalSession(python, sessionId, 'SIGTERM')
+  if (await waitForSessionToExit(python, sessionId, timeoutMs)) return true
+  await signalSession(python, sessionId, 'SIGKILL')
+  return waitForSessionToExit(
+    python,
+    sessionId,
+    OWNED_PROCESS_GROUP_KILL_WAIT_MS
+  )
+}
+
+async function signalSession(
+  python: string,
+  sessionId: number,
+  signal: NodeJS.Signals
+): Promise<void> {
+  const processGroupIds = await readSessionProcessGroups(python, sessionId)
+  for (const processGroupId of processGroupIds) {
+    signalProcessGroup(processGroupId, signal)
+  }
+}
+
+function signalSessionSync(
+  python: string,
+  sessionId: number,
+  signal: NodeJS.Signals
+): void {
+  let processGroupIds: number[] = []
+  try {
+    const probe = spawnSync(
+      python,
+      ['-I', '-c', MACOS_SESSION_PROCESS_GROUP_QUERY, String(sessionId)],
+      {
+        encoding: 'utf8',
+        maxBuffer: 4 * 1024 * 1024,
+        timeout: MACOS_SESSION_QUERY_TIMEOUT_MS,
+      }
+    )
+    if (!probe.error && probe.status === 0) {
+      processGroupIds = parseSessionProcessGroupIds(probe.stdout, sessionId)
+    }
+  } catch {
+    // The direct backend group signal below remains a final fallback.
+  }
+  if (processGroupIds.length === 0) {
+    signalProcessGroup(sessionId, signal)
+    return
+  }
+  for (const processGroupId of processGroupIds) {
+    signalProcessGroup(processGroupId, signal)
+  }
+}
+
+async function waitForSessionToExit(
+  python: string,
+  sessionId: number,
+  timeoutMs: number
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if ((await readSessionProcessGroups(python, sessionId)).length === 0) return true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return (await readSessionProcessGroups(python, sessionId)).length === 0
+}
+
+function readSessionProcessGroups(
+  python: string,
+  sessionId: number
+): Promise<number[]> {
+  if (process.platform !== 'darwin' || sessionId <= 0) {
+    return Promise.resolve([])
+  }
+  return new Promise((resolve, reject) => {
+    const probe = spawn(
+      python,
+      ['-I', '-c', MACOS_SESSION_PROCESS_GROUP_QUERY, String(sessionId)],
+      { stdio: ['ignore', 'pipe', 'pipe'] }
+    )
+    let stdout = ''
+    let stderr = ''
+    let settled = false
+    let timeout: NodeJS.Timeout | null = null
+    const settle = (completion: () => void) => {
+      if (settled) return
+      settled = true
+      if (timeout) clearTimeout(timeout)
+      completion()
+    }
+    probe.stdout?.on('data', (chunk: Buffer) => {
+      stdout += chunk.toString('utf8')
+    })
+    probe.stderr?.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8')
+    })
+    probe.once('error', (error) => settle(() => reject(error)))
+    probe.once('close', (code) => {
+      settle(() => {
+        if (code === 0) {
+          resolve(parseSessionProcessGroupIds(stdout, sessionId))
+          return
+        }
+        reject(
+          new Error(
+            `Could not enumerate backend session ${sessionId}: ${stderr.trim()}`
+          )
+        )
+      })
+    })
+    timeout = setTimeout(() => {
+      probe.kill('SIGKILL')
+      settle(() =>
+        reject(new Error(`Timed out enumerating backend session ${sessionId}`))
+      )
+    }, MACOS_SESSION_QUERY_TIMEOUT_MS)
+  })
+}
+
+function parseSessionProcessGroupIds(stdout: string, sessionId: number): number[] {
+  const processGroupIds = new Set<number>()
+  for (const line of stdout.split('\n')) {
+    const processGroupId = Number(line.trim())
+    if (processGroupId > 0) processGroupIds.add(processGroupId)
+  }
+  return [...processGroupIds].sort((left, right) => {
+    if (left === sessionId) return 1
+    if (right === sessionId) return -1
+    return left - right
+  })
+}
+
+function signalProcessGroup(
+  processGroupId: number,
+  signal: NodeJS.Signals
+): void {
+  if (process.platform === 'win32' || processGroupId <= 0) return
+  try {
+    process.kill(-processGroupId, signal)
+  } catch {
+    // Already gone.
+  }
+}
+
+async function terminateOwnedProcessGroup(
+  processGroupId: number,
+  timeoutMs: number
+): Promise<boolean> {
+  signalProcessGroup(processGroupId, 'SIGTERM')
+  if (await waitForProcessGroupToExit(processGroupId, timeoutMs)) return true
+  signalProcessGroup(processGroupId, 'SIGKILL')
+  return waitForProcessGroupToExit(
+    processGroupId,
+    OWNED_PROCESS_GROUP_KILL_WAIT_MS
+  )
+}
+
+async function waitForProcessGroupToExit(
+  processGroupId: number,
+  timeoutMs: number
+): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!processGroupExists(processGroupId)) return true
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+  return !processGroupExists(processGroupId)
+}
+
+function processGroupExists(processGroupId: number): boolean {
+  if (process.platform === 'win32' || processGroupId <= 0) return false
+  try {
+    process.kill(-processGroupId, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+function waitForChildToExit(
+  child: ChildProcess,
+  timeoutMs: number
+): Promise<boolean> {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve(true)
+  }
+  return new Promise((resolve) => {
+    const finish = (exited: boolean) => {
+      clearTimeout(timer)
+      child.off('exit', onExit)
+      resolve(exited)
+    }
+    const onExit = () => finish(true)
+    const timer = setTimeout(() => finish(false), timeoutMs)
+    child.once('exit', onExit)
+    if (child.exitCode !== null || child.signalCode !== null) finish(true)
+  })
 }
 
 async function findManagedSidecarPids(

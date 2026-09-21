@@ -16,7 +16,7 @@ const {
 function makeManager(preferredApiPort, backendRoot = process.cwd()) {
   return new SidecarManager(
     {
-      python: process.execPath,
+      python: process.env.VESTRY_TEST_PYTHON ?? path.resolve(__dirname, '..', '..', 'venv', 'bin', 'python'),
       backendRoot,
       staticDir: process.cwd(),
       pgBinDir: null,
@@ -82,8 +82,8 @@ test('desktop runtime keeps writable data and caches under dataHome', () => {
   assert.equal(environment.QWEN_VERIFY_SSL, 'false')
   assert.equal(environment.VESTRY_DATA_HOME, dataHome)
   assert.equal(
-    environment.VESTRY_SCOUT_MEMORY_ROOT,
-    path.join(dataHome, 'scout-memory')
+    environment.VESTRY_ANALYSIS_WORKSPACE_ROOT,
+    path.join(dataHome, 'analysis-workspaces')
   )
   assert.equal(
     environment.MPLCONFIGDIR,
@@ -100,7 +100,7 @@ test('desktop runtime keeps writable data and caches under dataHome', () => {
   )
 
   for (const directory of [
-    environment.VESTRY_SCOUT_MEMORY_ROOT,
+    environment.VESTRY_ANALYSIS_WORKSPACE_ROOT,
     environment.MPLCONFIGDIR,
     environment.PYTHONPYCACHEPREFIX,
     environment.XDG_CACHE_HOME,
@@ -190,6 +190,159 @@ test('ensureReady replaces an unresponsive Vestry sidecar left by a prior deskto
   }
 })
 
+test(
+  'packaged lifecycle reaps independent analysis groups in the backend session',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const backendRoot = path.join(
+      __dirname,
+      'fixtures',
+      'process-tree-runtime'
+    )
+    const python =
+      process.env.VESTRY_TEST_PYTHON ??
+      path.resolve(__dirname, '..', '..', 'venv', 'bin', 'python')
+    if (!fs.existsSync(python)) {
+      t.skip(`test Python is unavailable: ${python}`)
+      return
+    }
+    const runtimeRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'vestry-sidecar-session-')
+    )
+    const descendantPidFile = path.join(runtimeRoot, 'descendant.pid')
+
+    const manager = new SidecarManager(
+      {
+        python,
+        backendRoot,
+        staticDir: runtimeRoot,
+        pgBinDir: null,
+        appConfigFile: '',
+      },
+      runtimeRoot,
+      { onStateChange: () => {}, onLog: () => {} },
+      path.join(runtimeRoot, 'sidecar.log'),
+      await findAvailableLoopbackPort()
+    )
+
+    const descendantReadyFile = path.join(runtimeRoot, 'descendant.ready')
+    const startRuntime = async () => {
+      manager.start({
+        VESTRY_DESKTOP_DEV: undefined,
+        VESTRY_TEST_DESCENDANT_PID_FILE: descendantPidFile,
+      })
+      const status = await manager.waitUntilReady(2_000)
+      const topology = JSON.parse(fs.readFileSync(descendantPidFile, 'utf8'))
+      assert.equal(status.pid, topology.backend_pid)
+      assert.equal(topology.backend_sid, topology.backend_pid)
+      assert.equal(topology.descendant_sid, topology.backend_sid)
+      assert.notEqual(topology.descendant_pgid, topology.backend_pgid)
+      assert.equal(processExists(topology.descendant_pid), true)
+      return topology
+    }
+
+    let topology = null
+    try {
+      topology = await startRuntime()
+
+      process.kill(topology.backend_pid, 'SIGKILL')
+
+      assert.equal(await waitForProcessExit(topology.backend_pid, 2_000), true)
+      assert.equal(
+        await waitForProcessExit(topology.descendant_pid, 5_000),
+        true
+      )
+      assert.equal(await waitForProcessOwnershipRelease(manager, 1_000), true)
+
+      fs.rmSync(descendantPidFile, { force: true })
+      fs.rmSync(descendantReadyFile, { force: true })
+      topology = await startRuntime()
+
+      await manager.stop(200)
+
+      assert.equal(await waitForProcessExit(topology.backend_pid, 2_000), true)
+      assert.equal(await waitForProcessExit(topology.descendant_pid, 2_000), true)
+    } finally {
+      await manager.stop(0)
+      if (topology?.backend_pid && processExists(topology.backend_pid)) {
+        process.kill(topology.backend_pid, 'SIGKILL')
+      }
+      if (topology?.descendant_pid && processExists(topology.descendant_pid)) {
+        process.kill(topology.descendant_pid, 'SIGKILL')
+      }
+      fs.rmSync(runtimeRoot, { recursive: true, force: true })
+    }
+  }
+)
+
+test(
+  'packaged parent pipe shuts down the real analysis service when its Electron owner dies',
+  { skip: process.platform !== 'darwin' },
+  async (t) => {
+    const python =
+      process.env.VESTRY_TEST_PYTHON ??
+      path.resolve(__dirname, '..', '..', 'venv', 'bin', 'python')
+    if (!fs.existsSync(python)) {
+      t.skip(`test Python is unavailable: ${python}`)
+      return
+    }
+    const runtimeRoot = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'vestry-sidecar-parent-pipe-')
+    )
+    const manifestFile = path.join(runtimeRoot, 'runtime.json')
+    const owner = spawn(
+      process.execPath,
+      [
+        path.join(
+          __dirname,
+          'fixtures',
+          'production-parent-pipe-owner.cjs'
+        ),
+      ],
+      {
+        env: {
+          ...process.env,
+          VESTRY_TEST_BACKEND_ROOT: path.resolve(__dirname, '..', '..'),
+          VESTRY_TEST_MANIFEST: manifestFile,
+          VESTRY_TEST_PYTHON: python,
+          VESTRY_TEST_WORKSPACE_ROOT: path.join(
+            runtimeRoot,
+            'analysis-workspaces'
+          ),
+        },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }
+    )
+
+    let topology = null
+    try {
+      await waitForChildOutput(owner, 'VESTRY_TEST_PARENT_PIPE_READY', 10_000)
+      topology = JSON.parse(fs.readFileSync(manifestFile, 'utf8'))
+      assert.equal(topology.backend_ppid, owner.pid)
+      assert.equal(topology.backend_sid, topology.backend_pid)
+      assert.equal(topology.analysis_sid, topology.analysis_pid)
+      assert.notEqual(topology.analysis_pgid, topology.backend_pgid)
+
+      process.kill(owner.pid, 'SIGKILL')
+
+      assert.equal(await waitForChildExit(owner, 2_000), true)
+      assert.equal(await waitForProcessExit(topology.backend_pid, 5_000), true)
+      assert.equal(await waitForProcessExit(topology.analysis_pid, 5_000), true)
+    } finally {
+      if (owner.exitCode === null && owner.signalCode === null) {
+        owner.kill('SIGKILL')
+      }
+      if (topology?.backend_pid && processExists(topology.backend_pid)) {
+        process.kill(topology.backend_pid, 'SIGKILL')
+      }
+      if (topology?.analysis_pid && processExists(topology.analysis_pid)) {
+        process.kill(topology.analysis_pid, 'SIGKILL')
+      }
+      fs.rmSync(runtimeRoot, { recursive: true, force: true })
+    }
+  }
+)
+
 async function probe(url) {
   try {
     const response = await fetch(url)
@@ -197,4 +350,86 @@ async function probe(url) {
   } catch {
     return false
   }
+}
+
+function processExists(pid) {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function waitForProcessExit(pid, timeoutMs) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!processExists(pid)) return true
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  return !processExists(pid)
+}
+
+function waitForChildOutput(child, marker, timeoutMs) {
+  return new Promise((resolve, reject) => {
+    let stdout = ''
+    let stderr = ''
+    const finish = (error) => {
+      clearTimeout(timer)
+      child.stdout.off('data', onStdout)
+      child.stderr.off('data', onStderr)
+      child.off('error', onError)
+      child.off('exit', onExit)
+      if (error) reject(error)
+      else resolve()
+    }
+    const onStdout = (chunk) => {
+      stdout = `${stdout}${chunk.toString('utf8')}`.slice(-16 * 1024)
+      if (stdout.includes(marker)) finish(null)
+    }
+    const onStderr = (chunk) => {
+      stderr = `${stderr}${chunk.toString('utf8')}`.slice(-16 * 1024)
+    }
+    const onError = (error) => finish(error)
+    const onExit = (code, signal) =>
+      finish(
+        new Error(
+          `owner fixture exited before readiness (code=${code} signal=${signal}): ${stderr}`
+        )
+      )
+    const timer = setTimeout(
+      () => finish(new Error(`owner fixture did not emit ${marker}: ${stderr}`)),
+      timeoutMs
+    )
+    child.stdout.on('data', onStdout)
+    child.stderr.on('data', onStderr)
+    child.once('error', onError)
+    child.once('exit', onExit)
+  })
+}
+
+function waitForChildExit(child, timeoutMs) {
+  if (child.exitCode !== null || child.signalCode !== null) {
+    return Promise.resolve(true)
+  }
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      child.off('exit', onExit)
+      resolve(false)
+    }, timeoutMs)
+    const onExit = () => {
+      clearTimeout(timer)
+      resolve(true)
+    }
+    child.once('exit', onExit)
+  })
+}
+
+async function waitForProcessOwnershipRelease(manager, timeoutMs) {
+  const deadline = Date.now() + timeoutMs
+  while (Date.now() < deadline) {
+    if (!manager.isProcessOwner()) return true
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  return !manager.isProcessOwner()
 }

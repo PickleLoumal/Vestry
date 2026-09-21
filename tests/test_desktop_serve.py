@@ -49,8 +49,7 @@ def test_serve_import_does_not_materialize_settings() -> None:
         text=True,
     )
     assert result.returncode == 0, (
-        "vestry.desktop.serve imported vestry.config at module scope\n"
-        f"{result.stderr}"
+        f"vestry.desktop.serve imported vestry.config at module scope\n{result.stderr}"
     )
 
 
@@ -105,7 +104,6 @@ class TestExportEnvironment:
             "RAG_DB_LOCAL_DSN",
             "VESTRY_SESSION_SECRET",
             "VESTRY_USER_UPLOAD_ROOT",
-            "VESTRY_SCOUT_MEMORY_ROOT",
             "MPLCONFIGDIR",
             "MPLBACKEND",
             "XDG_CACHE_HOME",
@@ -124,13 +122,9 @@ class TestExportEnvironment:
         assert os.environ["RAG_DB_LOCAL_DSN"].endswith("/vestry_rag")
         assert os.environ["VESTRY_SESSION_SECRET"]
         assert os.environ["VESTRY_USER_UPLOAD_ROOT"] == str(tmp_path / "uploads")
-        assert os.environ["VESTRY_SCOUT_MEMORY_ROOT"] == str(
-            tmp_path / "scout-memory"
-        )
         assert os.environ["MPLCONFIGDIR"] == str(tmp_path / "cache" / "matplotlib")
         assert os.environ["MPLBACKEND"] == "Agg"
         assert os.environ["XDG_CACHE_HOME"] == str(tmp_path / "cache" / "xdg")
-        assert (tmp_path / "scout-memory").is_dir()
         assert (tmp_path / "cache" / "matplotlib").is_dir()
         assert (tmp_path / "cache" / "xdg").is_dir()
 

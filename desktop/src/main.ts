@@ -1119,5 +1119,10 @@ app.on('will-quit', (event) => {
   if (!app.isPackaged) return
   event.preventDefault()
   shuttingDown = true
-  void sidecar.stop().finally(() => app.exit(0))
+  void sidecar
+    .stop()
+    .catch((error: unknown) => {
+      console.error(`[vestry] backend shutdown failed: ${String(error)}`)
+    })
+    .finally(() => app.exit(0))
 })

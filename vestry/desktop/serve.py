@@ -30,7 +30,9 @@ import base64
 import hmac
 import os
 import secrets
+import signal
 import sys
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -53,6 +55,8 @@ LEDGER_DB_NAME = "vestry_ledger"
 RAG_DB_NAME = "vestry_rag"
 _STATIC_ROOT_ENV = "VESTRY_DESKTOP_STATIC_ROOT"
 _NO_SPA_ENV = "VESTRY_DESKTOP_NO_SPA"
+_PARENT_PIPE_ENV = "VESTRY_DESKTOP_PARENT_PIPE"
+_PARENT_PIPE_SHUTDOWN_SECONDS = 25.0
 _DESKTOP_STARTUP_COOKIE = "vestry_desktop_startup"
 
 def _init_sentry() -> None:
@@ -166,7 +170,6 @@ def _export_environment(
     runtime_directories = {
         "VESTRY_USER_UPLOAD_ROOT": home / "uploads",
         "VESTRY_AUTOMATION_ROOT": home / "automations",
-        "VESTRY_SCOUT_MEMORY_ROOT": home / "scout-memory",
         "MPLCONFIGDIR": cache_root / "matplotlib",
         "XDG_CACHE_HOME": cache_root / "xdg",
         "NUMBA_CACHE_DIR": cache_root / "numba",
@@ -279,6 +282,34 @@ def install_desktop_startup_guard(app: Any) -> None:
         return await call_next(request)
 
 
+def _start_parent_pipe_watchdog() -> None:
+    """Shut down through Uvicorn when the owning Electron process disappears."""
+    if os.environ.get(_PARENT_PIPE_ENV) != "1":
+        return
+
+    backend_pid = os.getpid()
+
+    def force_exit_after_deadline() -> None:
+        time.sleep(_PARENT_PIPE_SHUTDOWN_SECONDS)
+        os.kill(backend_pid, signal.SIGKILL)
+
+    def watch_parent_pipe() -> None:
+        while os.read(sys.stdin.fileno(), 1):
+            pass
+        threading.Thread(
+            target=force_exit_after_deadline,
+            name="vestry-desktop-shutdown-deadline",
+            daemon=True,
+        ).start()
+        os.kill(backend_pid, signal.SIGTERM)
+
+    threading.Thread(
+        target=watch_parent_pipe,
+        name="vestry-desktop-parent-pipe",
+        daemon=True,
+    ).start()
+
+
 def create_desktop_app():
     """Create the API in the Uvicorn worker after the parent exports its env."""
     from vestry.desktop.spa import mount_spa
@@ -297,9 +328,7 @@ def create_desktop_app():
     # Install this last so it remains the outer authorization boundary even
     # when SPA navigation middleware serves index.html before API routing.
     install_desktop_startup_guard(app)
-    from vestry.desktop.mobile_access import install_mobile_listener
-
-    install_mobile_listener(app)
+    _start_parent_pipe_watchdog()
     return app
 
 
@@ -434,9 +463,8 @@ def main(argv: list[str] | None = None) -> int:
         port=api_port,
         log_level="info",
         reload=dev_reload,
-        reload_dirs=(
-            [str(root / "vestry"), str(root / "scripts")] if dev_reload else None
-        ),
+        reload_dirs=[str(root / "vestry")] if dev_reload else None,
+        timeout_graceful_shutdown=20,
     )
     return 0
 
