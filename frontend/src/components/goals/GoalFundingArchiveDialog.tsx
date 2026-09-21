@@ -108,6 +108,7 @@ function ReturnLeg({
   onRateChange: (leg: GoalArchiveReturnLeg, value: string) => void
 }) {
   const destinationCurrency = leg.destination_currency ?? leg.source_currency
+  const settledAmount = parsePositiveCurrencyAmount(draft?.settledAmount ?? '', destinationCurrency) ?? leg.estimated_settled_amount
   return (
     <div className="border-t border-zinc-100 py-4 first:border-t-0">
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_18px_minmax(0,1fr)] sm:items-center">
@@ -132,16 +133,15 @@ function ReturnLeg({
           <div className="truncate text-xs text-zinc-500">
             {leg.destination_account_name ?? leg.original_account_name}
           </div>
+          {settledAmount == null ? <span className="text-zinc-400">—</span> : (
           <MoneyParts
-            amount={
-              parsePositiveCurrencyAmount(draft?.settledAmount ?? '', destinationCurrency) ??
-              leg.estimated_settled_amount
-            }
+            amount={settledAmount}
             currency={destinationCurrency}
             options={goalMoneyOptions(destinationCurrency)}
             className="mt-1 text-lg font-light text-zinc-950"
             currencyClassName="text-[0.58em] text-zinc-400"
           />
+          )}
         </div>
       </div>
 

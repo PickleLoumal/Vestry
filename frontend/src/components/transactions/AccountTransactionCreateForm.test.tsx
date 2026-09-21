@@ -990,7 +990,7 @@ describe('AccountTransactionCreateForm', () => {
         top_category_confidence: 'none',
         tag_confidence: 'none',
         match_count: 1,
-        match_basis: 'llm_rerank',
+        match_basis: 'jev_choice',
         top_account: { id: 'acc-hkd', name: 'HSBC Checking', count: 0, score: null },
         top_category: null,
         suggested_tags: [],

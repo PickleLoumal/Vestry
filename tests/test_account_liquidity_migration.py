@@ -19,22 +19,13 @@ from vestry.presentation.schemas.accounts import (
 )
 
 
-def test_new_accounts_default_to_liquid_and_null_is_not_a_write_value():
-    request = AccountCreateRequest(name="Cash", currency_code="HKD")
-    assert request.is_liquid is True
-    assert (
-        AccountCreateRequest(
-            name="Deposit", currency_code="HKD", is_liquid=False
-        ).is_liquid
-        is False
-    )
-    assert "is_liquid" not in AccountUpdateRequest(name="Renamed").model_fields_set
-    for model, fields in (
-        (AccountCreateRequest, {"name": "Cash", "currency_code": "HKD"}),
-        (AccountUpdateRequest, {}),
-    ):
-        with pytest.raises(ValidationError):
-            model(**fields, is_liquid=None)
+def test_new_accounts_use_only_explicit_financial_classification():
+    request = AccountCreateRequest(name="Cash", currency_code="HKD", liquidity_class="cash")
+    assert request.liquidity_class == "cash"
+    assert "is_liquid" not in AccountCreateRequest.model_fields
+    assert "is_liquid" not in AccountUpdateRequest.model_fields
+    assert "liquidity_class" not in AccountUpdateRequest(name="Renamed").model_fields_set
+
 
 
 @pytest.fixture(scope="module")

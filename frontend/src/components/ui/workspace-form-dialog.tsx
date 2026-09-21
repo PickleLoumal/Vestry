@@ -62,7 +62,7 @@ type WorkspaceFormDialogProps = {
   contentProps?: Omit<
     ComponentPropsWithoutRef<typeof DialogContent>,
     'className' | 'children' | 'showClose' | 'overlayClassName' | 'motion'
-  >
+  > & { 'data-testid'?: string }
 }
 
 /**

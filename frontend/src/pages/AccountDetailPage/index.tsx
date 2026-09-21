@@ -1248,7 +1248,8 @@ export function AccountDetailPage() {
       ...(nextAccountType !== account.type ? { account_type: nextAccountType } : {}),
       ...(data.currencyCode !== account.currency_code ? { currency_code: data.currencyCode } : {}),
       include_net_worth: data.includeNetWorth,
-      is_liquid: data.isLiquid,
+      liquidity_class: data.liquidityClass,
+      debt_class: data.debtClass,
       notes: data.notes,
       card_network: data.cardNetwork,
       card_last4: data.cardLast4 ?? null,
@@ -1661,16 +1662,16 @@ export function AccountDetailPage() {
         </div>
 
         <div className="flex min-h-0 flex-1 flex-col">
-          {isSystemAccount ? (
+          {isSystemAccount && account.type === 'asset' ? (
             <div className="mb-4 max-w-sm">
               <AccountLiquidityField
-                value={account.is_liquid}
+                value={account.liquidity_class ?? 'unclassified'}
                 disabled={updateAccount.isPending}
-                onChange={async (isLiquid) => {
+                onChange={async (liquidityClass) => {
                   try {
                     await updateAccount.mutateAsync({
                       accountId: account.id,
-                      data: { is_liquid: isLiquid },
+                      data: { liquidity_class: liquidityClass },
                     })
                     await invalidateLedgerDerivedQueries(queryClient)
                   } catch (error) {
@@ -2384,7 +2385,8 @@ export function AccountDetailPage() {
                       ? Math.max(-account.current_balance, 0)
                       : account.current_balance,
                   includeNetWorth: account.include_net_worth,
-                  isLiquid: account.is_liquid,
+                  liquidityClass: account.liquidity_class,
+                  debtClass: account.debt_class,
                   notes: account.notes ?? undefined,
                   cardNetwork: isCardNetworkOption(account.card_network)
                     ? account.card_network

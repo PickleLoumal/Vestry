@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import (
     AccountModel,
     CreditCardProfileModel,
@@ -91,7 +92,9 @@ async def test_account_create_router_forwards_opening_balance_date() -> None:
 
 
 def test_liability_opening_balance_is_stored_as_amount_owed() -> None:
-    repo = LedgerAccountRepository()
+    repo = LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     assert repo._normalize_opening_balance(
         account_type="liability",
@@ -132,7 +135,9 @@ def test_credit_card_profile_rejects_fractional_jpy_amount() -> None:
 
 @pytest.mark.asyncio
 async def test_account_structural_changes_reject_existing_balance_or_history() -> None:
-    repo = LedgerAccountRepository()
+    repo = LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     account = AccountModel(
         id=uuid.uuid4(),
         ledger_id=uuid.uuid4(),
@@ -225,15 +230,18 @@ async def test_account_delete_never_physically_purges_voided_audit_history(
         lambda *_args, **_kwargs: _async_value({account.id: account}),
     )
 
-    result = await LedgerAccountRepository().delete_account(str(account.id))
+    result = await LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).delete_account(str(account.id))
 
     assert result is True
     assert deleted == [account]
 
 
 @pytest.mark.asyncio
-async def test_account_deletion_blocks_confirmed_but_not_derived_card_statements(
-) -> None:
+async def test_account_deletion_blocks_confirmed_but_not_derived_card_statements() -> (
+    None
+):
     account = AccountModel(
         id=uuid.uuid4(),
         ledger_id=uuid.uuid4(),
@@ -253,7 +261,9 @@ async def test_account_deletion_blocks_confirmed_but_not_derived_card_statements
             return 0
 
     session = _Session()
-    await LedgerAccountRepository()._assert_account_deletion_allowed(
+    await LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._assert_account_deletion_allowed(
         session,
         account=account,
     )
@@ -508,7 +518,9 @@ def test_account_repo_serializes_credit_card_metrics() -> None:
         minimum_payment_rule="issuer_default",
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(
+    payload = LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._to_account_dict(
         account,
         _balance_view("-1250.00"),
     )
@@ -578,7 +590,9 @@ async def test_account_create_loads_credit_card_relation_before_serializing(
         _statement_summaries,
     )
 
-    result = await LedgerAccountRepository().create_account(
+    result = await LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).create_account(
         name="Daily account",
         currency_code="USD",
         opening_balance=100,
@@ -662,7 +676,9 @@ async def test_account_repo_accepts_null_credit_card_for_standard_update(
         _fake_last_activity,
     )
 
-    payload = await LedgerAccountRepository().update_account(
+    payload = await LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    ).update_account(
         account_id=str(account_id),
         card_network="unionpay",
         card_last4="3197",
@@ -696,7 +712,9 @@ async def test_account_repo_accepts_asset_default_funding_account_in_same_ledger
             assert key == funding.id
             return funding
 
-    await LedgerAccountRepository()._validate_default_funding_account_id(
+    await LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._validate_default_funding_account_id(
         _Session(),
         ledger_id=ledger_id,
         funding_account_id=funding.id,
@@ -722,7 +740,9 @@ async def test_account_repo_rejects_invalid_default_funding_account() -> None:
             return funding
 
     with pytest.raises(ValueError, match="must be an asset account"):
-        await LedgerAccountRepository()._validate_default_funding_account_id(
+        await LedgerAccountRepository(
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )._validate_default_funding_account_id(
             _Session(),
             ledger_id=ledger_id,
             funding_account_id=funding.id,
@@ -747,7 +767,9 @@ async def test_account_repo_accepts_cross_currency_card_funding_account() -> Non
             assert key == funding.id
             return funding
 
-    await LedgerAccountRepository()._validate_default_funding_account_id(
+    await LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._validate_default_funding_account_id(
         _Session(),
         ledger_id=ledger_id,
         funding_account_id=funding.id,
@@ -779,7 +801,9 @@ def test_account_repo_serializes_credit_card_metrics_for_negative_liability_bala
         minimum_payment_fixed_amount=Decimal("500.00"),
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(
+    payload = LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._to_account_dict(
         account,
         _balance_view("-1123.69"),
     )
@@ -814,7 +838,9 @@ def test_account_repo_treats_positive_credit_card_balance_as_card_credit() -> No
         minimum_payment_rule="issuer_default",
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(
+    payload = LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._to_account_dict(
         account,
         _balance_view("123.69"),
     )
@@ -848,7 +874,9 @@ def test_account_repo_counts_remaining_installments_in_credit_exposure() -> None
         minimum_payment_rule="issuer_default",
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(
+    payload = LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._to_account_dict(
         account,
         _balance_view("-123.69", installment_outstanding="5923.00"),
     )

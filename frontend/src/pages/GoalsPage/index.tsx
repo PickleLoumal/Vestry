@@ -1586,7 +1586,7 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
           {funding ? (
             <GoalFundingAccountControl
               goal={goal}
-              funding={funding}
+              funding={funding ?? null}
               virtualFundsNeedRelease={virtualFundsNeedRelease}
               onBindingAction={setBindingAction}
             />
@@ -1595,7 +1595,7 @@ function GoalFundingPanel({ goal }: { goal: Goal }) {
             <div className="flex flex-wrap items-center gap-1.5">
               <GoalFundingControls
                 goal={goal}
-                funding={funding}
+                funding={funding ?? null}
                 virtualFundsNeedRelease={virtualFundsNeedRelease}
                 onBindingAction={setBindingAction}
               />

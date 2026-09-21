@@ -5,11 +5,8 @@ import type { CategoryMatrixResponse, CategoryMatrixRow } from '@/components/tra
 import { Popover, PopoverAnchor, PopoverContent } from '@/components/ui/popover'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import {
-  InformationCircleIcon,
-  PlusSignIcon,
-  TransactionIcon,
-} from '@hugeicons/core-free-icons'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
+import { InformationCircleIcon, PlusSignIcon, TransactionIcon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
@@ -50,12 +47,11 @@ function currencySymbol(currency: string): string {
   return part?.value ?? currency.toUpperCase()
 }
 
-function formatCompactNumber(value: number, signed = false): string {
+function formatCompactNumber(value: number, currency: string, signed = false): string {
   if (!Number.isFinite(value) || value === 0) return ''
   const sign = signed ? (value > 0 ? '+' : '-') : ''
   return new Intl.NumberFormat('en-HK', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2,
+    ...currencyMoneyOptions(currency),
   })
     .format(Math.abs(value))
     .replace(/^[-+]/, `${sign}`)
@@ -92,7 +88,7 @@ function AccountingAmount({
   symbolClassName?: string
   amountClassName?: string
 }) {
-  const amount = formatCompactNumber(value, signed)
+  const amount = formatCompactNumber(value, currency, signed)
   return (
     <span className="flex w-full items-baseline justify-between gap-2">
       <span className={cn('shrink-0 text-zinc-400', !showSymbol && 'invisible', symbolClassName)}>
@@ -213,49 +209,32 @@ export function CategoryMatrixTable({
     [start, visibleCount, totalMonths]
   )
 
-  // Burn + both runway series are computed in the ledger (analytics repo) so the
-  // numbers stay consistent with the KPI cards / Quant page. The UI only renders.
+  // Burn and canonical coverage metrics are computed in the ledger. The UI only renders.
   const burnCells = useMemo(
     () =>
       visibleIndices.map((monthIdx) => {
         const value = data?.burn_series?.[monthIdx] ?? 0
         return {
-          text: value > 0 ? formatCompactNumber(value) : '—',
+          text: value > 0 ? formatCompactNumber(value, currency) : '—',
           symbol: value > 0 ? currencySymbol(currency) : undefined,
           className: value > 0 ? 'text-zinc-700' : 'text-zinc-300',
         }
       }),
     [visibleIndices, data?.burn_series, currency]
   )
-  const grossRunwayCells = useMemo(
+  const zeroIncomeCoverageCells = useMemo(
     () =>
       visibleIndices.map((monthIdx) =>
-        formatRunwayMonths(
-          data?.gross_runway_series?.[monthIdx],
-          data?.cash_series?.[monthIdx] != null
-        )
+        formatRunwayMonths(data?.zero_income_coverage_series?.[monthIdx], data?.cash_series?.[monthIdx] != null)
       ),
-    [visibleIndices, data?.gross_runway_series, data?.cash_series]
+    [visibleIndices, data?.zero_income_coverage_series, data?.cash_series]
   )
-  const netRunwayCells = useMemo(
+  const survivalRunwayCells = useMemo(
     () =>
       visibleIndices.map((monthIdx) =>
-        formatRunwayMonths(
-          data?.net_runway_series?.[monthIdx],
-          data?.cash_series?.[monthIdx] != null
-        )
+        formatRunwayMonths(data?.survival_runway_series?.[monthIdx], data?.cash_series?.[monthIdx] != null)
       ),
-    [visibleIndices, data?.net_runway_series, data?.cash_series]
-  )
-  const stableRunwayCells = useMemo(
-    () =>
-      visibleIndices.map((monthIdx) =>
-        formatRunwayMonths(
-          data?.stable_runway_series?.[monthIdx],
-          data?.cash_series?.[monthIdx] != null
-        )
-      ),
-    [visibleIndices, data?.stable_runway_series, data?.cash_series]
+    [visibleIndices, data?.survival_runway_series, data?.cash_series]
   )
 
   const toggle = (key: string) => {
@@ -322,10 +301,7 @@ export function CategoryMatrixTable({
               ))}
             </div>
           ) : rows.length === 0 ? (
-            <div
-              className="flex min-h-40 flex-1 flex-col items-center justify-center gap-4 px-4 text-center"
-              role="status"
-            >
+            <output className="flex min-h-40 flex-1 flex-col items-center justify-center gap-4 px-4 text-center">
               <HugeiconsIcon
                 icon={TransactionIcon}
                 size={20}
@@ -357,7 +333,7 @@ export function CategoryMatrixTable({
                   Add transaction
                 </button>
               ) : null}
-            </div>
+            </output>
           ) : (
             <>
               <table className="w-full table-fixed border-collapse text-sm">
@@ -404,8 +380,8 @@ export function CategoryMatrixTable({
                     }}
                   />
                   <SummaryComputedRow
-                    label="Gross runway"
-                    cells={grossRunwayCells}
+                    label="Zero-income coverage"
+                    cells={zeroIncomeCoverageCells}
                     info={{
                       tex: '\\dfrac{\\text{cash}}{\\text{avg monthly expense}}',
                       badge: 'months',
@@ -414,23 +390,13 @@ export function CategoryMatrixTable({
                     }}
                   />
                   <SummaryComputedRow
-                    label="Net runway"
-                    cells={netRunwayCells}
+                    label="Survival runway"
+                    cells={survivalRunwayCells}
                     info={{
                       tex: '\\dfrac{\\text{cash}}{\\text{avg monthly net burn}}',
                       badge: 'months',
                       description:
-                        'How many months your cash lasts at the current income-minus-expense pace.',
-                    }}
-                  />
-                  <SummaryComputedRow
-                    label="Stable runway"
-                    cells={stableRunwayCells}
-                    info={{
-                      tex: '\\dfrac{\\text{cash}}{\\text{avg net burn}}',
-                      badge: 'months',
-                      description:
-                        'How many months your cash lasts if income continues at the recent average. Avg net burn is max(avg expense - avg income, 0).',
+                        'How many months your cash lasts if income and expenses continue at their recent averages.',
                     }}
                   />
                   <tr aria-hidden>
@@ -868,7 +834,7 @@ function CategoryCellButton({
   isSelected: boolean
   onClick: () => void
 }) {
-  const formatted = formatCompactNumber(value)
+  const formatted = formatCompactNumber(value, currency)
 
   return (
     <button

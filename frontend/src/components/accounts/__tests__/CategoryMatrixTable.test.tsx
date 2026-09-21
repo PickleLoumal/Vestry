@@ -19,9 +19,8 @@ function buildData(): CategoryMatrixResponse {
     net_series: [500, 700, 750],
     burn_series: [0, 0, 0],
     expense_mom_pct_series: [null, 75, 25],
-    gross_runway_series: [4, 3, 2.5],
-    net_runway_series: [null, null, null],
-    stable_runway_series: [null, null, 125.02],
+    zero_income_coverage_series: [4, 3, 2.5],
+    survival_runway_series: [null, null, 125.02],
     rows: [
       {
         category_id: 'inc-parent',
@@ -98,6 +97,7 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
+        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -109,9 +109,8 @@ describe('CategoryMatrixTable', () => {
     expect(screen.getByText('Financial ratios')).toBeInTheDocument()
     expect(screen.getByText('Net change')).toBeInTheDocument()
     expect(screen.getByText('Burn')).toBeInTheDocument()
-    expect(screen.getByText('Gross runway')).toBeInTheDocument()
-    expect(screen.getByText('Net runway')).toBeInTheDocument()
-    expect(screen.getByText('Stable runway')).toBeInTheDocument()
+    expect(screen.getByText('Zero-income coverage')).toBeInTheDocument()
+    expect(screen.getByText('Survival runway')).toBeInTheDocument()
     expect(screen.getByText('Income')).toBeInTheDocument()
     expect(screen.getByText('Expenses')).toBeInTheDocument()
     expect(screen.getByText('Total income')).toBeInTheDocument()
@@ -123,13 +122,12 @@ describe('CategoryMatrixTable', () => {
     expect(screen.queryByText('Salary')).not.toBeInTheDocument()
   })
 
-  it('renders backend-computed burn and both runway series', () => {
-    // burn_series all 0 => "—"; gross_runway_series [4,3,2.5] => "4.0m"/"2.5m";
-    // net_runway_series all null => ∞ in every month.
+  it('renders backend-computed burn and canonical coverage series', () => {
     render(
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
+        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -139,8 +137,7 @@ describe('CategoryMatrixTable', () => {
 
     expect(screen.getByText('4.0m')).toBeInTheDocument()
     expect(screen.getByText('2.5m')).toBeInTheDocument()
-    // Net runway is infinite in every surplus month.
-    expect(screen.getAllByText('∞').length).toBeGreaterThanOrEqual(3)
+    expect(screen.getAllByText('∞')).toHaveLength(2)
     expect(screen.getByText('125m')).toBeInTheDocument()
   })
 
@@ -149,6 +146,7 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
+        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -168,6 +166,7 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
+        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -186,6 +185,7 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={buildData()}
+        reportingCurrency="HKD"
         isLoading={false}
         isError={false}
         selectedCell={null}
@@ -209,6 +209,7 @@ describe('CategoryMatrixTable', () => {
       <CategoryMatrixTable
         reportingCurrency="HKD"
         data={null}
+        reportingCurrency="HKD"
         isLoading={false}
         isError
         selectedCell={null}
@@ -216,5 +217,24 @@ describe('CategoryMatrixTable', () => {
       />
     )
     expect(screen.getByText(/Could not load the ledger matrix/)).toBeInTheDocument()
+  })
+
+  it('preserves four-decimal reporting-currency amounts', () => {
+    const data = buildData()
+    data.currency = 'CLF'
+    data.rows[0].monthly[2].income = 7000.1234
+
+    render(
+      <CategoryMatrixTable
+        data={data}
+        reportingCurrency="CLF"
+        isLoading={false}
+        isError={false}
+        selectedCell={null}
+        onSelectCell={vi.fn()}
+      />
+    )
+
+    expect(screen.getByRole('button', { name: /7,000\.1234/ })).toBeInTheDocument()
   })
 })

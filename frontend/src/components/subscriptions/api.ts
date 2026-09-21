@@ -7,7 +7,7 @@ import type {
   SubscriptionResponse,
   SubscriptionUpdateRequest,
 } from '@/shared/api/generated/model'
-import { listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse } from '@/shared/api/generated/zod'
+import { ListSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse } from '@/shared/api/generated/zod'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
 export const subscriptionKeys = {
@@ -50,7 +50,7 @@ export function getSubscriptionOccurrencesUrl(start: string, end: string, asOf: 
 }
 
 export const subscriptionOccurrenceItemsSchema =
-  listSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse.transform(
+  ListSubscriptionOccurrencesSubscriptionsOccurrencesGetResponse.transform(
     (response) => response.items
   )
 

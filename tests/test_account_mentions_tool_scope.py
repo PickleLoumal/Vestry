@@ -32,8 +32,9 @@ def _snapshot(handler):
 
 
 @pytest.mark.asyncio
-async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_account(
-) -> None:
+async def test_request_scoped_registry_defaults_account_snapshot_to_mentioned_account() -> (  # noqa: E501
+    None
+):
     calls: list[dict[str, object]] = []
 
     async def handler(arguments: dict[str, object]) -> dict[str, object]:
@@ -163,4 +164,6 @@ async def test_quant_account_snapshot_returns_single_account_payload(
     assert result["account"]["id"] == "acc-1"
     assert result["account"]["current_balance"] == 64970.67
     assert result["account"]["last_activity_date"] == "2026-04-30"
-    assert set(result) == {"account"}
+    assert result["health"]["status"] == "healthy"
+    assert result["summary_text"] == "The selected account snapshot was retrieved."
+    assert set(result) == {"account", "health", "summary_text"}

@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import delete, select
 from sqlalchemy.exc import DBAPIError
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.db import close_ledger_engine, session_scope
 from vestry.ledger.models import (
     AccountModel,
@@ -151,6 +152,7 @@ async def test_credit_card_account_and_seed_statement_are_created_together() -> 
             account = await LedgerAccountRepository(
                 ledger_id=str(ledger_id),
                 owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).create_account(
                 name="Atomic integration card",
                 account_type="credit_card",
@@ -199,6 +201,7 @@ async def test_invalid_seed_statement_rolls_back_account_and_card_profile() -> N
             repo = LedgerAccountRepository(
                 ledger_id=str(ledger_id),
                 owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             )
 
             with pytest.raises(ValueError, match="cannot exceed statement balance"):
@@ -243,6 +246,7 @@ async def test_seed_statement_database_failure_rolls_back_account() -> None:
             repo = LedgerAccountRepository(
                 ledger_id=str(ledger_id),
                 owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             )
 
             with pytest.raises(DBAPIError):

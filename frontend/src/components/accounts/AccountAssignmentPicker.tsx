@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/command'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { cn } from '@/lib/utils'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { useMemo, useState } from 'react'
 
@@ -177,7 +178,7 @@ export function AccountAssignmentPicker({
                       <MoneyParts
                         amount={account.current_balance}
                         currency={account.currency_code}
-                        options={{ minimumFractionDigits: 2, maximumFractionDigits: 2 }}
+                        options={currencyMoneyOptions(account.currency_code)}
                         className="ml-auto shrink-0 text-[12px] text-zinc-500"
                         integerClassName="font-medium text-zinc-700"
                         minorClassName="text-zinc-400"

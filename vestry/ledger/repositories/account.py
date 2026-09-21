@@ -16,6 +16,7 @@ from typing import Any
 from sqlalchemy import and_, func, or_, select, union_all
 from sqlalchemy.orm import aliased, selectinload
 
+from vestry.ledger.account_classification import account_classifications
 from vestry.ledger.account_visibility import user_or_active_goal_funding_account
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.currencies import (
@@ -55,6 +56,7 @@ from vestry.ledger.services.credit_card_statements import (
     build_statement_drafts,
     first_statement_cycle_start,
 )
+from vestry.market.tools import MarketDataProvider
 
 _CARD_NETWORKS = frozenset({"generic", "visa", "mastercard", "amex", "unionpay", "jcb"})
 _ACCOUNT_TYPES = frozenset({"asset", "liability", "credit_card"})
@@ -301,6 +303,16 @@ def _normalize_credit_card_payload(
 class LedgerAccountRepository(LedgerRepositoryBase):
     """Tenant-scoped CRUD and listing operations for ledger accounts."""
 
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
+
     def _scope_to_owner(self, stmt):
         if not self._owner_user_id:
             return stmt
@@ -480,10 +492,11 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         name: str,
         currency_code: str,
         account_type: str = "asset",
+        liquidity_class: str | None = None,
+        debt_class: str | None = None,
         opening_balance: Decimal = Decimal("0"),
         opening_balance_as_of: date | None = None,
         include_net_worth: bool = True,
-        is_liquid: bool = True,
         notes: str | None = None,
         display_order: int = 0,
         card_network: str = "generic",
@@ -492,9 +505,13 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         seed_statement: dict[str, Any] | None = None,
         business_date: date | None = None,
     ) -> dict[str, Any]:
-        if not isinstance(is_liquid, bool):
-            raise ValueError("is_liquid must be a boolean")
+
         account_type = _normalize_account_type(account_type)
+        liquidity_class, debt_class = account_classifications(
+            account_type,
+            liquidity_class=liquidity_class,
+            debt_class=debt_class,
+        )
         currency_code = normalize_currency_code(currency_code)
         normalized_opening_balance = self._validated_opening_balance(
             account_type=account_type,
@@ -545,6 +562,8 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 ledger_id=ledger_id,
                 name=account_name,
                 type=account_type,
+                liquidity_class=liquidity_class,
+                debt_class=debt_class,
                 currency=currency_code.upper(),
                 opening_balance=normalized_opening_balance,
                 opening_balance_as_of=effective_opening_date,
@@ -554,7 +573,6 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                     else None
                 ),
                 include_in_net_worth=include_net_worth,
-                is_liquid=is_liquid,
                 notes=notes,
                 display_order=display_order,
                 card_network=_normalize_card_network(card_network),
@@ -812,19 +830,15 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         name: str | None = None,
         currency_code: str | None = None,
         include_net_worth: bool | None = None,
-        is_liquid: bool | object = _UNSET,
         notes: str | None = None,
         opening_balance: Decimal | None = None,
         account_type: str | None = None,
+        liquidity_class: str | None | object = _UNSET,
+        debt_class: str | None | object = _UNSET,
         card_network: str | None = None,
         card_last4: str | None | object = _UNSET,
         credit_card: dict[str, Any] | None | object = _UNSET,
     ) -> dict[str, Any] | None:
-        if (
-            is_liquid is not _UNSET
-            and not isinstance(is_liquid, bool)
-        ):
-            raise ValueError("is_liquid must be a boolean")
         async with session_scope() as session:
             stmt = (
                 select(AccountModel)
@@ -843,8 +857,7 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 )
             )[account.id]
             if account.is_system and (
-                is_liquid is _UNSET
-                or any(
+                any(
                     value is not None
                     for value in (
                         name,
@@ -865,6 +878,26 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 _normalize_account_type(account_type)
                 if account_type is not None
                 else account.type
+            )
+            classification_type_changed = next_account_type != account.type
+            next_liquidity_class, next_debt_class = account_classifications(
+                next_account_type,
+                liquidity_class=(
+                    None
+                    if classification_type_changed and liquidity_class is _UNSET
+                    else (
+                        account.liquidity_class
+                        if liquidity_class is _UNSET
+                        else liquidity_class
+                    )
+                ),
+                debt_class=(
+                    None
+                    if classification_type_changed and debt_class is _UNSET
+                    else account.debt_class
+                    if debt_class is _UNSET
+                    else debt_class
+                ),
             )
             next_currency = (
                 normalize_currency_code(currency_code)
@@ -909,10 +942,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
                 account.currency = next_currency
             if account_type is not None:
                 account.type = next_account_type
+            account.liquidity_class = next_liquidity_class
+            account.debt_class = next_debt_class
             if include_net_worth is not None:
                 account.include_in_net_worth = include_net_worth
-            if is_liquid is not _UNSET:
-                account.is_liquid = is_liquid
             if notes is not None:
                 account.notes = notes
             if opening_balance is not None:
@@ -1147,7 +1180,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
 
             ledger_id = await self._resolve_ledger_id(session)
             reporting_currency = await load_reporting_currency(session, ledger_id)
-            fx_service = LedgerFxService(self._ledger_id)
+            fx_service = LedgerFxService(
+                market_data_provider=self._market_data_provider,
+                ledger_id=self._ledger_id,
+            )
             effective_date = balance_as_of or ledger_business_date()
             purchase_counts = await self._purchase_counts_for_accounts_batch(
                 session, list(rows), as_of=effective_date
@@ -1309,7 +1345,10 @@ class LedgerAccountRepository(LedgerRepositoryBase):
         return await compute_account_balance_views(
             session=session,
             accounts=accounts,
-            fx_rate_resolver=LedgerFxService(self._ledger_id),
+            fx_rate_resolver=LedgerFxService(
+                market_data_provider=self._market_data_provider,
+                ledger_id=self._ledger_id,
+            ),
             as_of=as_of,
         )
 
@@ -1506,13 +1545,14 @@ class LedgerAccountRepository(LedgerRepositoryBase):
             "id": self._uuid_str(account.id),
             "name": account.name,
             "type": account.type,
+            "liquidity_class": account.liquidity_class,
+            "debt_class": account.debt_class,
             "currency_code": account.currency,
             "current_balance": effective_current_balance,
             "opening_balance_as_of": account.opening_balance_as_of,
             "archived_at": account.archived_at,
             "account_role": _account_role_for_type(account.type),
             "include_net_worth": account.include_in_net_worth,
-            "is_liquid": account.is_liquid,
             "is_system": bool(account.is_system),
             "system_purpose": account.system_purpose,
             "managed_by_goal_id": managed_by_goal_id,

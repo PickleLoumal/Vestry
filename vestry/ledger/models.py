@@ -226,27 +226,27 @@ class LedgerModel(Base):
         server_default=func.now(),
     )
 
-    accounts: Mapped[list["AccountModel"]] = relationship(
+    accounts: Mapped[list[AccountModel]] = relationship(
         back_populates="ledger",
         cascade="save-update, merge",
         passive_deletes="all",
     )
-    categories: Mapped[list["CategoryModel"]] = relationship(
+    categories: Mapped[list[CategoryModel]] = relationship(
         back_populates="ledger",
         cascade="save-update, merge",
         passive_deletes="all",
     )
-    journal_entries: Mapped[list["JournalEntryModel"]] = relationship(
+    journal_entries: Mapped[list[JournalEntryModel]] = relationship(
         back_populates="ledger",
         cascade="save-update, merge",
         passive_deletes="all",
     )
-    fx_rates: Mapped[list["FxRateModel"]] = relationship(
+    fx_rates: Mapped[list[FxRateModel]] = relationship(
         back_populates="ledger",
         cascade="save-update, merge",
         passive_deletes="all",
     )
-    transactions: Mapped[list["TransactionAggregateModel"]] = relationship(
+    transactions: Mapped[list[TransactionAggregateModel]] = relationship(
         back_populates="ledger",
         cascade="save-update, merge",
         passive_deletes="all",
@@ -267,6 +267,8 @@ class AccountModel(Base):
     )
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     type: Mapped[str] = mapped_column(String(32), nullable=False, default="asset")
+    liquidity_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    debt_class: Mapped[str | None] = mapped_column(String(32), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), nullable=False)
     opening_balance: Mapped[Decimal] = mapped_column(
         Numeric(24, 4), nullable=False, default=Decimal("0")
@@ -280,9 +282,6 @@ class AccountModel(Base):
     )
     include_in_net_worth: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True
-    )
-    is_liquid: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default=text("true")
     )
     display_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -318,6 +317,15 @@ class AccountModel(Base):
             name="ck_accounts_type_valid",
         ),
         CheckConstraint(
+            "(type = 'asset' AND liquidity_class IN "
+            "('cash', 'marketable', 'restricted', 'illiquid', 'unclassified') "
+            "AND debt_class IS NULL) OR "
+            "(type = 'liability' AND liquidity_class IS NULL AND debt_class IN "
+            "('mortgage', 'other', 'unclassified')) OR "
+            "(type = 'credit_card' AND liquidity_class IS NULL AND debt_class IS NULL)",
+            name="ck_accounts_financial_classification",
+        ),
+        CheckConstraint(
             "opening_balance = 0 OR opening_balance_as_of IS NOT NULL",
             name="ck_accounts_opening_balance_has_date",
         ),
@@ -334,14 +342,14 @@ class AccountModel(Base):
         ),
     )
 
-    ledger: Mapped["LedgerModel"] = relationship(back_populates="accounts")
-    credit_card_profile: Mapped["CreditCardProfileModel | None"] = relationship(
+    ledger: Mapped[LedgerModel] = relationship(back_populates="accounts")
+    credit_card_profile: Mapped[CreditCardProfileModel | None] = relationship(
         back_populates="account",
         cascade="all, delete-orphan",
         foreign_keys="CreditCardProfileModel.account_id",
         uselist=False,
     )
-    credit_card_statements: Mapped[list["CreditCardStatementModel"]] = relationship(
+    credit_card_statements: Mapped[list[CreditCardStatementModel]] = relationship(
         back_populates="account",
         cascade="all, delete-orphan",
         foreign_keys="CreditCardStatementModel.account_id",
@@ -393,11 +401,11 @@ class CreditCardProfileModel(Base):
         onupdate=func.now(),
     )
 
-    account: Mapped["AccountModel"] = relationship(
+    account: Mapped[AccountModel] = relationship(
         back_populates="credit_card_profile",
         foreign_keys=[account_id],
     )
-    default_funding_account: Mapped["AccountModel | None"] = relationship(
+    default_funding_account: Mapped[AccountModel | None] = relationship(
         foreign_keys=[default_funding_account_id]
     )
 
@@ -572,12 +580,12 @@ class CreditCardStatementModel(Base):
         onupdate=func.now(),
     )
 
-    account: Mapped["AccountModel"] = relationship(
+    account: Mapped[AccountModel] = relationship(
         back_populates="credit_card_statements",
         foreign_keys=[account_id],
     )
-    ledger: Mapped["LedgerModel"] = relationship(foreign_keys=[ledger_id])
-    payments: Mapped[list["CreditCardStatementPaymentModel"]] = relationship(
+    ledger: Mapped[LedgerModel] = relationship(foreign_keys=[ledger_id])
+    payments: Mapped[list[CreditCardStatementPaymentModel]] = relationship(
         back_populates="statement",
         cascade="all, delete-orphan",
     )
@@ -620,10 +628,10 @@ class CreditCardStatementPaymentModel(Base):
         server_default=func.now(),
     )
 
-    statement: Mapped["CreditCardStatementModel"] = relationship(
+    statement: Mapped[CreditCardStatementModel] = relationship(
         back_populates="payments"
     )
-    transaction: Mapped["TransactionAggregateModel"] = relationship(
+    transaction: Mapped[TransactionAggregateModel] = relationship(
         foreign_keys=[transaction_id]
     )
 
@@ -700,8 +708,8 @@ class CategoryModel(Base):
         server_default=func.now(),
     )
 
-    ledger: Mapped["LedgerModel"] = relationship(back_populates="categories")
-    parent: Mapped["CategoryModel | None"] = relationship(
+    ledger: Mapped[LedgerModel] = relationship(back_populates="categories")
+    parent: Mapped[CategoryModel | None] = relationship(
         remote_side=[id],
         backref=backref("children", viewonly=True),
         viewonly=True,
@@ -832,29 +840,29 @@ class JournalEntryModel(Base):
         server_default=func.now(),
     )
 
-    ledger: Mapped["LedgerModel"] = relationship(back_populates="journal_entries")
-    primary_category: Mapped["CategoryModel | None"] = relationship(
+    ledger: Mapped[LedgerModel] = relationship(back_populates="journal_entries")
+    primary_category: Mapped[CategoryModel | None] = relationship(
         foreign_keys=[primary_category_id]
     )
-    postings: Mapped[list["PostingModel"]] = relationship(
+    postings: Mapped[list[PostingModel]] = relationship(
         back_populates="journal_entry",
         viewonly=True,
     )
-    fx_execution_context: Mapped["FxExecutionContextModel | None"] = relationship(
+    fx_execution_context: Mapped[FxExecutionContextModel | None] = relationship(
         back_populates="journal_entry",
         viewonly=True,
         uselist=False,
     )
-    transaction: Mapped["TransactionAggregateModel"] = relationship(
+    transaction: Mapped[TransactionAggregateModel] = relationship(
         back_populates="journal_entries",
         viewonly=True,
     )
-    supersedes: Mapped["JournalEntryModel | None"] = relationship(
+    supersedes: Mapped[JournalEntryModel | None] = relationship(
         remote_side=[id],
         foreign_keys=[supersedes_journal_entry_id],
         back_populates="successor",
     )
-    successor: Mapped["JournalEntryModel | None"] = relationship(
+    successor: Mapped[JournalEntryModel | None] = relationship(
         foreign_keys=[supersedes_journal_entry_id],
         back_populates="supersedes",
         uselist=False,
@@ -933,12 +941,12 @@ class PostingModel(Base):
         server_default=func.now(),
     )
 
-    journal_entry: Mapped["JournalEntryModel"] = relationship(
+    journal_entry: Mapped[JournalEntryModel] = relationship(
         back_populates="postings",
         viewonly=True,
     )
-    account: Mapped["AccountModel"] = relationship(foreign_keys=[account_id])
-    category: Mapped["CategoryModel | None"] = relationship(foreign_keys=[category_id])
+    account: Mapped[AccountModel] = relationship(foreign_keys=[account_id])
+    category: Mapped[CategoryModel | None] = relationship(foreign_keys=[category_id])
 
 
 class FxExecutionContextModel(Base):
@@ -994,7 +1002,7 @@ class FxExecutionContextModel(Base):
         server_default=func.now(),
     )
 
-    journal_entry: Mapped["JournalEntryModel"] = relationship(
+    journal_entry: Mapped[JournalEntryModel] = relationship(
         back_populates="fx_execution_context",
         viewonly=True,
     )
@@ -1025,7 +1033,7 @@ class FxRateModel(Base):
         server_default=func.now(),
     )
 
-    ledger: Mapped["LedgerModel"] = relationship(back_populates="fx_rates")
+    ledger: Mapped[LedgerModel] = relationship(back_populates="fx_rates")
 
 
 class TransactionAggregateModel(Base):
@@ -1064,12 +1072,12 @@ class TransactionAggregateModel(Base):
         server_default=func.now(),
     )
 
-    ledger: Mapped["LedgerModel"] = relationship(back_populates="transactions")
-    journal_entries: Mapped[list["JournalEntryModel"]] = relationship(
+    ledger: Mapped[LedgerModel] = relationship(back_populates="transactions")
+    journal_entries: Mapped[list[JournalEntryModel]] = relationship(
         back_populates="transaction",
         viewonly=True,
     )
-    source_identities: Mapped[list["TransactionSourceIdentityModel"]] = relationship(
+    source_identities: Mapped[list[TransactionSourceIdentityModel]] = relationship(
         back_populates="transaction",
         viewonly=True,
     )
@@ -1154,7 +1162,7 @@ class TransactionSourceIdentityModel(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
 
-    transaction: Mapped["TransactionAggregateModel"] = relationship(
+    transaction: Mapped[TransactionAggregateModel] = relationship(
         back_populates="source_identities",
         viewonly=True,
     )
@@ -1880,7 +1888,8 @@ class GoalLifecycleEventModel(Base):
     __tablename__ = "goal_lifecycle_events"
     __table_args__ = (
         CheckConstraint(
-            "from_state IS NULL OR from_state IN ('draft', 'active', 'paused', 'archived')",
+            "from_state IS NULL OR "
+            "from_state IN ('draft', 'active', 'paused', 'archived')",
             name="ck_goal_lifecycle_events_from_state_valid",
         ),
         CheckConstraint(
@@ -2472,7 +2481,7 @@ class ProposalGroupORM(Base):
         DateTime(timezone=True), nullable=True
     )
 
-    items: Mapped[list["ProposalItemORM"]] = relationship(
+    items: Mapped[list[ProposalItemORM]] = relationship(
         "ProposalItemORM",
         back_populates="group",
         cascade="all, delete-orphan",
@@ -2517,8 +2526,8 @@ class ProposalItemORM(Base):
     current_revision_id: Mapped[str] = mapped_column(String(80), nullable=False)
     execution_result: Mapped[dict | None] = mapped_column(JSONB, nullable=True)
 
-    group: Mapped["ProposalGroupORM"] = relationship(back_populates="items")
-    revisions: Mapped[list["ProposalRevisionORM"]] = relationship(
+    group: Mapped[ProposalGroupORM] = relationship(back_populates="items")
+    revisions: Mapped[list[ProposalRevisionORM]] = relationship(
         "ProposalRevisionORM",
         back_populates="item",
         cascade="all, delete-orphan",
@@ -2575,7 +2584,7 @@ class ProposalRevisionORM(Base):
         DateTime(timezone=True), nullable=False
     )
 
-    item: Mapped["ProposalItemORM"] = relationship(
+    item: Mapped[ProposalItemORM] = relationship(
         back_populates="revisions",
         foreign_keys=[item_id],
     )

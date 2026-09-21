@@ -23,8 +23,8 @@ afterEach(() => vi.unstubAllGlobals())
 
 describe('CreateAccountMorphingForm step advance', () => {
   it.each([
-    ['Liquid', true],
-    ['Non-liquid', false],
+    ['Cash and deposits', 'cash'],
+    ['Restricted funds', 'restricted'],
   ] as const)(
     'persists the explicit liquidity choice %s while renaming',
     async (label, expected) => {
@@ -38,7 +38,7 @@ describe('CreateAccountMorphingForm step advance', () => {
             currencyCode: 'HKD',
             openingBalance: 100,
             cardLast4: '1234',
-            isLiquid: false,
+            liquidityClass: 'restricted',
           }}
           onSubmit={onSubmit}
         />
@@ -48,18 +48,19 @@ describe('CreateAccountMorphingForm step advance', () => {
         'data-card-color',
         'pine'
       )
+      await userEvent.click(screen.getByRole('combobox', { name: 'Liquidity classification' }))
+      await userEvent.click(screen.getByRole('button', { name: label, exact: false }))
+      expect(screen.getByText(label)).toBeVisible()
       await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
-      expect(screen.getByRole('switch', { name: 'Liquidity' })).not.toBeChecked()
+      expect(screen.queryByRole('switch', { name: 'Liquidity' })).not.toBeInTheDocument()
       await userEvent.clear(screen.getByLabelText('Account name'))
       await userEvent.type(screen.getByLabelText('Account name'), 'Unlocked time deposit')
-      if (expected) await userEvent.click(screen.getByRole('switch', { name: 'Liquidity' }))
-      expect(screen.getByText(label)).toBeVisible()
       await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
       await userEvent.click(screen.getByRole('button', { name: /Save account/i }))
       expect(onSubmit).toHaveBeenCalledWith(
         expect.objectContaining({
           name: 'Unlocked time deposit',
-          isLiquid: expected,
+          liquidityClass: expected,
           cardColor: 'pine',
         })
       )
@@ -73,7 +74,6 @@ describe('CreateAccountMorphingForm step advance', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Continue' }))
     expect(await screen.findByLabelText('Account name')).toBeInTheDocument()
     expect(screen.getByText('Step 2 of 3: Details')).toBeInTheDocument()
-    expect(screen.getByRole('switch', { name: 'Liquidity' })).toBeChecked()
     expect(screen.queryByText('Unclassified')).not.toBeInTheDocument()
 
     await userEvent.type(screen.getByLabelText('Account name'), 'HSBC')

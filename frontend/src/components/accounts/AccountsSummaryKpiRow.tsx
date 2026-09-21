@@ -65,18 +65,18 @@ export interface AccountsSummaryKpiRowProps {
   /** Optional asset / liability split for the accounts footnote. */
   assetAccountCount?: number
   liabilityAccountCount?: number
-  momChange?: number | null
+  periodChange?: number | null
 }
 
 type Tone = 'neutral' | 'positive' | 'negative'
 
-function momSubModel(
-  momChange: number | null | undefined
+function periodChangeSubModel(
+  periodChange: number | null | undefined
 ): { text: string; tone: Tone } | undefined {
-  if (momChange == null) return undefined
-  const positive = momChange >= 0
+  if (periodChange == null) return undefined
+  const positive = periodChange >= 0
   return {
-    text: `${positive ? '+' : ''}${momChange.toFixed(1)}% vs prior month`,
+    text: `${positive ? '+' : ''}${periodChange.toFixed(1)}% over last month`,
     tone: positive ? 'positive' : 'negative',
   }
 }
@@ -127,7 +127,7 @@ export function AccountsSummaryKpiRow({
   accountCount,
   assetAccountCount,
   liabilityAccountCount,
-  momChange,
+  periodChange,
 }: AccountsSummaryKpiRowProps) {
   const moneyValue = (amount: number, sign = '') => (
     <MoneyParts
@@ -152,7 +152,7 @@ export function AccountsSummaryKpiRow({
         label="Net worth"
         icon={WalletCardsIcon}
         value={netValue}
-        sub={momSubModel(momChange)}
+        sub={periodChangeSubModel(periodChange)}
       />
       <KpiCard
         label="Cash"

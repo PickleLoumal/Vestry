@@ -383,7 +383,7 @@ describe('AccountsPage currency display', () => {
         accountCount={4}
         assetAccountCount={3}
         liabilityAccountCount={1}
-        momChange={null}
+        periodChange={null}
       />
     )
 

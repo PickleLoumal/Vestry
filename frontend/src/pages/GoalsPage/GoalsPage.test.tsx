@@ -310,7 +310,7 @@ describe('Goals library', () => {
             supported_scopes: ['ledger'],
             supported_windows: ['calendar_month', 'trailing_months'],
             historical_resolver: 'ledger_cashflow',
-            partial_period_policy: 'current_month_run_rate',
+            partial_period_policy: 'current_month_actual',
             evaluator_version: 'goal-assessment@2',
             description: 'Net cash flow divided by income.',
           },
