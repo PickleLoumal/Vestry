@@ -1,302 +1,77 @@
 ---
 name: office-dcf-valuation
-display_name: "dcf-valuation"
-version: "1.0.0"
+display_name: DCF valuation
+version: "2"
 priority: 56
-enabled_by_default: true
-description: "Build Discounted Cash Flow (DCF) valuation models. Calculate intrinsic value with customizable assumptions. Generate professional valuation reports."
-when_to_use: "Build Discounted Cash Flow (DCF) valuation models. Calculate intrinsic value with customizable assumptions. Generate professional valuation reports."
-context: inline
+description: "Build an evidence-backed discounted-cash-flow valuation with reproducible projections, enterprise-to-equity bridge, sensitivities, and optional spreadsheet artifact."
+when_to_use: "Use for DCF valuation, WACC, terminal value, implied per-share value, scenario analysis, or a sourced valuation workbook."
+allowed_tools:
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# DCF Valuation Skill
-
-## Overview
-
-I help you build Discounted Cash Flow (DCF) models to estimate the intrinsic value of companies. DCF is the gold standard for fundamental valuation used by investment banks, hedge funds, and professional investors.
-
-**What I can do:**
-- Build complete DCF models from financial data
-- Calculate WACC (Weighted Average Cost of Capital)
-- Project future free cash flows
-- Estimate terminal value (Gordon Growth or Exit Multiple)
-- Run sensitivity analysis on key assumptions
-- Generate professional valuation summaries
-
-**What I cannot do:**
-- Guarantee accuracy of projections
-- Account for unpredictable future events
-- Provide investment recommendations
-- Replace professional financial due diligence
-
----
-
-## How to Use Me
-
-### Step 1: Provide Financial Data
-
-I need:
-- Historical financials (3-5 years of revenue, EBITDA, capex, D&A)
-- Current shares outstanding
-- Current stock price (optional, for comparison)
-- Industry/sector context
-
-### Step 2: Set Assumptions
-
-Key assumptions to specify (or I'll use industry defaults):
-- Revenue growth rates (Year 1-5)
-- EBITDA margin trajectory
-- Capex as % of revenue
-- Working capital changes
-- Terminal growth rate
-- Discount rate (WACC)
-
-### Step 3: Choose Model Type
-
-- **Standard DCF**: 5-year projection + terminal value
-- **Two-Stage DCF**: High growth + stable growth phases
-- **Three-Stage DCF**: Growth, transition, maturity phases
-
----
-
-## DCF Model Framework
-
-### Step 1: Project Free Cash Flow (FCF)
-
-```
-Unlevered Free Cash Flow (UFCF) =
-    EBIT × (1 - Tax Rate)
-  + Depreciation & Amortization
-  - Capital Expenditures
-  - Change in Net Working Capital
-```
-
-### Step 2: Calculate WACC
-
-```
-WACC = (E/V × Re) + (D/V × Rd × (1 - Tc))
-
-Where:
-E = Market value of equity
-D = Market value of debt
-V = E + D (total value)
-Re = Cost of equity (CAPM: Rf + β × Market Risk Premium)
-Rd = Cost of debt
-Tc = Corporate tax rate
-```
-
-#### CAPM Formula for Cost of Equity
-```
-Re = Rf + β × (Rm - Rf)
-
-Where:
-Rf = Risk-free rate (10-year Treasury)
-β = Stock beta (systematic risk)
-Rm - Rf = Equity risk premium (typically 5-6%)
-```
-
-### Step 3: Calculate Terminal Value
-
-#### Method A: Gordon Growth Model
-```
-Terminal Value = FCF(n+1) / (WACC - g)
-
-Where:
-FCF(n+1) = Final year FCF × (1 + g)
-g = Terminal growth rate (typically 2-3%, ≤ GDP growth)
-```
-
-#### Method B: Exit Multiple
-```
-Terminal Value = EBITDA(n) × Exit Multiple
-
-Common multiples by sector:
-- Technology: 10-15x
-- Healthcare: 8-12x
-- Consumer: 6-10x
-- Industrial: 5-8x
-```
-
-### Step 4: Discount to Present Value
-
-```
-Enterprise Value = Σ [FCF(t) / (1 + WACC)^t] + [TV / (1 + WACC)^n]
-
-Equity Value = Enterprise Value - Net Debt + Cash
-
-Intrinsic Value per Share = Equity Value / Shares Outstanding
-```
-
----
-
-## Output Format
-
-```markdown
-# DCF Valuation Model: [Company Name]
-
-**Valuation Date**: [Date]
-**Analyst**: AI-Generated
-**Model Type**: [Standard/Two-Stage/Three-Stage]
-
----
-
-## Executive Summary
-
-| Metric | Value |
-|--------|-------|
-| **Intrinsic Value per Share** | $XX.XX |
-| **Current Market Price** | $XX.XX |
-| **Upside/Downside** | +/-XX% |
-| **Implied Recommendation** | [Undervalued/Fair/Overvalued] |
-
----
-
-## Key Assumptions
-
-### Revenue Projections
-| Year | Revenue ($M) | Growth % |
-|------|-------------|----------|
-| Base (Current) | X,XXX | - |
-| Year 1 | X,XXX | XX% |
-| Year 2 | X,XXX | XX% |
-| Year 3 | X,XXX | XX% |
-| Year 4 | X,XXX | XX% |
-| Year 5 | X,XXX | XX% |
-
-### Margin Assumptions
-| Metric | Year 1 | Year 5 | Rationale |
-|--------|--------|--------|-----------|
-| EBITDA Margin | XX% | XX% | [Reason] |
-| Capex/Revenue | XX% | XX% | [Reason] |
-| D&A/Revenue | XX% | XX% | [Reason] |
-
-### WACC Calculation
-| Component | Value | Source/Assumption |
-|-----------|-------|-------------------|
-| Risk-free Rate | X.X% | 10-Year Treasury |
-| Beta | X.XX | Bloomberg/Calculated |
-| Equity Risk Premium | X.X% | Historical average |
-| Cost of Equity | XX.X% | CAPM |
-| Cost of Debt | X.X% | Credit spread |
-| Tax Rate | XX% | Effective rate |
-| Debt/Total Capital | XX% | Current structure |
-| **WACC** | **X.X%** | |
-
-### Terminal Value
-| Method | Value ($M) | As % of EV |
-|--------|-----------|------------|
-| Gordon Growth (g=X%) | X,XXX | XX% |
-| Exit Multiple (Xx EBITDA) | X,XXX | XX% |
-| **Selected** | **X,XXX** | **XX%** |
-
----
-
-## Free Cash Flow Projections
-
-| ($M) | Year 1 | Year 2 | Year 3 | Year 4 | Year 5 | Terminal |
-|------|--------|--------|--------|--------|--------|----------|
-| Revenue | | | | | | |
-| EBITDA | | | | | | |
-| (-) D&A | | | | | | |
-| EBIT | | | | | | |
-| (-) Taxes | | | | | | |
-| NOPAT | | | | | | |
-| (+) D&A | | | | | | |
-| (-) Capex | | | | | | |
-| (-) ΔNWC | | | | | | |
-| **UFCF** | | | | | | |
-
----
-
-## Valuation Summary
-
-| Component | Value ($M) |
-|-----------|-----------|
-| PV of Projected FCFs | X,XXX |
-| PV of Terminal Value | X,XXX |
-| **Enterprise Value** | **X,XXX** |
-| (-) Net Debt | (X,XXX) |
-| (+) Cash | X,XXX |
-| **Equity Value** | **X,XXX** |
-| Shares Outstanding | XXX M |
-| **Value per Share** | **$XX.XX** |
-
----
-
-## Sensitivity Analysis
-
-### WACC vs Terminal Growth Rate
-
-| WACC ↓ / g → | 1.5% | 2.0% | 2.5% | 3.0% |
-|--------------|------|------|------|------|
-| 8.0% | $XX | $XX | $XX | $XX |
-| 8.5% | $XX | $XX | $XX | $XX |
-| 9.0% | $XX | $XX | **$XX** | $XX |
-| 9.5% | $XX | $XX | $XX | $XX |
-| 10.0% | $XX | $XX | $XX | $XX |
-
-### Key Drivers Impact
-
-| Assumption Change | Impact on Value |
-|-------------------|-----------------|
-| WACC +1% | -XX% |
-| Terminal Growth +0.5% | +XX% |
-| Revenue CAGR +2% | +XX% |
-| EBITDA Margin +2% | +XX% |
-
----
-
-## Risks to Valuation
-
-1. **Model Risk**: DCF highly sensitive to WACC and terminal growth assumptions
-2. **Execution Risk**: Projected growth may not materialize
-3. **Market Risk**: Multiple compression in downturn
-4. **[Company-Specific Risk]**: [Detail]
-
----
-
-## Disclaimer
-
-This valuation model is for educational and informational purposes only. It does not constitute investment advice. The intrinsic value estimate is based on assumptions that may not reflect reality.
-```
-
----
-
-## Example
-
-### User Request
-```
-Build a DCF model for a SaaS company with:
-- Current revenue: $500M
-- Revenue growth: 25% declining to 15% over 5 years
-- EBITDA margin: 20% improving to 30%
-- Current stock price: $45
-- Shares outstanding: 100M
-```
-
-### My Response
-[Complete DCF model with all calculations...]
-
----
-
-## Tips for Better Results
-
-1. **Provide historical data** for more accurate projections
-2. **Be explicit about growth assumptions** rather than using defaults
-3. **Specify the industry** for appropriate comparables
-4. **Request sensitivity analysis** to understand valuation range
-5. **Cross-check with multiples** (P/E, EV/EBITDA) for sanity check
-
----
-
-## Limitations
-
-- Garbage in, garbage out - results depend on assumption quality
-- Terminal value often represents 60-80% of total value
-- Does not account for optionality or real options value
-- Assumes constant WACC throughout projection period
-- Not suitable for early-stage unprofitable companies
-
----
-
-*Built by the Claude Office Skills community. Contributions welcome!*
+# DCF valuation
+
+## Required domain resource
+
+Read `domain-method.md` in full before collecting valuation inputs, selecting a
+DCF structure, calculating a result, or authoring the workbook artifact.
+
+Confirm the company/security, valuation date, fiscal calendar, reporting
+currency, forecast horizon, DCF method, and requested scenarios. Use
+`web_search` for filed revenue, operating profit, taxes, depreciation,
+capital expenditure, working capital, debt, cash, diluted shares, segment
+facts, management guidance, and any cited external assumption. Prefer issuer,
+regulator, exchange, and government sources. Use `market_quote_history` for a
+dated comparison price, `market_fx_rates` for explicit currency normalization,
+and `market_macro_indicators` only for a dated macro input.
+
+Use `analysis_exec` to normalize historical periods and units; derive operating
+drivers; project revenue, margins, taxes, reinvestment, and unlevered free cash
+flow; calculate WACC; calculate Gordon-growth and/or exit-multiple terminal
+value; discount cash flows; bridge enterprise value to equity value; derive
+per-share value; and run bear/base/bull plus two-dimensional sensitivities.
+Every formula must be reproducible from named inputs.
+
+Reconcile reported versus adjusted measures, instant versus duration facts,
+share-count basis, net debt, currency, signs, terminal-period cash flow, and
+`WACC > terminal growth` before publishing. Separate reported observations,
+user assumptions, external benchmarks, formulas, and outputs. Do not silently
+apply industry defaults, extrapolate missing history, or hide terminal-value
+concentration. If a required input is unavailable, omit the unsupported method
+or present an explicitly assumption-driven range.
+
+Return the valuation summary, historical drivers, assumptions, projected free
+cash flow, WACC, terminal value, enterprise-to-equity bridge, per-share value,
+sensitivity tables, reconciliation checks, risks, and evidence appendix. For a
+requested workbook, generate one sourced `.xlsx` through `$VESTRY_OUTPUTS_DIR` using
+installed Python libraries, include inputs/formulas/checks/sensitivities,
+validate it in the same execution, and expose it with `$VESTRY_RESULTS_PATH`.
+The Skill owns no external spreadsheet runtime, shell recalculation, package
+installation, or separate validator.
+
+## Analysis contract
+
+Use only Vestry tools for facts. Resolve searchable reads by exact name with
+`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
+object must be `{name, selection, evidence_ref}`: choose `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Current user assumptions must use
+their current-turn evidence references.
+
+Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains
+`{schema_version, selection, data, anchor}`. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source,
+currency, unit, fiscal-period, and scope semantics. Publish derived values with
+`$VESTRY_RESULTS_PATH`, including unit, currency when applicable, precision, rounding,
+and comparison scope. The runtime binds the complete
+complete inherited data manifest and execution receipt explicitly.
+
+If execution returns `running`, continue it with `analysis_write`. Use
+`analysis_write` with `terminate: true` only when the result is no longer needed. Create files only
+with `$VESTRY_OUTPUTS_DIR` and expose requested files with `$VESTRY_RESULTS_PATH`. Never
+install packages, use external application, access private
+storage, or call providers from Python.

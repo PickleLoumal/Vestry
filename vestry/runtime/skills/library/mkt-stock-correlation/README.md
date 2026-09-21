@@ -1,48 +1,29 @@
-# stock-correlation
+# Stock correlation
 
-Analyze stock correlations to find related companies, sector peers, and pair-trading candidates using historical price data.
+Measure historical co-movement among explicitly selected securities using one
+aligned observation window.
 
-## What it does
+## Runtime path
 
-Routes to four specialized sub-skills based on user intent:
+- Require named tickers, or use `web_search` to construct a cited peer universe
+  from business, industry, geography, and listing facts.
+- Fetch the selected securities once through `market_quote_history` using the
+  widest common lookback and period grain required.
+- Use `market_fx_rates` only for a current point-in-time conversion. A
+  historical common-currency return requires a complete source-preserved FX
+  series; otherwise keep returns in local currency or mark them unavailable.
+- Use structured `analysis_exec` for date alignment, returns, Pearson or
+  Spearman correlation, rolling windows, lead-lag exploration, clustering, and
+  optional registered artifacts.
 
-- **Co-movement Discovery** — given a single ticker, find the most correlated stocks from curated sector and thematic peer universes (e.g., "what correlates with NVDA?")
-- **Return Correlation** — deep-dive pairwise analysis between two tickers: Pearson correlation, beta, R-squared, spread Z-score, and rolling stability (e.g., "correlation between AMD and NVDA")
-- **Sector Clustering** — full NxN correlation matrix with hierarchical clustering to identify groups and outliers (e.g., "correlation matrix for FAANG")
-- **Realized Correlation** — time-varying and regime-conditional correlation: rolling windows (20/60/120-day), up vs down days, high-vol vs low-vol, drawdown regimes (e.g., "when NVDA drops what else drops?")
+Resolve searchable reads by exact `tool_search` and `use_tool`. Pass only
+current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Read values with
+`$VESTRY_DATA_DIR`, and publish coefficients and diagnostics with `$VESTRY_RESULTS_PATH`.
+Include unit, precision, rounding, observation count, window, return definition,
+missing-data policy, and comparison scope; the runtime binds the complete
+complete inherited data manifest and execution receipt explicitly.
 
-## Triggers
-
-- "what correlates with NVDA", "find stocks related to AMD"
-- "correlation between AAPL and MSFT", "how do LITE and COHR move together"
-- "what moves with", "stocks that move together", "sympathy plays"
-- "sector peers", "pair trading", "hedging pair"
-- "when NVDA drops what else drops", "rolling correlation"
-- "correlation matrix for FAANG", "cluster these stocks"
-- Well-known pairs: AMD/NVDA, GOOGL/AVGO, LITE/COHR
-
-## Prerequisites
-
-- Python 3.8+
-- The skill auto-installs `yfinance`, `pandas`, and `numpy` via pip if not already present
-- `scipy` is optional (used for hierarchical clustering in Sector Clustering sub-skill; falls back to sorting if unavailable)
-
-## Platform
-
-Works on **all platforms** (Claude Code, Claude.ai with code execution, etc.).
-
-## Setup
-
-```bash
-# As a plugin (recommended — installs all skills)
-npx plugins add himself65/finance-skills --plugin finance-market-analysis
-
-# Or install just this skill
-npx skills add himself65/finance-skills --skill stock-correlation
-```
-
-See the [main README](../../../../README.md) for more installation options.
-
-## Reference files
-
-- `references/sector_universes.md` — Dynamic peer universe construction using yfinance Screener API, with fallback strategies
+See `references/sector_universes.md` for peer-selection rules. Historical
+correlation is not causation and is not a guarantee of future diversification.

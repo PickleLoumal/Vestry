@@ -91,14 +91,10 @@ The Balance Sheet check row (below Total Liabilities and Equity) uses conditiona
 
 ## Credit Metric Threshold Colors
 
-| Metric | Green | Yellow | Red |
-|--------|-------|--------|-----|
-| Total Debt / EBITDA | < 2.5x | 2.5x-4.0x | > 4.0x |
-| Net Debt / EBITDA | < 2.0x | 2.0x-3.5x | > 3.5x |
-| Interest Coverage | > 4.0x | 2.5x-4.0x | < 2.5x |
-| Debt / Total Cap | < 40% | 40%-60% | > 60% |
-| Current Ratio | > 1.5x | 1.0x-1.5x | < 1.0x |
-| Quick Ratio | > 1.0x | 0.75x-1.0x | < 0.75x |
+There are no universal leverage, coverage, capitalization, or liquidity color
+thresholds. Use an evidenced covenant, rating methodology, user policy, or
+explicit scenario boundary and label its source and as-of date. Without one,
+show the actual value and trend without assigning a green/yellow/red status.
 
 ## Conditional Formatting for Checks Tab
 
@@ -110,9 +106,9 @@ The Balance Sheet check row (below Total Liabilities and Equity) uses conditiona
 
 ## Margin Reasonability Flags
 
-- Gross Margin < 0% → ERROR: Review COGS
-- Gross Margin > 80% → WARNING: Verify revenue/COGS
-- EBITDA Margin < 0% → FLAG: Operating losses
-- EBITDA Margin > 50% → WARNING: Unusually high
-- Net Margin < 0% → FLAG: Net losses (may be acceptable in growth phase)
-- Net Margin > Gross Margin → ERROR: Formula issue
+Use source reconciliation and company-specific economics, not generic numeric
+cutoffs. A negative margin is a valid loss state unless it contradicts the
+source or formula. A margin above its usual range is a review prompt only when
+supported by history, segment mix, or peer evidence. Flag impossible formula
+relationships or source mismatches directly and explain legitimate effects from
+other income, taxes, disposals, or accounting presentation.

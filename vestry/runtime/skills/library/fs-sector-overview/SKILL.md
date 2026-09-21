@@ -1,94 +1,61 @@
 ---
 name: fs-sector-overview
-display_name: "sector-overview"
-version: "1"
+display_name: Sector overview
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Create comprehensive industry and sector landscape reports covering market dynamics, competitive positioning, key players, and thematic trends. Use for client requests, sector initiations, thematic research pieces, or internal knowledge building. Triggers on \"sector overview\", \"industry report\", \"m…"
-when_to_use: "Create comprehensive industry and sector landscape reports covering market dynamics, competitive positioning, key players, and thematic trends. Use for client requests, sector initiations, thematic research pieces, or internal knowledge bu…"
-context: inline
+description: "Create a dated, cited sector landscape with explicit universe, market structure, company comparisons, valuation context, and investment debates."
+when_to_use: "Use for sector or subsector research, industry landscapes, thematic reports, competitive maps, or a public-company universe comparison."
+allowed_tools:
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Sector Overview
+# Sector overview
 
-## Workflow
+Define the sector and exclusions, geography, value-chain boundaries, public or
+private-company scope, as-of date, audience, decision use, required depth, and
+comparison universe. An overview is only as complete as its evidenced universe;
+do not call search results comprehensive or convert overlapping TAM claims into
+one authoritative market size.
 
-### Step 1: Define Scope
+Use web_search for dated regulator, statistical-agency, industry-body, company,
+filing, transaction, and methodology sources. Prefer primary sources and state
+how market-size definitions differ. Use market_quote_history for aligned
+public-security histories, market_fx_rates for explicit currency normalization,
+and market_macro_indicators for relevant dated macro series. Do not infer
+market share, private-company financials, consensus, or transaction multiples
+from unsupported snippets.
 
-- **Sector / subsector**: What industry and how narrowly defined?
-- **Purpose**: Client report, internal research, pitch material, idea generation
-- **Depth**: High-level overview (5-10 pages) or deep dive (20-30 pages)
-- **Angle**: Neutral landscape vs. thematic thesis (e.g., "AI infrastructure buildout")
-- **Universe**: Public companies only, or include private?
+Use analysis_exec to normalize currencies and fiscal periods, calculate stated
+growth rates, concentration, margins, valuation measures, historical ranges,
+relative performance, and chart series, and build comparisons only across
+compatible definitions. Keep company-reported, third-party-estimated,
+user-assumed, and derived values distinct. When a denominator or universe is
+unknown, market share and aggregate totals are unavailable.
 
-### Step 2: Market Overview
+Return scope and methodology, market structure and size evidence, value chain,
+drivers and risks, competitive landscape, comparable-company table, valuation
+context, bull/bear debates, catalysts, implications, and data gaps. If
+requested, create a new report, workbook, CSV, or chart artifact from the same
+evidence; do not control an external application.
 
-**Market Size & Growth**
-- Total addressable market (TAM) with source
-- Historical growth rate (5-year CAGR)
-- Forecast growth rate and key assumptions
-- Market segmentation (by product, geography, end market, customer type)
+## Analysis contract
 
-**Industry Structure**
-- Fragmented vs. consolidated — top 5 market share
-- Value chain map — where does value accrue?
-- Business model types (subscription, transaction, licensing, services)
-- Barriers to entry (capital, regulatory, technical, network effects)
+Resolve searchable reads by exact tool_search and use_tool addressing. Pass
+only needed current-turn {name, selection, evidence_ref} inputs to analysis_exec:
+value for one canonical quantity or literal, record for its complete evidence
+row, or result for the full immutable tool result. Read
+$VESTRY_DATA_DIR and inspect anchor before combining observations.
+Publish derived market, growth, concentration, valuation, and comparison values
+through publish a value in `$VESTRY_RESULTS_PATH` with unit, currency where applicable, precision, rounding,
+and scope_relation="comparison" for genuine cross-observation comparisons. The
+runtime binds the complete inherited data manifest and execution receipt explicitly.
 
-**Key Trends & Drivers**
-- Secular tailwinds (3-5 major trends)
-- Headwinds and risks
-- Technology disruption vectors
-- Regulatory developments
-- M&A activity and consolidation trends
-
-### Step 3: Competitive Landscape
-
-**Company Profiles** (for top 5-10 players):
-
-| Company | Revenue | Growth | EBITDA Margin | Market Share | Key Differentiator |
-|---------|---------|--------|--------------|-------------|-------------------|
-| | | | | | |
-
-For each company, brief profile:
-- Business description (2-3 sentences)
-- Strategic positioning and moat
-- Recent developments (earnings, M&A, product launches)
-- Valuation snapshot (P/E, EV/EBITDA, EV/Revenue)
-
-**Competitive Dynamics**
-- How do companies compete? (price, product, service, distribution)
-- Who is gaining/losing share and why?
-- Disruption risk from new entrants or adjacent players
-
-### Step 4: Valuation Context
-
-- Sector trading multiples (current and historical range)
-- Premium/discount drivers (growth, margins, market position)
-- Recent M&A transaction multiples
-- How does the sector compare to the broader market?
-
-### Step 5: Investment Implications
-
-- Where are the best risk/reward opportunities?
-- What thematic bets can be expressed through this sector?
-- Key debates in the sector (bull vs. bear arguments)
-- Catalysts that could change the sector narrative
-
-### Step 6: Output
-
-- Word document or PowerPoint with:
-  - Market overview and sizing
-  - Competitive landscape map
-  - Company comparison table
-  - Valuation summary
-  - Key charts: market growth, share trends, valuation history
-- Excel appendix with detailed company data
-
-## Important Notes
-
-- Source all market size data — cite the research firm or methodology
-- Distinguish between TAM hype and realistic addressable market
-- Sector overviews age fast — note the date and flag data that may be stale
-- Charts are essential — market size waterfall, competitive positioning matrix, valuation scatter plot
-- If for a client, tailor the "so what" to their specific situation (M&A target identification, competitive positioning, market entry)
+Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
+that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
+with `$VESTRY_RESULTS_PATH`. Never install packages, use external
+application, access a private research provider, or call providers from Python.

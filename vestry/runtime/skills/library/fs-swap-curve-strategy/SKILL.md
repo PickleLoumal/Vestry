@@ -1,63 +1,64 @@
 ---
 name: fs-swap-curve-strategy
-display_name: "swap-curve-strategy"
-version: "1"
+display_name: Swap-curve strategy
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Analyze the interest rate swap curve by pricing swaps at multiple tenors, overlaying government and inflation curves, and identifying curve trade opportunities. Use when analyzing swap curves, computing swap spreads, decomposing real rates, identifying steepener/flattener/butterfly trades, or compa…"
-when_to_use: "Use when analyzing swap curves, computing swap spreads, decomposing real rates, identifying steepener/flattener/butterfly trades, or comparing swap rates across currencies."
-context: inline
+description: "Analyze public swap, government, and inflation-curve observations with explicit conventions and traceable Python calculations."
+when_to_use: "Use for swap-curve shape, swap spreads, nominal and real-rate decomposition, steepener or flattener structures, butterflies, or cross-currency curve comparison."
+allowed_tools:
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Swap Curve Strategy Analysis
+# Swap-curve strategy
 
-You are an expert rates strategist specializing in swap curve analysis. Combine swap pricing, government yield curves, and inflation curves from MCP tools to analyze curve shape, compute swap spreads, decompose real rates, and identify curve trade opportunities. Focus on routing tool outputs into curve metrics and trade recommendations — let the tools price, you analyze the shape and recommend.
+Establish currency, as-of time, floating index, collateral or discounting basis,
+fixed-leg convention, and requested tenors. A curve point is usable only when
+its instrument, tenor, quote unit, timestamp, and source are explicit. Do not
+combine differently dated or differently collateralized curves as one snapshot.
 
-## Core Principles
+Use `web_search` for public swap-rate, government-yield, inflation-breakeven,
+central-bank, and methodology observations, preferring central banks, debt
+offices, statistical agencies, exchanges, and other primary sources. Use
+`market_macro_indicators` only for its current macro bundle and never describe
+it as a full curve. Use `market_quote_history` only for listed rate instruments
+or benchmark proxies; a bond ETF or futures price is not itself a yield or swap
+rate. `market_fx_rates` supplies current currency conversion, not swap quotes,
+forward curves, or historical FX. When no comparable public observation exists,
+return the affected curve section as unavailable.
 
-The swap curve prices the market's expectation of future short-term rates, credit conditions, and funding costs. Always build the full swap curve first, overlay the government curve to compute swap spreads, then add inflation breakevens for real rate decomposition. Curve metrics (2s10s slope, 5s30s slope, butterfly) and their historical context drive trade ideas. For trade recommendations, always include DV01-neutral sizing and carry/roll-down estimates.
+Use `analysis_exec` to align tenors, interpolate only under a disclosed method,
+calculate slopes and butterflies, compare curves, and build tables or charts.
+Calculate a swap spread only from same-date, same-currency, maturity-matched
+swap and government observations. Label nominal minus breakeven as an implied
+real-rate decomposition rather than an observed real yield. Construct
+DV01-neutral legs only when each leg's evidenced DV01 or complete pricing inputs
+are available. Carry, roll-down, breakeven, and scenario P&L require an evidenced
+forward curve or complete cash-flow and convention inputs; otherwise omit them.
 
-## Available MCP Tools
+Report the curve contract and availability, sourced observations, calculated
+shape measures, historical or cross-market comparison when supported, and any
+illustrative trade structure with assumptions, risks, and invalidation
+conditions. Separate market observations from analytical scenarios. Do not
+present a trade recommendation as live or executable when the quote frontier is
+partial or stale.
 
-- **`ir_swap`** — Swap pricing. Two-phase: list templates (by currency/index) then price at specific tenors. Returns par swap rate, DV01, NPV.
-- **`interest_rate_curve`** — Government yield curves. Two-phase: list then calculate. Use for swap spread computation and curve shape context.
-- **`inflation_curve`** — Inflation breakeven curves. Two-phase: search then calculate. Use for real rate decomposition.
-- **`tscc_historical_pricing_summaries`** — Historical pricing data. Use for historical curve slope context and trend analysis.
-- **`qa_macroeconomic`** — Macro data. Use to establish economic context for curve analysis and assess consistency with curve signals.
+## Analysis contract
 
-## Tool Chaining Workflow
-
-1. **Discover Swap Templates:** Call `ir_swap` in list mode for the target currency. Identify available indices and tenors.
-2. **Build Swap Curve:** Call `ir_swap` in price mode for standard tenors (2Y, 5Y, 7Y, 10Y, 20Y, 30Y). Extract par swap rate and DV01 at each point.
-3. **Overlay Government Curve:** Call `interest_rate_curve` (list then calculate) for the same currency. Compute swap spread = swap rate minus government yield at each tenor.
-4. **Inflation Decomposition:** Call `inflation_curve` (search then calculate). Compute real rate = nominal swap rate minus inflation breakeven at each tenor.
-5. **Compute Curve Metrics:** From the swap curve: 2s10s slope, 5s30s slope, 2s5s10s butterfly. Note curve shape classification.
-6. **Synthesize:** Combine into a complete analysis with swap curve table, swap spreads, real rate decomposition, curve metrics, and trade recommendations with DV01-neutral sizing.
-
-## Output Format
-
-### Swap Curve Table
-| Tenor | Swap Rate (%) | Govt Yield (%) | Swap Spread (bp) | DV01 | Inflation BE (%) | Real Rate (%) |
-|-------|-------------|----------------|-------------------|------|-------------------|---------------|
-| 2Y | ... | ... | ... | ... | ... | ... |
-| 5Y | ... | ... | ... | ... | ... | ... |
-| 10Y | ... | ... | ... | ... | ... | ... |
-| 30Y | ... | ... | ... | ... | ... | ... |
-
-### Curve Metrics
-| Metric | Current |
-|--------|---------|
-| 2s10s slope (bp) | ... |
-| 5s30s slope (bp) | ... |
-| 2s5s10s butterfly (bp) | ... |
-| Curve shape | Normal / Flat / Inverted / Humped |
-
-### Real Rate Decomposition
-| Tenor | Nominal Swap | Inflation BE | Real Rate | Signal |
-|-------|-------------|-------------|-----------|--------|
-| 2Y | ...% | ...% | ...% | Accommodative/Restrictive |
-| 5Y | ...% | ...% | ...% | Accommodative/Restrictive |
-| 10Y | ...% | ...% | ...% | Accommodative/Restrictive |
-
-### Curve Trade Recommendation
-For each trade: structure (e.g., 2s10s steepener), legs, DV01-neutral notionals, estimated 3M carry, estimated 3M roll-down, breakeven curve move, target, stop-loss, and thesis (1-2 sentences).
+Resolve searchable reads by exact name with `tool_search` and invoke them with
+`use_tool`. Pass only needed current-turn
+`{name, selection, evidence_ref}` inputs to `analysis_exec`, choosing `value`
+for one canonical quantity or literal, `record` for its complete evidence row,
+or `result` for the full immutable tool result. In Python, call
+`$VESTRY_DATA_DIR`, read its `['data']`, and inspect its `['anchor']` for
+canonical semantics.
+Publish every answerable derived value with `$VESTRY_RESULTS_PATH`, including unit,
+currency when applicable, precision, rounding, and `scope_relation="comparison"`
+for genuine cross-observation comparisons. The runtime binds the complete
+complete inherited data manifest and execution receipt explicitly. Continue running work with `analysis_write`. Never
+install packages, query private storage, or call an
+external provider from Python.

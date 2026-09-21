@@ -3,10 +3,8 @@ name: psy-motivation-diagnostic
 display_name: "Motivation diagnostic and task redesign"
 version: "1"
 priority: 68
-enabled_by_default: true
 description: "Educational psychology workflow for diagnosing disengagement using Self-Determination Theory and redesigning tasks for autonomy, competence, and relatedness."
 when_to_use: "Use when students or learners are disengaged, resistant, avoidant, going through the motions, or when the task/environment should be redesigned instead of pathologizing the learner."
-context: inline
 ---
 
 # Motivation Diagnostic & Task Redesign

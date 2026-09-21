@@ -3,10 +3,8 @@ name: psy-emotional-literacy-ruler
 display_name: "RULER emotional literacy sequence"
 version: "1"
 priority: 67
-enabled_by_default: true
 description: "RULER-based emotional literacy sequence for recognizing, understanding, labeling, expressing, and regulating emotions."
 when_to_use: "Use when users ask about emotional regulation, classroom conflict, anxiety before assessments, emotion naming, SEL design, or structured emotional literacy practice."
-context: inline
 ---
 
 # RULER Emotional Literacy Sequence

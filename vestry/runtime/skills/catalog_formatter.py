@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
+from collections.abc import Collection
 
 from vestry.logging import get_logger
 from vestry.runtime.skills.constants import (
@@ -12,34 +11,23 @@ from vestry.runtime.skills.constants import (
     MAX_LISTING_ENTRY_CHARS,
     MIN_LISTING_DESC_CHARS,
 )
-from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
-from vestry.runtime.skills.path_matcher import match_skill_paths
+from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.registry import SkillRegistry, get_skill_registry
 from vestry.runtime.skills.visibility import visible_skill_manifests
 
 logger = get_logger(__name__)
 
 
-def _coerce_optional_str(value: Any) -> str | None:
-    if not isinstance(value, str):
-        return None
-    stripped = value.strip()
-    return stripped or None
-
-
 def format_skill_catalog_markdown(
     registry: SkillRegistry,
-    prefs: UserSkillPreferences,
     *,
     context_window_tokens: int | None = None,
-    activation_ctx: Mapping[str, Any] | None = None,
+    allowed_skill_ids: Collection[str] | None = None,
 ) -> str:
     """Return markdown block: bullet list of `name: truncated desc` within char budget.
 
-    ``activation_ctx`` may contain ``current_route``, ``active_ledger_id``, and
-    ``actor_role`` strings. Skills whose ``paths`` don't match the context are
-    filtered out before the budget pass. ``None`` (the default) disables
-    filtering, preserving the previous behavior.
+    Only explicit turn assignments constrain discovery; page, ledger, and role
+    do not change which protocols exist. ``None`` permits the full catalog.
     """
     if context_window_tokens and context_window_tokens > 0:
         budget = max(
@@ -49,49 +37,16 @@ def format_skill_catalog_markdown(
     else:
         budget = DEFAULT_SKILL_LISTING_CHAR_BUDGET
 
-    apply_path_filter = activation_ctx is not None
-    if activation_ctx is None:
-        current_route = None
-        active_ledger_id = None
-        actor_role = None
-    else:
-        current_route = _coerce_optional_str(activation_ctx.get("current_route"))
-        active_ledger_id = _coerce_optional_str(activation_ctx.get("active_ledger_id"))
-        actor_role = _coerce_optional_str(activation_ctx.get("actor_role"))
-
     visible = [
         manifest
         for manifest in visible_skill_manifests(
             registry,
-            prefs,
-            activation_ctx=activation_ctx,
+            allowed_skill_ids=allowed_skill_ids,
         )
         if manifest.id not in ALWAYS_LOADED_SKILL_IDS
     ]
-    filtered_by_path = 0
-    if apply_path_filter:
-        for m in registry.manifests_in_listing_order():
-            if not prefs.is_enabled(m.id, m):
-                continue
-            if not match_skill_paths(
-                m.paths,
-                current_route=current_route,
-                active_ledger_id=active_ledger_id,
-                actor_role=actor_role,
-            ):
-                filtered_by_path += 1
-
-    if filtered_by_path:
-        logger.debug(
-            "skill_catalog_path_filter_applied",
-            filtered=filtered_by_path,
-            current_route=current_route,
-            active_ledger_id=active_ledger_id,
-            actor_role=actor_role,
-        )
-
     if not visible:
-        return "(No skills are enabled for your account.)"
+        return "(No skills are available in this context.)"
 
     # Adaptive budgeting (mirrors Claude Code formatCommandsWithinBudget):
     # never drop a skill — shrink per-entry descriptions to fit, and degrade
@@ -199,9 +154,7 @@ def _always_loaded_protocol_block() -> str:
         "The server has already loaded the complete protocol(s) below. Their "
         "requirements are a **BLOCKING REQUIREMENT** whenever their stated "
         "scope applies. Do not call `Skill` again for an always-loaded protocol; "
-        "follow it directly.\n\n"
-        + "\n\n".join(rendered)
-        + "\n"
+        "follow it directly.\n\n" + "\n\n".join(rendered) + "\n"
     )
 
 
@@ -209,6 +162,7 @@ def skill_runtime_section(
     *,
     catalog_markdown: str,
     recommended_ids: list[str] | tuple[str, ...] | None = None,
+    skill_tool_available: bool = True,
 ) -> str:
     """Blocking protocol + catalog (always injected when skills exist).
 
@@ -217,6 +171,11 @@ def skill_runtime_section(
     hint block is appended after the blocking rules.
     """
     always_loaded_block = _always_loaded_protocol_block()
+    if not skill_tool_available:
+        return f"""## Runtime skills (Claude Code protocol)
+
+{always_loaded_block}
+"""
     recommended_block = _recommended_block(recommended_ids)
     return f"""## Runtime skills (Claude Code protocol)
 
@@ -240,13 +199,12 @@ for its id this turn.
 2. **Never** claim you applied a skill protocol if you did not successfully call
 `Skill` for that id in this turn.
 3. After each `Skill` returns, follow the loaded protocol.
-4. For affordability / travel / scenario spending, prefer **`travel-budget`**
-when relevant, then ledger tools as that skill directs
-(including `cashflow_project_runway` when the user gives explicit income
-assumptions).
 {recommended_block}
 ### Skill tool parameters
 
 - `skill` (string, required): skill id from the list above.
 - `args` (string, optional): free-form args for future use; pass empty if unknown.
+- `resource` (string, optional): relative companion Markdown path advertised by
+  the initial Skill result. Load the Skill entrypoint first, then request only
+  the companion resources that its protocol requires.
 """

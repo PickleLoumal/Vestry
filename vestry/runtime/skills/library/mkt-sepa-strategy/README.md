@@ -1,47 +1,37 @@
-# SEPA Strategy Analysis
+# SEPA framework analysis
 
-Analyze stocks using Mark Minervini's SEPA (Specific Entry Point Analysis) methodology — a complete framework for identifying high-probability growth stock entries with strict risk management.
+Apply the SEPA trend framework to verified price history and cited company
+facts. The result is a transparent criteria assessment, not a buy or sell
+signal.
 
-## Triggers
+## Runtime path
 
-- Mentions of SEPA, Minervini, superperformance, trend template
-- VCP (Volatility Contraction Pattern), stage analysis, Stage 2 uptrend
-- Pivot point breakout, growth stock screening
-- Moving average alignment checks (bullish stacking)
-- Consolidation pattern analysis (cup-with-handle, flat base, flag, high tight flag)
-- Position sizing with risk-based calculations
-- "Should I buy this stock?" or "Is this a good setup?" in growth/momentum context
+- Use `market_quote_history` once for the longest required security and
+  benchmark window.
+- Use `web_search` for dated earnings, sales, margins, float, ownership, and
+  company-catalyst facts from identifiable public sources.
+- Use structured `analysis_exec` for moving averages, slope, range position,
+  relative returns, volatility contraction, pivot and risk levels, and
+  position-size illustrations.
 
-## What It Does
+Resolve searchable reads by exact `tool_search` and `use_tool`. Pass only
+current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Read values with
+`$VESTRY_DATA_DIR`, and publish answerable results with `$VESTRY_RESULTS_PATH`. Include unit,
+currency where applicable, precision, rounding, observation window, criterion,
+and scenario scope; the runtime binds the complete inherited data manifest and execution receipt.
 
-1. **Stage Analysis** — determines if a stock is in Stage 2 (the only buyable stage) and counts bases
-2. **Trend Template** — evaluates 8 mandatory conditions (MA hierarchy, price position, relative strength)
-3. **Fundamental Check** — grades EPS growth/acceleration, revenue, margins, institutional ownership
-4. **Pattern Recognition** — identifies VCP, cup-with-handle, flat base, flag, and high tight flag patterns
-5. **Entry Assessment** — calculates pivot point, buy zone (0-5% above pivot), breakout volume requirement
-6. **Position Sizing** — risk-based share calculation, 3-phase stop loss plan, pyramiding rules
-7. **Market Environment** — adjusts strategy based on bull/choppy/bear conditions
+## Method references
 
-## Platform
+- `references/trend-template.md` — trend conditions.
+- `references/stage-analysis.md` — price-cycle classification.
+- `references/patterns.md` — consolidation-pattern heuristics.
+- `references/fundamentals.md` — sourced growth and quality checks.
+- `references/entry-rules.md` — pivot and risk framework.
+- `references/position-sizing.md` — scenario sizing.
+- `references/market-environment.md` — benchmark context.
 
-All (works on Claude Code, Claude.ai, and other agents)
-
-## Setup
-
-No special setup required. Works best with access to market data tools (yfinance, funda-data) for real-time prices and fundamentals.
-
-## Reference Files
-
-| File | Contents |
-|---|---|
-| `references/stage-analysis.md` | Four-stage theory, transition signals, base counting |
-| `references/trend-template.md` | 8 mandatory conditions with detailed explanations |
-| `references/fundamentals.md` | EPS, revenue, margins, institutional holdings, catalysts |
-| `references/patterns.md` | VCP 7 rules, cup-with-handle, flat base, flag, high tight flag |
-| `references/entry-rules.md` | Pivot point mechanics, buy zone, pocket pivot, true vs false breakout |
-| `references/position-sizing.md` | Position formula, stop loss phases, pyramiding, loss management |
-| `references/market-environment.md` | Bull/choppy/bear criteria and position adjustment |
-
-## Disclaimer
-
-This skill is for educational and informational purposes only. It does not constitute financial advice. Stock investing involves risk. Always do your own research and consult a qualified financial advisor before making investment decisions.
+List every criterion as pass, fail, or unavailable. If volume, benchmark, or
+fundamental evidence is missing, leave that criterion unassessed rather than
+inferring it from price alone.

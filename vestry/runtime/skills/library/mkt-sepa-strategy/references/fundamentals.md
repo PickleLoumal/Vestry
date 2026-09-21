@@ -1,88 +1,44 @@
-# Fundamental Requirements
+# SEPA fundamental checks
 
-SEPA is not purely technical. Historical data shows 75% of superperformer stocks had quarterly EPS growth exceeding 20% before their largest advance. Fundamentals separate real leaders from momentum-only plays.
+Fundamental checks complement price structure by describing reported business
+growth and quality. They do not explain price causality by themselves.
 
-## EPS (Earnings Per Share) Growth
+## Evidence fields
 
-### Quarterly EPS
+Use `web_search` for issuer filings, regulator records, earnings releases, and
+other dated identifiable sources. Capture:
 
-| Tier | Growth Rate | Significance |
-|---|---|---|
-| Minimum threshold | ≥ 20% | Below this = disqualify |
-| Preferred range | 25% – 50% | Most successful cases cluster here |
-| Superperformers | 50%+ | Seen in the biggest winners |
+- quarterly and annual diluted EPS with accounting basis;
+- revenue and comparable-period revenue;
+- gross, operating, or free-cash-flow margin as requested;
+- share count and material buybacks or issuance;
+- ownership observations when their source and report date are known; and
+- company catalysts as dated events, not predictions.
 
-### EPS Acceleration — The Most Critical Factor
+Keep GAAP and non-GAAP values separate and align fiscal periods. A negative or
+near-zero prior denominator requires an absolute difference or unavailable
+growth percentage.
 
-Raw growth isn't enough. The growth rate must be **accelerating**: this quarter's EPS growth rate > last quarter's EPS growth rate.
+## Structured calculations
 
-- Last quarter +20% → this quarter +28% = **accelerating** (bullish)
-- Last quarter +30% → this quarter +22% = **decelerating** (warning signal, even though +22% looks decent)
+Use `analysis_exec` for:
 
-Deceleration often precedes price peaks. The market prices in future expectations, so slowing growth can trigger selling even if absolute numbers look fine.
+```text
+growth = (current - prior_comparable) / abs(prior_comparable)
+margin = metric / revenue
+margin_change_points = current_margin_percent - prior_margin_percent
+acceleration = current_growth_percent - prior_growth_percent
+```
 
-### Annual EPS
+Pass only current-turn `{name, selection, evidence_ref}` inputs, read them
+through `$VESTRY_DATA_DIR`, and publish values with `$VESTRY_RESULTS_PATH`
+including unit, currency, fiscal period, precision, rounding, and comparison
+scope.
 
-- Past 3 years: each year ≥ 25% growth
-- Most recent year's growth rate > prior year's rate (annual acceleration)
-- Avoid one-off spikes (1-2 quarters of high growth that isn't sustained)
+## Assessment
 
-## Revenue Growth
-
-| Tier | Growth Rate | Notes |
-|---|---|---|
-| Minimum | Annual ≥ 15% | Below this, growth sustainability is questionable |
-| Preferred | Quarterly ≥ 20-25% | Strong real demand signal |
-| Red flag | EPS growing but revenue flat/declining | "Fake growth" — driven by cost-cutting, layoffs, or buybacks, not real business expansion |
-
-**Why revenue and EPS must both grow**: If EPS grows 30% but revenue only grows 2%, the growth comes from cost optimization rather than genuine business expansion. This is unsustainable and Minervini calls it "fake growth."
-
-## Profit Margins
-
-Margins are often overlooked but critically important:
-
-**Healthy signs:**
-- Gross margin stable or expanding quarter-over-quarter
-- Net margin stable or expanding
-- Indicates pricing power and strengthening competitive advantage
-
-**Danger signs:**
-- Gross margin contracting quarter-over-quarter
-- Even if EPS is still growing, be cautious
-- Indicates intensifying competition or loss of pricing power
-- Growth sustained by scale rather than efficiency — may collapse suddenly
-
-## Institutional Ownership
-
-Institutional buying is the fuel that drives sustained Stage 2 advances. Retail money alone cannot push a stock through a multi-month uptrend.
-
-**What to look for:**
-- Number of institutional holders increasing quarter-over-quarter
-- Top-tier funds and hedge funds initiating positions
-- Check 13F filings (quarterly institutional disclosure in the US)
-- Tools: Finviz, Whalewisdom, WhalePortfolio
-
-**Institutional ownership increasing = real demand. Decreasing = distribution warning.**
-
-## Catalysts (Bonus Factor)
-
-Catalysts can dramatically amplify a move:
-
-- New product achieving major success
-- New CEO bringing transformational strategy
-- FDA drug approval
-- Winning large government or enterprise contracts
-- Entering entirely new markets
-- Disruptive technology breakthrough
-
-**With catalyst**: potential 50-100%+ advance
-**Without catalyst**: typically 15-25% before stalling
-
-## Fundamental Rating Summary
-
-| Grade | EPS Growth | EPS Status | Revenue | Recommendation |
-|---|---|---|---|---|
-| **A** | > 30% | Positive, accelerating | Growing in sync | Top-tier growth stock — prioritize |
-| **B** | 15-30% | Positive | Growing | Solid growth stock |
-| **C** | 0-15% | Positive | Modest growth | Ordinary — lower priority |
-| **D** | Negative | Losing money | Declining | Does not meet SEPA criteria — skip |
+Report each dimension as pass, fail, or unavailable under explicitly stated
+framework thresholds. Separate revenue growth, earnings growth, margin change,
+and share-count effects. Do not label cost reduction, buybacks, or margin
+expansion as unsustainable without source-backed company context. Ownership and
+catalysts remain supporting observations, not automatic scores.

@@ -1,125 +1,65 @@
 ---
 name: fs-returns-analysis
-display_name: "returns-analysis"
-version: "1"
+display_name: Returns analysis
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Build quick IRR/MOIC sensitivity tables for PE deal evaluation. Models returns across entry multiple, leverage, exit multiple, growth, and hold period scenarios. Use when sizing up a deal, stress-testing assumptions, or preparing IC returns exhibits. Triggers on \"returns analysis\", \"IRR sensitivity…"
-when_to_use: "Use when sizing up a deal, stress-testing assumptions, or preparing IC returns exhibits. Triggers on \"returns analysis\", \"IRR sensitivity\", \"MOIC table\", \"what's the return at\", \"model the returns\", or \"back of the envelope\"."
-context: inline
+description: "Calculate evidence-backed PE deal returns, cash-flow waterfalls, scenarios, sensitivities, and value-creation attribution in Python."
+when_to_use: "Use for IRR or MOIC analysis, entry and exit sensitivities, leverage and hold-period cases, returns exhibits, or deal stress tests."
+allowed_tools:
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Returns Analysis
+# Returns analysis
 
-## Workflow
+## Required domain resource
 
-### Step 1: Gather Deal Inputs
+Read `domain-method.md` in full before building sources and uses, debt or
+operating schedules, dated cash flows, returns, attribution, scenarios, or
+sensitivities.
 
-Ask for (or extract from prior analysis):
+Establish the transaction as-of date, reporting currency, ownership and
+security structure, entry valuation, net debt, fees, financing terms, operating
+case, interim cash flows, exit assumptions, taxes, carry, and timing convention.
+Every input must come from current-turn user or tool evidence. Enterprise value,
+equity contribution, debt paydown, management rollover, and interim
+distributions must reconcile before calculating returns.
 
-**Entry:**
-- Entry EBITDA (LTM or NTM)
-- Entry multiple (EV / EBITDA)
-- Enterprise value
-- Net debt at close
-- Equity check size
-- Transaction fees & expenses
+Use web_search only for cited public deal, company, comparable, regulatory, or
+market context. Use market_fx_rates for explicit currency conversion and
+market_macro_indicators only for a dated scenario premise. Do not substitute a
+generic financing, fee, tax, or exit assumption for a missing deal term.
 
-**Financing:**
-- Senior debt (x EBITDA, rate, amortization)
-- Subordinated debt / mezzanine (if any)
-- Total leverage at entry (x EBITDA)
-- Equity contribution
+Use analysis_exec to build the exact dated equity cash-flow schedule; calculate
+gross and, when fees/carry/taxes are evidenced, net MOIC and IRR; reconcile
+entry and exit equity; construct operating and debt schedules; generate
+bull/base/bear cases; and run requested two-way sensitivities. Use a cash-flow
+IRR method when interim flows exist, and state the date convention. Attribute
+returns only through a reconciled waterfall whose components tie to total
+equity value creation; avoid heuristic attribution that double-counts growth,
+multiple change, or debt paydown.
 
-**Operating Assumptions:**
-- Revenue growth rate (annual)
-- EBITDA margin trajectory
-- Capex as % of revenue
-- Working capital changes
-- Debt paydown schedule
+Return input and tie-out checks, base-case waterfall, dated cash flows, gross
+and net results, scenarios, sensitivities, key drivers, downside cases, and
+missing terms. If requested, create a new sourced workbook, CSV, or chart
+artifact without overwriting a supplied model.
 
-**Exit:**
-- Hold period (years)
-- Exit multiple (EV / EBITDA)
-- Exit EBITDA (calculated from growth assumptions)
+## Analysis contract
 
-### Step 2: Base Case Returns
+Pass only required current-turn {name, selection, evidence_ref} inputs to
+analysis_exec. Use value for one canonical quantity or literal, record for its
+complete evidence row, or result for the full immutable tool result. In Python
+read $VESTRY_DATA_DIR and inspect anchor for currency, date, unit, and
+scope. Publish every answerable derived cash flow, multiple, MOIC, IRR, and
+sensitivity value through publish a value in `$VESTRY_RESULTS_PATH` with unit, currency when applicable,
+precision, rounding, and scope_relation="comparison" for genuine
+cross-observation comparisons. The runtime binds the complete workspace source
+lineage automatically.
 
-Calculate:
-
-| Metric | Value |
-|--------|-------|
-| Entry EV | |
-| Equity invested | |
-| Exit EBITDA | |
-| Exit EV | |
-| Net debt at exit | |
-| Exit equity value | |
-| **MOIC** | |
-| **IRR** | |
-| Cash-on-cash | |
-
-Show the returns waterfall:
-- EBITDA growth contribution
-- Multiple expansion/contraction contribution
-- Debt paydown contribution
-- Fee/expense drag
-
-### Step 3: Sensitivity Tables
-
-Build 2-way sensitivity matrices:
-
-**Entry Multiple vs. Exit Multiple**
-| | Exit 6x | Exit 7x | Exit 8x | Exit 9x | Exit 10x |
-|---|---------|---------|---------|---------|----------|
-| Entry 7x | | | | | |
-| Entry 8x | | | | | |
-| Entry 9x | | | | | |
-| Entry 10x | | | | | |
-
-**EBITDA Growth vs. Exit Multiple** (at fixed entry)
-
-**Leverage vs. Exit Multiple** (at fixed entry and growth)
-
-**Hold Period vs. Exit Multiple**
-
-Show both IRR and MOIC in each cell (IRR / MOIC format).
-
-### Step 4: Scenario Analysis
-
-Build 3 scenarios:
-
-| | Bull | Base | Bear |
-|---|------|------|------|
-| Revenue CAGR | | | |
-| Exit EBITDA margin | | | |
-| Exit multiple | | | |
-| Exit EBITDA | | | |
-| MOIC | | | |
-| IRR | | | |
-
-### Step 5: Output
-
-- Excel workbook with:
-  - Assumptions tab
-  - Returns calculation
-  - Sensitivity tables (formatted with conditional coloring)
-  - Scenario summary
-- One-page returns summary suitable for IC deck
-
-## Key Formulas
-
-- **MOIC** = Exit Equity Value / Equity Invested
-- **IRR** = solve for r: Equity Invested × (1 + r)^n = Exit Equity Value (adjust for interim cash flows)
-- **Returns attribution**:
-  - Growth: (Exit EBITDA - Entry EBITDA) × Exit Multiple / Equity
-  - Multiple: (Exit Multiple - Entry Multiple) × Entry EBITDA / Equity
-  - Leverage: Debt paydown over hold period / Equity
-
-## Important Notes
-
-- Always show returns both gross and net of fees/carry where applicable
-- Management rollover and co-invest change the equity check — ask if relevant
-- Dividend recaps or interim distributions affect IRR significantly — include if planned
-- Don't forget transaction costs (typically 2-4% of EV) — they reduce Day 1 equity value
-- Tax considerations (asset vs. stock deal, 338(h)(10) election) can materially affect after-tax returns
+Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
+that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
+with `$VESTRY_RESULTS_PATH`. Never install packages, use external
+application, access private storage, or call an external provider from Python.

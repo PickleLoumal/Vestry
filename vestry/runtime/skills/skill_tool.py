@@ -8,8 +8,6 @@ from typing import Any
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_runtime_context import get_active_tool_runtime_state
 from vestry.runtime.skills.context import get_skill_invocation_context
-from vestry.runtime.skills.hooks import get_skill_hook_engine
-from vestry.runtime.skills.preferences import load_user_skill_preferences
 from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime.skills.visibility import skill_is_visible
 
@@ -57,6 +55,25 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         )
 
     state = get_active_tool_runtime_state()
+    ctx = get_skill_invocation_context()
+    actor = ctx.actor if ctx is not None else "anonymous"
+    if not skill_is_visible(
+        manifest, allowed_skill_ids=ctx.allowed_skill_ids if ctx is not None else None
+    ):
+        logger.info(
+            "skill_denied",
+            skill_id=skill_id,
+            actor_prefix=actor[:12],
+            reason="outside_turn_assignment",
+        )
+        return {
+            "error": True,
+            "summary": (
+                f"Skill {_skill_label_for_user(skill_id)} is not available in "
+                "this context."
+            ),
+        }
+
     # Idempotence guard: a skill already active this turn returns a short
     # acknowledgement instead of the full protocol body. Without this, a
     # model that re-plans after context compaction reloads the same skills,
@@ -89,39 +106,6 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
                 "other already-active skills either. If the protocol text was "
                 "removed from context by compaction and you need to re-read "
                 'it, call Skill again with args="reload".'
-            ),
-        }
-
-    ctx = get_skill_invocation_context()
-    actor = ctx.actor if ctx is not None else "anonymous"
-    memory = ctx.memory_service if ctx is not None else None
-    prefs = await load_user_skill_preferences(memory, actor=actor)
-    if not prefs.is_enabled(skill_id, manifest):
-        logger.info(
-            "skill_denied",
-            skill_id=skill_id,
-            actor_prefix=actor[:12],
-            reason="disabled_by_preference",
-        )
-        return {
-            "error": True,
-            "summary": (
-                f"Skill {_skill_label_for_user(skill_id)} is disabled for this account."
-            ),
-        }
-    activation_ctx = ctx.activation_context() if ctx is not None else None
-    if not skill_is_visible(manifest, prefs, activation_ctx=activation_ctx):
-        logger.info(
-            "skill_denied",
-            skill_id=skill_id,
-            actor_prefix=actor[:12],
-            reason="activation_context_mismatch",
-        )
-        return {
-            "error": True,
-            "summary": (
-                f"Skill {_skill_label_for_user(skill_id)} is not available in "
-                "this context."
             ),
         }
 
@@ -196,9 +180,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
     }
     if state is not None:
         state.record_invoked_skill(record)
-
-    hook_engine = get_skill_hook_engine()
-    hook_engine.on_load(manifest, state=state)
+        state.mark_skill_active(manifest.id)
 
     logger.info(
         "skill_invoked",
@@ -207,26 +189,7 @@ async def skill_tool_handler(arguments: dict[str, Any]) -> dict[str, Any]:
         body_chars=len(body),
     )
 
-    summary_extras: list[str] = []
-    if manifest.context == "fork" or manifest.agent is not None:
-        marker = (
-            f"context={manifest.context}"
-            if manifest.context == "fork"
-            else f"agent={manifest.agent}"
-        )
-        summary_extras.append(
-            f"(NOTE: {marker} declared but not yet executed; running inline)"
-        )
-        logger.warning(
-            "skill_unsupported_execution_mode",
-            skill_id=skill_id,
-            context=manifest.context,
-            agent=manifest.agent,
-        )
-
     summary = f"Learning {_skill_label_for_user(skill_id)} skill"
-    if summary_extras:
-        summary = summary + " " + " ".join(summary_extras)
 
     return {
         "summary": summary,

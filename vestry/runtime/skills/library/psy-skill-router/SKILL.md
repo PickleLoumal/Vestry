@@ -3,10 +3,8 @@ name: psy-skill-router
 display_name: "Psychology skill router"
 version: "1"
 priority: 82
-enabled_by_default: true
 description: "Routes psychology-related requests to the right Vestry runtime skill and enforces safety boundaries for mental health, educational psychology, trauma-informed practice, motivation, emotional literacy, wellbeing systems, and metacognition."
 when_to_use: "Use first when a request is broadly psychological and the best specialist skill is not obvious, including mental health psychoeducation, coping strategies, therapy concepts, student motivation, emotional regulation, trauma-informed practice, self-efficacy, wellbeing systems, or metacognitive learning support."
-context: inline
 ---
 
 # Psychology Skill Router

@@ -3,10 +3,8 @@ name: psy-metacognitive-prompts
 display_name: "Metacognitive prompt library"
 version: "1"
 priority: 64
-enabled_by_default: true
 description: "Self-regulated learning prompt library for planning, monitoring, evaluating, and improving thinking-about-thinking during independent work."
 when_to_use: "Use when users ask for study reflection, planning prompts, monitoring prompts, evaluation prompts, independent learning scaffolds, or metacognitive supports."
-context: inline
 ---
 
 # Metacognitive Prompt Library

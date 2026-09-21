@@ -2,22 +2,22 @@
 
 ## Category types
 
-Do not classify categories by hard-coded names. Classify from diagnostics first, then ask the user before treating any category as fixed.
+Do not classify categories by hard-coded names. Inspect the complete-month history in `analysis_exec`, then ask the user before treating any category as fixed.
 
-- `fixed_candidate`: the last 3 complete months all have the same positive amount. This is only a candidate, not a final fact.
+- A possible fixed pattern has the same positive amount in every observed complete month. It is only a pattern, not a final fact.
 - `sparse_observed`: one or fewer active months in the diagnostic window.
 - `variable_observed`: spending varies across complete months.
 - Unknown or newly created categories require a user question before strong budget treatment.
 
-Any category marked `fixed_candidate` must be confirmed with the user before it receives fixed-category treatment.
+Any possible fixed pattern must be confirmed with the user before it receives fixed-category treatment.
 
 ## Floors and caps
 
 - Confirmed fixed categories use the stable repeated amount as the floor unless the user explicitly changes it.
-- Variable categories default to P75 when distribution diagnostics exist. If only averages exist, default to no more than about `1.25x` the average of the last 3 complete months unless the user explicitly loosens the cap.
+- Variable categories default to the P75 calculated from sufficient complete-month history. With only a short history, show the available observations and ask before applying a strong cap.
 - Sparse categories must not be zeroed or materially cut without asking the user.
 - Categories with anomalous peaks should be budgeted with an explicit buffer or cycle explanation, not by blindly annualizing a peak month.
-- `budget_get_plan` is the authored allocation definition, not execution analysis or a category classifier. `budget_analyze_execution` describes the current month, while fixed treatment must come from complete-month diagnostics plus user confirmation—never from category names.
+- `budget_get_plan` is the authored allocation definition, not execution analysis or a category classifier. `budget_analyze_execution` describes the current month, while possible fixed treatment must come from complete-month history analysis plus user confirmation—never from category names.
 
 ## Distribution bounds
 
@@ -32,7 +32,7 @@ If a category has `active_months <= 1` or all recent months are zero, ask the us
 
 ## Three-tier totals
 
-Use income and history together:
+Use canonical income and category history together in `analysis_exec`:
 
 - Loose: near executable history but trims clear excess.
 - Balanced: aligns planned spending with average income and aims to stop net outflow.

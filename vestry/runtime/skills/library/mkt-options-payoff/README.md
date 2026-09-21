@@ -1,56 +1,40 @@
-# options-payoff
+# Options payoff analysis
 
-Generate interactive options payoff curve charts with dynamic parameter controls.
+Calculate expiry payoff and, when the required assumptions exist, pre-expiry
+theoretical value and sensitivities for an explicit multi-leg position.
 
-## What it does
+## Input contract
 
-This skill renders a fully interactive HTML widget showing:
+Every leg needs option type, long or short side, quantity, contract multiplier,
+strike, premium, expiry, and currency. Pre-expiry modeling also requires
+valuation time, underlying price, volatility, risk-free rate, dividend yield,
+and exercise style. Ask for missing position inputs instead of guessing.
 
-- **Expiry payoff curve** (dashed gray line) — intrinsic value at expiration
-- **Theoretical value curve** (solid colored line) — Black-Scholes price at current DTE/IV
-- Dynamic sliders for all key parameters (strikes, premium, IV, DTE, spot price)
-- Real-time stats: max profit, max loss, breakevens, current P&L at spot
+Use `market_quote_history` for the underlying price. Use `web_search` only for
+dated public contract specifications or macro observations. User-supplied
+premiums and position details remain current-turn user evidence.
 
-## Supported strategies
+## Structured analysis
 
-| Strategy | Legs |
-|---|---|
-| Butterfly | Buy K1, Sell 2×K2, Buy K3 |
-| Vertical spread | Buy K1, Sell K2 (same expiry) |
-| Calendar spread | Buy far-expiry K, Sell near-expiry K |
-| Iron condor | Sell K2/K3, Buy K1/K4 wings |
-| Straddle | Buy Call K + Buy Put K |
-| Strangle | Buy OTM Call + Buy OTM Put |
-| Covered call | Long 100 shares + Sell Call K |
-| Naked put | Sell Put K |
-| Ratio spread | Buy 1×K1, Sell N×K2 |
+Use `analysis_exec` for:
 
-For unlisted strategies, the skill uses `custom` mode — decomposing into individual legs and summing their P&Ls.
+- per-leg and aggregate expiry payoff;
+- break-even points and bounded or unbounded maximum outcomes;
+- covered calls, protective puts, verticals, straddles, strangles, butterflies,
+  iron condors, collars, and arbitrary explicit leg sets;
+- Black-Scholes-compatible values and Greeks where assumptions fit; and
+- scenario grids or a registered payoff artifact.
 
-## Triggers
+Resolve searchable reads through exact `tool_search` and `use_tool`. Pass only
+current-turn `{name, selection, evidence_ref}` inputs. Choose `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Read values with
+`$VESTRY_DATA_DIR`, and publish outputs with `$VESTRY_RESULTS_PATH`. Include unit, currency,
+precision, rounding, valuation time, expiry, leg or strategy identity, and
+scenario scope; the runtime binds the complete inherited data manifest and execution receipt.
 
-- Describing an options strategy (e.g., "show me a bull call spread")
-- Uploading a screenshot from a broker (IBKR, TastyTrade, Robinhood, etc.)
-- Mentioning strike prices, premiums, or expiry dates
-- Asking to "show me the payoff", "draw the P&L curve", or "what does this trade look like"
+- `references/strategies.md` defines expiry-payoff structures.
+- `references/bs_code.md` defines the language-neutral theoretical model.
 
-## Platform
-
-Works on **Claude.ai** (via the built-in `show_widget` tool) or with the [generative-ui](../../../ui-tools/skills/generative-ui/) skill on Claude Code.
-
-## Setup
-
-```bash
-# As a plugin (recommended — installs all skills)
-npx plugins add himself65/finance-skills --plugin finance-market-analysis
-
-# Or install just this skill
-npx skills add himself65/finance-skills --skill options-payoff
-```
-
-See the [main README](../../../../README.md) for more installation options.
-
-## Reference files
-
-- `references/strategies.md` — Detailed payoff formulas and edge cases for each strategy type
-- `references/bs_code.md` — Copy-paste ready Black-Scholes JS implementation with normCDF
+Keep expiry payoff separate from pre-expiry model value. A model sensitivity is
+not an executable quote or a recommendation to trade.

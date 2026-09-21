@@ -1,40 +1,30 @@
-# DCF Model Troubleshooting Guide
+# DCF troubleshooting
 
-**When to read this file:** If recalc.py shows errors OR valuation results seem unreasonable OR case selector not working properly.
+## Missing or incompatible inputs
 
-## Model Returns Error Values
+Do not fill a missing company fact with a generic default. State which filed
+period, unit, currency, share count, debt/cash observation, or forecast
+assumption is missing. If periods or definitions differ, either reconcile them
+with cited inputs in `analysis_exec` or omit the affected method.
 
-### #REF! Errors
-- Usually caused by formulas referencing wrong rows after headers were inserted
-- Solution: Rebuild with correct row references, or start over following layout planning
-- Prevention: Define all row positions BEFORE writing formulas
+## Calculation failures
 
-### #DIV/0! Errors
-- Division by zero or empty cells
-- Solution: Add IF statements to handle zeros: `=IF([Divisor]=0,0,[Numerator]/[Divisor])`
+Inspect the structured execution error and correct the code or evidence inputs.
+Verify the enterprise-to-equity bridge, discount periods, terminal-value timing,
+tax convention, working-capital sign, and diluted shares. A failed execution is
+not replaced with model arithmetic.
 
-### #VALUE! Errors
-- Wrong data type in calculation (text instead of number)
-- Solution: Verify all inputs are formatted as numbers
+## Spreadsheet artifacts
 
-## Valuation Seems Unreasonable
+Create workbooks only inside `$VESTRY_OUTPUTS_DIR`. Validate key formulas and
+reconciliations in the same Python execution before `$VESTRY_RESULTS_PATH`.
+Formula errors, missing sources, or a sensitivity center that does not match the
+base case must be corrected before delivery. There is no separate shell
+validator or Office runtime.
 
-### Implied price far too high
-- Check terminal value isn't >80% of EV
-- Verify terminal growth < WACC
-- Review if growth assumptions are realistic
-- Consider if margins are too optimistic
+## Unstable conclusions
 
-### Implied price far too low
-- Verify net debt vs net cash is correct
-- Check if WACC is too high
-- Review if projections are too conservative
-- Consider if terminal growth is too low
-
-## Case Selector Not Working
-
-### Consolidation column not updating when switching scenarios
-- Verify case selector cell contains 1, 2, or 3
-- Check INDEX/OFFSET formulas reference correct row range and selector cell
-- Ensure absolute references ($B$6) are used for selector
-- Test by manually changing the selector cell and verifying projection values update
+When value depends heavily on terminal growth, WACC, cyclically elevated margins,
+or an uncited forecast, widen the range and say why. If an essential observation
+cannot be sourced, describe the incomplete analysis instead of publishing a
+precise implied price.

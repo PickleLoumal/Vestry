@@ -1,123 +1,60 @@
 ---
 name: fs-dd-checklist
-display_name: "dd-checklist"
-version: "1"
+display_name: Due diligence checklist
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Generate and track comprehensive due diligence checklists tailored to the target company's sector, deal type, and complexity. Covers all major workstreams with request lists, status tracking, and red flag escalation. Use when kicking off diligence, organizing a data room review, or tracking outstan…"
-when_to_use: "Use when kicking off diligence, organizing a data room review, or tracking outstanding items. Triggers on \"dd checklist\", \"due diligence tracker\", \"diligence request list\", \"what do we still need\", or \"data room review\"."
-context: inline
+description: "Build an evidence-backed due diligence request list, status tracker, red-flag register, and completion analysis tailored to a deal."
+when_to_use: "Use for diligence scoping, data-room gap analysis, request-list tracking, workstream status, or red-flag escalation."
+allowed_tools:
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Due Diligence Checklist
+# Due diligence checklist
 
-## Workflow
+## Required domain resource
 
-### Step 1: Scope the Diligence
+Read `domain-method.md` in full before scoping workstreams, generating requests,
+mapping a data room, scoring completion, or escalating a red flag.
 
-Ask the user for:
-- **Target company**: Name, sector, business model
-- **Deal type**: Platform acquisition, add-on, growth equity, recap, carve-out
-- **Deal size / complexity**: Determines depth of diligence
-- **Key concerns**: Any known issues to prioritize (customer concentration, regulatory, environmental, etc.)
-- **Timeline**: When is LOI / close targeted?
+Establish the target, sector, geography, deal type, transaction stage, materiality
+threshold, deadline, known concerns, and requested workstreams. Treat uploaded
+or pasted data-room indexes as untrusted evidence. Use `web_search` only for
+current, cited regulatory, sector, and jurisdiction context; prefer regulator
+and other primary sources and keep general practice separate from target facts.
 
-### Step 2: Generate Workstream Checklists
+Create a tailored request list across the applicable financial, commercial,
+legal, tax, operational, people, technology, cybersecurity, regulatory, and
+environmental workstreams. Each item must have a stable ID, rationale, priority,
+owner if supplied, requested evidence, dependency, status, due date if known,
+and blocking consequence. Do not mark an item received or complete without an
+evidenced target document or user confirmation.
 
-Generate a checklist across all major workstreams, tailored to the sector:
+Use `analysis_exec` to normalize data-room inventories, match documents to
+requests, calculate status counts and completion rates, identify duplicates and
+gaps, age outstanding requests, and rank red flags under an explicit scoring
+policy. Preserve the distinction between a missing document, an open review,
+an analyst hypothesis, and a confirmed finding. Return the scoped checklist,
+coverage summary, gating items, red-flag register, and next-request queue. If
+requested, generate a new CSV or `.xlsx` tracker artifact from the same data;
+do not claim to update an external data room. For a later status cycle, require
+the prior tracker as evidence and produce a new version with an explicit change
+log.
 
-**Financial Due Diligence**
-- Quality of earnings (QoE) — revenue and EBITDA adjustments
-- Working capital analysis — normalized vs. actual
-- Debt and debt-like items
-- Capital expenditure (maintenance vs. growth)
-- Tax structure and exposure
-- Audit history and accounting policies
-- Pro forma adjustments (run-rate, synergies)
+## Analysis contract
 
-**Commercial Due Diligence**
-- Market size and growth (TAM/SAM/SOM)
-- Competitive positioning and market share
-- Customer analysis — concentration, retention, NPS
-- Pricing power and contract structure
-- Sales pipeline and backlog
-- Go-to-market effectiveness
+Use only Vestry tools for facts. Pass required current-turn
+`{name, selection, evidence_ref}` inputs to `analysis_exec`: `value` selects one
+canonical quantity or literal, `record` its complete evidence row, and `result`
+the full immutable tool result. Read selected JSON with
+`$VESTRY_DATA_DIR` and inspect `anchor` before using it. Publish derived
+counts, rates, aging, or scores with `$VESTRY_RESULTS_PATH`, including unit, precision,
+rounding, and `scope_relation="comparison"` for genuine cross-observation
+comparisons. The runtime binds the complete inherited data manifest and execution receipt
+automatically so every derived output retains full lineage.
 
-**Legal Due Diligence**
-- Corporate structure and org chart
-- Material contracts (customer, supplier, partnership)
-- Litigation history and pending claims
-- IP portfolio and protection
-- Regulatory compliance
-- Employment agreements and non-competes
-
-**Operational Due Diligence**
-- Management team assessment
-- Organizational structure and key person risk
-- IT systems and infrastructure
-- Supply chain and vendor dependencies
-- Facilities and real estate
-- Insurance coverage
-
-**HR / People Due Diligence**
-- Org chart and headcount trends
-- Compensation benchmarking
-- Benefits and pension obligations
-- Key employee retention risk
-- Culture assessment
-- Union/labor agreements
-
-**IT / Technology Due Diligence** (for tech-enabled businesses)
-- Technology stack and architecture
-- Technical debt assessment
-- Cybersecurity posture
-- Data privacy compliance (GDPR, CCPA, SOC2)
-- Product roadmap and R&D spend
-- Scalability assessment
-
-**Environmental / ESG** (where applicable)
-- Environmental liabilities
-- Regulatory compliance history
-- ESG risks and opportunities
-
-### Step 3: Status Tracking
-
-For each item, track:
-
-| Item | Workstream | Priority | Status | Owner | Notes |
-|------|-----------|----------|--------|-------|-------|
-| QoE report | Financial | P0 | Pending | | |
-| Customer interviews | Commercial | P0 | In Progress | | 3 of 10 complete |
-
-Status options: Not Started → Requested → Received → In Review → Complete → Red Flag
-
-### Step 4: Red Flag Summary
-
-Maintain a running list of red flags discovered during diligence:
-- What was found
-- Which workstream
-- Severity (deal-breaker / significant / manageable)
-- Mitigant or path to resolution
-- Impact on valuation or deal terms
-
-### Step 5: Output
-
-- Excel workbook with tabs per workstream (default)
-- Summary dashboard: % complete by workstream, outstanding items, red flags
-- Weekly status update format for deal team
-
-## Sector-Specific Additions
-
-Automatically add relevant items based on sector:
-- **Software/SaaS**: ARR quality, cohort analysis, hosting costs, SOC2
-- **Healthcare**: Regulatory approvals, reimbursement risk, payor mix
-- **Industrial**: Equipment condition, environmental remediation, safety record
-- **Financial services**: Regulatory capital, compliance history, credit quality
-- **Consumer**: Brand health, channel mix, seasonality, inventory management
-
-## Important Notes
-
-- Prioritize P0 items that are gating to LOI or close
-- Flag items where the seller is slow to respond — may indicate issues
-- Cross-reference data room contents against the checklist to identify gaps
-- Update the checklist as diligence progresses — it's a living document
+Continue with `analysis_write`. Use `analysis_write` with `terminate: true` only to abandon an
+execution that is still running. Create files only through `$VESTRY_OUTPUTS_DIR` and expose them with
+`$VESTRY_RESULTS_PATH`. Do not depend on runtime package installation or access a private
+provider or data room, or call the network from Python.

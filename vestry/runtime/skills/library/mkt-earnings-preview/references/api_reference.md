@@ -1,176 +1,69 @@
-# Earnings Preview — yfinance API Reference
+# Earnings preview input reference
 
-Detailed reference for the yfinance methods used by the earnings-preview skill.
+This reference defines the evidence fields and comparisons used by an earnings
+preview. It does not define a provider-specific API.
 
----
+## Source hierarchy
 
-## Calendar
+Use `web_search` to capture:
 
-```python
-ticker.calendar
+1. issuer-confirmed event date and reporting period;
+2. latest filed financial statements and accounting basis;
+3. management guidance with issue date, range, currency, and GAAP/non-GAAP
+   label;
+4. dated external expectations with publisher, sample or methodology when
+   disclosed, and forecast period; and
+5. prior releases or filings for comparable historical quarters.
+
+Use `market_quote_history` for a single price-history window wide enough to
+cover the requested pre-event context and all selected prior event windows.
+
+Do not combine a calendar-year estimate with a fiscal-year result, a GAAP value
+with a non-GAAP value, or point-in-time expectations captured on different dates
+without an explicit normalization.
+
+## Typed input checklist
+
+For every observation retain:
+
+- company and security identity;
+- fiscal quarter or year and period end;
+- metric identity such as revenue, diluted EPS, operating margin, or free cash
+  flow;
+- canonical value, unit, currency, and scale;
+- source date, retrieval date, and source authority;
+- reported, guided, estimated, or derived status; and
+- availability and any projection issue.
+
+A headline that omits the forecast period, unit, or accounting basis is context,
+not a numeric input.
+
+## Structured comparisons
+
+Run calculations in `analysis_exec` from current-turn
+`{name, selection, evidence_ref}` inputs, choosing `value`, `record`, or
+`result` for the required evidence shape:
+
+```text
+year_over_year_growth = (current - prior_comparable) / abs(prior_comparable)
+guidance_midpoint = (guidance_low + guidance_high) / 2
+historical_surprise = (reported - pre_event_estimate) / abs(pre_event_estimate)
+event_return = event_window_end / event_window_start - 1
 ```
 
-Returns a dictionary with upcoming events:
-- `Earnings Date` — list of datetime objects (usually a range like [start, end])
-- `Ex-Dividend Date` — next ex-dividend date
-- `Dividend Date` — next dividend payment date
+Read inputs with `$VESTRY_DATA_DIR`. Use explicit handling when a
+denominator is zero or changes sign. Publish each derived result through
+`$VESTRY_RESULTS_PATH` with period, comparison relation, unit, precision, and rounding.
+The runtime records the complete inherited data manifest and execution receipt.
 
-**Edge cases:**
-- Some tickers return an empty dict if no upcoming events are scheduled
-- Earnings dates may show as a 2-day range (the company hasn't specified exact date/time)
+## Output structure
 
----
+- confirmed timing and reporting scope;
+- management guidance;
+- separately attributed external expectations;
+- comparable historical performance;
+- pre-event price context;
+- watch metrics and scenario assumptions; and
+- explicit unavailable fields.
 
-## Earnings Estimate
-
-```python
-ticker.earnings_estimate
-```
-
-Returns a DataFrame indexed by period:
-- `0q` — current quarter
-- `+1q` — next quarter
-- `0y` — current year
-- `+1y` — next year
-
-Columns:
-- `numberOfAnalysts` — number of analysts covering
-- `avg` — consensus average EPS
-- `low` — lowest estimate
-- `high` — highest estimate
-- `yearAgoEps` — EPS from the same period last year
-- `growth` — expected growth rate (decimal, e.g., 0.127 = 12.7%)
-
----
-
-## Revenue Estimate
-
-```python
-ticker.revenue_estimate
-```
-
-Same structure as `earnings_estimate` but for revenue:
-- `numberOfAnalysts`, `avg`, `low`, `high`, `yearAgoRevenue`, `growth`
-
-**Note**: Revenue figures are in raw numbers (not millions/billions). Format appropriately for display.
-
----
-
-## Earnings History
-
-```python
-ticker.earnings_history
-```
-
-Returns a DataFrame with the last 4 quarters of actual vs estimated earnings:
-
-Columns:
-- `epsEstimate` — consensus EPS estimate at the time
-- `epsActual` — reported EPS
-- `epsDifference` — actual minus estimate
-- `surprisePercent` — surprise as a percentage (decimal)
-
-Index is datetime of each earnings report.
-
-**Note**: `surprisePercent` is already in decimal form (0.037 = 3.7%). Multiply by 100 for display.
-
----
-
-## Analyst Price Targets
-
-```python
-ticker.analyst_price_targets
-```
-
-Returns a dictionary:
-- `current` — current price
-- `low` — lowest analyst target
-- `high` — highest analyst target
-- `mean` — average target
-- `median` — median target
-
----
-
-## Recommendations
-
-```python
-ticker.recommendations
-```
-
-Returns a DataFrame with recommendation counts by period. Columns typically:
-- `strongBuy`, `buy`, `hold`, `sell`, `strongSell`
-- Index represents the period
-
-Use the most recent row for current analyst sentiment distribution.
-
----
-
-## Quarterly Financial Statements
-
-```python
-ticker.quarterly_income_stmt   # Income statement
-ticker.quarterly_balance_sheet  # Balance sheet
-ticker.quarterly_cashflow       # Cash flow
-```
-
-Each returns a DataFrame with financial line items as rows and quarter dates as columns (most recent first).
-
-Key income statement rows for earnings preview:
-- `Total Revenue`
-- `Gross Profit`
-- `Operating Income`
-- `Net Income`
-- `Basic EPS` / `Diluted EPS`
-- `EBITDA`
-
-**Tip**: Compare the last 2-4 quarters to identify trends in revenue growth, margin expansion/compression, and EPS trajectory.
-
----
-
-## Company Info
-
-```python
-ticker.info
-```
-
-Key fields for context:
-- `shortName` — company name
-- `sector`, `industry` — classification
-- `marketCap` — market capitalization
-- `currentPrice` — current stock price
-- `previousClose` — last closing price
-- `trailingPE`, `forwardPE` — P/E ratios
-- `fiftyTwoWeekHigh`, `fiftyTwoWeekLow` — 52-week range
-
----
-
-## Historical Prices (for recent performance)
-
-```python
-# 1-month performance
-hist = ticker.history(period="1mo")
-# 1-week performance
-hist = ticker.history(period="5d")
-```
-
-Use to calculate % change for recent performance context.
-
----
-
-## Error Handling
-
-Always wrap data fetches in try/except:
-
-```python
-try:
-    data = ticker.earnings_estimate
-    if data is None or (hasattr(data, 'empty') and data.empty):
-        print("No earnings estimate data available")
-except Exception as e:
-    print(f"Error: {e}")
-```
-
-Common issues:
-- **No calendar data**: Company hasn't announced next earnings date
-- **Empty estimates**: Ticker may not have analyst coverage (small caps, foreign stocks)
-- **Stale data**: Yahoo Finance estimates may not update in real-time; note this to the user
+Historical reactions describe observations, not a forecast of the next event.

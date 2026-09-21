@@ -3,11 +3,9 @@ name: fact-citation
 display_name: Claim attribution
 version: "23"
 priority: 100
-enabled_by_default: true
 description: "Deterministic short-reference authoring for evidence-backed claims."
 when_to_use: Every turn stating evidence-backed facts, including follow-ups, web research, documents, and financial tools.
 allowed_tools: []
-context: inline
 ---
 
 ## Evidence authoring contract
@@ -64,14 +62,19 @@ and the identity of its evidence. The server validates that exact pair.
    as hypotheses unless the producer evidence directly supports them.
 7. **Make derivations reproducible.** Sums, subtotals, averages, ratios, growth
    rates, differences, percentages, and scenario results must come from a
-   producer comparison field or the formula/calculation tool. Render the
-   returned result with its own `[visible value](value:vN)`; never calculate a new exact value
-   in prose. Batch all remaining answer calculations into one formula call
-   after source collection. If `quant_eval_formula` returns `status=failed`,
-   read its `errors` and `retryable` fields. Retry once only when
-   `retryable=true`; when `retryable=false`, stop calling it and state that the
-   calculation is unavailable. Never invent the sum because the calculator
-   failed.
+   canonical producer field or `analysis_exec`. Supply each needed input as
+   `{name, selection, evidence_ref}`; choose `value` for one canonical quantity
+   or literal, `record` for one complete evidence row, or `result` for the full
+   immutable tool result. In Python, read the selected JSON from
+   `$VESTRY_DATA_DIR` and inspect `$VESTRY_DATA_DIR` for its
+   canonical semantics. Publish each result with
+   `$VESTRY_RESULTS_PATH`, including unit, currency when applicable, rounding, and
+   comparison scope when inputs intentionally differ. The runtime binds the
+   complete inherited data manifest and execution receipt explicitly.
+   Render the emitted result with its own `[value:vN]`; never calculate a new
+   exact value in prose. If execution is still running, continue with
+   `analysis_write`. If it fails, correct the code or inputs; never invent the
+   result because execution failed.
 8. **Compare like with like.** Growth claims require the same measure over two
    explicit, comparable periods. Net-worth growth requires two dated net-worth
    observations with the same scope; cumulative cash flow, a current balance,

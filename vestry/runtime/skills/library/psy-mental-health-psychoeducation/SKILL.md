@@ -3,10 +3,8 @@ name: psy-mental-health-psychoeducation
 display_name: "Mental health psychoeducation"
 version: "1"
 priority: 74
-enabled_by_default: true
 description: "Educational psychology and mental health reference for conditions, therapy modalities, coping strategies, psychiatric medication concepts, and help-seeking thresholds. Not diagnosis, therapy, or medical advice."
 when_to_use: "Use when users ask about mental health concepts, anxiety, depression, ADHD, burnout, coping strategies, therapy types, psychiatric medication education, or when to seek professional help."
-context: inline
 ---
 
 # Mental Health Psychoeducation

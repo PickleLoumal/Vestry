@@ -8,7 +8,6 @@ from vestry.runtime.skills.loader import (
     library_root,
     load_all_manifests,
     load_skill_body,
-    load_skill_preview_markdown,
     load_skill_source_file_markdown,
 )
 from vestry.runtime.skills.models import SkillManifest
@@ -100,15 +99,6 @@ class SkillRegistry:
         if path is None:
             return None
         return load_skill_body(path)
-
-    def load_preview_markdown(self, skill_id: str) -> str | None:
-        manifest = self.get(skill_id)
-        if manifest is None:
-            return None
-        path = self.skill_dir(manifest.id)
-        if path is None:
-            return None
-        return load_skill_preview_markdown(path)
 
     def list_source_files(self, skill_id: str) -> tuple[str, ...]:
         manifest = self.get(skill_id)

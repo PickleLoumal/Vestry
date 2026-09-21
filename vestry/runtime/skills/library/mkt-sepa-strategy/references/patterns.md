@@ -1,116 +1,63 @@
-# Consolidation Patterns
+# SEPA consolidation patterns
 
-All SEPA patterns share the same entry logic: **breakout above the pivot point + volume confirmation ≥ 1.5x 20-day average**.
+Patterns are heuristic descriptions of price and volume structure. They are not
+proof of institutional activity or future performance.
 
-## Pattern 1: VCP (Volatility Contraction Pattern) — The Core Pattern
+## Measurable features
 
-VCP is Minervini's signature and most important pattern. Think of price as a spring being compressed: each pullback compresses it tighter (smaller amplitude). When the spring reaches maximum compression (supply exhaustion), it releases forcefully — that's the VCP breakout.
+For any candidate pattern, define:
 
-### 7 Identification Rules
+- observation window and prior trend;
+- peak, trough, and pivot candidates;
+- pullback depths and durations;
+- sequence of highs and lows;
+- range width and volatility by segment;
+- volume trend and breakout-relative volume when sourced; and
+- invalidation conditions.
 
-**Rule 1: Stage 2 uptrend (prerequisite)**
-Price above 50MA/150MA/200MA with bullish alignment. Without this, any contraction is just a bounce in a downtrend, not a VCP.
+Use `market_quote_history` once for the longest required window. Use
+`analysis_exec` to segment swings, calculate contraction depth, moving-average
+alignment, volatility, and relative volume. Pass current-turn
+`{name, selection, evidence_ref}` inputs and read each series from
+`$VESTRY_DATA_DIR`; emit every diagnostic with its window and pattern
+scope.
 
-**Rule 2: Pullback depths decrease in sequence (core feature)**
-Typical example: 20% → 12% → 6% → 3%. Each contraction is roughly 20-30% smaller than the previous one. Minimum 3 contractions; 4-5 is ideal. If the second pullback is deeper than the first, it's NOT a VCP.
+## Pattern definitions
 
-**Rule 3: Volume shrinks in sync, ending with "Volume Dry-Up" (VDU)**
-Volume decreases with each successive pullback. During the final contraction, volume drops to a multi-week low — this is the VDU signal, indicating supply exhaustion (sellers are nearly depleted).
+### Volatility contraction pattern
 
-**Rule 4: Higher lows**
-Each pullback bottom is higher than the previous one. This proves buyers are stepping in at progressively higher prices — institutions accumulating at each dip.
+Look for successive contractions whose depth and volatility generally shrink,
+often with higher lows and lower volume. A range high may be labeled a pivot.
+Irregular or expanding contractions, deteriorating trend, or missing volume
+reduce confidence; they do not prove seller or buyer intent.
 
-**Rule 5: Clear pivot point**
-The high of the consolidation range = the pivot point = resistance. The VCP breakout occurs when price crosses this level.
+### Cup with handle
 
-**Rule 6: RS > 70 (preferably 85-90+)**
-Ensures the stock is a genuine market leader. Leader VCPs have far higher breakout success rates than laggard VCPs.
+A rounded recovery is followed by a smaller consolidation near the prior high.
+Measure cup depth, handle depth relative to the cup, duration, and volume
+behavior. Do not classify a sharp V-shaped reversal as equivalent without
+stating the deviation.
 
-**Rule 7: Market in bull or neutral environment**
-Major indices above their MAs, market breadth expanding. VCP breakout failure rates spike in bear markets.
+### Flat base
 
-### Volume + Price Interpretation
+A relatively narrow consolidation near prior highs. State the maximum range
+width and minimum duration assumed by the assessment rather than treating one
+threshold as universal.
 
-Volume shrinkage alone doesn't prove selling pressure is diminishing. The correct interpretation requires both price and volume:
+### Bull flag
 
-| Price Action | Volume | True Meaning | Implication |
-|---|---|---|---|
-| Shallower pullbacks + higher lows | Shrinking | Supply exhausting, shares locked up | Ideal VCP — prepare to enter |
-| Continued decline | Shrinking | Buyers retreating, stock bleeding | Dangerous — NOT a VCP |
-| Sideways | Shrinking | Both sides waiting, direction unclear | Watch and wait |
-| Breakout above pivot | Large spike ≥ 1.5x average | Demand surging, institutions buying | Confirmed signal — enter |
+A sharp prior advance followed by a shorter, bounded pullback or sideways
+consolidation. Measure retracement relative to the preceding move and preserve
+the prior-move window.
 
-### Quality VCP vs Fake VCP
+### High tight flag
 
-**Quality VCP:**
-- Pullback depths strictly decreasing (20% → 12% → 6% → 3%)
-- Each low higher than the previous
-- Volume decreasing with each pullback
-- Clear VDU in the final contraction
-- Overall in a clear uptrend
-- RS ranking near the top
-- Breakout with strong volume (≥ 1.5x average)
+A rare extreme-advance variant with a tight subsequent range. Because selection
+criteria are sensitive to window and survivorship bias, report the thresholds
+and do not attach a success-rate claim without a cited study.
 
-**Fake VCP (common traps):**
-- Irregular pullback depths (sometimes bigger, sometimes smaller)
-- Lows not progressively higher (or moving lower)
-- Volume not shrinking, or actually expanding on declines
-- Stock in a downtrend overall
-- Only 2 contractions (insufficient structure)
-- Breakout with weak volume (below average)
-- Price quickly falls back below the pivot after "breaking out"
+## Output
 
----
-
-## Pattern 2: Cup with Handle
-
-- **Cup**: U-shaped price recovery, depth 12-35% from peak to trough
-- **Handle**: Small pullback after the cup completes, ≤ 1/3 of cup depth (typically ≤ 12%)
-- **Volume**: Low at cup bottom, even lower during handle, large on breakout
-- **Duration**: 7-65 weeks total
-- **Pivot**: Top of the handle's range
-- **Strength**: 4/5 — works well for stocks in mature uptrends
-
-The cup should be U-shaped (rounded bottom), not V-shaped (too sharp, no proper basing).
-
----
-
-## Pattern 3: Flat Base (Platform Consolidation)
-
-- **Depth**: ≤ 15% from high to low (very tight range)
-- **Duration**: 5-10 weeks
-- **Volume**: Contracts during the consolidation, expands on breakout
-- **Pivot**: Top of the flat range
-- **Strength**: 3/5 — represents a strong stock taking a brief rest near highs
-
-Flat bases often appear in stocks that are too strong to pull back much. The tighter the range, the better.
-
----
-
-## Pattern 4: Bull Flag
-
-- **Flagpole**: Sharp advance of 25%+ (steep, fast move up)
-- **Flag**: Slight downward drift or tight consolidation, pullback ≤ 50% of flagpole
-- **Volume**: Flag portion shows shrinking volume; breakout shows volume expansion
-- **Duration**: 1-5 weeks for the flag portion
-- **Pivot**: Top of the flag range
-- **Strength**: 4/5 — good continuation pattern after strong initial moves
-
----
-
-## Pattern 5: High Tight Flag (The Rarest and Most Powerful)
-
-- **Prerequisite**: Stock must have already advanced 100%+ in 4-8 weeks
-- **Flag**: Pullback ≤ 25% from the peak, extremely tight
-- **Volume**: Extremely dry during the flag; massive on breakout
-- **Duration**: 1-4 weeks for the flag
-- **Strength**: 5/5 — rare but highest success rate
-- **Note**: These are uncommon. When they appear, they often lead to further massive advances.
-
----
-
-## Universal Entry Rules for All Patterns
-
-1. Price breaks above the pivot point (consolidation range high)
-2. Breakout-day volume ≥ 1.5x the 20-day average volume (the bigger the better)
-3. Stop loss at 5-10% below entry price (specific level depends on pattern structure)
+Return measured features, framework thresholds, pass/fail/unavailable criteria,
+and alternative classifications. A pivot or breakout observation is not an
+instruction to enter a position.

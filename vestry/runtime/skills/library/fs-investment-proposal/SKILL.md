@@ -1,94 +1,73 @@
 ---
 name: fs-investment-proposal
-display_name: "investment-proposal"
-version: "1"
+display_name: Investment proposal
+version: "2"
 priority: 52
-enabled_by_default: true
-description: "Create professional investment proposals for prospective clients. Covers the firm's approach, proposed allocation, expected outcomes, and fee structure. Use when pitching new clients or presenting a new investment strategy. Triggers on \"investment proposal\", \"prospect presentation\", \"pitch new clie…"
-when_to_use: "Use when pitching new clients or presenting a new investment strategy. Triggers on \"investment proposal\", \"prospect presentation\", \"pitch new client\", \"proposal for [client]\", or \"new client presentation\"."
-context: inline
+description: "Create a personalized, evidence-backed investment-strategy proposal with transparent allocation, costs, risks, scenarios, and suitability gaps."
+when_to_use: "Use for a prospective-client strategy proposal, current-versus-proposed portfolio comparison, fee illustration, or transition analysis."
+allowed_tools:
+  - ledger_accounts_read
+  - ledger_transactions_query
+  - budget_get_plan
+  - goal_definition_read
+  - goal_portfolio_read
+  - quant_account_snapshot
+  - quant_get_balance
+  - quant_get_cashflow
+  - quant_get_expenses
+  - quant_get_income
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Investment Proposal
+# Investment proposal
 
-## Workflow
+Confirm the prospect or household, as-of date, reporting currency, goals,
+horizon, liquidity needs, risk capacity and tolerance, account and tax
+constraints, restrictions, current holdings if supplied, fee schedule, firm
+facts, and governing compliance standard. Use canonical Ledger, Quant, Budget,
+and Goal reads only for facts actually held by Vestry. Treat firm capabilities,
+fees, questionnaire results, outside accounts, and prospect statements as user
+evidence; never invent them.
 
-### Step 1: Prospect Context
+Use web_search for current regulatory disclosures, public fund facts, and
+benchmark context when required, preferring official sources. Use market reads
+for evidenced price, FX, and macro observations. A proposed vehicle needs an
+identified security, dated source, costs, liquidity, and material risks before
+it appears as more than an illustrative placeholder.
 
-Gather:
-- **Prospect name** and household details
-- **Current situation**: Existing advisor? Self-directed? What prompted the meeting?
-- **Assets**: Estimated AUM, account types, current holdings (if shared)
-- **Goals**: Retirement, wealth preservation, growth, income, education, estate
-- **Risk tolerance**: Conservative, moderate, aggressive (or questionnaire score)
-- **Constraints**: ESG preferences, concentrated stock, illiquidity needs
-- **Fee sensitivity**: What are they paying now?
-- **Competition**: Who else are they considering?
+Use analysis_exec to normalize the current portfolio when complete, calculate
+allocation and concentration, map an explicit proposed allocation to goals and
+constraints, estimate all-in fees, compare current and proposed exposures, and
+run clearly labeled deterministic or probabilistic scenarios. State return,
+volatility, correlation, tax, inflation, and withdrawal assumptions. Do not
+manufacture a probability of success, historical performance, or industry fee
+comparison from missing evidence.
 
-### Step 2: Proposal Structure
+Return the client's stated needs, data-completeness statement, current position,
+proposed strategy and rationale, vehicle and asset-location considerations,
+costs, scenario outcomes, risks, transition constraints, disclosures, and next
+steps. This Skill prepares analysis; it cannot execute trades or transfer
+assets. If requested, generate a new Markdown, HTML, workbook, or chart artifact
+without controlling an external application.
 
-**I. About Our Firm** (1 page)
-- Firm overview, history, AUM
-- Investment philosophy (in plain English)
-- Team bios (relevant to this client)
-- Client service model (how often do we meet, who do they call)
+## Analysis contract
 
-**II. Understanding Your Needs** (1 page)
-- Restate their goals and concerns — show you listened
-- Key planning considerations identified in discovery
-- What success looks like for them
+Resolve searchable reads by exact name with tool_search and call them via
+use_tool. Pass required current-turn {name, selection, evidence_ref} inputs
+to analysis_exec, using value for one canonical quantity or literal,
+record for its complete evidence row, or result for the full immutable tool
+result. Read $VESTRY_DATA_DIR and inspect anchor in Python. Publish
+derived allocations, fees, risks, and scenario comparisons with publish a value in `$VESTRY_RESULTS_PATH`,
+including unit, currency where applicable, precision, rounding, and
+scope_relation="comparison" for genuine cross-observation comparisons. The
+runtime binds the complete inherited data manifest and execution receipt explicitly.
 
-**III. Proposed Investment Strategy** (2-3 pages)
-- Recommended asset allocation with rationale
-- How allocation maps to their goals and risk tolerance
-- Investment vehicles (ETFs, mutual funds, individual securities, alternatives)
-- Tax-aware strategy (asset location, tax-loss harvesting)
-
-Proposed allocation:
-
-| Asset Class | Allocation | Vehicle | Rationale |
-|------------|-----------|---------|-----------|
-| | | | |
-
-**IV. Expected Outcomes** (1-2 pages)
-- Projected growth scenarios (conservative, moderate, optimistic)
-- Monte Carlo probability of meeting goals
-- Income projections (if retirement or income-focused)
-- Risk metrics (max drawdown, volatility)
-- Comparison to current portfolio (if known)
-
-**V. Fee Structure** (1 page)
-- Advisory fee schedule (tiered if applicable)
-- Underlying fund expenses
-- Total all-in cost estimate
-- How fees compare to industry averages
-- Value proposition — what they get for the fee
-
-**VI. Getting Started** (1 page)
-- Account opening process
-- Asset transfer timeline
-- Transition plan (if moving from another advisor)
-- First 90 days — what to expect
-- Required documents and next steps
-
-### Step 3: Customization
-
-- Match the tone to the prospect (corporate executive vs. small business owner vs. retiree)
-- If they have a concentrated stock position, address it directly
-- If they're comparing you to robo-advisors, emphasize the planning and relationship value
-- If they're price-sensitive, lead with total value and outcomes, not just fees
-
-### Step 4: Output
-
-- PowerPoint presentation (12-15 slides) with firm branding
-- PDF leave-behind version
-- One-page summary for follow-up email
-
-## Important Notes
-
-- The proposal should feel personalized, not templated — reference their specific situation
-- Don't oversell performance — set realistic expectations and emphasize process
-- Always include disclaimers (projections are hypothetical, past performance, etc.)
-- The transition plan matters — clients fear the disruption of switching advisors
-- Follow up within 48 hours with the proposal and a clear next step
-- Compliance must review before presenting to prospects
+Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
+that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them
+with `$VESTRY_RESULTS_PATH`. Never install packages, use external
+application, access private storage, or call an external provider from Python.

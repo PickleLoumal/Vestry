@@ -1,163 +1,112 @@
-# Options Strategy Payoff Formulas
+# Options strategy payoff reference
 
-## Butterfly (Put or Call)
+Represent every strategy as explicit legs. Do not rely on a strategy label to
+supply strikes, premiums, quantities, multipliers, or expiries.
 
-**Structure**: Buy K1, Sell 2×K2, Buy K3 (K1 < K2 < K3, wings equal: K2-K1 = K3-K2)
-**Cost**: Net debit (long butterfly)
-**Max profit**: wing_width - premium, at K2
-**Max loss**: premium paid, outside K1 or K3
+## General expiry equation
 
-```js
-function expiryValue(S, k1, k2, k3) {
-  if (S >= k3) return 0;
-  if (S >= k2) return k3 - S;
-  if (S >= k1) return S - k1;
-  return 0;
-}
-function theoreticalValue(S, k1, k2, k3, T, r, iv) {
-  const s = iv/100;
-  return bsPut(S,k1,T,r,s) - 2*bsPut(S,k2,T,r,s) + bsPut(S,k3,T,r,s);
-}
+For one option leg, let `side = 1` for long and `side = -1` for short:
+
+```text
+call_intrinsic(S, K) = max(S - K, 0)
+put_intrinsic(S, K) = max(K - S, 0)
+
+leg_expiry_pnl =
+    side * quantity * multiplier * (intrinsic - premium_per_unit)
+
+strategy_expiry_pnl = sum(leg_expiry_pnl) + stock_or_cash_leg_pnl
 ```
 
-**Broken wing butterfly**: K3-K2 ≠ K2-K1 → one side has residual directional exposure. Adjust formula accordingly.
+Premiums are positive quoted amounts in this equation; the side controls whether
+the premium is paid or received. Keep currency and per-unit versus per-contract
+identity explicit.
 
----
+Use `analysis_exec` to evaluate the equation over a sufficiently wide spot
+grid, locate break-even roots, and determine bounded or unbounded outcomes.
+Publish answerable results with `$VESTRY_RESULTS_PATH` and include expiry, leg set,
+currency, precision, rounding, and scenario scope.
 
-## Vertical Spread
+## Common structures
 
-### Call Debit Spread (bullish)
-Buy K1 call, Sell K2 call (K1 < K2)
-```js
-function expiryValue(S, k1, k2) {
-  return Math.max(S-k1, 0) - Math.max(S-k2, 0);
-}
-function theoreticalValue(S, k1, k2, T, r, iv) {
-  return bsCall(S,k1,T,r,iv/100) - bsCall(S,k2,T,r,iv/100);
-}
-```
-Max profit: K2-K1-debit | Max loss: debit paid
+### Vertical spread
 
-### Put Debit Spread (bearish)
-Buy K2 put, Sell K1 put (K1 < K2)
-```js
-function expiryValue(S, k1, k2) {
-  return Math.max(k2-S, 0) - Math.max(k1-S, 0);
-}
-```
-Max profit: K2-K1-debit | Max loss: debit paid
+Two options of the same type and expiry with different strikes. A debit spread
+is long the near strike and short the farther strike in the directional sense;
+a credit spread reverses the sides. Validate strike order rather than silently
+sorting user input.
 
-### Credit Spread
-Sell the near strike, buy the far strike for protection. Net credit received.
-Expiry payoff = -(debit_spread expiry). Max profit = credit, Max loss = width - credit.
+### Butterfly
 
----
+Three strikes with quantities `+1, -2, +1` for a long symmetric butterfly.
+A broken-wing butterfly uses unequal strike widths and may retain directional
+tail exposure; compute it from the actual legs.
 
-## Calendar Spread (Time Spread)
+### Iron condor
 
-**Structure**: Buy far-DTE option at K, Sell near-DTE option at K (same strike)
-**Key**: Cannot show a simple expiry curve — instead show value as DTE_near approaches 0.
+A short put spread and short call spread sharing an expiry, normally with:
 
-```js
-// T_near = DTE_near/365, T_far = DTE_far/365
-function theoreticalValue(S, K, T_near, T_far, r, iv_near, iv_far, isCall) {
-  if (isCall) return bsCall(S,K,T_far,r,iv_far/100) - bsCall(S,K,T_near,r,iv_near/100);
-  return bsPut(S,K,T_far,r,iv_far/100) - bsPut(S,K,T_near,r,iv_near/100);
-}
-// At near expiry (T_near=0): near leg expires, far leg retains time value
-function atNearExpiry(S, K, T_far, r, iv_far, isCall) {
-  if (isCall) return bsCall(S,K,T_far,r,iv_far/100);
-  return bsPut(S,K,T_far,r,iv_far/100);
-}
+```text
+put_long_strike < put_short_strike < call_short_strike < call_long_strike
 ```
 
-**UI note for calendar**: Show TWO sliders for DTE (near and far). "Expiry" curve = at-near-expiry value minus premium paid.
-**Max profit**: When spot = K at near expiry (maximum time value difference)
-**Max loss**: Premium paid (if spot moves far from K in either direction)
+Compute maximum loss separately for each wing when widths differ.
 
----
+### Straddle and strangle
 
-## Iron Condor
+A long straddle combines a call and put at the same strike and expiry. A long
+strangle uses a lower put strike and higher call strike. Reverse sides for short
+structures and preserve their potentially large or unbounded tail loss.
 
-**Structure**: Sell K2 put, Buy K1 put (put spread) + Sell K3 call, Buy K4 call (call spread)
-K1 < K2 < K3 < K4. Net credit received.
+### Covered call
 
-```js
-function expiryValue(S, k1, k2, k3, k4) {
-  const putSpread = Math.max(k2-S,0) - Math.max(k1-S,0); // loss on short put spread
-  const callSpread = Math.max(S-k3,0) - Math.max(S-k4,0); // loss on short call spread
-  return -(putSpread + callSpread); // net payoff from short spreads
-}
-// credit = premium_received. P&L = credit + expiryValue
-function theoreticalValue(S, k1, k2, k3, k4, T, r, iv) {
-  const s=iv/100;
-  return -(bsPut(S,k2,T,r,s)-bsPut(S,k1,T,r,s)) - (bsCall(S,k3,T,r,s)-bsCall(S,k4,T,r,s));
-}
-```
-Max profit: credit received | Max loss: max(K2-K1, K4-K3) - credit
+Combine a long stock leg with a short call. Stock quantity must match the option
+multiplier and contract count before it can be described as fully covered.
 
----
+### Protective put and collar
 
-## Straddle
+A protective put combines long stock with a long put. A collar also adds a short
+call. Report the protected floor, capped upside when present, and net premium
+from the actual legs.
 
-**Structure**: Buy call at K + Buy put at K (same strike, same expiry)
-```js
-function expiryValue(S, k) {
-  return Math.abs(S - k); // = max(S-K,0) + max(K-S,0)
-}
-function theoreticalValue(S, k, T, r, iv) {
-  return bsCall(S,k,T,r,iv/100) + bsPut(S,k,T,r,iv/100);
-}
-```
-Breakevens: K ± premium. Max loss: premium paid (if S=K at expiry).
+### Cash-secured or naked short put
 
----
+Both have the same option payoff; their funding and risk context differ. Describe
+a put as cash-secured only when the required cash collateral is explicitly part
+of the inputs.
 
-## Strangle
+### Calendar spread
 
-**Structure**: Buy OTM put at K1 + Buy OTM call at K2 (K1 < K2)
-```js
-function expiryValue(S, k1, k2) {
-  return Math.max(k1-S, 0) + Math.max(S-k2, 0);
-}
-function theoreticalValue(S, k1, k2, T, r, iv) {
-  return bsPut(S,k1,T,r,iv/100) + bsCall(S,k2,T,r,iv/100);
-}
-```
-Breakevens: K1 - premium, K2 + premium. Max loss: premium if K1 ≤ S ≤ K2.
+Near- and far-expiry options share a strike but not expiry. There is no single
+joint expiry payoff curve while both legs retain time value. Value each leg at
+the same valuation time with its own time to expiry and volatility input, and
+show a named near-expiry scenario rather than claiming a fixed maximum profit.
 
----
+## Pre-expiry model value
 
-## Covered Call
+Use the theoretical model in `bs_code.md` only when its assumptions fit. Each
+leg may require its own volatility, dividend, and expiry. Aggregate model values
+after per-leg calculation and keep them separate from expiry payoff.
 
-**Structure**: Long 100 shares at cost_basis + Sell call at K
-```js
-function expiryValue(S, K, costBasis) {
-  const stockPnl = S - costBasis;
-  const shortCallPnl = -Math.max(S-K, 0) + premium; // premium = call premium received
-  return stockPnl + shortCallPnl;
-}
-```
-Max profit: K - costBasis + premium | Max loss: costBasis - premium (stock goes to 0)
+At or after expiry, use intrinsic value. A zero-volatility or invalid-time input
+requires an explicit limiting treatment or an unavailable model result; do not
+hide invalid inputs by clipping the final strategy value.
 
----
+## Structured input contract
 
-## Naked / Cash-Secured Put
+Pass only current-turn `{name, selection, evidence_ref}` inputs. Choose
+`value` for one canonical quantity or literal, `record` for its complete
+evidence row, or `result` for the full immutable tool result. Run them through
+`analysis_exec` and
+read them with `$VESTRY_DATA_DIR`. Validate:
 
-**Structure**: Sell put at K, receive premium
-```js
-function expiryValue(S, K, premium) {
-  return premium - Math.max(K-S, 0);
-}
-```
-Max profit: premium | Max loss: K - premium (stock goes to 0)
+- call or put type and long or short side;
+- positive quantity and multiplier;
+- positive strikes and non-negative premiums;
+- expiry and valuation timestamps;
+- common currency or an explicit conversion;
+- stock coverage or collateral claims; and
+- model-specific assumptions.
 
----
-
-## Edge Cases
-
-- **DTE = 0**: skip BS entirely, use intrinsic value only
-- **IV = 0**: BS undefined (σ=0), use max(intrinsic, 0)  
-- **K1 > K2**: warn user, auto-sort strikes ascending
-- **Negative theoretical value**: clip to 0 for display (arbitrage-free floor)
-- **Calendar with IV skew**: use separate IV sliders for near vs far leg
+The runtime binds the complete inherited data manifest and execution receipt. A payoff chart is a
+registered artifact derived from the same emitted leg and strategy values, not a
+separate calculation path.

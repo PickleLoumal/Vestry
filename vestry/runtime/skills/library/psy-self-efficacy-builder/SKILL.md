@@ -3,10 +3,8 @@ name: psy-self-efficacy-builder
 display_name: "Self-efficacy builder sequence"
 version: "1"
 priority: 66
-enabled_by_default: true
 description: "Evidence-informed sequence for building confidence through mastery experiences, modeling, feedback, and reflection when learners avoid skills they believe they cannot do."
 when_to_use: "Use when a learner says I cannot do this, avoids a skill, shows learned helplessness, or needs a graded confidence-building plan."
-context: inline
 ---
 
 # Self-Efficacy Builder Sequence

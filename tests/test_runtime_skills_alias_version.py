@@ -9,7 +9,7 @@ import logging
 import vestry.orchestrator.tool_runtime_context  # noqa: F401
 from vestry.runtime.skills import registry as registry_module
 from vestry.runtime.skills.catalog_formatter import format_skill_catalog_markdown
-from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
+from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.registry import SkillRegistry
 
 
@@ -56,21 +56,21 @@ def test_cached_default_registry_refreshes_when_skill_files_change(
 
 
 def test_alias_resolves_to_canonical() -> None:
-    travel = SkillManifest(
-        id="travel-budget",
-        display_name="Travel",
-        description="Travel skill",
-        when_to_use="Travel scenarios",
-        aliases=("travel", "vacation-budget"),
+    budget = SkillManifest(
+        id="budget-reallocation",
+        display_name="Budget",
+        description="Budget skill",
+        when_to_use="Budget changes",
+        aliases=("budget-fit", "allocation-review"),
     )
-    registry = _registry_with(travel)
+    registry = _registry_with(budget)
 
-    assert registry.get("travel-budget") is travel
-    assert registry.get("travel") is travel
-    assert registry.get("vacation-budget") is travel
+    assert registry.get("budget-reallocation") is budget
+    assert registry.get("budget-fit") is budget
+    assert registry.get("allocation-review") is budget
     assert registry.get("missing-alias") is None
-    assert registry.resolve_alias("travel") == "travel-budget"
-    assert registry.resolve_alias("travel-budget") == "travel-budget"
+    assert registry.resolve_alias("budget-fit") == "budget-reallocation"
+    assert registry.resolve_alias("budget-reallocation") == "budget-reallocation"
     assert registry.resolve_alias("missing") is None
 
 
@@ -142,6 +142,6 @@ def test_catalog_renders_version_for_each_skill() -> None:
         priority=20,
     )
     registry = _registry_with(s1, s2)
-    out = format_skill_catalog_markdown(registry, UserSkillPreferences())
+    out = format_skill_catalog_markdown(registry)
     assert "(v2)" in out
     assert "(v7)" in out

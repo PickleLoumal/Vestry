@@ -1,149 +1,80 @@
 ---
 name: inv-portfolio-review
-display_name: "portfolio-review"
-version: "1"
+display_name: Portfolio review
+version: "2"
 priority: 58
-enabled_by_default: true
-description: "Review and analyze investment portfolio performance and allocation"
-when_to_use: "Review and analyze investment portfolio performance and allocation"
-context: inline
+description: "Review an investment portfolio's performance, allocation, concentration, diversification, and rebalancing choices from explicit holdings and market evidence."
+when_to_use: "Use for portfolio performance, allocation, benchmark comparison, risk metrics, concentration, overlap, tax-lot-aware scenarios, or rebalancing analysis."
+allowed_tools:
+  - quant_get_balance
+  - quant_account_snapshot
+  - goal_portfolio_read
+  - market_quote_history
+  - market_fx_rates
+  - market_macro_indicators
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Portfolio Review
+# Portfolio review
 
-Comprehensive portfolio analysis and optimization recommendations.
+## Required domain method
 
-## Phase 1 — Portfolio Snapshot
+Read [domain-method.md](domain-method.md) before reviewing a portfolio. It is
+mandatory and owns holdings and cash-flow scope, performance and risk formulas,
+reconciliation, optimization limits, and evidence-bearing output.
 
-Start with a high-level summary before diving into details:
-- Total portfolio value and cash position
-- Number of holdings and average position size
-- Date range of analysis
-- Investor profile: risk tolerance (conservative / moderate / aggressive), time horizon, income vs. growth objective
+Confirm the valuation date, holdings and cash, quantities or weights, cost
+basis and cash flows when relevant, account tax status, reporting currency,
+benchmark, target allocation, risk tolerance, horizon, liquidity needs, and
+constraints. Use `quant_account_snapshot` only for a specifically selected
+account's balance and metadata; it is not a holdings feed. Use
+`quant_get_balance` and `goal_portfolio_read` only when overall balance-sheet or
+goal context is requested. If holdings, lots, fees, or cash flows are absent,
+ask for them and mark the affected analysis unavailable rather than inferring
+them from transactions.
 
-## Phase 2 — Performance Analysis
+Use `market_quote_history` for aligned security and benchmark prices,
+`market_fx_rates` for dated conversions, `market_macro_indicators` for a cited
+risk-free or macro premise, and `web_search` for issuer, fund, index, fee,
+distribution, and classification facts. Preserve corporate actions, price
+currency, total-return versus price-return semantics, benchmark methodology,
+and observation calendars.
 
-1. **Absolute Returns**
-   - YTD, 1Y, 3Y, 5Y total return
-   - Compare against relevant benchmarks (S&P 500, Russell 2000, custom blended benchmark)
-   - Annualized return vs. benchmark — outperformance or underperformance in basis points
+Use `analysis_exec` for positions and weights, time- or money-weighted return as
+supported by the inputs, contribution, allocation drift, volatility, beta,
+tracking error, drawdowns, Sharpe/Sortino/Calmar ratios, correlation, overlap,
+factor or sector exposures, income projections, fees, and rebalancing
+scenarios. Do not claim tax-lot effects, realized gains, or implementable trades
+without the exact lots, jurisdiction, restrictions, and user assumptions.
 
-2. **Risk-Adjusted Returns**
-   - Sharpe ratio (excess return per unit of total risk)
-   - Sortino ratio (penalizes only downside volatility)
-   - Calmar ratio (annualized return / max drawdown)
-   - Information ratio vs. benchmark
+Return scope and data quality, portfolio snapshot, performance scorecard,
+allocation and concentration, holdings contributions, risk and diversification,
+goal alignment, scenario-based rebalance choices, trade-offs, monitoring
+triggers, and evidence appendix. Recommendations are decision support, not
+trade execution. Requested charts, tables, CSVs, or spreadsheets are sourced
+analysis artifacts.
 
-3. **Drawdown Analysis**
-   - Maximum drawdown: peak-to-trough magnitude and duration
-   - Recovery period after each significant drawdown
-   - Drawdown frequency over the analysis window
-   - Compare portfolio drawdown vs. benchmark during market stress periods
+## Analysis contract
 
-4. **Volatility Metrics**
-   - Annualized standard deviation of returns
-   - Beta vs. S&P 500 (market sensitivity)
-   - Tracking error vs. benchmark
-   - Upside capture / downside capture ratios
+Use only Vestry tools for facts. Resolve searchable reads by exact name with
+`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
+must be `{name, selection, evidence_ref}`: choose `value` for one canonical
+quantity or literal, `record` for its complete evidence row, or `result` for
+the full immutable tool result. Holdings, lots, targets, and constraints from
+the user require current-turn evidence references.
 
-## Phase 3 — Asset Allocation Review
+Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains `{schema_version, selection, data, anchor}`. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source, currency, unit,
+account, period, and scope semantics. Publish derived values with `$VESTRY_RESULTS_PATH`,
+including unit, currency when applicable, precision, rounding, and comparison
+scope. The runtime binds the complete inherited data manifest and execution
+receipt automatically. Use any installed language or CLI that preserves the
+required numerical semantics; Python `decimal` is a suitable default for exact
+arithmetic.
 
-1. **Current Allocation Breakdown**
-   - Asset class weights: equities, fixed income, cash, REITs, commodities, alternatives
-   - Equity sub-breakdown: US large cap, US small/mid cap, international developed, emerging markets
-   - Compare current weights to target/policy weights — flag deviations > 5%
-
-2. **Geographic Diversification**
-   - US vs. international exposure (%)
-   - Country concentration risk — any single country > 20%?
-   - Currency exposure and hedging status
-
-3. **Sector and Industry Weights**
-   - GICS sector breakdown vs. S&P 500 sector weights
-   - Overweight / underweight sectors and the investment thesis behind each
-   - Cyclical vs. defensive balance relative to current macro environment
-
-4. **Market Cap Distribution**
-   - Large cap / mid cap / small cap split
-   - Growth vs. value tilt (P/E, P/B relative to benchmark)
-   - Quality factor exposure (ROE, balance sheet strength)
-
-## Phase 4 — Holdings Review
-
-1. **Individual Position Analysis**
-   - Position size as % of portfolio — flag any > 10% single-stock concentration
-   - Contribution to total return (winners vs. laggards)
-   - Unrealized gain/loss and holding period (tax impact)
-
-2. **Position Sizing Discipline**
-   - Largest 5 positions — are sizes justified by conviction and risk/reward?
-   - Smallest positions — are they too small to be meaningful?
-   - Kelly criterion or volatility-scaled sizing check
-
-3. **Overlap and Redundancy**
-   - Identify pairs of holdings with > 0.7 correlation
-   - ETF overlap analysis — holdings duplicated across ETFs
-   - Factor overlap: are multiple positions expressing the same single bet?
-
-4. **Cost Efficiency**
-   - Weighted average expense ratio for ETF/fund holdings
-   - Estimated annual trading cost drag
-   - Tax lot optimization — identify specific lots to sell for tax efficiency
-
-## Phase 5 — Optimization Recommendations
-
-1. **Rebalancing Actions**
-   - List all positions with > 2% drift from target weight
-   - Priority order: largest drift first
-   - Tax-aware rebalancing: prioritize tax-loss harvesting in taxable accounts
-   - Proposed trades: ticker, action (buy/sell/trim), target weight, estimated proceeds
-
-2. **Diversification Improvements**
-   - Specific gaps to fill (e.g., no international exposure, no inflation hedge)
-   - Correlation-reduction swaps: replace redundant holdings with uncorrelated alternatives
-   - Alternative asset candidates if appropriate (gold, TIPS, REITs, private credit proxies)
-
-3. **Underperformer Review**
-   - For each position underperforming benchmark by > 10% over 1Y:
-     - Is the original thesis intact?
-     - Has fundamentals deteriorated or is this a temporary setback?
-     - Hold / average down / exit decision with rationale
-
-4. **Upgrade Candidates**
-   - Positions to add based on current conviction and valuation
-   - New opportunities that fit the portfolio's existing factor tilts
-   - Cost reduction opportunities (replace active fund with cheaper ETF equivalent)
-
-## Output Format
-
-Deliver the review as a structured report with these sections:
-1. Executive Summary (3–5 bullet points: biggest strengths and risks)
-2. Performance Scorecard (table: metric | portfolio | benchmark | delta)
-3. Allocation Heat Map (sector/geography breakdown in table form)
-4. Holdings Table (position | weight | 1Y return | status: hold/trim/exit)
-5. Action List (prioritized, with expected portfolio impact)
-6. Implementation Roadmap (immediate / 30-day / 90-day actions)
-
-Focus on actionable insights aligned with the investor's stated objectives and risk tolerance. Flag any positions or allocations that conflict with the investor profile.
-
-## Standard Signal Output
-
-All analysis concludes with this standardized block:
-
-```
-╔══════════════════════════════════════════════╗
-║              INVESTMENT SIGNAL               ║
-╠══════════════════════════════════════════════╣
-║ Signal:      BULLISH / NEUTRAL / BEARISH     ║
-║ Confidence:  HIGH / MEDIUM / LOW             ║
-║ Horizon:     SHORT / MEDIUM / LONG-TERM      ║
-║ Score:       X.X / 10                        ║
-╠══════════════════════════════════════════════╣
-║ Action:      BUY / HOLD / SELL               ║
-║ Conviction:  STRONG / MODERATE / WEAK        ║
-╚══════════════════════════════════════════════╝
-```
-
-**Score Guide**: 8.0–10.0 Strongly Bullish | 6.0–7.9 Moderately Bullish | 4.0–5.9 Neutral | 2.0–3.9 Moderately Bearish | 0.0–1.9 Strongly Bearish
-**Confidence**: HIGH (strong data, clear signals) | MEDIUM (mixed signals) | LOW (limited data, conflicting signals)
-**Horizon**: SHORT-TERM (1 week–3 months) | MEDIUM-TERM (3 months–1 year) | LONG-TERM (1+ years)
+Continue a `running` execution with `analysis_write`; use `analysis_write` with `terminate: true` only
+when its result is no longer needed. Create files with `$VESTRY_OUTPUTS_DIR` and
+expose requested files with `$VESTRY_RESULTS_PATH`. Never install packages, invoke
+a shell or external application, access private storage, or call providers
+from Python.

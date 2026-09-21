@@ -1,113 +1,64 @@
 ---
 name: fs-tax-loss-harvesting
-display_name: "tax-loss-harvesting"
-version: "1"
+display_name: Tax-loss harvesting
+version: "2"
 priority: 80
-enabled_by_default: true
-description: "Identify tax-loss harvesting opportunities across taxable accounts. Finds positions with unrealized losses, suggests replacement securities, and tracks wash sale windows. Triggers on \"tax-loss harvesting\", \"TLH\", \"harvest losses\", \"tax losses\", \"unrealized losses\", or \"year-end tax planning\"."
-when_to_use: "Identify tax-loss harvesting opportunities across taxable accounts. Finds positions with unrealized losses, suggests replacement securities, and tracks wash sale windows. Triggers on \"tax-loss harvesting\", \"TLH\", \"harvest losses\", \"tax los…"
-context: inline
+description: "Identify evidence-backed tax-loss harvesting candidates, model tax and exposure trade-offs, and document wash-sale review windows without executing trades."
+when_to_use: "Use for unrealized-loss review, gain/loss budgeting, wash-sale screening, replacement-exposure analysis, or year-round tax-aware portfolio planning."
+allowed_tools:
+  - ledger_accounts_read
+  - ledger_transactions_query
+  - quant_account_snapshot
+  - market_quote_history
+  - market_fx_rates
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Tax-Loss Harvesting
+# Tax-loss harvesting
 
-## Workflow
+Confirm tax jurisdiction and year, filing context, household and account scope,
+complete taxable holdings and tax lots, purchase and sale history across every
+relevant account, realized gains and losses, carryforwards, current prices,
+fees, restrictions, and tax rates. Canonical Vestry reads may supply account or
+transaction facts they actually own; they do not prove a complete brokerage
+lot book. Missing household accounts, lots, elections, or reinvestment activity
+make wash-sale clearance unavailable.
 
-### Step 1: Identify Candidates
+Use web_search for current official tax rules and effective dates, preferring
+the responsible tax authority. Use market_quote_history for dated security
+prices and market_fx_rates for explicit currency conversion. Do not state that
+two securities are not substantially identical, that a loss is deductible, or
+that a statutory limit applies without current jurisdiction-specific evidence.
 
-Scan taxable accounts for positions with unrealized losses:
+Use analysis_exec to reconcile quantities and basis, calculate unrealized and
+realized gains/losses by tax character, rank candidates under an explicit
+benefit-versus-cost policy, construct lookback and forward review windows,
+identify evidenced repurchases or reinvestments, and compare replacement
+exposure and tracking risk when sufficient data exist. Estimated tax benefit
+must show the rate and offset assumptions; keep deferred tax, economic loss,
+fees, spread, and future basis effects separate.
 
-| Security | Asset Class | Cost Basis | Current Value | Unrealized Loss | Holding Period | % Loss |
-|----------|-----------|-----------|---------------|-----------------|---------------|--------|
-| | | | | | ST / LT | |
+Return data completeness, candidate lots, gain/loss budget, wash-sale review
+flags, illustrative replacement analysis, estimated benefit and costs,
+calendar windows, and questions for a qualified tax professional. This Skill
+does not execute trades or determine legal tax treatment. If requested, create
+a new CSV or workbook artifact for review.
 
-**Prioritize by:**
-1. Largest absolute loss (biggest tax benefit)
-2. Short-term losses first (offset short-term gains taxed at ordinary income rates)
-3. Positions with the largest % loss (less likely to recover quickly)
+## Analysis contract
 
-### Step 2: Gain/Loss Budget
+Resolve searchable reads with exact tool_search and use_tool addressing. Pass
+only required current-turn {name, selection, evidence_ref} inputs to
+analysis_exec, choosing value for one canonical quantity or literal, record for
+its complete evidence row, or result for the full immutable tool result. Read
+$VESTRY_DATA_DIR and inspect anchor. Publish derived loss amounts,
+rates, window counts, estimated benefits, costs, and comparisons through
+publish a value in `$VESTRY_RESULTS_PATH` with unit, currency where applicable, precision, rounding, and
+scope_relation="comparison" for genuine cross-observation comparisons. The
+runtime binds the complete inherited data manifest and execution receipt explicitly.
 
-Calculate the client's tax situation:
-
-| Category | Amount |
-|----------|--------|
-| Realized short-term gains YTD | |
-| Realized long-term gains YTD | |
-| Realized losses YTD | |
-| Net gain/(loss) position | |
-| Carryforward losses from prior years | |
-| **Target harvesting amount** | |
-
-**Tax savings estimate:**
-- Short-term losses × marginal ordinary income rate
-- Long-term losses × capital gains rate
-- Up to $3,000 net loss deduction against ordinary income
-- Excess carries forward
-
-### Step 3: Replacement Securities
-
-For each harvest candidate, suggest a replacement that:
-- Maintains similar market exposure (same asset class, sector, geography)
-- Is NOT "substantially identical" (wash sale rule)
-- Has similar risk/return characteristics
-
-| Sell | Replace With | Reason | Tracking Error Risk |
-|------|-------------|--------|-------------------|
-| SPDR S&P 500 (SPY) | iShares Core S&P 500 (IVV) | Same index, different fund family | Minimal |
-| Vanguard Total Intl (VXUS) | iShares MSCI ACWI ex-US (ACWX) | Similar exposure, different index | Low |
-| Individual stock ABC | Sector ETF (XLK) | Broader exposure, no wash sale risk | Moderate |
-
-### Step 4: Wash Sale Check
-
-Before executing, verify no wash sales:
-
-- Check ALL accounts in the household (taxable, IRA, Roth, spouse accounts)
-- 30-day lookback: Did we buy substantially identical securities in the last 30 days?
-- 30-day forward: Block repurchase of the same security for 30 days
-- Check for dividend reinvestment plans (DRIPs) that could trigger wash sales
-- Document the wash sale window for each trade
-
-| Security Sold | Wash Sale Window Start | Window End | DRIP Active? | Risk |
-|--------------|----------------------|-----------|-------------|------|
-| | | | | |
-
-### Step 5: Execution Plan
-
-| Trade # | Account | Action | Security | Shares | Est. Proceeds | Est. Loss | Replacement | Notes |
-|---------|---------|--------|----------|--------|--------------|-----------|-------------|-------|
-| | | Sell | | | | | | |
-| | | Buy | | | | | | |
-
-**Summary:**
-- Total estimated losses harvested: $
-- Estimated tax savings: $ (at marginal rate of %)
-- Net portfolio impact: minimal (replacement securities maintain exposure)
-- Wash sale window management: [dates]
-
-### Step 6: Post-Harvest Tracking
-
-After 30+ days, optionally:
-- Swap back to original securities (if preferred)
-- Maintain replacement securities (if no reason to switch back)
-- Update cost basis records
-- Document for tax reporting
-
-### Step 7: Output
-
-- Harvest opportunity list (Excel)
-- Trade execution sheet
-- Wash sale tracking calendar
-- Tax savings estimate summary
-- Replacement security rationale
-
-## Important Notes
-
-- Wash sale rules are strict — violations disallow the loss AND adjust cost basis
-- Substantially identical means same security, not same asset class — ETFs tracking different indexes are generally fine
-- Always coordinate across all household accounts including retirement accounts
-- Consider the long-term cost basis step-down — harvesting resets cost basis, which means more gains later
-- Year-end is prime harvesting season but opportunities exist throughout the year
-- Mutual fund capital gains distributions in December can create additional harvesting urgency
-- Document everything for tax reporting and compliance
-- Not all losses are worth harvesting — transaction costs and tracking error have real costs
+Continue with analysis_write. Set terminate: true on analysis_write only to abandon an execution
+that is still running. Create files only through $VESTRY_OUTPUTS_DIR and expose them with `$VESTRY_RESULTS_PATH`. Never
+install packages, access a brokerage or private storage, or
+call external providers from Python.

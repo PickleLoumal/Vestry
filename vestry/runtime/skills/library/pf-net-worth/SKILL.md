@@ -1,81 +1,69 @@
 ---
 name: pf-net-worth
-display_name: "net-worth"
-version: "1"
+display_name: Net worth
+version: "2"
 priority: 80
-enabled_by_default: true
-description: "Calculate net worth from assets and liabilities with a formatted statement."
-when_to_use: "Calculate net worth from assets and liabilities with a formatted statement."
-context: inline
+description: "Produce an evidence-backed point-in-time net-worth statement and comparable change analysis from canonical balances and explicit external assets or liabilities."
+when_to_use: "Use for net worth, assets and liabilities, balance-sheet composition, account coverage gaps, or change between comparable balance snapshots."
+allowed_tools:
+  - quant_get_balance
+  - quant_account_snapshot
+  - ledger_accounts_read
+  - market_fx_rates
+  - web_search
+  - analysis_exec
+  - analysis_write
 ---
 
-# Net Worth Tracker
+# Net worth
 
-## Overview
-Calculates your net worth by combining transaction-derived data (savings deposits, investment contributions, debt payments) with user-provided account balances. Produces a formatted net worth statement and tracks changes over time.
+Confirm the as-of date, reporting currency, included household/entity scope,
+and whether jointly owned or off-ledger items belong in the statement. Use
+`quant_get_balance` with account breakdown as the canonical ledger source for
+net worth, assets, liabilities, and liquid assets. Use `ledger_accounts_read`
+to identify ledger coverage and `quant_account_snapshot` only for a specific
+account the user asks to inspect. Never reconstruct current balances from
+transaction activity.
 
-## Wilson Tools Used
-- `transaction_search` — find savings deposits, investment contributions, and debt payments to identify accounts and activity
+Treat property, vehicles, private-company interests, pensions, external
+brokerage accounts, loans, and other off-ledger items as unavailable unless the
+user supplies a current amount or asks for a cited public estimate. Use
+`web_search` only for that explicit public estimate and label its date,
+methodology, and uncertainty. Use `market_fx_rates` for an explicit cited
+conversion; retain the original currency and rate date.
 
-## Workflow
-1. Run `transaction_search` with `query: "savings OR transfer to savings OR deposit"` and `months: 3` to identify savings account activity.
-2. Run `transaction_search` with `query: "investment OR 401k OR IRA OR brokerage OR Vanguard OR Fidelity OR Schwab"` and `months: 3` to find investment contributions.
-3. Run `transaction_search` with `query: "mortgage OR loan payment OR student loan OR auto loan"` and `months: 3` to find liability-related payments.
-4. From the results, compile a list of accounts detected (savings accounts, investment accounts, loan accounts).
-5. Ask the user to provide current balances for each detected account, plus any accounts not visible in transactions (home value, vehicle value, other assets, credit card balances).
-6. Organize into a net worth statement:
+Use `analysis_exec` to combine canonical balances with current-turn
+user-provided external items, normalize currencies, calculate subtotals,
+composition ratios, liquidity, and changes between genuinely comparable dated
+snapshots. A current balance plus historical cash flow does not prove
+historical net worth. If the previous snapshot has a different scope, disclose
+the difference or use comparison scope rather than presenting a clean growth
+rate.
 
-   ```
-   ASSETS
-   ──────────────────────────────────
-   Checking Accounts       $X,XXX.XX
-   Savings Accounts        $X,XXX.XX
-   Investment Accounts     $X,XXX.XX
-   Retirement (401k/IRA)   $X,XXX.XX
-   Property                $X,XXX.XX
-   Vehicles                $X,XXX.XX
-   Other Assets            $X,XXX.XX
-   ──────────────────────────────────
-   TOTAL ASSETS            $XX,XXX.XX
+Return the as-of date and scope, assets and liabilities by category/account,
+totals, net worth, liquid assets, off-ledger assumptions, coverage gaps, and—
+only when supported—a change bridge to a comparable prior snapshot. A requested
+CSV, chart, or spreadsheet is generated as a sourced analysis artifact.
 
-   LIABILITIES
-   ──────────────────────────────────
-   Credit Cards            $X,XXX.XX
-   Student Loans           $X,XXX.XX
-   Auto Loans              $X,XXX.XX
-   Mortgage                $X,XXX.XX
-   Other Liabilities       $X,XXX.XX
-   ──────────────────────────────────
-   TOTAL LIABILITIES       $XX,XXX.XX
+## Analysis contract
 
-   ══════════════════════════════════
-   NET WORTH               $XX,XXX.XX
-   ══════════════════════════════════
-   ```
+Use only Vestry tools for facts. Resolve searchable reads by exact name with
+`tool_search` and invoke them through `use_tool`. Every `analysis_exec` input
+object must be `{name, selection, evidence_ref}`: choose `value` for one
+canonical quantity or literal, `record` for its complete evidence row, or
+`result` for the full immutable tool result. Current user balances, ownership
+fractions, FX assumptions, and prior snapshots must use current-turn evidence
+references.
 
-7. If the user has run this skill before and provides previous balances, calculate the change in net worth and show the delta.
-8. Highlight the biggest contributor to net worth growth or decline.
+Each projected JSON file listed in `$VESTRY_DATA_DIR/_manifest.json` contains
+`{schema_version, selection, data, anchor}`. Read the files listed in `$VESTRY_DATA_DIR/_manifest.json` and inspect `anchor` for source,
+currency, unit, ledger, and as-of semantics. Publish derived values with
+`$VESTRY_RESULTS_PATH`, including unit, currency when applicable, precision, rounding,
+and `scope_relation="comparison"` when scopes differ. The runtime binds the complete inherited data manifest and execution receipt
+automatically.
 
-## Without Wilson
-1. Open a new Google Sheets spreadsheet or download a net worth template (NerdWallet and Mint both offer free ones).
-2. Create two sections: Assets and Liabilities.
-3. For assets, log in to each account and record current balances:
-   - Bank accounts: check your banking app or website
-   - Investment accounts: Vanguard (balances page), Fidelity (portfolio summary), Schwab (account summary)
-   - Retirement: check your 401k provider portal or most recent statement
-   - Property: use Zillow Zestimate or Redfin estimate (search your address)
-   - Vehicles: check Kelley Blue Book (kbb.com) private party value
-4. For liabilities, gather current balances:
-   - Credit cards: check each card's current balance online
-   - Student loans: log into studentaid.gov for federal, or your servicer for private
-   - Mortgage: check your most recent statement or lender portal
-   - Auto loans: check your lender portal or most recent statement
-5. Sum assets and liabilities separately, then calculate: `Net Worth = Total Assets - Total Liabilities`.
-6. Save the file with today's date. Repeat monthly to track trends.
-7. In Google Sheets, use `=SUM(B2:B8)` for total assets and `=SUM(B10:B15)` for total liabilities. Net worth: `=B9-B16`.
-
-## Important Notes
-- Wilson can identify accounts from transaction activity but cannot determine current balances. The user must provide balances manually.
-- Property and vehicle values are estimates. Use conservative figures.
-- Net worth is a snapshot — it changes daily with market fluctuations. Monthly tracking is sufficient for most people.
-- Do not include personal property (furniture, electronics, clothing) unless it has significant resale value.
+If execution returns `running`, continue it with `analysis_write`. Use
+`analysis_write` with `terminate: true` only when the result is no longer needed. Create files only
+with `$VESTRY_OUTPUTS_DIR` and expose requested files with `$VESTRY_RESULTS_PATH`. Never
+install packages, use external application, access private
+storage, or call providers from Python.

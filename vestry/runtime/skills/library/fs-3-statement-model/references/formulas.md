@@ -128,10 +128,15 @@ Interest Expense = Avg Debt Balance × Interest Rate
 ```
 Beginning Retained Earnings
 + Net Income (from IS)
-+ Stock-Based Compensation (SBC) (from IS)
 - Dividends
++/- Direct-to-retained-earnings adjustments supported by the equity statement
 = Ending Retained Earnings
 ```
+
+Stock-based compensation normally affects APIC or another contributed-equity
+account and is added back in CFO as a non-cash expense. Do not add it directly
+to retained earnings unless the issuer's equity statement supports that exact
+treatment.
 
 ## NOL (Net Operating Loss) Schedule Formulas
 
@@ -155,7 +160,7 @@ NOL UTILIZATION CALCULATION
 Pre-Tax Income (EBT)
   If EBT > 0:
     NOL Available = Beginning NOL Balance
-    Utilization Limit = EBT × 80%  (post-2017 federal limit)
+    Utilization Limit = EBT × currently applicable evidenced utilization rate
     NOL Utilized = MIN(NOL Available, Utilization Limit)
     Taxable Income = EBT - NOL Utilized
   If EBT ≤ 0:
@@ -280,12 +285,12 @@ Net Income
 ```
 BS Balance Check:       = Assets - Liabilities - Equity  (must = 0)
 Cash Tie-Out:           = BS Cash - CF Ending Cash       (must = 0)
-RE Roll-Forward:        = Prior RE + NI + SBC - Div - BS RE  (must = 0)
+RE Roll-Forward:        = Prior RE + NI - Div +/- Direct RE Adj - BS RE  (must = 0)
 DTA Tie-Out:            = NOL Schedule DTA - BS DTA      (must = 0)
 Equity Raise Tie-Out:   = ΔCommon Stock/APIC (BS) - Equity Issuance (CFF)  (must = 0)
 Year 0 Equity Tie-Out:  = Equity Raised (Year 0) - Beginning Equity (Year 1)  (must = 0)
 Cash Monthly vs Annual: = Closing Cash (Monthly) - Closing Cash (Annual)  (must = 0)
-NOL Utilization Cap:    = NOL Utilized ≤ EBT × 80%       (must be TRUE for post-2017)
+NOL Utilization Cap:    = NOL Utilized ≤ evidenced applicable cap  (must be TRUE)
 NOL Non-Negative:       = Ending NOL Balance ≥ 0         (must be TRUE)
 NOL Starting Balance:   = Beginning NOL (Year 1) = 0     (must be TRUE for new business)
 NOL Accumulation:       = NOL increases only when EBT < 0 (losses generate NOL)
