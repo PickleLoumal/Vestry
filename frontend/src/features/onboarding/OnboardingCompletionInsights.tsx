@@ -1,5 +1,6 @@
 import { Button } from '@/components/ui/Button'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { ChevronLeft, ChevronRight } from 'lucide-react'
 import { useState } from 'react'
 import investorGovIcon from './assets/research/investor-gov.png'
 import oxfordAcademicIcon from './assets/research/oxford-academic.png'
@@ -103,8 +104,8 @@ export function OnboardingCompletionInsights({ onEnter }: { onEnter: () => void 
                     </strong>
                   </p>
                   <p className="onboarding-copy mt-4 text-zinc-600">
-                    Associated with stronger financial planning—even when controlling for income and
-                    household factors. Take control of your financial future today.
+                    Associated with stronger financial planning. Take control of your financial
+                    future today.
                   </p>
                 </>
               )}
@@ -126,16 +127,18 @@ export function OnboardingCompletionInsights({ onEnter }: { onEnter: () => void 
       </AnimatePresence>
       <nav
         aria-label="Research insights"
-        className="mt-12 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 sm:grid-cols-[1fr_auto_1fr]"
+        className="wealth-insights-navigation mt-12 grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-4 sm:grid-cols-[1fr_auto_1fr]"
       >
         <Button
           type="button"
           variant="ghost"
-          className="justify-self-start"
+          size="icon"
+          aria-label="Back"
+          className="wealth-insights-navigation-button wealth-insights-back justify-self-start"
           disabled={index === 0}
           onClick={() => setIndex(index - 1)}
         >
-          <span aria-hidden="true">←</span> Back
+          <ChevronLeft className="size-5" aria-hidden="true" />
         </Button>
         <a
           href={insight.url}
@@ -156,10 +159,12 @@ export function OnboardingCompletionInsights({ onEnter }: { onEnter: () => void 
         <Button
           type="button"
           variant="ghost"
-          className="justify-self-end"
+          size="icon"
+          aria-label={isLast ? 'Enter Vestry' : 'Continue'}
+          className="wealth-insights-navigation-button wealth-insights-next justify-self-end"
           onClick={() => (isLast ? onEnter() : setIndex(index + 1))}
         >
-          {isLast ? 'Enter Vestry' : 'Continue'} <span aria-hidden="true">→</span>
+          <ChevronRight className="size-5" aria-hidden="true" />
         </Button>
       </nav>
     </section>

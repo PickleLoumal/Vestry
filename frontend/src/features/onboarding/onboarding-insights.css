@@ -1,10 +1,20 @@
+.wealth-insights {
+  position: relative;
+}
 .wealth-insights-content {
+  position: relative;
   display: grid;
   gap: 32px;
+  /* Reserve the same title space for every insight, including three-line headings. */
+  padding-top: 132px;
 }
 .wealth-insights-title {
+  position: absolute;
+  top: 0;
+  left: 0;
   max-width: 17ch;
-  font-family: var(--font-serif);
+  /* Keep the approved serif consistent across the app and Storybook font bundles. */
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, ui-serif, serif;
   font-size: clamp(24px, 2.5vw, 30px);
   font-weight: 600;
   letter-spacing: -0.045em;
@@ -69,9 +79,68 @@
   object-fit: contain;
   user-select: none;
 }
+@media (hover: hover) and (pointer: fine) {
+  .wealth-insights-navigation-button {
+    background: transparent;
+  }
+  .wealth-insights-navigation-button > svg {
+    visibility: hidden;
+  }
+  .wealth-insights-navigation-button:focus-visible > svg {
+    visibility: visible;
+  }
+  .wealth-insights-back:not(:disabled) {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M20 7L11 16L20 25' fill='none' stroke='%2318181b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      16 16, pointer;
+  }
+  .wealth-insights-next {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M12 7L21 16L12 25' fill='none' stroke='%2318181b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      16 16, pointer;
+  }
+}
+@media (min-width: 1100px) {
+  .wealth-insights-navigation {
+    display: flex;
+    justify-content: center;
+  }
+  .wealth-insights-back,
+  .wealth-insights-next {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+  .wealth-insights-back {
+    right: calc(100% + 24px);
+  }
+  .wealth-insights-next {
+    left: calc(100% + 24px);
+  }
+}
+@media (min-width: 1100px) and (hover: hover) and (pointer: fine) {
+  .wealth-insights-navigation-button {
+    position: fixed;
+    top: 5rem;
+    bottom: 0;
+    width: calc((100vw - 48rem) / 2);
+    height: auto;
+    border-radius: 0;
+    transform: none;
+    scale: 1;
+  }
+  .wealth-insights-back {
+    right: auto;
+    left: 0;
+  }
+  .wealth-insights-next {
+    right: 0;
+    left: auto;
+  }
+}
 @media (max-width: 639px) {
   .wealth-insights-content {
     gap: 24px;
+    padding-top: 124px;
   }
   .wealth-insights-hero {
     grid-template-columns: 1fr;
