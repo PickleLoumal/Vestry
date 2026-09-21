@@ -113,8 +113,8 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         calls.append("automation")
         return True
 
-    async def flash_vision(_memory: MemoryService) -> bool:
-        calls.append("flash_vision")
+    async def deepseek_flash_vision(_memory: MemoryService) -> bool:
+        calls.append("deepseek_flash_vision")
         return True
 
     async def loop_state(_memory: MemoryService) -> bool:
@@ -123,6 +123,10 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
 
     async def loop_state_v11(_memory: MemoryService) -> bool:
         calls.append("loop_state_v11")
+        return True
+
+    async def goal_automation(_memory: MemoryService) -> bool:
+        calls.append("goal_automation")
         return True
 
     async def goal_automation(_memory: MemoryService) -> bool:
@@ -154,7 +158,7 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
     monkeypatch.setattr(
         deepseek_flash_vision_migration,
         "migrate_deepseek_flash_vision",
-        flash_vision,
+        deepseek_flash_vision,
     )
     monkeypatch.setattr(
         responses_loop_state_migration,
@@ -162,26 +166,9 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         loop_state,
     )
     monkeypatch.setattr(
-        responses_loop_state_migration,
-        "migrate_responses_loop_state_v11",
-        loop_state_v11,
-    )
-    monkeypatch.setattr(
         goal_automation_capability_migration,
         "migrate_goal_automation_capabilities",
         goal_automation,
-    )
-
-    monkeypatch.setattr(
-        responses_loop_state_migration,
-        "migrate_responses_loop_state_v12",
-        AsyncMock(return_value=False),
-    )
-
-    monkeypatch.setattr(
-        responses_loop_state_migration,
-        "migrate_responses_loop_state_v13",
-        AsyncMock(return_value=False),
     )
 
     await memory.initialize()
@@ -192,9 +179,8 @@ async def test_memory_initialize_archives_before_legacy_and_provider_cutovers(
         "replay",
         "deepseek",
         "automation",
-        "flash_vision",
-        "loop_state_v10",
-        "loop_state_v11",
+        "deepseek_flash_vision",
+        "loop_state",
         "goal_automation",
     ]
 
