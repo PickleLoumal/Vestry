@@ -5,6 +5,7 @@ from __future__ import annotations
 from decimal import ROUND_HALF_EVEN, Decimal, InvalidOperation
 from typing import Any
 
+from vestry.attribution.financial_evidence import format_currency
 from vestry.attribution.tool_evidence import EvidenceObservation
 
 _CENT = Decimal("0.01")
@@ -78,29 +79,13 @@ def _label(section_key: str, field: str, container: Any) -> str:
     return f"{entity} — {metric}" if entity else f"{section} — {metric}"
 
 
-def _quantize(value: Decimal, quantum: Decimal) -> Decimal | None:
-    try:
-        return value.quantize(quantum, rounding=ROUND_HALF_EVEN)
-    except InvalidOperation:
-        # A finite Decimal may still exceed the active context's quantize
-        # precision. Preserve its exact identity and let attribution abstain
-        # from recording a rounded presentation instead of dropping the rest
-        # of the snapshot.
-        return None
-
-
-def _display_currency_amount(amount: Decimal, currency: str) -> str:
-    """Prefix ISO currency with thousand separators and cent precision."""
-
-    quantized = _quantize(amount, _CENT)
-    rendered = f"{quantized:,.2f}" if quantized is not None else str(amount)
-    return f"{currency} {rendered}"
+def _quantize(value: Decimal, quantum: Decimal) -> Decimal:
+    return value.quantize(quantum, rounding=ROUND_HALF_EVEN)
 
 
 def _display_percent(value: Decimal) -> str:
     quantized = _quantize(value, _CENT)
-    rendered = f"{quantized:.2f}" if quantized is not None else str(value)
-    return f"{rendered}%"
+    return f"{quantized:.2f}%"
 
 
 def _display_compact_decimal(value: Decimal, *, places: int = 2) -> str:
@@ -108,8 +93,6 @@ def _display_compact_decimal(value: Decimal, *, places: int = 2) -> str:
 
     quantum = Decimal("1").scaleb(-places)
     quantized = _quantize(value, quantum)
-    if quantized is None:
-        return str(value)
     if quantized == quantized.to_integral_value():
         return format(quantized.to_integral_value(), "f")
     text = f"{quantized:.{places}f}"
@@ -154,7 +137,7 @@ def _numeric_observation(
     )
     if is_currency:
         unit = "currency"
-        display_value = _display_currency_amount(number, currency)
+        display_value = format_currency(number, currency)
     elif "percent" in field_lower or field_lower.endswith("_pct"):
         unit = "%"
         display_value = _display_percent(number)
@@ -170,20 +153,18 @@ def _numeric_observation(
             else "month"
         )
         display_value = _display_compact_decimal(number, places=2)
-    elif (
-        field_lower.endswith("_count")
-        or field_lower
-        in {"installments_paid", "installments_total", "remaining_payments"}
-    ):
+    elif field_lower.endswith("_count") or field_lower in {
+        "installments_paid",
+        "installments_total",
+        "remaining_payments",
+    }:
         unit = "count"
         display_value = _display_count(number)
     else:
         unit = "scalar"
         display_value = _display_compact_decimal(number, places=2)
     source_record_key = (
-        str(container.get("id") or "").strip()
-        if isinstance(container, dict)
-        else ""
+        str(container.get("id") or "").strip() if isinstance(container, dict) else ""
     )
     return EvidenceObservation(
         source="ledger",

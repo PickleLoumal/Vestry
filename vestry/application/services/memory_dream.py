@@ -8,6 +8,7 @@ from uuid import UUID
 from vestry.application.services.dream_consolidation import DreamConsolidationService
 from vestry.application.services.use_case_context import UseCaseContext
 from vestry.infrastructure.rag.dream_profile import DreamProfileService
+from vestry.market.tools import MarketDataProvider
 
 
 class CuratedMemoryPolicyError(ValueError):
@@ -21,7 +22,14 @@ class MemoryDreamFacade:
     absent from this facade.
     """
 
-    def __init__(self, *, curated: Any, memory: Any) -> None:
+    def __init__(
+        self,
+        *,
+        market_data_provider: MarketDataProvider,
+        curated: Any,
+        memory: Any,
+    ) -> None:
+        self._market_data_provider = market_data_provider
         self._curated = curated
         self._memory = memory
 
@@ -80,6 +88,7 @@ class MemoryDreamFacade:
     ) -> Any:
         profiles = DreamProfileService(memory_service=self._memory)
         return await DreamConsolidationService(
+            market_data_provider=self._market_data_provider,
             memory_service=self._memory,
             profile_service=profiles,
         ).get_evaluation(
@@ -152,5 +161,6 @@ class MemoryDreamFacade:
             user_id=ctx.subject_user_id,
             memory_id=memory_id,
         )
+
 
 __all__ = ["CuratedMemoryPolicyError", "MemoryDreamFacade"]
