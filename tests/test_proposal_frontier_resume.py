@@ -10,6 +10,7 @@ from uuid import uuid4
 import asyncpg
 import pytest
 
+from tests.support.responses import assistant_message_events
 from tests.test_model_tool_loop import (
     _FakeResponsesClient,
     _runtime_tool_handler,
@@ -30,19 +31,20 @@ from vestry.application.services.proposal_models import (
 )
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
-    ResponseTextDelta,
     ResponseToolCall,
 )
 from vestry.infrastructure.rag.responses_loop_state_migration import (
     _upgrade_proposal_completion,
 )
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
     ToolResultSpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
@@ -115,6 +117,7 @@ async def crashed_frontier(conn, *, mixed=False, deferred=False):
         input_schema={"type": "object"},
         handler=propose,
         description_builder="Prepare proposal",
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         permissions=ToolPermissionSpec(check_permissions=lambda _: "allow"),
         catalog=ToolCatalogSpec(
             permission_class="write",
@@ -328,7 +331,7 @@ async def test_steered_or_mixed_frontier_continues_with_tools(receipts, mixed):
                 ResponseCompleted(response_id="followup", usage={}),
             ],
             [
-                ResponseTextDelta(text="Checked the account."),
+                *assistant_message_events("Checked the account."),
                 ResponseCompleted(response_id="answer", usage={}),
             ],
         ]
@@ -435,7 +438,7 @@ async def test_compaction_keeps_receipt_visible_to_provider_and_final_card(recei
     client = _FakeResponsesClient(
         [
             [
-                ResponseTextDelta(text="Checked the account."),
+                *assistant_message_events("Checked the account."),
                 ResponseCompleted(response_id="after-compaction", usage={}),
             ]
         ]

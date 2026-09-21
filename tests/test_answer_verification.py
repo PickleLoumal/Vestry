@@ -5,25 +5,21 @@ from decimal import Decimal
 import pytest
 
 from vestry.agents.guardian import GuardianAgent
-from vestry.attribution import (
-    AnswerAttributor,
-    AttributionContractError,
-    AttributionRun,
-)
+from vestry.attribution.compiler import AnswerAttributor, AttributionContractError
 from vestry.attribution.contracts import (
     AttributionIssue,
     CanonicalQuantity,
-    EvidenceDerivationDraft,
+    DecimalExpressionDerivationDraft,
     EvidenceDerivationInput,
     EvidenceDraft,
 )
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.validation import AttributionValidationReport
 from vestry.automation.publication import AutomationFinalizationDraft
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.execution import (
     AnswerVerifier,
     _answer_with_validation_issues,
-    _retrieved_profile_quantity_evidence,
 )
 from vestry.runtime.loop.models import (
     AgentOutcome,
@@ -31,6 +27,7 @@ from vestry.runtime.loop.models import (
     TurnExecutionContext,
     TurnRequest,
 )
+from vestry.runtime.loop.source_evidence import current_turn_evidence_sources
 from vestry.runtime.providers.contracts import (
     ProviderCapabilities,
     ProviderClientProtocol,
@@ -178,11 +175,19 @@ def test_retrieved_profile_quantities_become_current_turn_evidence() -> None:
     )
     context = _context("run-profile-quantity", retrieval=retrieval)
 
-    profile_evidence = _retrieved_profile_quantity_evidence(context)
+    profile_sources = current_turn_evidence_sources(
+        query=context.request.query,
+        reporting_currency=None,
+        ledger_id=None,
+        retrieval_state=context.retrieval,
+        automation_trigger_evidence=(),
+    )
 
-    assert len(profile_evidence) == 1
-    provenance_id, drafts = profile_evidence[0]
-    assert provenance_id == "prov-dream-profile"
+    assert len(profile_sources) == 1
+    profile = profile_sources[0]
+    drafts = profile.drafts
+    assert profile.call_id == "prov-dream-profile"
+    assert profile.tool_name == "dream_profile_context"
     assert [draft.quantity.dimension for draft in drafts] == [
         "currency",
         "percentage",
@@ -411,7 +416,7 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
     )
     run.ingest_tool_result(
         call_id="call-formula",
-        tool_name="quant_eval_formula",
+        tool_name="quant_get_cashflow",
         drafts=(
             EvidenceDraft(
                 source="ledger",
@@ -468,7 +473,7 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
                 ),
                 source_revision="calc-v1",
                 locator="charges.total",
-                derivation=EvidenceDerivationDraft(
+                derivation=DecimalExpressionDerivationDraft(
                     expression="x0 + x1 + x2",
                     inputs=(
                         EvidenceDerivationInput(locator="charges.gym"),
@@ -481,9 +486,9 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
     )
     agent = AgentOutcome(
         draft_markdown=(
-            "其中健身房月费与 App 订阅等固定月初扣款合计 [HKD 152.64](value:v4)"
-            "（其中健身房月费 [HKD 100.00](value:v1)，"  # noqa: RUF001
-            "通过 `quant_eval_formula` 叠加 v1+v2+v3），叠加机场交通。"  # noqa: RUF001
+            "其中健身房月费与 App 订阅等固定月初扣款合计 [value:v4]"
+            "（其中健身房月费 [value:v1]，"  # noqa: RUF001
+            "通过 `quant_get_cashflow` 叠加 v1+v2+v3），叠加机场交通。"  # noqa: RUF001
         ),
         draft_visibility="user",
         final_response_identity=_final_identity(),
@@ -500,7 +505,7 @@ async def test_answer_verifier_removes_internal_formula_metadata_from_user_text(
     )
     assert all(
         token not in result.answer.document.plain_text
-        for token in ("quant_eval_formula", "v1", "v2", "v3")
+        for token in ("quant_get_cashflow", "v1", "v2", "v3")
     )
     assert result.answer.attribution.formulas
     assert {issue.code for issue in result.answer.attribution.issues} == {
@@ -535,7 +540,7 @@ async def test_answer_verifier_removes_failed_tool_name_without_evidence() -> No
     ).freeze()
     agent = AgentOutcome(
         draft_markdown=(
-            "The result remains available (computed by `quant_eval_formula`)."
+            "The result remains available (computed by `quant_get_cashflow`)."
         ),
         draft_visibility="user",
         final_response_identity=_final_identity(),
@@ -543,7 +548,7 @@ async def test_answer_verifier_removes_failed_tool_name_without_evidence() -> No
         tool_calls=(
             ToolCallRecord(
                 call_id="call-failed-formula",
-                tool_name="quant_eval_formula",
+                tool_name="quant_get_cashflow",
             ),
         ),
     )
@@ -743,16 +748,9 @@ async def test_answer_verifier_binds_every_transaction_amount_by_short_reference
     }
 
 
-@pytest.mark.parametrize(
-    "cell_value",
-    ("[HKD 28,479.19](value:v1)",),
-    ids=("visible-annotation",),
-)
 @pytest.mark.asyncio
-async def test_answer_verifier_unwraps_evidence_table_from_code_fence(
-    cell_value: str,
-) -> None:
-    context = _context(f"run-fenced-evidence-table-{cell_value[:3]}")
+async def test_answer_verifier_unwraps_evidence_table_from_code_fence() -> None:
+    context = _context("run-fenced-evidence-table")
     run = AttributionRun.open(
         run_id=context.request.run_id,
         session_id=context.request.session_id or "session-verification",
@@ -779,7 +777,7 @@ async def test_answer_verifier_unwraps_evidence_table_from_code_fence(
     )
     agent = AgentOutcome(
         draft_markdown=(
-            f"```text\n| 类别 | 金额 |\n| --- | --- |\n| 餐饮 | {cell_value} |\n```"
+            "```text\n| 类别 | 金额 |\n| --- | --- |\n| 餐饮 | [value:v1] |\n```"
         ),
         draft_visibility="user",
         final_response_identity=_final_identity(),
@@ -941,9 +939,7 @@ async def test_answer_verifier_preserves_full_answer_for_strict_authoring_defect
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_preserves_omitted_value_without_inference_or_retry() -> (
-    None
-):
+async def test_answer_verifier_does_not_infer_contextual_omitted_value() -> None:
     run_id = "run-strict-placeholder"
     attribution_run = AttributionRun.open(
         run_id=run_id,
@@ -987,15 +983,15 @@ async def test_answer_verifier_preserves_omitted_value_without_inference_or_retr
     result = await AnswerVerifier(guardian_agent=GuardianAgent())(context, agent)
 
     assert client.calls == []
-    assert result.record.status == "passed"
-    assert result.answer.document.plain_text == ("Kiona Birdie 晚餐金额为…。")
-    assert "OMITTED_EXACT_VALUE_PLACEHOLDER" not in {
+    assert result.record.status == "flagged"
+    assert result.answer.document.plain_text == "Kiona Birdie 晚餐金额为…。"
+    assert "OMITTED_EXACT_VALUE_PLACEHOLDER" in {
         issue.code for issue in result.answer.attribution.issues
     }
 
 
 @pytest.mark.asyncio
-async def test_answer_verifier_keeps_scoped_bare_budget_values_unbound() -> None:
+async def test_answer_verifier_flags_unmarked_scoped_budget_values() -> None:
     context = _context("run-qwen-budget-values")
     attribution_run = AttributionRun.open(
         run_id=context.request.run_id,
@@ -1066,7 +1062,6 @@ async def test_answer_verifier_keeps_scoped_bare_budget_values_unbound() -> None
     assert result.answer.document.plain_text == agent.draft_markdown
     assert result.record.checked_mention_count == 0
     assert len(result.answer.attribution.evidence) == 0
-    assert {issue.code for issue in result.answer.attribution.issues} == {
-        "BARE_QUANTITY",
-        "UNCITED_VERIFIABLE_CLAIM",
-    }
+    assert [issue.code for issue in result.answer.attribution.issues] == [
+        "BARE_QUANTITY"
+    ] * 3

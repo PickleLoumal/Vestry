@@ -235,6 +235,9 @@ async def _run_recurring_auto_post_for_owner(
     *,
     owner_user_id: str | None,
 ) -> dict[str, object]:
+    from vestry.presentation.dependencies.providers import get_market_data_engine
+
+    market_data_provider = get_market_data_engine()
     source_results: dict[str, object] = {}
     posted_count = 0
     failure_count = 0
@@ -245,6 +248,7 @@ async def _run_recurring_auto_post_for_owner(
     for source, repository_type in repositories:
         try:
             result = await repository_type(
+                market_data_provider=market_data_provider,
                 owner_user_id=owner_user_id,
             ).run_auto_post()
         except Exception as exc:
@@ -477,6 +481,19 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     async def startup_event():
         """Warm local services and start non-blocking provider transport prewarm."""
+        from vestry.analysis_runtime.sandbox import (
+            resolve_native_analysis_sandbox,
+        )
+        from vestry.presentation.dependencies.providers import (
+            get_analysis_workspace_service,
+        )
+
+        # Only the full product runtime exposes the persistent analysis
+        # workspace. Public-site, migration, and worker processes share the
+        # image but must not require a sandbox they cannot use.
+        native_sandbox = await asyncio.to_thread(resolve_native_analysis_sandbox)
+        analysis_workspace_service = get_analysis_workspace_service()
+        await analysis_workspace_service.initialize(native_sandbox)
         app.state.startup_complete = False
         app.state.rag_schema_ok = False
         logger.info("startup_prewarm_begin")
@@ -699,7 +716,7 @@ def create_app() -> FastAPI:
                             asyncio.gather(*pending, return_exceptions=True),
                             timeout=30.0,
                         )
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         logger.warning(
                             "background_tasks_drain_timeout",
                             pending=len(pending),
@@ -707,11 +724,16 @@ def create_app() -> FastAPI:
 
             from vestry.presentation.dependencies.providers import close_vestry_runtime
 
-            with contextlib.suppress(Exception):
+            try:
                 # VestryLoop owns both the shadow-evaluation task set and the
                 # shared provider registry.  Closing the registry directly can
                 # tear transports down underneath an in-flight shadow checker.
                 await close_vestry_runtime()
+            except Exception as exc:
+                logger.exception(
+                    "vestry_runtime_shutdown_failed",
+                    error_type=type(exc).__name__,
+                )
 
             from vestry.imports.review_resolution_events import (
                 get_csv_review_resolution_event_bus,

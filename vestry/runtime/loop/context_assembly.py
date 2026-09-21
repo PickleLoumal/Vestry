@@ -208,6 +208,10 @@ class CompactionTranscriptStore(TranscriptStore, Protocol):
 
     def latest_context_checkpoint(self) -> ContextCheckpointItem | None: ...
 
+    def attribution_snapshots_for_replay(
+        self,
+    ) -> tuple[AttributionRunSnapshot, ...]: ...
+
 
 @dataclass(frozen=True, slots=True)
 class TranscriptReplayPolicy:
@@ -363,7 +367,7 @@ def _safe_provider_history(
             and bool(content)
             and all(
                 isinstance(part, dict)
-                and part.get("type") in {"input_text", "input_image"}
+                and part.get("type") in {"input_text", "input_image_ref"}
                 for part in content
             )
         )
@@ -468,6 +472,9 @@ class MessageTranscriptStore:
 
     def latest_context_checkpoint(self) -> ContextCheckpointItem | None:
         return None
+
+    def attribution_snapshots_for_replay(self) -> tuple[AttributionRunSnapshot, ...]:
+        return ()
 
 
 def _items_to_turns(items: Sequence[ModelRolloutItem]) -> list[ConversationTurn]:

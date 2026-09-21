@@ -26,6 +26,14 @@ class _ReadyAutomationUpdateBus:
         return None
 
 
+class _ReadyAnalysisWorkspaceService:
+    def __init__(self) -> None:
+        self.initialized_with: list[object] = []
+
+    async def initialize(self, native_sandbox: object) -> None:
+        self.initialized_with.append(native_sandbox)
+
+
 class _BlockingRecoverySessionManager:
     def __init__(self) -> None:
         self.recovery_started = asyncio.Event()
@@ -50,10 +58,61 @@ class _BlockingRecoverySessionManager:
 
 
 @pytest.mark.asyncio
+async def test_full_app_startup_initializes_the_cached_analysis_service_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    native_sandbox = object()
+    initialized_with: list[object] = []
+    provider_prewarm_started = False
+
+    class _AnalysisService:
+        async def initialize(self, resolved: object) -> None:
+            initialized_with.append(resolved)
+            raise RuntimeError("sandbox initialization failed")
+
+    async def provider_prewarm() -> None:
+        nonlocal provider_prewarm_started
+        provider_prewarm_started = True
+
+    analysis_service = _AnalysisService()
+    monkeypatch.setattr(
+        "vestry.analysis_runtime.sandbox.resolve_native_analysis_sandbox",
+        lambda: native_sandbox,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_analysis_workspace_service",
+        lambda: analysis_service,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_turn_coordinator",
+        lambda: type("TurnCoordinatorProbe", (), {})(),
+    )
+    monkeypatch.setattr(
+        app_module,
+        "_prewarm_provider_transports",
+        provider_prewarm,
+    )
+
+    application = app_module.create_app()
+    startup = application.router.on_startup[-1]
+    with pytest.raises(RuntimeError, match="sandbox initialization failed"):
+        await startup()
+
+    assert initialized_with == [native_sandbox]
+    assert provider_prewarm_started is False
+    assert application.state.startup_complete is False
+
+
+@pytest.mark.asyncio
 async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_runtime(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    native_sandbox = object()
+    analysis_service = _ReadyAnalysisWorkspaceService()
+
     async def initialize_ledger() -> object:
         return object()
 
@@ -70,6 +129,15 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
     monkeypatch.setattr(app_module, "health_check_ledger_db", ledger_unavailable)
     monkeypatch.setattr(app_module, "_prewarm_provider_transports", provider_prewarm)
     monkeypatch.setattr(providers, "initialize_required_rag_services", rag_ready)
+    monkeypatch.setattr(
+        "vestry.analysis_runtime.sandbox.resolve_native_analysis_sandbox",
+        lambda: native_sandbox,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_analysis_workspace_service",
+        lambda: analysis_service,
+    )
     monkeypatch.setattr(providers, "get_session_manager", lambda: None)
     monkeypatch.setenv("VESTRY_DESKTOP_API_PORT", "8642")
 
@@ -80,6 +148,7 @@ async def test_desktop_startup_never_announces_ready_without_ledger_and_chat_run
         await startup()
 
     assert application.state.startup_complete is False
+    assert analysis_service.initialized_with == [native_sandbox]
     assert "VESTRY_DESKTOP_READY" not in capsys.readouterr().out
 
 
@@ -89,6 +158,8 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     session_manager = _BlockingRecoverySessionManager()
+    native_sandbox = object()
+    analysis_service = _ReadyAnalysisWorkspaceService()
 
     async def ready() -> None:
         return None
@@ -110,6 +181,15 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         lambda _app: ready(),
     )
     monkeypatch.setattr(providers, "initialize_required_rag_services", ready)
+    monkeypatch.setattr(
+        "vestry.analysis_runtime.sandbox.resolve_native_analysis_sandbox",
+        lambda: native_sandbox,
+    )
+    monkeypatch.setattr(
+        providers,
+        "get_analysis_workspace_service",
+        lambda: analysis_service,
+    )
     monkeypatch.setattr(
         providers,
         "get_automation_update_bus",
@@ -142,6 +222,7 @@ async def test_desktop_ready_does_not_wait_for_durable_chat_recovery(
         await asyncio.wait_for(session_manager.recovery_started.wait(), timeout=0.1)
 
         assert application.state.startup_complete is True
+        assert analysis_service.initialized_with == [native_sandbox]
         assert session_manager.release_recovery.is_set() is False
         startup_output = capsys.readouterr().out
         assert "VESTRY_DESKTOP_STAGE stage=app_ready elapsed_ms=2500" in startup_output

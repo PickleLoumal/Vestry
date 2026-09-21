@@ -14,7 +14,7 @@ Service Providers:
         Returns configured AnalysisService instance.
 
 Agent Providers:
-    get_scout_agent, get_quant_agent, get_guardian_agent:
+    get_quant_agent, get_guardian_agent:
         Individual agent factory functions.
 
     Vestry Loop chat uses get_turn_coordinator / get_vestry_loop;
@@ -23,7 +23,6 @@ Agent Providers:
 Type Aliases:
     For cleaner route handler signatures::
 
-        ScoutAgentDep = Annotated[ScoutAgent, Depends(get_scout_agent)]
         QuantAgentDep = Annotated[QuantAgent, Depends(get_quant_agent)]
         # etc.
 
@@ -84,30 +83,19 @@ if TYPE_CHECKING:
 __all__ = [
     "AdminPrincipal",
     "CurrentUser",
-    "GuardianAgentDep",
-    "QuantAgentDep",
-    "ScoutAgentDep",
-    "TurnCoordinatorDep",
-    "close_vestry_runtime",
     "get_analysis_service",
+    "get_analysis_workspace_service",
     "get_attribution_evaluation_store",
-    "get_chat_run_event_store",
-    "get_context_retrieval_service",
     "get_current_user",
-    "get_guardian_agent",
-    "get_knowledge_store",
+    "get_market_data_engine",
     "get_memory_service",
+    "get_model_preferences_repository",
     "get_proposal_service",
-    "get_provider_registry",
     "get_quant_agent",
     "get_rag_store",
-    "get_scout_agent",
-    "get_session_history_service",
     "get_session_manager",
     "get_session_read_state_store",
     "get_tool_definition_registry",
-    "get_turn_coordinator",
-    "get_vestry_loop",
     "require_csrf_header",
     "verify_admin_principal",
     "verify_bearer_token",

@@ -26,7 +26,7 @@ from collections import deque
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import uuid4
 
 from vestry.automation.session_identity import is_automation_attempt_run_id
@@ -136,6 +136,54 @@ _TOOL_PERMISSION_PUBLICATION_TIMEOUT_SECONDS = 30.0
 _OP_QUEUE_MAXSIZE = 512
 ChatRunEventListener = Callable[[ChatRunEventRecord], Awaitable[None]]
 AutomationHeartbeat = Callable[..., Awaitable[bool]]
+
+
+class ChatAttachmentWorkspace(Protocol):
+    async def cancel_session(self, *, owner_id: str, session_id: str) -> None: ...
+
+    async def commit_staged_session_data_files(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        source_ids: frozenset[str],
+    ) -> tuple[str, ...]: ...
+
+    async def rollback_session_data_files(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+        source_ids: frozenset[str],
+    ) -> None: ...
+
+    async def clone_session_data_files(
+        self,
+        *,
+        owner_id: str,
+        source_session_id: str,
+        target_session_id: str,
+        source_ids: frozenset[str],
+    ) -> tuple[Any, ...]: ...
+
+    async def delete_session_data(
+        self,
+        *,
+        owner_id: str,
+        session_id: str,
+    ) -> None: ...
+
+
+def _chat_attachment_source_ids(
+    input_items: tuple[dict[str, Any], ...],
+) -> frozenset[str]:
+    return frozenset(
+        source_id
+        for item in input_items
+        if item.get("type") in {"file", "image"}
+        and isinstance((source_id := item.get("sourceId")), str)
+        and source_id.startswith("attachment:")
+    )
 
 
 class _InteractionPersistencePending(RuntimeError):
@@ -373,6 +421,7 @@ class SessionActor:
         event_listener: ChatRunEventListener | None = None,
         intent_checkpoint_store: DurableIntentCheckpointStore | None = None,
         turn_control: ChatTurnControl | None = None,
+        attachment_workspace: ChatAttachmentWorkspace | None = None,
         grace_seconds: float = _DEFAULT_GRACE_SECONDS,
     ) -> None:
         self.session_id = session_id
@@ -381,6 +430,7 @@ class SessionActor:
         self._store = event_store
         self._proposal_service = proposal_service
         self._event_listener = event_listener
+        self._attachment_workspace = attachment_workspace
         event_memory = getattr(event_store, "_memory", None)
         self._intent_store = intent_checkpoint_store or (
             DurableIntentCheckpointStore(memory=event_memory)
@@ -905,14 +955,46 @@ class SessionActor:
             return {}
         if isinstance(op, ThreadForkOp):
             self._assert_actor(op.actor)
-            fork = await self._turn_control.fork_thread(
-                user_id=op.actor,
-                source_thread_id=self.session_id,
-                new_thread_id=op.new_thread_id,
-                metadata=op.metadata,
-                last_turn_id=op.last_turn_id,
-                before_turn_id=op.before_turn_id,
-            )
+            prepared = False
+
+            async def prepare_inputs(input_items: tuple[dict[str, Any], ...]) -> None:
+                nonlocal prepared
+                if self._attachment_workspace is not None:
+                    clone = asyncio.create_task(
+                        self._attachment_workspace.clone_session_data_files(
+                            owner_id=op.actor,
+                            source_session_id=self.session_id,
+                            target_session_id=op.new_thread_id,
+                            source_ids=_chat_attachment_source_ids(input_items),
+                        )
+                    )
+                    try:
+                        await asyncio.shield(clone)
+                    except asyncio.CancelledError:
+                        # The filesystem worker cannot be cancelled. Wait for
+                        # its publication before compensating the aborted fork.
+                        await clone
+                        prepared = True
+                        raise
+                    prepared = True
+
+            try:
+                fork = await self._turn_control.fork_thread(
+                    user_id=op.actor,
+                    source_thread_id=self.session_id,
+                    new_thread_id=op.new_thread_id,
+                    metadata=op.metadata,
+                    last_turn_id=op.last_turn_id,
+                    before_turn_id=op.before_turn_id,
+                    prepare_inputs=prepare_inputs,
+                )
+            except BaseException:
+                if prepared and self._attachment_workspace is not None:
+                    await self._attachment_workspace.delete_session_data(
+                        owner_id=op.actor,
+                        session_id=op.new_thread_id,
+                    )
+                raise
             return {"fork": fork}
         if isinstance(op, ToolPermissionOp):
             await self._resolve_tool_permission(op)
@@ -981,6 +1063,7 @@ class SessionActor:
         if active is not None and not resuming_canonical_turn:
             if op.queue_if_busy:
                 return None
+            committed = await self._commit_attachments(input_items)
             try:
                 turn_id = await self._turn_control.steer(
                     user_id=op.user_id or self.owner_user_id,
@@ -989,13 +1072,19 @@ class SessionActor:
                     client_user_message_id=op.client_user_message_id,
                     input_items=input_items,
                 )
+                if turn_id != active.id:
+                    raise AssertionError(
+                        "steered turn identity changed during admission"
+                    )
             except ChatTurnControlError as exc:
+                await self._rollback_attachments(committed)
                 if exc.code == "NO_ACTIVE_TURN" and self.has_active_turn:
                     self._active_turn_finalizing = True
                     return None
                 raise
-            if turn_id != active.id:
-                raise AssertionError("steered turn identity changed during admission")
+            except BaseException:
+                await self._rollback_attachments(committed)
+                raise
             return turn_id
         if executor_occupied:
             self._active_turn_finalizing = True
@@ -1037,27 +1126,34 @@ class SessionActor:
         op = replace(op, runtime_metadata=runtime_metadata)
         assert op.run_id is not None
         if op.intent_resume is None:
-            admission = await self._turn_control.admit_start(
-                checkpoint=IntentFrontierCheckpoint(
-                    phase="admitted",
-                    run_id=op.run_id,
-                    session_id=self.session_id,
-                    user_id=op.user_id or self.owner_user_id,
-                    actor=op.actor,
-                    query=op.query,
-                    provider=op.provider,
-                    provider_model=op.provider_model,
-                    provider_options=op.provider_options,
-                    runtime_metadata=runtime_metadata,
-                    frontier_index=0,
-                ),
-                lease_id=lease_id,
-                kind=(
-                    "automation" if op.surface.startswith("automation.") else "regular"
-                ),
-                client_user_message_id=op.client_user_message_id,
-                input_items=input_items,
-            )
+            committed = await self._commit_attachments(input_items)
+            try:
+                admission = await self._turn_control.admit_start(
+                    checkpoint=IntentFrontierCheckpoint(
+                        phase="admitted",
+                        run_id=op.run_id,
+                        session_id=self.session_id,
+                        user_id=op.user_id or self.owner_user_id,
+                        actor=op.actor,
+                        query=op.query,
+                        provider=op.provider,
+                        provider_model=op.provider_model,
+                        provider_options=op.provider_options,
+                        runtime_metadata=runtime_metadata,
+                        frontier_index=0,
+                    ),
+                    lease_id=lease_id,
+                    kind=(
+                        "automation"
+                        if op.surface.startswith("automation.")
+                        else "regular"
+                    ),
+                    client_user_message_id=op.client_user_message_id,
+                    input_items=input_items,
+                )
+            except BaseException:
+                await self._rollback_attachments(committed)
+                raise
             turn = admission.turn
         else:
             turn = await self._turn_control.active_turn(
@@ -1080,12 +1176,45 @@ class SessionActor:
 
     async def _steer_turn(self, op: TurnSteerOp) -> str:
         self._assert_actor(op.actor)
-        return await self._turn_control.steer(
-            user_id=op.user_id,
-            thread_id=self.session_id,
-            expected_turn_id=op.expected_turn_id,
-            client_user_message_id=op.client_user_message_id,
-            input_items=op.input_items,
+        committed = await self._commit_attachments(op.input_items)
+        try:
+            return await self._turn_control.steer(
+                user_id=op.user_id,
+                thread_id=self.session_id,
+                expected_turn_id=op.expected_turn_id,
+                client_user_message_id=op.client_user_message_id,
+                input_items=op.input_items,
+            )
+        except BaseException:
+            await self._rollback_attachments(committed)
+            raise
+
+    async def _commit_attachments(
+        self,
+        input_items: tuple[dict[str, Any], ...],
+    ) -> frozenset[str]:
+        source_ids = _chat_attachment_source_ids(input_items)
+        if not source_ids:
+            return frozenset()
+        if self._attachment_workspace is None:
+            raise ChatTurnControlError(
+                "ATTACHMENT_WORKSPACE_UNAVAILABLE",
+                "Chat attachment workspace is unavailable",
+            )
+        committed = await self._attachment_workspace.commit_staged_session_data_files(
+            owner_id=self.owner_user_id,
+            session_id=self.session_id,
+            source_ids=source_ids,
+        )
+        return frozenset(committed)
+
+    async def _rollback_attachments(self, source_ids: frozenset[str]) -> None:
+        if not source_ids or self._attachment_workspace is None:
+            return
+        await self._attachment_workspace.rollback_session_data_files(
+            owner_id=self.owner_user_id,
+            session_id=self.session_id,
+            source_ids=source_ids,
         )
 
     async def _admission_runtime_metadata(
@@ -1584,6 +1713,17 @@ class SessionActor:
         terminal: RunCompletedEvent | RunInterruptedEvent | RunFailedEvent,
     ) -> None:
         await self._flush(run_id)
+        if (
+            isinstance(terminal, RunInterruptedEvent)
+            and self._attachment_workspace is not None
+            and self._active_run_id in (None, run_id)
+        ):
+            # Yielded analysis processes outlive their tool call. The actor's
+            # financial-write fence has released this turn; stop its session's
+            # processes before publishing interruption or admitting another turn.
+            await self._attachment_workspace.cancel_session(
+                owner_id=self.owner_user_id, session_id=self.session_id
+            )
         if not input_items:
             load_initial_input = getattr(
                 self._turn_control,
@@ -2906,7 +3046,11 @@ class SessionActor:
                                 return
                             self._intent_cancel_requested_run_id = run_id
                             active = self._active_turn
-                            if active is not None and not active.done():
+                            if (
+                                active is not None
+                                and not active.done()
+                                and not active.cancelling()
+                            ):
                                 active.cancel()
                             return
                         if loop.time() < next_renewal:
@@ -3176,6 +3320,7 @@ class SessionManager:
         proposal_service: Any | None = None,
         event_listener: ChatRunEventListener | None = None,
         terminal_commit_participant: ChatTerminalCommitParticipant | None = None,
+        attachment_workspace: ChatAttachmentWorkspace | None = None,
         automation_heartbeat: AutomationHeartbeat | None = None,
         automation_heartbeat_interval_seconds: float = 60.0,
         grace_seconds: float = _DEFAULT_GRACE_SECONDS,
@@ -3185,6 +3330,7 @@ class SessionManager:
         self._event_store = event_store
         self._proposal_service = proposal_service
         self._event_listener = event_listener
+        self._attachment_workspace = attachment_workspace
         self._automation_heartbeat = automation_heartbeat
         self._automation_heartbeat_interval = max(
             0.001, automation_heartbeat_interval_seconds
@@ -3227,6 +3373,7 @@ class SessionManager:
                     proposal_service=self._proposal_service,
                     event_listener=self._event_listener,
                     turn_control=self._turn_control,
+                    attachment_workspace=self._attachment_workspace,
                     grace_seconds=self._grace_seconds,
                 )
                 self._actors[key] = actor

@@ -33,6 +33,7 @@ from vestry.presentation.dependencies.auth import (
     require_csrf_header,
     verify_admin_principal,
 )
+from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.admin import (
     AuthMeResponse,  # noqa: F401  re-exported by router consumers via OpenAPI
     CreateCuratedRequest,
@@ -102,7 +103,10 @@ async def admin_import_cookie(
 
     temp_path = _persist_upload_to_temp(file)
     try:
-        result = await import_cookie_csv(temp_path)
+        result = await import_cookie_csv(
+            temp_path,
+            market_data_provider=get_market_data_engine(),
+        )
         return ImportCookieResponse.model_validate(result)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
@@ -160,6 +164,7 @@ async def admin_reset_run(
             apply=apply,
             owner_user_id=owner_user_id,
             ledger_id=str(ledger_id),
+            market_data_provider=get_market_data_engine(),
         )
         return ResetLedgerResponse.model_validate(result)
     except ValueError as exc:
@@ -179,7 +184,11 @@ async def admin_diag_month(
     year: int = Query(2026, ge=1900, le=2200),
     month: int = Query(2, ge=1, le=12),
 ) -> DiagMonthResponse:
-    payload = await month_summary(year=year, month=month)
+    payload = await month_summary(
+        year=year,
+        month=month,
+        market_data_provider=get_market_data_engine(),
+    )
     return DiagMonthResponse.model_validate(payload)
 
 
@@ -207,9 +216,7 @@ def _resolve_user_id(user_id: str | None) -> str:
 
     memory = get_memory_service()
     if memory is None:
-        raise HTTPException(
-            status_code=503, detail="memory service unavailable"
-        )
+        raise HTTPException(status_code=503, detail="memory service unavailable")
     return getattr(memory, "_default_user_id", "default")
 
 
@@ -371,9 +378,7 @@ async def admin_edit_curated_memory(
     curated, _memory = _require_services()
     resolved_user = _resolve_user_id(user_id)
 
-    matches = await curated.fetch_by_ids(
-        user_id=resolved_user, ids=[memory_id]
-    )
+    matches = await curated.fetch_by_ids(user_id=resolved_user, ids=[memory_id])
     if not matches:
         raise HTTPException(status_code=404, detail="memory not found")
 
@@ -553,9 +558,7 @@ async def admin_delete_curated_memory(
     curated, _memory = _require_services()
 
     resolved_user = _resolve_user_id(user_id)
-    matches = await curated.fetch_by_ids(
-        user_id=resolved_user, ids=[memory_id]
-    )
+    matches = await curated.fetch_by_ids(user_id=resolved_user, ids=[memory_id])
     if not matches:
         raise HTTPException(status_code=404, detail="memory not found")
 
@@ -563,14 +566,10 @@ async def admin_delete_curated_memory(
     if target.memory_type == "user_profile" and not force:
         raise HTTPException(
             status_code=409,
-            detail=(
-                "refusing to delete user_profile memory without force=true"
-            ),
+            detail=("refusing to delete user_profile memory without force=true"),
         )
 
-    deleted = await curated.delete(
-        user_id=resolved_user, memory_id=memory_id
-    )
+    deleted = await curated.delete(user_id=resolved_user, memory_id=memory_id)
     logger.info(
         "admin_curated_delete",
         user_id=resolved_user,

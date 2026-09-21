@@ -5,8 +5,9 @@ from dataclasses import FrozenInstanceError
 
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
 from vestry.attribution.contracts import AttributionIssue
+from vestry.attribution.run import AttributionRun
 from vestry.runtime.contracts import RunError, RunOutput, WorkActivityEvent
 from vestry.runtime.loop.event_stream import RunEventEmitter
 from vestry.runtime.loop.models import (

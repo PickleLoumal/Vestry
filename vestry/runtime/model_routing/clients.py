@@ -69,6 +69,8 @@ def open_llm(
     binding = resolve(slot, prefs=prefs, input_modality=input_modality)
     if not binding.enabled:
         raise RuntimeError(f"Model slot {binding.slot.value} is disabled")
+    if binding.provider == "typesafe":
+        raise RuntimeError("TypeSafe requires its native System One client")
     provider_options = provider_options_for_binding(binding)
     client_kwargs: dict[str, Any] = {
         "provider": binding.provider,

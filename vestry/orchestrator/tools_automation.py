@@ -8,7 +8,7 @@ import hashlib
 import json
 from collections.abc import Callable, Sequence
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from difflib import SequenceMatcher
 from typing import Any
 from uuid import UUID
@@ -48,12 +48,14 @@ from vestry.orchestrator.runtime_context import (
     get_runtime_user_id,
 )
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolPermissionSpec,
     ToolResultSpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_policy import PermissionDecision, ToolPermissionContext
@@ -300,7 +302,7 @@ def _prepare_manage_permission(arguments: dict[str, Any]) -> dict[str, Any]:
     prepared["triggers"] = triggers
     next_run_at = compute_next_schedule_match(
         triggers,
-        after=datetime.now(timezone.utc),
+        after=datetime.now(UTC),
     )
     prepared["first_run_at"] = next_run_at.isoformat() if next_run_at else None
     return prepared
@@ -1230,6 +1232,7 @@ def make_automation_tool_defs(
         semantics=ToolSemanticsSpec(
             requires_user_interaction=True,
         ),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         permissions=ToolPermissionSpec(
             check_permissions=_manage_permission,
             prepare_permission_matcher=_prepare_manage_permission,
@@ -1289,6 +1292,7 @@ def make_automation_tool_defs(
         semantics=ToolSemanticsSpec(
             is_enabled=_finalize_tool_enabled,
         ),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         results=ToolResultSpec(
             output_schema=AutomationFinalizationReceipt.model_json_schema(),
             validate_output=AutomationFinalizationReceipt.model_validate,

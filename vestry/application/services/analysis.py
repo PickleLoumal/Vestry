@@ -9,8 +9,13 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from vestry.application.services.session_history import SessionHistoryBackend
 from vestry.application.services.session_read_state import SessionReadStateStore
+from vestry.application.services.proposals import ProposalService
+from vestry.application.services.session_history import (
+    SessionHistoryBackend,
+    SessionHistoryUnavailable,
+    _artifact_payloads_for_history,
+)
 from vestry.attribution.contracts import (
     AnswerDocument,
     AttributedAnswer,
@@ -65,7 +70,7 @@ def _canonical_attributed_answer(
 
 async def _hydrate_proposal_groups_from_store(
     groups: Any,
-    proposal_service: object | None,
+    proposal_service: ProposalService,
     *,
     actor: str | None,
 ) -> list[dict[str, Any]]:
@@ -74,7 +79,7 @@ async def _hydrate_proposal_groups_from_store(
         document_to_proposal_group_api,
     )
 
-    if proposal_service is None or actor is None or not isinstance(groups, list):
+    if actor is None or not isinstance(groups, list):
         return (
             [dict(x) for x in groups if isinstance(x, dict)]
             if isinstance(groups, list)
@@ -89,22 +94,11 @@ async def _hydrate_proposal_groups_from_store(
         if not isinstance(gid, str) or not gid.strip():
             out.append(dict(raw))
             continue
-        get_doc = getattr(proposal_service, "get_group_document", None)
-        if not callable(get_doc):
-            out.append(dict(raw))
-            continue
-        try:
-            doc = await get_doc(gid, actor=actor)  # type: ignore[misc]
-        except Exception:
-            out.append(dict(raw))
-            continue
+        doc = await proposal_service.get_group_document(gid, actor=actor)
         if doc is None:
             out.append(dict(raw))
             continue
-        try:
-            out.append(document_to_proposal_group_api(doc))
-        except Exception:
-            out.append(dict(raw))
+        out.append(document_to_proposal_group_api(doc))
     return out
 
 
@@ -129,11 +123,16 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         raw_pg = meta.get("proposal_groups")
         if isinstance(raw_pg, list):
             proposal_groups = raw_pg
-    artifacts: list[Any] = []
-    if isinstance(meta, dict):
-        raw_artifacts = meta.get("artifacts")
-        if isinstance(raw_artifacts, list):
-            artifacts = raw_artifacts
+    artifacts = _artifact_payloads_for_history(
+        item.get("artifacts", []),
+        document=document,
+        attribution=attribution,
+    )
+    public_metadata = (
+        {key: value for key, value in meta.items() if key != "artifacts"}
+        if isinstance(meta, dict)
+        else meta
+    )
     normalized = {
         "id": item.get("id"),
         "query": item.get("query"),
@@ -148,7 +147,7 @@ def _normalize_session_history_item(item: dict[str, Any]) -> dict[str, Any]:
         "attribution": attribution,
         "posthoc_verification": item.get("posthoc_verification"),
         "interaction_kind": interaction_kind,
-        "interaction_metadata": item.get("interaction_metadata"),
+        "interaction_metadata": public_metadata,
         "proposal_groups": proposal_groups,
         "tool_permissions": item.get("tool_permissions") or [],
         "success": success is not False,
@@ -179,7 +178,7 @@ class AnalysisService:
 
         Args:
             history_service: Backend for session/history reads and writes.
-            proposal_service: Optional ledger proposal store that hydrates
+            proposal_service: Ledger proposal lifecycle owner used to hydrate
                 approval cards on read.
             session_read_store: Optional durable read-cursor store.
         """
@@ -209,41 +208,11 @@ class AnalysisService:
         archived: bool = False,
     ) -> list[dict[str, Any]]:
         """Get chat history rows from a single backend-owned summary contract."""
-        lookup = getattr(self._history, "get_session_summaries", None)
-        if callable(lookup):
-            if archived:
-                raw_rows = await lookup(
-                    limit=limit,
-                    user_id=user_id,
-                    archived=True,
-                )
-            else:
-                raw_rows = await lookup(limit=limit, user_id=user_id)
-        else:
-            session_ids = await self.get_sessions(limit=limit, user_id=user_id)
-            titles, statuses = await self.get_session_title_lookup(
-                session_ids,
-                user_id=user_id,
-            )
-            raw_rows = [
-                {
-                    "session_id": session_id,
-                    "title": titles.get(session_id),
-                    "title_status": (statuses.get(session_id) or {}).get(
-                        "title_status", "ready"
-                    ),
-                    "title_source": (statuses.get(session_id) or {}).get(
-                        "title_source", "fallback"
-                    ),
-                    "title_error": (statuses.get(session_id) or {}).get("title_error"),
-                    "title_updated_at": (statuses.get(session_id) or {}).get(
-                        "title_updated_at"
-                    ),
-                    "last_activity_at": None,
-                    "proposal_kinds": [],
-                }
-                for session_id in session_ids
-            ]
+        raw_rows = await self._history.get_session_summaries(
+            limit=limit,
+            user_id=user_id,
+            archived=archived,
+        )
 
         rows = [dict(row) for row in raw_rows]
         for row in rows:
@@ -261,18 +230,12 @@ class AnalysisService:
                 if state is not None:
                     row["is_unread"] = state.is_unread
 
-        pending_lookup = getattr(
-            self._proposal_service,
-            "get_pending_session_ids",
-            None,
+        if not user_id:
+            return rows
+        pending_session_ids = await self._proposal_service.get_pending_session_ids(
+            session_ids,
+            actor=user_id,
         )
-        if not callable(pending_lookup) or not user_id:
-            return rows
-        try:
-            pending_session_ids = await pending_lookup(session_ids, actor=user_id)
-        except Exception as exc:
-            logger.warning("session_pending_proposal_lookup_failed", error=str(exc))
-            return rows
         for row in rows:
             if row.get("session_id") in pending_session_ids:
                 row["needs_input"] = True
@@ -320,15 +283,14 @@ class AnalysisService:
         user_id: str | None,
     ) -> list[dict]:
         rows = [_normalize_session_history_item(dict(row)) for row in raw]
-        if self._proposal_service is not None:
-            for item in rows:
-                groups = item.get("proposal_groups")
-                if isinstance(groups, list) and groups:
-                    item["proposal_groups"] = await _hydrate_proposal_groups_from_store(
-                        groups,
-                        self._proposal_service,
-                        actor=user_id,
-                    )
+        for item in rows:
+            groups = item.get("proposal_groups")
+            if isinstance(groups, list) and groups:
+                item["proposal_groups"] = await _hydrate_proposal_groups_from_store(
+                    groups,
+                    self._proposal_service,
+                    actor=user_id,
+                )
         return rows
 
     async def delete_session(
@@ -336,6 +298,16 @@ class AnalysisService:
     ) -> int:
         """Delete session data in RAG memory."""
         return await self._history.delete_session(session_id, user_id=user_id)
+
+    async def session_exists(
+        self,
+        session_id: str,
+        *,
+        user_id: str | None = None,
+    ) -> bool:
+        """Return whether the exact user owns the canonical session row."""
+
+        return await self._history.session_exists(session_id, user_id=user_id)
 
     async def set_session_title(
         self,
@@ -361,59 +333,13 @@ class AnalysisService:
             is_archived=is_archived,
         )
 
-    async def get_session_titles(
-        self,
-        session_ids: list[str],
-        *,
-        user_id: str | None = None,
-    ) -> dict[str, str]:
-        return await self._history.get_session_titles(session_ids, user_id=user_id)
-
-    async def get_session_title_statuses(
-        self,
-        session_ids: list[str],
-        *,
-        user_id: str | None = None,
-    ) -> dict[str, dict[str, str | None]]:
-        return await self._history.get_session_title_statuses(
-            session_ids,
-            user_id=user_id,
-        )
-
     async def get_session_title_lookup(
         self,
         session_ids: list[str],
         *,
         user_id: str | None = None,
     ) -> tuple[dict[str, str], dict[str, dict[str, str | None]]]:
-        lookup = getattr(self._history, "get_session_title_lookup", None)
-        if callable(lookup):
-            return await lookup(session_ids, user_id=user_id)
-        titles = await self.get_session_titles(session_ids, user_id=user_id)
-        statuses = await self.get_session_title_statuses(
+        return await self._history.get_session_title_lookup(
             session_ids,
             user_id=user_id,
         )
-        return titles, statuses
-
-# =====================================================
-# Factory Function
-# =====================================================
-
-
-def create_analysis_service() -> AnalysisService:
-    """
-    Factory function to create AnalysisService with default implementations.
-
-    This function exists for quick setup and testing.
-    For production, prefer explicit DI via dependency providers.
-
-    Returns:
-        AnalysisService with a memory-backed history adapter.
-    """
-    from vestry.application.services.session_history import MemorySessionHistoryBackend
-    from vestry.infrastructure.rag import MemoryService
-
-    return AnalysisService(
-        history_service=MemorySessionHistoryBackend(memory_service=MemoryService())
-    )

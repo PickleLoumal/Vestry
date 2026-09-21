@@ -147,17 +147,20 @@ class TestPromptRegistry:
         assert "Do not expose catalog syntax such as `field=...`" in prompt
         assert "[ref:" not in prompt
 
-    def test_strategist_prompt_requires_quant_eval_formula_for_derived_arithmetic(
+    def test_strategist_prompt_requires_analysis_exec_for_derived_arithmetic(
         self,
     ) -> None:
         prompt = get_prompt("strategist/unified-system-v1")
 
-        assert "quant_eval_formula" in prompt
-        assert "derived arithmetic" in prompt
-        assert "extra_context" in prompt
-        assert "private authoring metadata" in prompt
-        assert "never quote or explain them" in prompt
-        assert "Ordinary product or business text such as `Skill` or `GPT v2`" in prompt
+        assert "analysis_exec" in prompt
+        assert "$VESTRY_DATA_DIR/_manifest.json" in prompt
+        assert "$VESTRY_RESULTS_PATH" in prompt
+        assert "persist for later commands" in prompt
+        assert "never write evidence ids" in prompt.lower()
+        assert "installed language or CLI" in prompt
+        assert "Standard output is the normal result channel" in prompt
+        assert "analysis_write" in prompt
+        assert "never replace a failed computation with mental arithmetic" in prompt
 
     def test_legacy_get_fallback_returns_none_for_unknown(self) -> None:
         assert get_fallback("nonexistent/prompt") is None
@@ -174,7 +177,6 @@ class TestPromptRegistry:
         assert "shared/memory" in categories
         assert "strategist" in categories
         assert "orchestrator" in categories
-        assert "scout" not in categories
         assert "attribution" in categories
 
     def test_fallback_registry_is_registry_rendered_compatibility_map(self) -> None:

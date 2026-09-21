@@ -69,9 +69,7 @@ def test_provider_options_for_glm_effort_levels() -> None:
 
 
 def test_resolve_deepseek_v4_modes_and_provider_options() -> None:
-    low_flash = resolve_chat_model_mode(
-        "deepseek-v4-flash-vision-exp-effort-low"
-    )
+    low_flash = resolve_chat_model_mode("deepseek-v4-flash-vision-exp-effort-low")
     assert low_flash.provider is ProviderName.DEEPSEEK
     assert low_flash.provider_model == "deepseek-v4-flash-vision-exp"
     assert low_flash.thinking is True
@@ -264,9 +262,7 @@ def test_automation_dispatch_rejects_mode_provider_or_model_conflict() -> None:
             {
                 "provider": "deepseek",
                 "model": "deepseek-v4-flash-vision-exp",
-                "options": {
-                    "mode": "deepseek-v4-flash-vision-exp-effort-high"
-                },
+                "options": {"mode": "deepseek-v4-flash-vision-exp-effort-high"},
             },
         ),
         (

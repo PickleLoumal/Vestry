@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
-from unittest.mock import ANY, AsyncMock, patch
+from unittest.mock import ANY, AsyncMock, Mock, patch
+
+import pytest
 
 from vestry.config import Settings
 from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
@@ -11,12 +13,13 @@ from vestry.presentation.dependencies import providers
 
 
 def _clear_provider_caches() -> None:
-    providers.get_scout_tools.cache_clear()
+    providers._get_memory_services.cache_clear()
     providers.get_goal_prompt_service.cache_clear()
     providers.get_guardian_agent.cache_clear()
     providers.get_knowledge_store.cache_clear()
     providers.get_context_retrieval_service.cache_clear()
     providers.get_memory_extractor.cache_clear()
+    providers.get_onboarding_service.cache_clear()
     providers._get_tool_definition_registry.cache_clear()
     providers.get_vestry_loop.cache_clear()
     providers.get_turn_coordinator.cache_clear()
@@ -25,7 +28,9 @@ def _clear_provider_caches() -> None:
     providers.get_tool_permission_store.cache_clear()
     providers.get_provider_registry.cache_clear()
     providers.get_session_history_service.cache_clear()
-    providers.get_session_read_state_store.cache_clear()
+    providers.get_session_read_state_service.cache_clear()
+    providers.get_analysis_workspace_service.cache_clear()
+    providers.get_web_search_client.cache_clear()
 
 
 def test_quant_provider_does_not_expose_shadow_langchain_registry() -> None:
@@ -45,6 +50,88 @@ def test_get_guardian_agent_builds_stateless_deterministic_guardian():
 
 def test_attribution_evaluator_is_disabled_by_default_for_chat_runtime():
     assert Settings.model_fields["attribution_evaluator_enabled"].default is False
+
+
+def test_memory_composition_reuses_one_curated_service() -> None:
+    _clear_provider_caches()
+    memory = SimpleNamespace(attach_curated_memory_service=Mock())
+    curated = SimpleNamespace(name="curated-memory")
+    settings = SimpleNamespace(
+        default_user_id="owner-1",
+        use_curated_memory=True,
+        use_tiered_memory=True,
+    )
+    try:
+        with (
+            patch("vestry.config.get_settings", return_value=settings),
+            patch(
+                "vestry.infrastructure.rag.MemoryService",
+                return_value=memory,
+            ) as memory_cls,
+            patch(
+                "vestry.infrastructure.rag.curated.CuratedMemoryService",
+                return_value=curated,
+            ) as curated_cls,
+        ):
+            assert providers.get_memory_service() is memory
+            assert providers.get_curated_memory_service() is curated
+            assert providers.get_memory_service() is memory
+
+        memory_cls.assert_called_once_with(
+            default_user_id="owner-1",
+            use_curated_memory=True,
+        )
+        curated_cls.assert_called_once_with(memory_service=memory)
+        memory.attach_curated_memory_service.assert_called_once_with(curated)
+    finally:
+        _clear_provider_caches()
+
+
+def test_web_search_client_is_process_owned() -> None:
+    _clear_provider_caches()
+    client = SimpleNamespace(name="web-search")
+    try:
+        with patch(
+            "vestry.infrastructure.clients.deepseek_web_search.DeepSeekWebSearchClient",
+            return_value=client,
+        ) as client_cls:
+            assert providers.get_web_search_client() is client
+            assert providers.get_web_search_client() is client
+
+        client_cls.assert_called_once_with()
+    finally:
+        _clear_provider_caches()
+
+
+@pytest.mark.parametrize(
+    ("dream_owner", "automation_owner", "message"),
+    (
+        (None, SimpleNamespace(), "Dream profile tool owner is unavailable"),
+        (SimpleNamespace(), None, "Automation tool owner is unavailable"),
+    ),
+)
+def test_production_tool_registry_requires_feature_owners(
+    dream_owner: object | None,
+    automation_owner: object | None,
+    message: str,
+) -> None:
+    _clear_provider_caches()
+    try:
+        with (
+            patch.multiple(
+                providers,
+                get_quant_agent=Mock(return_value=SimpleNamespace()),
+                get_market_data_engine=Mock(return_value=SimpleNamespace()),
+                get_proposal_service=Mock(return_value=SimpleNamespace()),
+                get_curated_memory_service=Mock(return_value=None),
+                get_dream_consolidation_service=Mock(return_value=dream_owner),
+                get_automation_service=Mock(return_value=automation_owner),
+            ),
+            pytest.raises(RuntimeError, match=message),
+        ):
+            providers._get_tool_definition_registry()
+    finally:
+        _clear_provider_caches()
 
 
 def test_memory_extractor_creation_does_not_read_a_stale_model_property() -> None:
@@ -154,7 +241,9 @@ def test_get_vestry_loop_builds_runtime_from_production_services():
             build_kwargs["active_goal_provider"]
             is goal_prompt_service.active_goal_summaries
         )
-        mock_compile_tool_snapshot.assert_called_once_with(request_ctx=tool_pool_request)
+        mock_compile_tool_snapshot.assert_called_once_with(
+            request_ctx=tool_pool_request
+        )
         mock_loop_cls.assert_called_once_with(
             services=loop_services,
             provider_registry=provider_registry,
@@ -202,6 +291,8 @@ def test_get_turn_coordinator_wires_loop_and_memory_services():
             tool_result_store=ANY,
             tool_registry_factory=ANY,
             memory_extractor=ANY,
+            onboarding_facade=ANY,
+            model_preferences_repository=ANY,
             session_title_service=ANY,
         )
     finally:
@@ -244,7 +335,6 @@ def test_get_session_manager_injects_the_turn_coordinator() -> None:
             coordinator=coordinator,
             event_store=event_store,
             proposal_service=proposal_service,
-            grace_seconds=ANY,
         )
     finally:
         _clear_provider_caches()
@@ -260,13 +350,22 @@ async def test_app_prewarm_uses_the_runtime_provider_registry() -> None:
     registry.prewarm_transports.assert_awaited_once_with()
 
 
-async def test_runtime_shutdown_is_owned_by_the_vestry_loop() -> None:
+async def test_runtime_shutdown_closes_loop_and_analysis_workspace() -> None:
     loop = SimpleNamespace(close=AsyncMock())
+    workspace_service = SimpleNamespace(aclose=AsyncMock())
 
-    with patch.object(providers, "get_vestry_loop", return_value=loop):
+    with (
+        patch.object(providers, "get_vestry_loop", return_value=loop),
+        patch.object(
+            providers,
+            "get_analysis_workspace_service",
+            return_value=workspace_service,
+        ),
+    ):
         await providers.close_vestry_runtime()
 
     loop.close.assert_awaited_once_with()
+    workspace_service.aclose.assert_awaited_once_with()
 
 
 async def test_app_shutdown_closes_the_vestry_runtime_owner() -> None:
@@ -310,7 +409,6 @@ def test_compile_tool_snapshot_reuses_base_registry_across_request_contexts():
     _clear_provider_caches()
     try:
         quant_agent = SimpleNamespace(name="quant-agent")
-        scout_agent = SimpleNamespace(name="scout-agent")
         proposal_service = SimpleNamespace(name="proposal-service")
         base_registry = SimpleNamespace(name="base-tool-registry", tool_defs=())
 
@@ -344,11 +442,6 @@ def test_compile_tool_snapshot_reuses_base_registry_across_request_contexts():
                 providers,
                 "get_quant_agent",
                 return_value=quant_agent,
-            ),
-            patch.object(
-                providers,
-                "get_scout_agent",
-                return_value=scout_agent,
             ),
             patch.object(
                 providers,

@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from vestry.orchestrator.tool_contract import ToolRuntimeSpec, ExecutionMode
+
+from tests.support.responses import assistant_message_events
+
 import json
 
 import pytest
@@ -13,7 +17,6 @@ from tests.test_model_tool_loop import (
 )
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
-    ResponseTextDelta,
     ResponseToolCall,
 )
 from vestry.orchestrator.tool_outcome import ToolOutcomeKind
@@ -72,7 +75,7 @@ async def test_invalid_call_is_repairable_without_replaying_valid_sibling(
                 ResponseCompleted(response_id="correction", usage={}),
             ],
             [
-                ResponseTextDelta(text="Analysis complete."),
+                *assistant_message_events("Analysis complete."),
                 ResponseCompleted(response_id="answer", usage={}),
             ],
         ]
@@ -137,7 +140,7 @@ async def test_repeated_invalid_arguments_use_existing_progress_bound() -> None:
                 for index in range(2)
             ],
             [
-                ResponseTextDelta(text="The calculation is unavailable."),
+                *assistant_message_events("The calculation is unavailable."),
                 ResponseCompleted(response_id="answer", usage={}),
             ],
         ]
@@ -186,7 +189,8 @@ async def test_malformed_write_never_reaches_permission_or_business_handler() ->
                         permission_class="write",
                         resource_claims=(ResourceClaim("test_record", "*", "write"),),
                     ),
-                ),
+                runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+),
             ),
         ),
         tool_policy_engine=policy,

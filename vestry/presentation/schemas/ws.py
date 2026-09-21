@@ -56,17 +56,42 @@ class MentionUserInputModel(BaseModel):
     path: str
 
 
-class ImageUserInputModel(BaseModel):
-    """Portable image input matching Codex app-server v2 ``UserInput::Image``."""
+class ChatAttachmentReferenceModel(BaseModel):
+    """An immutable file installed in the authenticated Chat data workspace."""
 
     model_config = _WIRE_CONFIG
+    id: str = Field(
+        min_length=1,
+        max_length=96,
+        pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$",
+    )
+    name: str = Field(min_length=1, max_length=255)
+    media_type: str = Field(alias="mediaType", min_length=1, max_length=255)
+    source_id: str = Field(alias="sourceId", min_length=1, max_length=128)
+    relative_path: str = Field(alias="relativePath", min_length=1, max_length=512)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    byte_length: int = Field(alias="byteLength", ge=1)
+    content_href: str = Field(alias="contentHref", min_length=1, max_length=1024)
+
+
+class ImageUserInputModel(ChatAttachmentReferenceModel):
+    """A host-workspace image reference for provider vision input."""
+
     type: Literal["image"] = "image"
-    url: str
     detail: Literal["auto", "low", "high", "original"] | None = None
 
 
+class FileUserInputModel(ChatAttachmentReferenceModel):
+    """A host-workspace file reference for analysis code."""
+
+    type: Literal["file"] = "file"
+
+
 UserInputModel = Annotated[
-    TextUserInputModel | MentionUserInputModel | ImageUserInputModel,
+    TextUserInputModel
+    | MentionUserInputModel
+    | ImageUserInputModel
+    | FileUserInputModel,
     Field(discriminator="type"),
 ]
 
@@ -217,7 +242,9 @@ CLIENT_MESSAGE_ADAPTER: TypeAdapter[ClientRequest] = TypeAdapter(ClientRequest)
 
 __all__ = [
     "CLIENT_MESSAGE_ADAPTER",
+    "ChatAttachmentReferenceModel",
     "ClientRequest",
+    "FileUserInputModel",
     "ImageUserInputModel",
     "LatencyObservationRequestModel",
     "MentionUserInputModel",

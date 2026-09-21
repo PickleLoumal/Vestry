@@ -29,8 +29,7 @@ def test_legacy_analyze_sse_endpoint_is_not_referenced_by_live_clients() -> None
 def test_legacy_analyze_sse_endpoint_is_not_in_openapi_or_generated_clients() -> None:
     generated_paths = [
         "frontend/src/shared/api/openapi.json",
-        "frontend/src/shared/api/schema.ts",
-        "packages/cli/src/api/schema.ts",
+        "packages/runtime-contracts/src/openapi.ts",
     ]
 
     for relative_path in generated_paths:
@@ -47,9 +46,7 @@ def test_legacy_agents_approve_http_contract_is_removed() -> None:
     router_source = _read("vestry/presentation/routers/agents.py")
     proposal_models_source = _read("vestry/application/services/proposal_models.py")
     proposal_service_source = _read("vestry/application/services/proposals.py")
-    proposal_store_source = _read(
-        "vestry/application/services/proposals_store.py"
-    )
+    proposal_store_source = _read("vestry/application/services/proposals_store.py")
 
     assert "ProposalDecisionRequest" not in schema_source
     assert "ProposalDecisionResponse" not in schema_source
@@ -63,11 +60,12 @@ def test_legacy_agents_approve_http_contract_is_removed() -> None:
     assert "get_alias_" + "target" not in proposal_store_source
 
 
-def test_legacy_agents_approve_endpoint_is_not_in_openapi_or_generated_clients() -> None:
+def test_legacy_agents_approve_endpoint_is_not_in_openapi_or_generated_clients() -> (
+    None
+):
     generated_paths = [
         "frontend/src/shared/api/openapi.json",
-        "frontend/src/shared/api/schema.ts",
-        "packages/cli/src/api/schema.ts",
+        "packages/runtime-contracts/src/openapi.ts",
     ]
 
     for relative_path in generated_paths:
@@ -90,14 +88,12 @@ def test_legacy_transactions_raw_endpoint_is_removed() -> None:
     live_paths = [
         "vestry/presentation/routers/transactions.py",
         "vestry/ledger/repositories/transaction.py",
-        "frontend/src/shared/api/client.ts",
-        "frontend/src/shared/api/hooks.ts",
+        "frontend/src/shared/api/fetcher.ts",
         "frontend/src/shared/api/index.ts",
     ]
     generated_paths = [
         "frontend/src/shared/api/openapi.json",
-        "frontend/src/shared/api/schema.ts",
-        "packages/cli/src/api/schema.ts",
+        "packages/runtime-contracts/src/openapi.ts",
     ]
 
     for relative_path in live_paths:

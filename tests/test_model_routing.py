@@ -18,6 +18,7 @@ from vestry.runtime.model_routing import (
     ModelSlot,
     SlotOverride,
     UserModelPreferences,
+    load_user_model_preferences,
     preferences_scope,
     resolve,
     resolve_all,
@@ -45,8 +46,6 @@ def test_catalog_covers_every_product_slot() -> None:
     assert ModelSlot.TRANSACTION_DEFAULTS in slots
     assert ModelSlot.ATTRIBUTION_EVALUATOR in slots
     assert ModelSlot.CSV_IMPORT in slots
-    # Chat turn model is owned by ChatInput, not settings.
-    assert ModelSlot.CHAT_DEFAULT not in slots
     assert len(MODEL_OPTIONS) >= 5
 
 
@@ -98,10 +97,10 @@ def test_product_defaults_match_settings_ui_baseline() -> None:
             "deepseek-v4-flash-vision-exp-effort-low",
         ),
         ModelSlot.TRANSACTION_DEFAULTS: (
-            "qwen",
-            "Qwen3.6-27B",
+            "typesafe",
+            "jev-1.13.0",
             True,
-            "qwen3.6-27b",
+            None,
         ),
         ModelSlot.CSV_IMPORT: ("glm", "glm-4.7-flash", True, "glm-4.7-flash"),
     }
@@ -217,10 +216,6 @@ async def test_mode_bound_provider_allows_call_specific_option_override() -> Non
     ("slot", "expected_options"),
     [
         (
-            ModelSlot.TRANSACTION_DEFAULTS,
-            {"thinking": False},
-        ),
-        (
             ModelSlot.CSV_IMPORT,
             {"thinking": False},
         ),
@@ -280,22 +275,19 @@ def test_transaction_parse_environment_model_infers_provider(
     assert binding.source == "settings"
 
 
-def test_invalid_transaction_parse_setting_falls_back_to_catalog(
+def test_invalid_transaction_parse_setting_is_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(monkeypatch, transaction_parse_model="unknown-model")
 
-    binding = resolve(ModelSlot.TRANSACTION_PARSE, prefs=UserModelPreferences())
-
-    assert (binding.provider, binding.model) == (
-        "deepseek",
-        "deepseek-v4-flash-vision-exp",
-    )
-    assert binding.mode == "deepseek-v4-flash-vision-exp-effort-low"
-    assert binding.source == "catalog"
+    with pytest.raises(
+        ValueError,
+        match="invalid configured model binding for transaction_parse",
+    ):
+        resolve(ModelSlot.TRANSACTION_PARSE, prefs=UserModelPreferences())
 
 
-def test_legacy_glm_model_applies_to_csv_import(
+def test_glm_provider_default_does_not_override_csv_import_catalog(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(monkeypatch, glm_model="glm-5.1")
@@ -304,12 +296,27 @@ def test_legacy_glm_model_applies_to_csv_import(
 
     assert (csv_binding.provider, csv_binding.model, csv_binding.source) == (
         "glm",
-        "glm-5.1",
-        "settings",
+        "glm-4.7-flash",
+        "catalog",
     )
 
 
-def test_legacy_glm_model_does_not_leak_into_attribution_evaluator(
+@pytest.mark.asyncio
+async def test_model_preference_repository_failure_is_not_replaced_by_defaults() -> (
+    None
+):
+    class UnavailableRepository:
+        async def get_user_model_preferences(self, _actor: str):
+            raise ConnectionError("preference store unavailable")
+
+    with pytest.raises(ConnectionError, match="preference store unavailable"):
+        await load_user_model_preferences(
+            UnavailableRepository(),  # type: ignore[arg-type]
+            actor="owner-1",
+        )
+
+
+def test_glm_provider_default_does_not_override_attribution_evaluator(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(
@@ -360,7 +367,7 @@ def test_enable_only_environment_settings_report_settings_source(
     assert binding.source == "settings"
 
 
-def test_dedicated_csv_settings_supersede_legacy_glm_model(
+def test_dedicated_csv_settings_are_independent_of_glm_provider_default(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install_settings(
@@ -447,14 +454,14 @@ async def test_resolve_provider_client_injects_effective_mode_options(
 def test_preferences_scope_binds_contextvar() -> None:
     prefs = UserModelPreferences(
         overrides={
-            ModelSlot.TRANSACTION_DEFAULTS: SlotOverride(
+            ModelSlot.CSV_IMPORT: SlotOverride(
                 provider="glm",
                 model="glm-5.1",
             )
         }
     )
     with preferences_scope(prefs):
-        binding = resolve(ModelSlot.TRANSACTION_DEFAULTS)
+        binding = resolve(ModelSlot.CSV_IMPORT)
     assert binding.model == "glm-5.1"
     assert binding.source == "override"
 
@@ -466,7 +473,7 @@ async def test_preferences_scope_isolated_between_concurrent_tasks() -> None:
     async def resolve_in_scope(model: str) -> str:
         prefs = UserModelPreferences(
             overrides={
-                ModelSlot.TRANSACTION_DEFAULTS: SlotOverride(
+                ModelSlot.CSV_IMPORT: SlotOverride(
                     provider="glm",
                     model=model,
                 )
@@ -475,7 +482,7 @@ async def test_preferences_scope_isolated_between_concurrent_tasks() -> None:
         with preferences_scope(prefs):
             await release.wait()
             await asyncio.sleep(0)
-            return resolve(ModelSlot.TRANSACTION_DEFAULTS).model
+            return resolve(ModelSlot.CSV_IMPORT).model
 
     first = asyncio.create_task(resolve_in_scope("glm-5.1"))
     second = asyncio.create_task(resolve_in_scope("glm-4.7-flash"))
@@ -508,11 +515,11 @@ def test_user_preferences_round_trip_payload() -> None:
     assert override.model == "glm-5.1"
 
 
-def test_legacy_chat_default_prefs_are_ignored() -> None:
+def test_unknown_persisted_slots_are_ignored() -> None:
     restored = UserModelPreferences.from_payload(
         {
             "slots": {
-                "chat_default": {
+                "retired_slot": {
                     "provider": "xai",
                     "model": "grok-4.3-latest",
                 },
@@ -523,7 +530,7 @@ def test_legacy_chat_default_prefs_are_ignored() -> None:
             }
         }
     )
-    assert restored.override_for(ModelSlot.CHAT_DEFAULT) is None
+    assert len(restored.overrides) == 1
     assert restored.override_for(ModelSlot.SESSION_TITLE) is not None
 
 
@@ -634,7 +641,51 @@ def test_screenshot_parse_uses_deepseek_while_preserving_text_override(monkeypat
 
 def test_visual_binding_is_shared_across_consumers(monkeypatch):
     _install_settings(monkeypatch)
-    for slot in (ModelSlot.TRANSACTION_PARSE, ModelSlot.TRANSACTION_DEFAULTS):
+    for slot in (ModelSlot.TRANSACTION_PARSE, ModelSlot.CSV_IMPORT):
         binding = resolve(slot, prefs=UserModelPreferences(), input_modality="image")
         assert binding.provider == "deepseek"
         assert binding.model == "deepseek-v4-flash-vision-exp"
+
+
+def test_quick_suggestions_migrates_old_chat_overrides_to_native_jev():
+    prefs = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "transaction_defaults": {
+                    "provider": "qwen",
+                    "model": "Qwen3.6-27B",
+                    "mode": "qwen3.6-27b",
+                }
+            }
+        }
+    )
+    binding = resolve(ModelSlot.TRANSACTION_DEFAULTS, prefs=prefs)
+    assert (binding.provider, binding.model, binding.mode) == (
+        "typesafe",
+        "jev-1.13.0",
+        None,
+    )
+    from vestry.runtime.model_routing.clients import open_llm
+
+    with pytest.raises(RuntimeError, match="native System One"):
+        open_llm(ModelSlot.TRANSACTION_DEFAULTS)
+    with pytest.raises(ValueError, match="text only"):
+        resolve(ModelSlot.TRANSACTION_DEFAULTS, input_modality="image")
+
+
+def test_jev_preference_round_trip_and_slot_isolation():
+    prefs = UserModelPreferences.from_payload(
+        {
+            "slots": {
+                "transaction_defaults": {
+                    "provider": "typesafe",
+                    "model": "jev-1.13.0",
+                    "mode": None,
+                },
+                "csv_import": {"provider": "typesafe", "model": "jev-1.13.0"},
+            }
+        }
+    )
+    assert ModelSlot.CSV_IMPORT not in prefs.overrides
+    assert resolve(ModelSlot.TRANSACTION_DEFAULTS, prefs=prefs).source == "override"
+    assert UserModelPreferences.from_payload(prefs.to_payload()) == prefs

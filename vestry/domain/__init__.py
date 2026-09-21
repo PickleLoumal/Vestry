@@ -8,12 +8,12 @@ and data structures that are independent of any framework or technology.
 Submodules:
     entities:
         Rich domain models representing core business concepts.
-        Includes `Transaction`, `Portfolio`, `Asset`, `CashFlowItem`.
+        Includes `Transaction`, `Portfolio`, and `Asset`.
 
     interfaces:
         Abstract protocols (interfaces) following Dependency Inversion Principle.
         Infrastructure layer implements these to provide concrete adapters.
-        Includes `ITransactionRepository`, `IMarketDataClient`, `ILLMClient`.
+        Includes `ITransactionRepository` and `ILLMClient`.
 
     health:
         Data health status models for graceful degradation.
@@ -38,27 +38,18 @@ Example:
 from vestry.domain.entities import (
     Asset,
     AssetClass,
-    CashFlowItem,
     Portfolio,
     Transaction,
 )
 from vestry.domain.health import DataHealthReport, DataHealthStatus
-from vestry.domain.interfaces import (
-    IMarketDataClient,
-    ITransactionRepository,
-)
+from vestry.domain.interfaces import ITransactionRepository
 
 __all__ = [
-    # Entities
     "Asset",
     "AssetClass",
-    "CashFlowItem",
-    "Portfolio",
-    "Transaction",
-    # Health
     "DataHealthReport",
     "DataHealthStatus",
-    # Interfaces
-    "IMarketDataClient",
     "ITransactionRepository",
+    "Portfolio",
+    "Transaction",
 ]

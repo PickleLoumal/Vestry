@@ -11,6 +11,8 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
+from tests.support.responses import assistant_message_events
+from vestry.orchestrator.tool_contract import ToolRuntimeSpec, ExecutionMode
 from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseAssistantMessageDone,
@@ -18,7 +20,6 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
-    ResponseTextDelta,
     ResponseToolCall,
     ResponseWebSearchAction,
     ResponseWebSearchActivity,
@@ -55,11 +56,11 @@ async def test_accepted_steer_forces_same_turn_provider_follow_up() -> None:
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="第一段"),
+                *assistant_message_events("第一段"),
                 ResponseCompleted(response_id="resp-1", usage={}),
             ],
             [
-                ResponseTextDelta(text="结合补充后的回答"),
+                *assistant_message_events("结合补充后的回答"),
                 ResponseCompleted(response_id="resp-2", usage={}),
             ],
         ]
@@ -149,7 +150,8 @@ async def test_httpx_connect_error_is_retried_with_opaque_message() -> None:
             async def stream() -> AsyncGenerator[object, None]:
                 if attempt == 1:
                     raise httpx.ConnectError("Application error")
-                yield ResponseTextDelta(text="recovered")
+                for event in assistant_message_events("recovered"):
+                    yield event
                 yield ResponseCompleted(
                     response_id="resp-recovered",
                     usage={},
@@ -392,7 +394,8 @@ async def test_insufficient_system_resource_retries_before_answer_publication() 
 
             async def stream() -> AsyncGenerator[object, None]:
                 if attempt == 1:
-                    yield ResponseTextDelta(text="partial")
+                    for event in assistant_message_events("partial"):
+                        yield event
                     yield ResponseCompleted(
                         response_id="resp-resource-limited",
                         usage={"input_tokens": 3, "output_tokens": 1},
@@ -400,7 +403,8 @@ async def test_insufficient_system_resource_retries_before_answer_publication() 
                         finish_reason="insufficient_system_resource",
                     )
                     return
-                yield ResponseTextDelta(text="answer")
+                for event in assistant_message_events("answer"):
+                    yield event
                 yield ResponseCompleted(
                     response_id="resp-recovered",
                     usage={"input_tokens": 3, "output_tokens": 2},
@@ -449,7 +453,7 @@ async def test_content_filter_fails_closed_without_retry() -> None:
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="blocked preview"),
+                *assistant_message_events("blocked preview"),
                 ResponseCompleted(
                     response_id="resp-filtered",
                     usage={"input_tokens": 3, "output_tokens": 1},
@@ -520,7 +524,8 @@ async def test_retry_and_checkpoint_resume_next_frontier_without_repeating_tool(
                         },
                     )
                     return
-                yield ResponseTextDelta(text="done")
+                for event in assistant_message_events("done"):
+                    yield event
                 yield ResponseCompleted(
                     response_id="resp_final",
                     usage={},
@@ -601,7 +606,7 @@ async def test_frontier_keeps_estimated_prefill_when_usage_is_unreported() -> No
                 ),
             ],
             [
-                ResponseTextDelta(text="done"),
+                *assistant_message_events("done"),
                 ResponseCompleted(
                     response_id="resp-final",
                     usage={"input_tokens": 0},
@@ -665,7 +670,7 @@ async def test_frontier_active_context_matches_codex_server_total_and_local_item
                 ),
             ],
             [
-                ResponseTextDelta(text="done"),
+                *assistant_message_events("done"),
                 ResponseCompleted(
                     response_id="resp-final",
                     usage={"input_tokens": 130, "output_tokens": 2},
@@ -730,7 +735,7 @@ async def test_frontier_compaction_checkpoint_reaches_durable_commit_sink() -> N
                 ),
             ],
             [
-                ResponseTextDelta(text="done"),
+                *assistant_message_events("done"),
                 ResponseCompleted(
                     response_id="resp-final",
                     usage={"input_tokens": 100},
@@ -857,7 +862,8 @@ async def test_fallback_model_is_used_only_at_a_fresh_provider_boundary() -> Non
             async def stream() -> AsyncGenerator[object, None]:
                 if model == "glm-5.2":
                     raise RuntimeError("GLM API error 503: temporarily unavailable")
-                yield ResponseTextDelta(text="fallback answer")
+                for event in assistant_message_events("fallback answer"):
+                    yield event
                 yield ResponseCompleted(
                     response_id="resp-fallback",
                     usage={},
@@ -1067,7 +1073,7 @@ async def test_financial_mission_commit_continues_same_turn_with_full_catalog() 
                 ResponseCompleted(response_id="resp-create", usage={}),
             ],
             [
-                ResponseTextDelta(text="Evidence-backed financial answer."),
+                *assistant_message_events("Evidence-backed financial answer."),
                 ResponseCompleted(response_id="resp-final", usage={}),
             ],
         ]
@@ -1626,7 +1632,7 @@ async def test_deepseek_filtered_native_only_snapshot_does_not_trigger_closeout(
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="Direct final."),
+                *assistant_message_events("Direct final."),
                 ResponseCompleted(response_id="resp-direct", usage={}),
             ]
         ]
@@ -1712,13 +1718,11 @@ async def test_empty_response_recovery_resumes_with_tools_available() -> None:
     resumed_client = _FakeResponsesClient(
         streams=[
             [
-                ResponseToolCall(
-                    call_id="resumed-read", tool_name="read_data", arguments="{}"
-                ),
+                ResponseToolCall(call_id="resumed-read", tool_name="read_data", arguments="{}"),
                 ResponseCompleted(response_id="resp-resumed-read", usage={}),
             ],
             [
-                ResponseTextDelta(text="Recovered final."),
+                *assistant_message_events("Recovered final."),
                 ResponseCompleted(response_id="resp-after-resume", usage={}),
             ],
         ]
@@ -2256,32 +2260,32 @@ async def test_nonretryable_tool_failure_preserves_other_tools_for_recovery() ->
         streams=[
             [
                 ResponseToolCall(
-                    call_id="call-sim-failed",
-                    tool_name="quant_simulate_spending",
-                    arguments='{"expense_amount":1000}',
+                    call_id="call-primary-failed",
+                    tool_name="primary_read",
+                    arguments="{}",
                 ),
                 ResponseCompleted(
-                    response_id="resp-sim-failed",
+                    response_id="resp-primary-failed",
                     usage={},
                 ),
             ],
             [
                 ResponseToolCall(
-                    call_id="call-formula",
-                    tool_name="quant_eval_formula",
-                    arguments='{"expression":"1000 / 250"}',
+                    call_id="call-fallback",
+                    tool_name="fallback_read",
+                    arguments="{}",
                 ),
                 ResponseCompleted(
-                    response_id="resp-formula",
+                    response_id="resp-fallback",
                     usage={},
                 ),
             ],
             [
-                ResponseTextDelta(
-                    text="模拟服务暂不可用, 我用公式工具完成了可支持的计算。"
+                *assistant_message_events(
+                    "主读取服务暂不可用, 我用备用读取完成了请求。"
                 ),
                 ResponseCompleted(
-                    response_id="resp-formula-answer",
+                    response_id="resp-fallback-answer",
                     usage={},
                 ),
             ],
@@ -2289,23 +2293,23 @@ async def test_nonretryable_tool_failure_preserves_other_tools_for_recovery() ->
     )
 
     @_runtime_tool_handler
-    async def _simulate(_arguments: dict[str, object]) -> dict[str, object]:
+    async def _primary_read(_arguments: dict[str, object]) -> dict[str, object]:
         return {
             "error": True,
             "error_type": "tool_output_contract_validation",
             "retryable": False,
             "summary": (
-                "Simulation output is unavailable. Do not retry with different "
+                "Primary read output is unavailable. Do not retry with different "
                 "arguments."
             ),
         }
 
-    formula_calls = 0
+    fallback_calls = 0
 
     @_runtime_tool_handler
-    async def _formula(_arguments: dict[str, object]) -> dict[str, object]:
-        nonlocal formula_calls
-        formula_calls += 1
+    async def _fallback_read(_arguments: dict[str, object]) -> dict[str, object]:
+        nonlocal fallback_calls
+        fallback_calls += 1
         return {"value": 4}
 
     events = [
@@ -2314,8 +2318,8 @@ async def test_nonretryable_tool_failure_preserves_other_tools_for_recovery() ->
             client=client,
             tool_registry=_tool_snapshot(
                 {
-                    "quant_simulate_spending": _simulate,
-                    "quant_eval_formula": _formula,
+                    "primary_read": _primary_read,
+                    "fallback_read": _fallback_read,
                 }
             ),
         ).run(
@@ -2327,13 +2331,13 @@ async def test_nonretryable_tool_failure_preserves_other_tools_for_recovery() ->
 
     assert len(client.create_calls) == 3
     assert client.create_calls[1]["tools"] == [
-        _tool_schema("quant_simulate_spending"),
-        _tool_schema("quant_eval_formula"),
+        _tool_schema("primary_read"),
+        _tool_schema("fallback_read"),
     ]
     assert "non-retryable" in client.create_calls[1]["input"][-1]["content"]
-    assert formula_calls == 1
+    assert fallback_calls == 1
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "模拟服务暂不可用, 我用公式工具完成了可支持的计算。"
+        "主读取服务暂不可用, 我用备用读取完成了请求。"
     ]
 
 
@@ -2368,7 +2372,7 @@ async def test_evidence_run_publishes_nonblank_draft_without_terminal_retry() ->
                 ),
             ],
             [
-                ResponseTextDelta(text=free_draft),
+                *assistant_message_events(free_draft),
                 ResponseCompleted(
                     response_id="resp-free-draft",
                     usage={},
@@ -2449,7 +2453,7 @@ async def test_reasoning_window_protocol_is_ordered_and_complete() -> None:
                 ResponseReasoningDelta(text="first"),
                 ResponseReasoningDelta(text=" second"),
                 ResponseReasoningUpdate(reasoning_tokens=5),
-                ResponseTextDelta(text="answer"),
+                *assistant_message_events("answer"),
                 ResponseCompleted(
                     response_id="resp_reasoning",
                     usage={"reasoning_tokens": 5},
@@ -2517,7 +2521,7 @@ async def test_reasoning_only_incomplete_turn_retries_without_changing_request()
                 ),
             ],
             [
-                ResponseTextDelta(text="Complete answer."),
+                *assistant_message_events("Complete answer."),
                 ResponseCompleted(response_id="resp-reasoning-clean", usage={}),
             ],
         ]
@@ -2579,7 +2583,7 @@ async def test_reasoning_window_uses_only_provider_owned_effort_aliases(
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="answer"),
+                *assistant_message_events("answer"),
                 ResponseCompleted(response_id="resp-reasoning-effort", usage={}),
             ]
         ]
@@ -2703,7 +2707,87 @@ async def test_incomplete_tool_turn_never_crosses_execution_commit_boundary() ->
 
 
 @pytest.mark.asyncio
-async def test_incomplete_generation_retry_is_bounded_and_fails_closed() -> None:
+async def test_provider_protocol_failure_never_commits_buffered_external_write() -> (
+    None
+):
+    from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
+        ResourceClaim,
+        ToolCatalogSpec,
+        ToolDef,
+        ToolDisplaySpec,
+        ToolPermissionSpec,
+        ToolRuntimeSpec,
+    )
+    from vestry.runtime.loop.model_loop import (
+        ModelToolLoop,
+        RuntimeToolEnd,
+        RuntimeToolStart,
+        RuntimeWorkUpdate,
+    )
+
+    class ProtocolFailureClient:
+        async def create(self, **_kwargs: object) -> AsyncGenerator[object, None]:
+            async def stream() -> AsyncGenerator[object, None]:
+                yield ResponseToolCall(
+                    call_id="call-uncommitted-write",
+                    tool_name="external_write",
+                    arguments="{}",
+                )
+                await asyncio.sleep(0.02)
+                raise RuntimeError(
+                    "provider terminal protocol error: undeclared tool call"
+                )
+
+            return stream()
+
+    handler_calls = 0
+
+    @_runtime_tool_handler
+    async def _external_write(
+        _arguments: dict[str, object],
+    ) -> dict[str, object]:
+        nonlocal handler_calls
+        handler_calls += 1
+        return {"summary": "must not run"}
+
+    tool_def = ToolDef(
+        name="external_write",
+        input_schema={"type": "object", "properties": {}},
+        handler=_external_write,
+        description_builder="Perform an external write.",
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("external", "*", "write"),),
+        ),
+        permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
+        display=ToolDisplaySpec(capability_kind="action"),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+    )
+    events = []
+    with pytest.raises(RuntimeError, match="undeclared tool call"):
+        async for event in ModelToolLoop(
+            client=ProtocolFailureClient(),
+            tool_registry=_tool_snapshot(
+                {"external_write": _external_write},
+                tool_defs=(tool_def,),
+            ),
+        ).run(
+            model="deepseek-v4-pro",
+            input=[{"role": "user", "content": "Write and answer."}],
+            metadata={"provider": "deepseek"},
+        ):
+            events.append(event)
+
+    assert handler_calls == 0
+    assert not any(
+        isinstance(event, RuntimeToolStart | RuntimeToolEnd | RuntimeWorkUpdate)
+        for event in events
+    )
+
+
+@pytest.mark.asyncio
+async def test_incomplete_final_synthesis_is_bounded_and_fails_closed() -> None:
     from vestry.runtime.loop.model_loop import (
         ModelToolLoop,
         ProviderRetryPolicy,
@@ -2723,7 +2807,7 @@ async def test_incomplete_generation_retry_is_bounded_and_fails_closed() -> None
                 )
             ],
             [
-                ResponseTextDelta(text="Still truncated."),
+                *assistant_message_events("Still truncated."),
                 ResponseCompleted(
                     response_id="resp-incomplete-closeout",
                     usage={},
@@ -2772,7 +2856,7 @@ async def test_caller_tool_restriction_survives_empty_response() -> None:
         streams=[
             [ResponseCompleted(response_id="resp-empty", usage={})],
             [
-                ResponseTextDelta(text="Invalid partial final."),
+                *assistant_message_events("Invalid partial final."),
                 ResponseToolCall(
                     call_id="call-forbidden",
                     tool_name="read_data",
@@ -2822,7 +2906,7 @@ async def test_explicit_tool_choice_none_rejects_provider_call_without_execution
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="Invalid partial final."),
+                *assistant_message_events("Invalid partial final."),
                 ResponseToolCall(
                     call_id="call-forbidden",
                     tool_name="read_data",
@@ -2881,7 +2965,7 @@ async def test_terminal_dsml_control_artifact_is_bounded_and_never_executes(
     )
 
     artifact_stream = [
-        *(ResponseTextDelta(text=chunk) for chunk in artifact_chunks),
+        *assistant_message_events(*artifact_chunks),
         ResponseCompleted(response_id="resp-artifact", usage={}),
     ]
     client = _FakeResponsesClient(streams=[artifact_stream, artifact_stream])
@@ -2929,15 +3013,13 @@ async def test_terminal_dsml_control_artifact_recovers_with_one_clean_closeout()
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(
-                    text=(
-                        "\n<\uff5c\uff5cDSML\uff5c\uff5ctool_calls>quant_eval_formula"
-                    )
+                *assistant_message_events(
+                    "\n<\uff5c\uff5cDSML\uff5c\uff5ctool_calls>analysis_exec"
                 ),
                 ResponseCompleted(response_id="resp-artifact", usage={}),
             ],
             [
-                ResponseTextDelta(text="Clean final answer."),
+                *assistant_message_events("Clean final answer."),
                 ResponseCompleted(response_id="resp-clean", usage={}),
             ],
         ]
@@ -2961,7 +3043,7 @@ async def test_terminal_dsml_control_artifact_recovers_with_one_clean_closeout()
 
 
 @pytest.mark.asyncio
-async def test_deepseek_budget_recovers_after_tool_failure_and_dsml_leak() -> None:
+async def test_deepseek_budget_reallocation_recovers_after_dsml_leak() -> None:
     """Replay the production failure order through the current native loop."""
 
     from vestry.runtime.loop.model_loop import (
@@ -2976,7 +3058,9 @@ async def test_deepseek_budget_recovers_after_tool_failure_and_dsml_leak() -> No
                 ResponseToolCall(
                     call_id="call-skill",
                     tool_name="Skill",
-                    arguments=('{"skill":"travel-budget","args":"two hotel nights"}'),
+                    arguments=(
+                        '{"skill":"budget-reallocation","args":"rebalance categories"}'
+                    ),
                 ),
                 ResponseToolCall(
                     call_id="call-balance",
@@ -2991,17 +3075,17 @@ async def test_deepseek_budget_recovers_after_tool_failure_and_dsml_leak() -> No
                 ResponseCompleted(response_id="resp-tools", usage={}),
             ],
             [
-                ResponseTextDelta(
-                    text=(
+                *assistant_message_events(
+                    (
                         "余额工具暂时不可用，但现金流数据已拿到。"  # noqa: RUF001
-                        "我继续测算两晚酒店的安全预算。\n\n"
-                    )
+                        "我继续生成预算重新分配方案。\n\n"
+                    ),
+                    "<||DSML||tool_calls>analysis_exec",
                 ),
-                ResponseTextDelta(text="<||DSML||tool_calls>quant_simulate_spending"),
                 ResponseCompleted(response_id="resp-dsml-leak", usage={}),
             ],
             [
-                ResponseTextDelta(text="两晚酒店的安全预算建议如下。"),
+                *assistant_message_events("预算重新分配建议如下。"),
                 ResponseCompleted(response_id="resp-clean", usage={}),
             ],
         ]
@@ -3009,7 +3093,7 @@ async def test_deepseek_budget_recovers_after_tool_failure_and_dsml_leak() -> No
 
     @_runtime_tool_handler
     async def _skill(_arguments: dict[str, object]) -> dict[str, object]:
-        return {"summary": "Travel budget skill loaded"}
+        return {"summary": "Budget reallocation skill loaded"}
 
     @_runtime_tool_handler
     async def _balance(_arguments: dict[str, object]) -> dict[str, object]:
@@ -3040,7 +3124,7 @@ async def test_deepseek_budget_recovers_after_tool_failure_and_dsml_leak() -> No
             input=[
                 {
                     "role": "user",
-                    "content": "我还得再住两晚酒店，我的安全预算可以是多少",  # noqa: RUF001
+                    "content": "请根据现金流重新分配这个月的预算",
                 }
             ],
             metadata={"provider": "deepseek"},
@@ -3050,7 +3134,7 @@ async def test_deepseek_budget_recovers_after_tool_failure_and_dsml_leak() -> No
     assert len(client.create_calls) == 3
     assert client.create_calls[2]["tool_choice"] is None
     assert [event.text for event in events if isinstance(event, RuntimeTextDelta)] == [
-        "两晚酒店的安全预算建议如下。"
+        "预算重新分配建议如下。"
     ]
     assert sum(isinstance(event, RuntimeCompleted) for event in events) == 1
 
@@ -3083,21 +3167,19 @@ async def test_explicit_deepseek_message_rejects_split_dsml_control_artifact() -
                 ResponseAssistantMessageDelta(
                     item_id="msg-artifact",
                     phase="final_answer",
-                    text="ML\uff5c\uff5ctool_calls>quant_eval_formula",
+                    text="ML\uff5c\uff5ctool_calls>analysis_exec",
                     output_index=0,
                 ),
                 ResponseAssistantMessageDone(
                     item_id="msg-artifact",
                     phase="final_answer",
-                    text=(
-                        "\n<\uff5c\uff5cDSML\uff5c\uff5ctool_calls>quant_eval_formula"
-                    ),
+                    text=("\n<\uff5c\uff5cDSML\uff5c\uff5ctool_calls>analysis_exec"),
                     output_index=0,
                 ),
                 ResponseCompleted(response_id="resp-artifact", usage={}),
             ],
             [
-                ResponseTextDelta(text="Recovered answer."),
+                *assistant_message_events("Recovered answer."),
                 ResponseCompleted(response_id="resp-clean", usage={}),
             ],
         ]
@@ -3142,7 +3224,7 @@ async def test_dsml_control_prefix_is_literal_text_for_other_providers() -> None
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text=answer),
+                *assistant_message_events(answer),
                 ResponseCompleted(response_id="resp-literal", usage={}),
             ]
         ]
@@ -3173,7 +3255,7 @@ async def test_plain_text_mentioning_dsml_is_not_a_control_artifact() -> None:
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text=answer),
+                *assistant_message_events(answer),
                 ResponseCompleted(response_id="resp-plain-dsml", usage={}),
             ]
         ]
@@ -3203,7 +3285,7 @@ async def test_function_only_turn_rejects_unadvertised_native_search() -> None:
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="Invalid partial final."),
+                *assistant_message_events("Invalid partial final."),
                 ResponseWebSearchActivity(
                     item_id="search-not-advertised",
                     status="started",
@@ -3267,7 +3349,7 @@ async def test_native_search_only_turn_rejects_unadvertised_function_call() -> N
                         query="allowed search",
                     ),
                 ),
-                ResponseTextDelta(text="Invalid partial final."),
+                *assistant_message_events("Invalid partial final."),
                 ResponseToolCall(
                     call_id="call-not-advertised",
                     tool_name="read_data",
@@ -3320,7 +3402,7 @@ async def test_caller_tool_restriction_rejects_search_after_empty_response() -> 
         streams=[
             [ResponseCompleted(response_id="resp-empty", usage={})],
             [
-                ResponseTextDelta(text="Invalid partial final."),
+                *assistant_message_events("Invalid partial final."),
                 ResponseWebSearchActivity(
                     item_id="search-forbidden",
                     status="started",
@@ -3373,11 +3455,10 @@ async def test_resumed_turn_forwards_durable_provider_continuation_state() -> No
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseAssistantMessageDone(
+                *assistant_message_events(
+                    "Resumed answer.",
                     item_id="msg_final",
                     phase="final_answer",
-                    text="Resumed answer.",
-                    output_index=0,
                 ),
                 ResponseCompleted(response_id="resp_resumed", usage={}),
             ]
@@ -3423,7 +3504,7 @@ async def test_resumed_loop_accumulates_usage() -> None:
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="Resumed answer."),
+                *assistant_message_events("Resumed answer."),
                 ResponseCompleted(
                     response_id="resp-after-permission",
                     usage={
@@ -3823,7 +3904,7 @@ async def test_tool_only_turn_emits_runtime_work_update_before_visible_tools() -
                 ResponseCompleted(response_id="resp_match", usage={}),
             ],
             [
-                ResponseTextDelta(text="Matched the transaction."),
+                *assistant_message_events("Matched the transaction."),
                 ResponseCompleted(response_id="resp_final", usage={}),
             ],
         ]
@@ -3912,7 +3993,7 @@ async def test_unvalidated_proposal_shaped_output_keeps_tools_available() -> Non
                 ),
             ],
             [
-                ResponseTextDelta(text="Please review the proposal below."),
+                *assistant_message_events("Please review the proposal below."),
                 ResponseCompleted(
                     response_id="resp-closeout",
                     usage={},
@@ -3964,12 +4045,14 @@ async def test_unvalidated_proposal_shaped_output_keeps_tools_available() -> Non
 async def test_automation_finalize_publishes_one_atomic_server_owned_answer() -> None:
     from vestry.attribution.run import AttributionRun
     from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
         ToolResultSpec,
+        ToolRuntimeSpec,
     )
     from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
     from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
@@ -4039,6 +4122,7 @@ async def test_automation_finalize_publishes_one_atomic_server_owned_answer() ->
             resource_claims=(ResourceClaim("automation_finalization", "*", "write"),),
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         display=ToolDisplaySpec(capability_kind="action"),
     )
     tool_snapshot = _tool_snapshot(
@@ -4109,12 +4193,14 @@ async def test_automation_finalize_publishes_one_atomic_server_owned_answer() ->
 @pytest.mark.asyncio
 async def test_production_proposal_completes_from_server_owned_answer_token() -> None:
     from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
         ToolResultSpec,
+        ToolRuntimeSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
     from vestry.runtime.loop.model_loop import (
@@ -4130,7 +4216,10 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
     client = _FakeResponsesClient(
         streams=[
             [
-                ResponseTextDelta(text="I prepared the proposal."),
+                *assistant_message_events(
+                    "I prepared the proposal.",
+                    item_id="msg-production-proposal",
+                ),
                 ResponseToolCall(
                     call_id="call-production-proposal",
                     tool_name="propose_transaction",
@@ -4169,6 +4258,7 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
             resource_claims=(ResourceClaim("ledger_transaction", "*", "write"),),
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         results=ToolResultSpec(never_persist=True, model_view="interaction_ref"),
         display=ToolDisplaySpec(
             capability_kind="action",
@@ -4207,8 +4297,8 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
         for event in events
         if isinstance(event, RuntimeAssistantMessageStart)
     ] == [
-        ("run-production-proposal:assistant:0:0", "commentary"),
-        ("run-production-proposal:assistant:0:1", "final_answer"),
+        ("msg-production-proposal", "commentary"),
+        ("run-production-proposal:assistant:0:0", "final_answer"),
     ]
     assert [
         (event.item_id, event.phase, event.text)
@@ -4216,7 +4306,7 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
         if isinstance(event, RuntimeAssistantMessage)
     ] == [
         (
-            "run-production-proposal:assistant:0:0",
+            "msg-production-proposal",
             "commentary",
             "I prepared the proposal.",
         )
@@ -4227,12 +4317,12 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
         if isinstance(event, RuntimeAssistantMessageDelta)
     ] == [
         (
-            "run-production-proposal:assistant:0:0",
+            "msg-production-proposal",
             "commentary",
             "I prepared the proposal.",
         ),
         (
-            "run-production-proposal:assistant:0:1",
+            "run-production-proposal:assistant:0:0",
             "final_answer",
             answer_token,
         ),
@@ -4245,7 +4335,7 @@ async def test_production_proposal_completes_from_server_owned_answer_token() ->
     ]
     assert completed.final_response_identity == {
         "response_id": "resp-production-proposal",
-        "item_id": "run-production-proposal:assistant:0:1",
+        "item_id": "run-production-proposal:assistant:0:0",
         "output_index": 0,
         "provider_turn": 0,
         "phase": "final_answer",
@@ -4257,11 +4347,13 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
     None
 ):
     from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolResultSpec,
+        ToolRuntimeSpec,
         ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
@@ -4310,6 +4402,7 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
             permission_class="write",
             resource_claims=(ResourceClaim("ledger_transaction", "*", "write"),),
         ),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         results=ToolResultSpec(never_persist=True, model_view="interaction_ref"),
         display=ToolDisplaySpec(
             capability_kind="action",
@@ -4368,12 +4461,14 @@ async def test_permission_resumed_proposal_uses_same_server_completion_protocol(
 @pytest.mark.asyncio
 async def test_mixed_proposal_and_read_results_preserve_profile() -> None:
     from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
         ToolResultSpec,
+        ToolRuntimeSpec,
     )
     from vestry.orchestrator.tool_pool import build_vestry_loop_tool_pool_request
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeTextDelta
@@ -4394,8 +4489,8 @@ async def test_mixed_proposal_and_read_results_preserve_profile() -> None:
                 ResponseCompleted(response_id="resp-mixed-tools", usage={}),
             ],
             [
-                ResponseTextDelta(
-                    text="synthesis with proposal context\n\n[proposal:grp-mixed]"
+                *assistant_message_events(
+                    "synthesis with proposal context\n\n[proposal:grp-mixed]"
                 ),
                 ResponseCompleted(
                     response_id="resp-mixed-medium",
@@ -4428,6 +4523,7 @@ async def test_mixed_proposal_and_read_results_preserve_profile() -> None:
             resource_claims=(ResourceClaim("ledger_transaction", "*", "write"),),
         ),
         permissions=ToolPermissionSpec(check_permissions=lambda _context: "allow"),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         results=ToolResultSpec(never_persist=True, model_view="interaction_ref"),
         display=ToolDisplaySpec(
             capability_kind="action",
@@ -4500,7 +4596,7 @@ async def test_glm_agentic_turns_preserve_effort_and_promote_text() -> None:
                 ResponseCompleted(response_id="resp-tool", usage={}),
             ],
             [
-                ResponseTextDelta(text="final answer from selected profile"),
+                *assistant_message_events("final answer from selected profile"),
                 ResponseCompleted(response_id="resp-candidate", usage={}),
             ],
         ]
@@ -4575,7 +4671,7 @@ async def test_bookkeeping_suggestion_preserves_full_followup_tool_capability(
                 ),
             ],
             [
-                ResponseTextDelta(text="Ready for the next bookkeeping step."),
+                *assistant_message_events("Ready for the next bookkeeping step."),
                 ResponseCompleted(
                     response_id="resp-followup",
                     usage={},
@@ -4688,6 +4784,14 @@ async def test_tool_start_precedes_handler_and_cancel_stops_it() -> None:
     await asyncio.wait_for(handler_cancelled.wait(), timeout=0.5)
 
 
+
+
+
+
+
+
+
+
 @pytest.mark.asyncio
 async def test_tool_cycle_resumes_previous_response() -> None:
     from vestry.runtime.loop.model_loop import (
@@ -4717,7 +4821,9 @@ async def test_tool_cycle_resumes_previous_response() -> None:
                 ),
             ],
             [
-                ResponseTextDelta(text="Net worth is [value:e_aaaaaaaaaaaaaaaaaaaa]."),
+                *assistant_message_events(
+                    "Net worth is [value:e_aaaaaaaaaaaaaaaaaaaa]."
+                ),
                 ResponseReasoningUpdate(reasoning_tokens=1),
                 ResponseCompleted(
                     response_id="resp_2",
@@ -5116,7 +5222,7 @@ async def test_live_permission_resolution_wakes_turn() -> None:
                 ),
             ],
             [
-                ResponseTextDelta(text="Prepared the proposal."),
+                *assistant_message_events("Prepared the proposal."),
                 ResponseCompleted(
                     response_id="resp_done_live",
                     usage={
@@ -5183,7 +5289,8 @@ async def test_live_permission_resolution_wakes_turn() -> None:
                 interaction_kind="proposal",
                 result_surface="answer_body",
             ),
-        ),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+),
         ToolDef(
             name="propose_transfer",
             input_schema={
@@ -5203,7 +5310,8 @@ async def test_live_permission_resolution_wakes_turn() -> None:
                 interaction_kind="proposal",
                 result_surface="answer_body",
             ),
-        ),
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+),
         ToolDef(
             name="read_after_approval",
             input_schema={
@@ -5337,12 +5445,14 @@ async def test_live_permission_resolution_wakes_turn() -> None:
 @pytest.mark.asyncio
 async def test_pending_question_defers_proposals() -> None:
     from vestry.orchestrator.tool_contract import (
+        ExecutionMode,
         ResourceClaim,
         ToolCatalogSpec,
         ToolDef,
         ToolDisplaySpec,
         ToolPermissionSpec,
         ToolResultSpec,
+        ToolRuntimeSpec,
         ToolSemanticsSpec,
     )
     from vestry.orchestrator.tool_policy import InMemoryToolPermissionStore
@@ -5421,6 +5531,7 @@ async def test_pending_question_defers_proposals() -> None:
                 permission_class="write",
                 resource_claims=(ResourceClaim("ledger_transaction", "*", "write"),),
             ),
+            runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
             display=ToolDisplaySpec(
                 user_facing_name="Propose transaction",
                 capability_kind="action",
@@ -5597,8 +5708,8 @@ async def test_invalid_question_becomes_tool_error() -> None:
                 ),
             ],
             [
-                ResponseTextDelta(
-                    text="Need separate clarification questions for each transaction."
+                *assistant_message_events(
+                    "Need separate clarification questions for each transaction."
                 ),
                 ResponseCompleted(
                     response_id="resp_invalid_ask_2",
@@ -5717,7 +5828,7 @@ async def test_invalid_question_becomes_tool_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_large_tool_output_uses_persisted_reference(
+async def test_large_tool_output_keeps_live_output_and_uses_persisted_model_reference(
     tmp_path: Path,
 ) -> None:
     from vestry.orchestrator.tool_contract import ToolDef, ToolResultSpec
@@ -5750,7 +5861,7 @@ async def test_large_tool_output_uses_persisted_reference(
                 ),
             ],
             [
-                ResponseTextDelta(text="Referenced heavy result."),
+                *assistant_message_events("Referenced heavy result."),
                 ResponseCompleted(
                     response_id="resp_heavy_2",
                     usage={
@@ -5825,17 +5936,8 @@ async def test_large_tool_output_uses_persisted_reference(
     )
     assert isinstance(non_reasoning_events[2], RuntimeToolEnd)
     assert non_reasoning_events[2].tool_name == "quant_deep_scan"
-    assert non_reasoning_events[2].output["kind"] == "tool_result_reference"
-    assert non_reasoning_events[2].output["tool_name"] == "quant_deep_scan"
-    assert non_reasoning_events[2].output["fetch_tool"] == "tool_result_fetch"
-    assert non_reasoning_events[2].output["preview"] == {
-        "summary": "Heavy ledger export",
-        "key_metrics": {
-            "metrics.runway_months": 7.5,
-            "metrics.avg_burn": 12_500,
-            "rows.length": 23,
-        },
-    }
+    assert non_reasoning_events[2].output["summary"] == "Heavy ledger export"
+    assert len(non_reasoning_events[2].output["rows"]) == 23
     assert non_reasoning_events[5] == RuntimeTextDelta(text="Referenced heavy result.")
     assert non_reasoning_events[6] == RuntimeCompleted(
         response_id="resp_heavy_2",
@@ -5847,23 +5949,23 @@ async def test_large_tool_output_uses_persisted_reference(
         },
     )
 
-    reference_id = non_reasoning_events[2].output["reference_id"]
     persisted = runtime_state.reference_for_call("call_heavy_1")
     assert persisted is not None
-    assert persisted.reference_id == reference_id
     assert Path(persisted.path).exists()
     assert client.create_calls[1]["previous_response_id"] == "resp_heavy_1"
-    assert client.create_calls[1]["input"] == [
-        {
-            "type": "function_call_output",
-            "call_id": "call_heavy_1",
-            "output": json.dumps(
-                non_reasoning_events[2].output,
-                ensure_ascii=False,
-                separators=(",", ":"),
-            ),
-        }
-    ]
+    provider_output = json.loads(client.create_calls[1]["input"][0]["output"])
+    assert provider_output["kind"] == "tool_result_reference"
+    assert provider_output["tool_name"] == "quant_deep_scan"
+    assert provider_output["fetch_tool"] == "tool_result_fetch"
+    assert provider_output["reference_id"] == persisted.reference_id
+    assert provider_output["preview"] == {
+        "summary": "Heavy ledger export",
+        "key_metrics": {
+            "metrics.runway_months": 7.5,
+            "metrics.avg_burn": 12_500,
+            "rows.length": 23,
+        },
+    }
 
 
 @pytest.mark.asyncio
@@ -5900,7 +6002,7 @@ async def test_model_tool_loop_handles_tool_result_fetch_calls(
                 ),
             ],
             [
-                ResponseTextDelta(text="Fetched persisted result."),
+                *assistant_message_events("Fetched persisted result."),
                 ResponseCompleted(
                     response_id="resp_fetch_2",
                     usage={
@@ -6138,7 +6240,8 @@ async def test_accepted_steer_after_proposal_can_execute_another_proposal() -> N
             interaction_kind="proposal",
             result_surface="answer_body",
         ),
-    )
+    runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+)
     pending = [
         PendingTurnInput(
             client_user_message_id="lunch-followup",
@@ -6194,7 +6297,7 @@ async def test_provider_turn_budget_has_no_tool_free_synthesis_grace() -> None:
         [
             [ResponseCompleted(response_id="empty", usage={})],
             [
-                ResponseTextDelta(text="Claimed completion."),
+                *assistant_message_events("Claimed completion."),
                 ResponseCompleted(response_id="grace", usage={}),
             ],
         ]

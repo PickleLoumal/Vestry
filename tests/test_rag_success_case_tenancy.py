@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.rag.models import Interaction
 from vestry.infrastructure.rag.store import RagStore
 
@@ -17,7 +18,7 @@ async def test_feedback_success_case_is_persisted_as_private_user_data() -> None
     store = object.__new__(RagStore)
     store.upsert = AsyncMock()
     answer = AnswerAttributor.compile(
-        raw_markdown="Demo User, the trip is affordable.",
+        raw_markdown="Demo User, the purchase is affordable.",
         evidence=AttributionRun.open(
             run_id="interaction-1",
             session_id="session-1",
@@ -26,12 +27,12 @@ async def test_feedback_success_case_is_persisted_as_private_user_data() -> None
     interaction = Interaction(
         interaction_id="interaction-1",
         session_id="session-1",
-        query="Can I afford this trip?",
+        query="Can I afford this purchase?",
         response_summary="This caller-supplied mirror must not be used.",
         document=answer.document,
         attribution=answer.attribution,
-        tools_used=["travel_budget_builder"],
-        created_at=datetime.now(timezone.utc),
+        tools_used=["quant_get_balance"],
+        created_at=datetime.now(UTC),
         feedback_vote=1,
     )
 
@@ -41,7 +42,7 @@ async def test_feedback_success_case_is_persisted_as_private_user_data() -> None
     assert metadata["owner_user_id"] == "demo-user"
     assert metadata["visibility_scope"] == "private"
     stored_document = store.upsert.await_args.kwargs["documents"][0]
-    assert "Answer: Demo User, the trip is affordable." in stored_document
+    assert "Answer: Demo User, the purchase is affordable." in stored_document
     assert "caller-supplied mirror" not in stored_document
 
 

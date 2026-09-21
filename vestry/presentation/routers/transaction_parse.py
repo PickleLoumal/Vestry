@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from vestry.presentation.dependencies.providers import get_market_data_engine
+
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -30,7 +32,7 @@ async def get_transaction_parse_context(
     request: TransactionParseRequest,
     _runtime: Annotated[AIRequestRuntime, Depends(get_ai_request_runtime)],
 ) -> TransactionParseContext:
-    return request.context if request.context is not None else await _desktop_context()
+    return request.context if request.context is not None else await _desktop_context(market_data_provider=get_market_data_engine())
 
 
 async def require_device_context(

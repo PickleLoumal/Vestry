@@ -30,7 +30,6 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
     ResponseReasoningDelta,
     ResponseReasoningUpdate,
-    ResponseTextDelta,
     ResponseToolCall,
     ResponseWebSearchAction,
     ResponseWebSearchActivity,
@@ -2098,8 +2097,6 @@ class ModelToolLoop:
             # final). UI preview, verifier draft, rollout replay, and final
             # identity are all projected from this same state.
             assistant_items: dict[str, _AssistantItemState] = {}
-            synthetic_item_attempt = 0
-            synthetic_item_id = f"{rollout_scope}:assistant:{turn_index}:0"
             selected_final_item: _AssistantItemState | None = None
             final_candidate_item_id: str | None = None
             active_web_searches: dict[str, ResponseWebSearchActivity] = {}
@@ -2665,11 +2662,6 @@ class ModelToolLoop:
                     assistant_items.clear()
                     active_web_searches.clear()
                     terminal_web_searches.clear()
-                    synthetic_item_attempt += 1
-                    synthetic_item_id = (
-                        f"{rollout_scope}:assistant:{turn_index}:"
-                        f"{synthetic_item_attempt}"
-                    )
                     selected_final_item = None
                     final_candidate_item_id = None
                     last_completed = None
@@ -2708,7 +2700,6 @@ class ModelToolLoop:
                         and item.item_id not in terminal_web_searches
                     )
                     if first_search_observation:
-                        synthetic_state = assistant_items.get(synthetic_item_id)
                         for state in assistant_items.values():
                             if state.phase is not None or not state.text.strip():
                                 continue
@@ -2725,15 +2716,6 @@ class ModelToolLoop:
                                 completed = _complete_commentary_item(state)
                                 if completed is not None:
                                     yield completed
-                        if (
-                            synthetic_state is not None
-                            and synthetic_state.phase == "commentary"
-                        ):
-                            synthetic_item_attempt += 1
-                            synthetic_item_id = (
-                                f"{rollout_scope}:assistant:{turn_index}:"
-                                f"{synthetic_item_attempt}"
-                            )
                     if item.status == "started":
                         if first_search_observation:
                             active_web_searches[item.item_id] = item
@@ -2904,40 +2886,6 @@ class ModelToolLoop:
                         )
                     continue
 
-                if isinstance(item, ResponseTextDelta):
-                    state = _assistant_item(
-                        item_id=synthetic_item_id,
-                        output_index=0,
-                        phase=None,
-                    )
-                    visible_text, control_artifact = _consume_terminal_candidate_text(
-                        state,
-                        item.text,
-                    )
-                    if control_artifact:
-                        for event in _assistant_preview_retractions(assistant_items):
-                            yield event
-                        continue
-                    if unphased_stream_is_final:
-                        error = _register_final_candidate(
-                            state,
-                            text=f"{state.text}{visible_text}",
-                        )
-                        if error is not None:
-                            for event in _attempt_failure_cleanup(error=error):
-                                yield event
-                            raise RuntimeError(error)
-                        if state.published or f"{state.text}{visible_text}".strip():
-                            for event in _publish_assistant_item(
-                                state,
-                                phase="final_answer",
-                            ):
-                                yield event
-                    delta = _append_assistant_delta(state, visible_text)
-                    if delta is not None:
-                        yield delta
-                    continue
-
                 if isinstance(item, ResponseReasoningDelta):
                     if not reasoning_window_started:
                         reasoning_window_started = True
@@ -2978,7 +2926,6 @@ class ModelToolLoop:
                         for event in _attempt_failure_cleanup(error=error):
                             yield event
                         raise RuntimeError(error)
-                    synthetic_state = assistant_items.get(synthetic_item_id)
                     for state in assistant_items.values():
                         if state.phase is None and state.text.strip():
                             for event in _publish_assistant_item(
@@ -3004,15 +2951,6 @@ class ModelToolLoop:
                                 output_index=state.output_index,
                                 status="retracted",
                             )
-                    if (
-                        synthetic_state is not None
-                        and synthetic_state.phase == "commentary"
-                    ):
-                        synthetic_item_attempt += 1
-                        synthetic_item_id = (
-                            f"{rollout_scope}:assistant:{turn_index}:"
-                            f"{synthetic_item_attempt}"
-                        )
                     call = self._buffer_tool_call(
                         item,
                         metadata=metadata,
@@ -3733,7 +3671,7 @@ class ModelToolLoop:
                     turn_index = next_turn_index
                     continue
                 server_owned_answer = completed_proposal_answer
-                server_owned_item_id = synthetic_item_id
+                server_owned_item_id = f"{rollout_scope}:assistant:{turn_index}:0"
                 yield RuntimeAssistantMessageStart(
                     item_id=server_owned_item_id,
                     phase="final_answer",

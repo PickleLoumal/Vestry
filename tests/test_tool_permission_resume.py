@@ -9,11 +9,16 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
+    ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
 )
 from vestry.orchestrator.tool_invocation import resolve_effective_tool_call
@@ -31,12 +36,11 @@ from vestry.orchestrator.tool_pool import (
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
 from vestry.runtime import (
-    RunCompletedEvent,
     RunError,
     RunFailedEvent,
-    RunOutput,
     RunStartedEvent,
 )
+from vestry.runtime.contracts import RunCompletedEvent, RunOutput
 from vestry.runtime.durable_intent import NullDurableIntentCheckpointStore
 from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.loop.event_stream import RunEventEmitter
@@ -95,28 +99,28 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
         return dict(arguments)
 
     allowed = ToolDef(
-        name="quant_eval_formula",
+        name="market_fx_rates",
         input_schema={
             "type": "object",
             "properties": {},
             "additionalProperties": False,
         },
         handler=handler,
-        description_builder="Evaluate formulas.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(exposure="searchable"),
-        display=ToolDisplaySpec(capability_kind="analysis"),
+        display=ToolDisplaySpec(capability_kind="read"),
     )
     forged = ToolDef(
-        name="risk_stress_test",
+        name="budget_history_read",
         input_schema={
             "type": "object",
             "properties": {},
             "additionalProperties": False,
         },
         handler=handler,
-        description_builder="Stress a portfolio.",
+        description_builder="Read complete-month budget category history.",
         catalog=ToolCatalogSpec(exposure="searchable"),
-        display=ToolDisplaySpec(capability_kind="analysis"),
+        display=ToolDisplaySpec(capability_kind="read"),
     )
     direct = ToolDef(
         name="ledger_accounts_read",
@@ -210,6 +214,103 @@ def test_prepared_output_discovery_grants_require_matching_tool_search_call() ->
         runtime_state=restored,
     )
     assert resolved.effective_tool_name == allowed.name
+
+
+@pytest.mark.asyncio
+async def test_permission_resume_rebuilds_current_call_scheduler_contract(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_calls = []
+
+    class _Scheduler:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        async def execute_turn(self, calls, **_kwargs: object):
+            captured_calls.extend(calls)
+            return SimpleNamespace(
+                pending_tool_outputs=(),
+                pending_permission_requests=(),
+                deferred_calls=(),
+            )
+
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.ToolSchedulerV2",
+        _Scheduler,
+    )
+
+    async def handler(_arguments: dict[str, object]) -> dict[str, object]:
+        raise AssertionError("fake scheduler must not execute the handler")
+
+    tool_def = ToolDef(
+        name="ledger_write",
+        input_schema={
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        },
+        handler=handler,
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
+        semantics=ToolSemanticsSpec(
+            interrupt_behavior="cancel",
+            deadline_seconds=3.5,
+        ),
+        catalog=ToolCatalogSpec(
+            permission_class="write",
+            resource_claims=(ResourceClaim("ledger", "ledger-1", "write"),),
+        ),
+        display=ToolDisplaySpec(capability_kind="action"),
+    )
+    snapshot = compile_tool_execution_snapshot(ToolRegistry((tool_def,)))
+    pending = SimpleNamespace(
+        call_id="provider-call",
+        wire_tool_name=tool_def.name,
+        effective_tool_name=tool_def.name,
+        tool_ref=tool_def.tool_ref,
+        arguments={},
+        item_id="item-1",
+        output_index=0,
+        provider_turn=4,
+        raw_arguments="{}",
+        deferred_calls=(),
+    )
+    coordinator = TurnCoordinator(
+        loop=SimpleNamespace(),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        intent_checkpoint_store=NullDurableIntentCheckpointStore(),
+    )
+
+    updates = [
+        update
+        async for update in coordinator._execute_resumed_tool_call(
+            pending=pending,
+            tool_registry=snapshot,
+            tool_runtime_state=ToolRuntimeState(),
+            session_id="session-1",
+            answers=None,
+            emitter=RunEventEmitter(run_id="run-1"),
+            attribution_run=AttributionRun.open(
+                run_id="run-1",
+                session_id="session-1",
+            ),
+            intent_actor_id="actor-1",
+            intent_user_id="user-1",
+            intent_run_id="run-1",
+            intent_lease_id="lease-1",
+            snapshot_ledger_id="ledger-1",
+        )
+    ]
+
+    assert len(updates) == 1
+    assert len(captured_calls) == 1
+    call = captured_calls[0]
+    assert call.permission is None
+    assert call.resource_claims == (ResourceClaim("ledger", "ledger-1", "write"),)
+    assert call.interrupt_behavior == "cancel"
+    assert call.deadline_seconds == 3.5
+    assert call.tool_def is snapshot.get_tool_def_by_ref(tool_def.tool_ref)
+    assert call.tool_def.execution_mode is ExecutionMode.EXTERNAL_WRITE
+    assert call.provider_turn == 4
 
 
 class _FakeVestryLoop:
@@ -342,9 +443,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
                                 "type": "function",
                                 "function": {
                                     "name": "remember",
-                                    "arguments": (
-                                        '{"memory_type":"financial_state"}'
-                                    ),
+                                    "arguments": ('{"memory_type":"financial_state"}'),
                                 },
                             }
                         ],
@@ -492,54 +591,56 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
         return {"summary": "Second action complete", "amount": arguments["amount"]}
 
     registry = compile_tool_execution_snapshot(
-        ToolRegistry(tool_defs=(
-            ToolDef(
-                name="remember",
-                input_schema={
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": True,
-                },
-                handler=remember_handler,
-                description_builder="Save a long-term curated memory.",
-                catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
-                semantics=ToolSemanticsSpec(requires_user_interaction=True),
-                display=ToolDisplaySpec(
-                    user_facing_name="Remember",
-                    capability_kind="action",
-                    interaction_kind="permission",
+        ToolRegistry(
+            tool_defs=(
+                ToolDef(
+                    name="remember",
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": True,
+                    },
+                    handler=remember_handler,
+                    description_builder="Save a long-term curated memory.",
+                    catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
+                    semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                    display=ToolDisplaySpec(
+                        user_facing_name="Remember",
+                        capability_kind="action",
+                        interaction_kind="permission",
+                    ),
                 ),
-            ),
-            ToolDef(
-                name="second_approval",
-                input_schema={
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": True,
-                },
-                handler=second_approval_handler,
-                description_builder="Run a second approved action.",
-                catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
-                semantics=ToolSemanticsSpec(requires_user_interaction=True),
-                display=ToolDisplaySpec(
-                    user_facing_name="Second approval",
-                    capability_kind="action",
-                    interaction_kind="permission",
+                ToolDef(
+                    name="second_approval",
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": True,
+                    },
+                    handler=second_approval_handler,
+                    description_builder="Run a second approved action.",
+                    catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
+                    semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                    display=ToolDisplaySpec(
+                        user_facing_name="Second approval",
+                        capability_kind="action",
+                        interaction_kind="permission",
+                    ),
                 ),
-            ),
-            ToolDef(
-                name="read_after_remember",
-                input_schema={
-                    "type": "object",
-                    "properties": {},
-                    "additionalProperties": True,
-                },
-                handler=read_after_remember_handler,
-                description_builder="Read after remembering.",
-                catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
-                display=ToolDisplaySpec(capability_kind="read"),
-            ),
-        )),
+                ToolDef(
+                    name="read_after_remember",
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": True,
+                    },
+                    handler=read_after_remember_handler,
+                    description_builder="Read after remembering.",
+                    catalog=ToolCatalogSpec(open_input_schema_paths=("$",)),
+                    display=ToolDisplaySpec(capability_kind="read"),
+                ),
+            )
+        ),
         build_vestry_loop_tool_pool_request(provider="glm", model="glm-5.2"),
     )
     pending = permission_store.get(
@@ -591,6 +692,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     )
     coordinator = TurnCoordinator(
         loop=loop,  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,  # type: ignore[arg-type]
         tool_permission_store=permission_store,
         tool_registry_factory=lambda _request_ctx: registry,
@@ -628,8 +730,7 @@ async def test_detached_permission_resume_preserves_blockers_and_deferred_calls(
     )
     if tool_result_task in done:
         pytest.fail(
-            "tool completed before its handler ran: "
-            f"{tool_result_task.result()!r}"
+            f"tool completed before its handler ran: {tool_result_task.result()!r}"
         )
     assert handler_started_task in done
     assert not release_handler.is_set()
@@ -918,6 +1019,7 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
     loop = _FailThenCompleteVestryLoop()
     coordinator = TurnCoordinator(
         loop=loop,  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,  # type: ignore[arg-type]
         tool_permission_store=permission_store,
         tool_registry_factory=lambda _request_ctx: registry,
@@ -974,3 +1076,188 @@ async def test_detached_denial_retires_claim_after_durable_failed_terminal(
         )
     assert memory.claim_tool_continuation.await_count == 1
     handler.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_onboarding_user_answer_starts_a_fresh_tool_call_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "vestry.runtime.turn_coordinator.load_actor_provider_credentials",
+        AsyncMock(return_value={}),
+    )
+    monkeypatch.setattr(
+        "vestry.application.services.profiles.ProfileService.get_timezone",
+        AsyncMock(return_value="Asia/Hong_Kong"),
+    )
+    permission_store = InMemoryToolPermissionStore()
+    permission_store.put(
+        PendingToolPermission(
+            session_id="sess-onboarding-1",
+            actor="dev-token",
+            call_id="call-risk-question",
+            wire_tool_name="ask_user_question",
+            effective_tool_name="ask_user_question",
+            tool_ref="ask_user_question@1",
+            tool_snapshot_id=f"sha256:{'0' * 64}",
+            tool_pool_request=_request_payload("glm", "glm-5.2"),
+            arguments={
+                "request_id": "call-risk-question",
+                "questions": [
+                    {
+                        "question_id": "risk_posture",
+                        "header": "风险偏好",
+                        "question": "哪种态度最符合您的风险偏好?",
+                        "multiSelect": False,
+                        "options": [
+                            {"label": "保守型", "description": "优先控制波动"},
+                            {"label": "平衡型", "description": "平衡风险和增长"},
+                        ],
+                    }
+                ],
+            },
+            previous_response_id="resp-risk-question",
+            provider="glm",
+            provider_model="glm-5.2",
+            attribution_snapshot=AttributionRun.open(
+                run_id="run-onboarding-1",
+                session_id="sess-onboarding-1",
+            )
+            .freeze()
+            .model_dump(mode="json"),
+            original_query="18-24岁",
+            run_id="run-onboarding-1",
+            runtime_metadata={
+                "turn_resume_schema_version": 2,
+                "business_date": "2026-08-05",
+                "timezone": "Asia/Shanghai",
+                "session_id": "sess-onboarding-1",
+                "actor": "dev-token",
+                "user_id": "tenant-1",
+                "provider": "glm",
+                "provider_model": "glm-5.2",
+                "current_route": "/onboarding",
+            },
+            loop_state=ResponsesLoopState.create(
+                accumulated_usage={
+                    "input_tokens": 20,
+                    "cached_input_tokens": 0,
+                    "output_tokens": 10,
+                    "reasoning_tokens": 5,
+                },
+                executed_tool_call_count=6,
+                turn_index=6,
+                resolved_max_tool_calls=6,
+                response_items=(
+                    {
+                        "type": "function_call",
+                        "call_id": "call-risk-question",
+                        "tool_name": "ask_user_question",
+                        "arguments": "{}",
+                        "response_id": "resp-risk-question",
+                    },
+                ),
+            ).to_payload(),
+        )
+    )
+    received_arguments: list[dict[str, object]] = []
+
+    async def ask_user_question(arguments: dict[str, object]) -> dict[str, object]:
+        received_arguments.append(arguments)
+        return {"kind": "ask_user_question_result", "status": "answered"}
+
+    registry = compile_tool_execution_snapshot(
+        ToolRegistry(
+            tool_defs=(
+                ToolDef(
+                    name="ask_user_question",
+                    input_schema={
+                        "type": "object",
+                        "properties": {},
+                        "additionalProperties": False,
+                    },
+                    handler=ask_user_question,
+                    description_builder="Ask an onboarding question.",
+                    semantics=ToolSemanticsSpec(requires_user_interaction=True),
+                    display=ToolDisplaySpec(
+                        user_facing_name="Onboarding question",
+                        capability_kind="action",
+                        interaction_kind="question",
+                        result_surface="interaction",
+                    ),
+                ),
+            )
+        ),
+        build_vestry_loop_tool_pool_request(
+            provider="glm",
+            model="glm-5.2",
+        ),
+    )
+    pending = permission_store.get(
+        session_id="sess-onboarding-1",
+        call_id="call-risk-question",
+        actor="dev-token",
+    )
+    resumed_snapshot = compile_tool_snapshot_for_turn(
+        registry,
+        request_metadata=pending.runtime_metadata or {},
+    )
+    permission_store.put(
+        replace(pending, tool_snapshot_id=resumed_snapshot.snapshot_id)
+    )
+    loop = _FakeVestryLoop()
+
+    async def claim_onboarding_continuation(
+        **_kwargs: object,
+    ) -> dict[str, object]:
+        claimed_pending = permission_store.get(
+            session_id="sess-onboarding-1",
+            call_id="call-risk-question",
+            actor="dev-token",
+        )
+        return {
+            **PermissionSession.serialize_pending(claimed_pending),
+            "resolution": {
+                "approved": True,
+                "answers": {"哪种态度最符合您的风险偏好?": "保守型"},
+            },
+        }
+
+    memory = SimpleNamespace(
+        get_user_model_preferences=AsyncMock(return_value={}),
+        claim_tool_continuation=AsyncMock(side_effect=claim_onboarding_continuation),
+        release_tool_continuation=AsyncMock(return_value=True),
+        complete_tool_continuation=AsyncMock(return_value=True),
+        store_interaction=AsyncMock(),
+    )
+    coordinator = TurnCoordinator(
+        loop=loop,  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        memory_service=memory,  # type: ignore[arg-type]
+        tool_permission_store=permission_store,
+        tool_registry_factory=lambda _request_ctx: registry,
+        intent_checkpoint_store=NullDurableIntentCheckpointStore(),
+    )
+
+    onboarding_lease = await _claim_lease(
+        coordinator,
+        session_id="sess-onboarding-1",
+        call_id="call-risk-question",
+    )
+    events = [
+        event
+        async for event in coordinator.resolve_tool_permission_stream(
+            session_id="sess-onboarding-1",
+            call_id="call-risk-question",
+            approved=True,
+            actor="dev-token",
+            user_id="tenant-1",
+            answers={"哪种态度最符合您的风险偏好?": "保守型"},
+            _intent_lease_id=onboarding_lease,
+        )
+    ]
+
+    assert events[-1].event == "run_completed"
+    assert list(received_arguments[0]["answers"].values()) == ["保守型"]
+    resume = thaw_json_value(loop.requests[0].metadata["tool_permission_resume"])
+    assert resume["loop_state"]["executed_tool_call_count"] == 0

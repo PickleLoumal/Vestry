@@ -6,15 +6,24 @@ import json
 import types
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from enum import Enum
+from enum import Enum, StrEnum
 from functools import partial
-from typing import Any, Literal, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal
 
+from pydantic import BaseModel
+
+from vestry.attribution.source_snapshot import ToolResultProofRef, ToolResultSnapshot
 from vestry.attribution.tool_evidence import EvidenceObservation
+from vestry.runtime.contracts import ExecutionMode, ToolLogicalIdentity
 from vestry.runtime.json_types import freeze_json_value, thaw_json_value
 
-ToolArgs: TypeAlias = dict[str, Any]
-ToolHandler: TypeAlias = Callable[..., Awaitable[Any]]
+if TYPE_CHECKING:
+    from vestry.attribution.authoring import EvidenceAuthoringResolver
+    from vestry.attribution.run import AttributionRun
+    from vestry.orchestrator.tool_runtime_context import ToolInvocationContext
+
+type ToolArgs = dict[str, Any]
+type ToolHandler = Callable[..., Awaitable[Any]]
 
 _RUNTIME_WRAPPER_ORIGIN_ATTR = "__vestry_tool_handler_origin__"
 
@@ -115,9 +124,7 @@ def callable_contract_digest(value: Callable[..., Any] | None) -> str | None:
                         "code": _code_contract_payload(call_code),
                     }
                     if type(call_code) is types.CodeType
-                    else {
-                        "type": f"{type(call).__module__}.{type(call).__qualname__}"
-                    }
+                    else {"type": f"{type(call).__module__}.{type(call).__qualname__}"}
                 ),
             }
     encoded = json.dumps(
@@ -153,24 +160,24 @@ def is_runtime_tool_handler_wrapper(
         if current is origin:
             return True
     return False
-ToolRequestPredicate: TypeAlias = Callable[[Any], bool]
-ToolArgumentPredicate: TypeAlias = Callable[[ToolArgs], bool]
-InputComparator: TypeAlias = Callable[[ToolArgs, ToolArgs], bool]
-InputValidator: TypeAlias = Callable[[ToolArgs], ToolArgs]
-PermissionChecker: TypeAlias = Callable[[Any], Any]
-PermissionMatcherFactory: TypeAlias = Callable[[Any], Any]
-DisplayFormatter: TypeAlias = Callable[[Any], str]
-ToolDescriptionBuilder: TypeAlias = Callable[[Any], str] | str
-ToolPromptBuilder: TypeAlias = Callable[[Any], str] | str
-EvidenceExtractor: TypeAlias = Callable[[dict[str, Any]], list[EvidenceObservation]]
-EvidenceEmptyResultPredicate: TypeAlias = Callable[[dict[str, Any]], bool]
-ModelOutputProjector: TypeAlias = Callable[[Any], Any]
-ToolResultValidator: TypeAlias = Callable[[Any], Any]
-AutomationCompletionResolver: TypeAlias = Callable[
-    [dict[str, Any]], Any | Awaitable[Any]
-]
-EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
-ToolCapabilityKind: TypeAlias = Literal[
+
+
+type ToolRequestPredicate = Callable[[Any], bool]
+type ToolArgumentPredicate = Callable[[ToolArgs], bool]
+type InputComparator = Callable[[ToolArgs, ToolArgs], bool]
+type InputValidator = Callable[[ToolArgs], ToolArgs]
+type PermissionChecker = Callable[[Any], Any]
+type PermissionMatcherFactory = Callable[[Any], Any]
+type DisplayFormatter = Callable[[Any], str]
+type ToolDescriptionBuilder = Callable[[Any], str] | str
+type ToolPromptBuilder = Callable[[Any], str] | str
+type EvidenceExtractor = Callable[[dict[str, Any]], list[EvidenceObservation]]
+type EvidenceEmptyResultPredicate = Callable[[dict[str, Any]], bool]
+type ModelOutputProjector = Callable[[Any], Any]
+type ToolResultValidator = Callable[[Any], dict[str, Any] | BaseModel]
+type AutomationCompletionResolver = Callable[[dict[str, Any]], Any | Awaitable[Any]]
+EvidenceSource = Literal["quant", "calc", "market", "ledger", "web", "user"]
+type ToolCapabilityKind = Literal[
     "skill",
     "read",
     "search",
@@ -178,11 +185,107 @@ ToolCapabilityKind: TypeAlias = Literal[
     "analysis",
     "action",
 ]
-ToolInteractionKind: TypeAlias = Literal["none", "question", "permission", "proposal"]
-ToolSurface: TypeAlias = Literal["work", "interaction", "answer_body"]
-ToolExposure: TypeAlias = Literal["direct", "searchable", "internal"]
-ToolReadiness: TypeAlias = Literal["ready", "partial", "unavailable"]
-ResourceAccess: TypeAlias = Literal["read", "write"]
+type ToolInteractionKind = Literal["none", "question", "permission", "proposal"]
+type ToolSurface = Literal["work", "interaction", "answer_body"]
+type ToolExposure = Literal["direct", "searchable", "internal"]
+type ToolReadiness = Literal["ready", "partial", "unavailable"]
+type ResourceAccess = Literal["read", "write"]
+
+
+class ToolResultSnapshotPolicy(StrEnum):
+    """When a successful tool result must capture a generation-time proof."""
+
+    REQUIRED = "required"
+    WHEN_EVIDENCE = "when_evidence"
+    NONE = "none"
+
+
+type ToolLogicalIdentityBuilder = Callable[[ToolArgs], ToolLogicalIdentity]
+
+
+@dataclass(frozen=True, slots=True)
+class PreparedToolArguments:
+    """Tool-owned runtime arguments and their canonical proof projection."""
+
+    handler_arguments: Mapping[str, Any]
+    snapshot_arguments: Mapping[str, Any]
+    input_proof_refs: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        handler_arguments = dict(self.handler_arguments)
+        snapshot_arguments = dict(self.snapshot_arguments)
+        if "_input_proof_refs" in snapshot_arguments:
+            raise ValueError(
+                "prepared snapshot arguments cannot author reserved input proof refs"
+            )
+        proof_refs: list[str] = []
+        for raw_reference in self.input_proof_refs:
+            if not isinstance(raw_reference, str):
+                raise TypeError("prepared tool input proof refs must be strings")
+            reference = raw_reference.strip()
+            if not (
+                reference.startswith("trs_")
+                and len(reference) == 44
+                and all(character in "0123456789abcdef" for character in reference[4:])
+            ):
+                raise ValueError(
+                    "prepared tool input proof refs must be snapshot identities"
+                )
+            proof_refs.append(reference)
+        if len(proof_refs) != len(set(proof_refs)):
+            raise ValueError("prepared tool input proof refs must be unique")
+        object.__setattr__(self, "handler_arguments", handler_arguments)
+        object.__setattr__(self, "snapshot_arguments", snapshot_arguments)
+        object.__setattr__(self, "input_proof_refs", tuple(proof_refs))
+
+    @classmethod
+    def passthrough(cls, arguments: Mapping[str, Any]) -> PreparedToolArguments:
+        copied = dict(arguments)
+        return cls(handler_arguments=copied, snapshot_arguments=copied)
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRuntimePreparationContext:
+    """Run-owned, read-only services available to argument preparation."""
+
+    attribution_run: AttributionRun
+    evidence_resolver: EvidenceAuthoringResolver
+    invocation: ToolInvocationContext
+    source_snapshot_resolver: ToolSourceSnapshotResolver | None = None
+
+    async def resolve_source_snapshots(
+        self,
+        proof_refs: tuple[ToolResultProofRef, ...],
+    ) -> tuple[ToolResultSnapshot, ...]:
+        """Load and verify the exact run-owned proof closure requested by a tool."""
+
+        if not proof_refs:
+            return ()
+        resolver = self.source_snapshot_resolver
+        if resolver is None:
+            raise RuntimeError("tool source snapshot resolver is unavailable")
+        snapshots = await resolver(proof_refs)
+        if not isinstance(snapshots, tuple):
+            raise TypeError("tool source snapshot resolver must return a tuple")
+        expected = {(ref.run_id, ref.call_id) for ref in proof_refs}
+        received = {(item.run_id, item.call_id) for item in snapshots}
+        if len(received) != len(snapshots):
+            raise RuntimeError("tool source snapshot resolver returned duplicates")
+        if received != expected:
+            raise RuntimeError(
+                "tool source snapshot resolver returned an incomplete proof closure"
+            )
+        return snapshots
+
+
+type ToolRuntimeArgumentPreparer = Callable[
+    [ToolArgs, ToolRuntimePreparationContext],
+    PreparedToolArguments | Awaitable[PreparedToolArguments],
+]
+type ToolSourceSnapshotResolver = Callable[
+    [tuple[ToolResultProofRef, ...]],
+    Awaitable[tuple[ToolResultSnapshot, ...]],
+]
 
 
 def render_json_path(segments: Sequence[Any]) -> str:
@@ -231,6 +334,23 @@ class ToolInputContractError(ValueError):
         self.cause_type = cause.__class__.__name__
 
 
+class ToolInputRepairError(ValueError):
+    """Runtime input is schema-valid but needs a model-authored semantic repair."""
+
+    def __init__(
+        self,
+        summary: str,
+        *,
+        details: Mapping[str, Any] | None = None,
+    ) -> None:
+        normalized = summary.strip()
+        if not normalized:
+            raise ValueError("tool input repair error requires a summary")
+        super().__init__(normalized)
+        self.summary = normalized
+        self.details = dict(details or {})
+
+
 @dataclass(frozen=True, slots=True)
 class ResourceClaim:
     resource_type: str
@@ -238,7 +358,7 @@ class ResourceClaim:
     access: ResourceAccess = "read"
 
 
-ResourceClaimBuilder: TypeAlias = Callable[[ToolArgs], tuple[ResourceClaim, ...]]
+type ResourceClaimBuilder = Callable[[ToolArgs], tuple[ResourceClaim, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -276,6 +396,15 @@ class ToolSemanticsSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class ToolRuntimeSpec:
+    """Physical execution and run-owned preparation contract for one tool."""
+
+    execution_mode: ExecutionMode = ExecutionMode.READ
+    logical_identity_builder: ToolLogicalIdentityBuilder | None = None
+    prepare_arguments: ToolRuntimeArgumentPreparer | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class ToolPermissionSpec:
     validate_input: InputValidator | None = None
     check_permissions: PermissionChecker | None = None
@@ -305,6 +434,7 @@ class ToolResultSpec:
         "interaction_ref",
     ] = "full"
     model_projector: ModelOutputProjector | None = None
+    snapshot_policy: ToolResultSnapshotPolicy = ToolResultSnapshotPolicy.WHEN_EVIDENCE
     # Converts a canonical successful tool result into an Automation's terminal
     # publication draft. The resolver may also stage run memory before returning.
     # ``None`` means this result is non-terminal (for example, a blocked commit).
@@ -388,11 +518,21 @@ class ToolDef:
     description_builder: ToolDescriptionBuilder = ""
     prompt_builder: ToolPromptBuilder | None = None
     semantics: ToolSemanticsSpec = field(default_factory=ToolSemanticsSpec)
+    runtime: ToolRuntimeSpec = field(default_factory=ToolRuntimeSpec)
     permissions: ToolPermissionSpec = field(default_factory=ToolPermissionSpec)
     results: ToolResultSpec = field(default_factory=ToolResultSpec)
     display: ToolDisplaySpec = field(default_factory=ToolDisplaySpec)
     evidence: ToolEvidenceSpec = field(default_factory=ToolEvidenceSpec)
     catalog: ToolCatalogSpec = field(default_factory=ToolCatalogSpec)
+
+    def __post_init__(self) -> None:
+        if not 1 <= len(self.name) <= 64 or any(
+            not ((character.isascii() and character.isalnum()) or character in "_-")
+            for character in self.name
+        ):
+            raise ValueError(
+                "tool name must be 1..64 ASCII letters, digits, underscores, or hyphens"
+            )
 
     @property
     def tool_ref(self) -> str:
@@ -400,10 +540,13 @@ class ToolDef:
 
     @property
     def schema_digest(self) -> str:
+        input_schema = (
+            self.input_schema
+            if self.input_schema is not None
+            else {"type": "object", "properties": {}}
+        )
         encoded = json.dumps(
-            thaw_json_value(
-                self.input_schema or {"type": "object", "properties": {}}
-            ),
+            thaw_json_value(input_schema),
             ensure_ascii=False,
             sort_keys=True,
             separators=(",", ":"),
@@ -462,9 +605,7 @@ class ToolDef:
             "semantics": {
                 "interrupt_behavior": self.semantics.interrupt_behavior,
                 "deadline_seconds": self.semantics.deadline_seconds,
-                "requires_user_interaction": (
-                    self.semantics.requires_user_interaction
-                ),
+                "requires_user_interaction": (self.semantics.requires_user_interaction),
                 "aliases": self.semantics.aliases,
                 "enablement_policy": callable_contract_digest(
                     self.semantics.is_enabled
@@ -480,6 +621,15 @@ class ToolDef:
                 ),
                 "open_world_policy": callable_contract_digest(
                     self.semantics.is_open_world
+                ),
+            },
+            "runtime": {
+                "execution_mode": self.runtime.execution_mode,
+                "logical_identity_builder": callable_contract_digest(
+                    self.runtime.logical_identity_builder
+                ),
+                "prepare_arguments": callable_contract_digest(
+                    self.runtime.prepare_arguments
                 ),
             },
             "permissions": {
@@ -511,6 +661,7 @@ class ToolDef:
                 "model_projector": callable_contract_digest(
                     self.results.model_projector
                 ),
+                "snapshot_policy": self.results.snapshot_policy,
                 "automation_completion_resolver": callable_contract_digest(
                     self.results.automation_completion_resolver
                 ),
@@ -533,18 +684,12 @@ class ToolDef:
                 "tool_use_summary": callable_contract_digest(
                     self.display.tool_use_summary
                 ),
-                "result_summary": callable_contract_digest(
-                    self.display.result_summary
-                ),
-                "error_summary": callable_contract_digest(
-                    self.display.error_summary
-                ),
+                "result_summary": callable_contract_digest(self.display.result_summary),
+                "error_summary": callable_contract_digest(self.display.error_summary),
                 "rejection_summary": callable_contract_digest(
                     self.display.rejection_summary
                 ),
-                "tag_builder": callable_contract_digest(
-                    self.display.tag_builder
-                ),
+                "tag_builder": callable_contract_digest(self.display.tag_builder),
             },
             "evidence": {
                 "extractors": [
@@ -587,16 +732,40 @@ class ToolDef:
 
     @property
     def is_read_only(self) -> bool:
-        """Return the canonical mutation classification for this capability.
+        """Return whether business policy classifies this capability as read-only.
 
-        ``permission_class`` is the single source of truth shared by policy,
-        scheduling, Automations, and manual execution. Dynamic protocol tools
-        such as ``use_tool`` do not mutate by themselves: they resolve to a
-        concrete target whose own permission class is evaluated before
-        scheduling.
+        This property is intentionally permission-only. Physical execution is
+        owned independently by ``runtime.execution_mode``; orchestration code
+        must not use this property for retry, coalescing, or side-effect state.
         """
 
         return self.catalog.permission_class != "write"
+
+    @property
+    def execution_mode(self) -> ExecutionMode:
+        return self.runtime.execution_mode
+
+    def resolve_logical_identity(
+        self,
+        arguments: ToolArgs,
+    ) -> ToolLogicalIdentity | None:
+        builder = self.runtime.logical_identity_builder
+        if builder is None:
+            return None
+        identity = builder(dict(arguments))
+        if isinstance(identity, str):
+            normalized = identity.strip()
+            if not normalized:
+                raise ValueError("tool logical identity cannot be blank")
+            return normalized
+        if isinstance(identity, Mapping):
+            if not identity:
+                raise ValueError("tool logical identity cannot be empty")
+            frozen = freeze_json_value(identity)
+            if not isinstance(frozen, Mapping):
+                raise TypeError("tool logical identity must be a JSON object")
+            return frozen
+        raise TypeError("tool logical identity builder must return a string or object")
 
     def resolve_resource_claims(self, arguments: ToolArgs) -> tuple[ResourceClaim, ...]:
         claims = self.catalog.resource_claims
@@ -627,9 +796,12 @@ class ToolDef:
         if isinstance(self.handler, NativeToolAdapter):
             return self.handler.render(context)
 
-        parameters = thaw_json_value(
-            self.input_schema or {"type": "object", "properties": {}}
+        input_schema = (
+            self.input_schema
+            if self.input_schema is not None
+            else {"type": "object", "properties": {}}
         )
+        parameters = thaw_json_value(input_schema)
         if not isinstance(parameters, dict):
             raise TypeError("tool input schema must be a JSON object")
         return {

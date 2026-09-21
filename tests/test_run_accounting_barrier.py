@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 import os
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.presentation.dependencies import (
     CurrentUser,
@@ -66,6 +67,7 @@ async def test_coordinator_seals_all_post_terminal_jobs_before_dispatch() -> Non
     }
     coordinator = TurnCoordinator(
         loop=MagicMock(),
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         accounting_barrier_store=store,  # type: ignore[arg-type]
         background_tasks=background,  # type: ignore[arg-type]
     )
@@ -115,8 +117,7 @@ async def test_coordinator_seals_all_post_terminal_jobs_before_dispatch() -> Non
 
 def test_schema_is_payload_free_append_only_and_owner_scoped() -> None:
     migration = (
-        ROOT
-        / "supabase/migrations/20260722060000_run_accounting_barrier.sql"
+        ROOT / "supabase/migrations/20260722060000_run_accounting_barrier.sql"
     ).read_text()
     bootstrap = (ROOT / "supabase/bootstrap/002_memory_schema.sql").read_text()
     runtime = (ROOT / "vestry/runtime/accounting_barrier.py").read_text()
@@ -128,9 +129,7 @@ def test_schema_is_payload_free_append_only_and_owner_scoped() -> None:
         assert "rag_run_accounting_events" in normalized
         assert "barrier_sealed" in normalized
         assert "terminal_observed" in normalized
-    table = migration.lower().split("rag_run_accounting_events", 1)[1].split(
-        ");", 1
-    )[0]
+    table = migration.lower().split("rag_run_accounting_events", 1)[1].split(");", 1)[0]
     assert "prompt" not in table
     assert "arguments" not in table
     assert "output" not in table
@@ -182,7 +181,7 @@ def test_accounting_barrier_api_is_owner_scoped_and_payload_free(monkeypatch) ->
                 cancelled_jobs=0,
             )
         },
-        updated_at=datetime(2026, 7, 22, tzinfo=timezone.utc),
+        updated_at=datetime(2026, 7, 22, tzinfo=UTC),
     )
 
     class Store:
@@ -444,8 +443,7 @@ async def test_cloud_accounting_migration_executes_in_memory_schema() -> None:
             """
         )
         migration = (
-            ROOT
-            / "supabase/migrations/20260722060000_run_accounting_barrier.sql"
+            ROOT / "supabase/migrations/20260722060000_run_accounting_barrier.sql"
         ).read_text()
         await isolated.execute(migration)
         tables = await isolated.fetch(

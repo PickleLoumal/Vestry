@@ -32,31 +32,28 @@ SEARCHABLE_TOOL_NAMES: frozenset[str] = frozenset(
         "propose_subscription_change",
         "dream_profile_snapshot_read",
         "dream_profile_commit",
+        # Automation discovery/preflight remains direct, while the large,
+        # low-frequency mutation union is discovered only when management is
+        # actually requested.
+        "automation_manage",
+        # Specialized reads and read-before-write flows remain in the same
+        # registry and execution snapshot, but their schemas are discovered
+        # only for the task that needs them.
+        "propose_credit_card_payment",
+        "propose_account_reconciliation",
+        "bookkeeping_suggest_defaults",
+        "subscription_search",
+        "ledger_merchant_spending_summary",
+        "ledger_subscriptions_read",
+        "ledger_card_statement_read",
+        "ledger_credit_card_payment_options_read",
+        "ledger_upcoming_payments_read",
+        # Lower-frequency analysis and provider reads.
         "quant_deep_scan",
-        "quant_get_budget_diagnostics",
-        "quant_simulate_spending",
-        "quant_analyze_drawdown",
-        "quant_eval_formula",
-        "cashflow_project_runway",
-        "cashflow_simulate_life_event",
-        "cashflow_bankruptcy_prob",
-        "risk_portfolio_analysis",
-        "risk_optimize_allocation",
-        "risk_stress_test",
-        "risk_analyze_drawdown",
-        "valuation_debt_score",
-        "valuation_prepay_vs_invest",
+        "budget_history_read",
         "market_quote_history",
-        "market_snapshot",
         "market_fx_rates",
         "market_macro_indicators",
-        "market_historical_returns",
-        "scoring_anomaly_detection",
-        "scoring_burn_stats",
-        "travel_budget_builder",
-        "travel_scenario_compare",
-        "travel_budget_affordability_table",
-        "travel_recovery_plan",
     }
 )
 
@@ -232,7 +229,6 @@ class CapabilitySearchHandler:
         }
 
 
-
 def build_tool_search_handler(registry: ToolRegistry) -> ToolHandler:
     return CapabilitySearchHandler(registry)
 
@@ -244,9 +240,7 @@ def normalize_tool_search_arguments(arguments: dict[str, Any]) -> dict[str, Any]
         "query": str(arguments.get("query") or "").strip(),
         "namespace": _optional_string(arguments.get("namespace")),
         "exact": _optional_string(arguments.get("exact")),
-        "limit": _bounded_int(
-            arguments.get("limit"), default=5, minimum=1, maximum=20
-        ),
+        "limit": _bounded_int(arguments.get("limit"), default=5, minimum=1, maximum=20),
         "offset": _bounded_int(
             arguments.get("offset"), default=0, minimum=0, maximum=10_000
         ),

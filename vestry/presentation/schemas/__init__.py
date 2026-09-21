@@ -4,20 +4,6 @@ Pydantic Schemas - API Data Transfer Objects.
 Request/Response models for all API endpoints. All schemas use
 `ConfigDict(strict=True)` for strict type validation.
 
-Schema Categories:
-    agents:
-        Agent response models for SDUI endpoints.
-        - `ChatStreamResponseV3`: Structured multi-format output
-        - `IntentInfo`, `ExecutionMetadata`: Metadata schemas
-
-    quant:
-        Financial data models for Quant agent responses.
-        - `QuantMetrics`, `BurnRate`, `NetWorth`, `CashFlowItem`
-        - `MonteCarloResult`, `SurvivalRunway`, `ShockCase`
-
-    contracts:
-        Response type enums for output tool selection.
-
 Frontend Integration:
     Run `npm run codegen` to generate TypeScript types and Zod schemas
     from these Pydantic models via Orval + OpenAPI.
@@ -38,11 +24,6 @@ from vestry.presentation.schemas.accounts import (
     AccountUpdateRequest,
     AccountUpdateResponse,
 )
-from vestry.presentation.schemas.agents import (
-    ChatStreamResponseV3,
-    ExecutionMetadata,
-    IntentInfo,
-)
 from vestry.presentation.schemas.budgets import (
     BudgetComparisonItem,
     BudgetComparisonResponse,
@@ -57,7 +38,6 @@ from vestry.presentation.schemas.budgets import (
     BudgetResponse,
     BudgetUpsertRequest,
 )
-from vestry.presentation.schemas.contracts import ResponseType
 from vestry.presentation.schemas.goals import (
     GoalCreateRequest,
     GoalDefinitionRevisionRequest,
@@ -84,25 +64,6 @@ from vestry.presentation.schemas.ledgers import (
     LedgerListResponse,
     LedgerResponse,
     LedgerUpdateRequest,
-)
-from vestry.presentation.schemas.quant import (
-    Anomalies,
-    AssetClass,
-    BurnRate,
-    CashFlowItem,
-    DuplicateReviewGroup,
-    ExpenseSpike,
-    FinancialStructure,
-    MonteCarloPath,
-    MonteCarloResult,
-    NetWorth,
-    QuantData,
-    QuantMeta,
-    QuantMetrics,
-    Rebalancing,
-    RebalancingTarget,
-    ShockCase,
-    SurvivalRunway,
 )
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionCreateRequest,
@@ -145,9 +106,6 @@ __all__ = [
     "AccountUpdateResponse",
     "AccountsForTypeResponse",
     "AllAccountsResponse",
-    # Quant
-    "Anomalies",
-    "AssetClass",
     # Budgets
     "BudgetComparisonItem",
     "BudgetComparisonResponse",
@@ -161,16 +119,8 @@ __all__ = [
     "BudgetPlanTagItem",
     "BudgetResponse",
     "BudgetUpsertRequest",
-    "BurnRate",
-    "CashFlowItem",
     "CategoriesListResponse",
     "CategoryResponse",
-    # Agents
-    "ChatStreamResponseV3",
-    "DuplicateReviewGroup",
-    "ExecutionMetadata",
-    "ExpenseSpike",
-    "FinancialStructure",
     # Goals
     "GoalCreateRequest",
     "GoalDefinitionRevisionRequest",
@@ -191,29 +141,16 @@ __all__ = [
     "InstallmentPreviewResponse",
     "InstallmentResponse",
     "InstallmentUpdateRequest",
-    "IntentInfo",
     # Ledgers
     "LedgerListResponse",
     "LedgerResponse",
     "LedgerUpdateRequest",
-    "MonteCarloPath",
-    "MonteCarloResult",
-    "NetWorth",
-    "QuantData",
-    "QuantMeta",
-    "QuantMetrics",
-    "Rebalancing",
-    "RebalancingTarget",
-    # Contracts
-    "ResponseType",
-    "ShockCase",
     # Subscriptions
     "SubscriptionCreateRequest",
     "SubscriptionDeleteResponse",
     "SubscriptionListResponse",
     "SubscriptionResponse",
     "SubscriptionUpdateRequest",
-    "SurvivalRunway",
     "TransactionCreateRequest",
     "TransactionCreateResponse",
     "TransactionDeleteResponse",

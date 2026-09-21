@@ -85,9 +85,7 @@ def test_acceptance_clauses_have_one_declared_graph_producer() -> None:
                 executor="vestry",
                 title="Compute",
                 instruction="Compare categories.",
-                spec={
-                    "produces_evidence_keys": ["category-comparison"],
-                },
+                spec={"produces_evidence_keys": ["category-comparison"]},
             ),
             FinancialMissionNodeDefinition(
                 node_key="publish",
@@ -95,15 +93,12 @@ def test_acceptance_clauses_have_one_declared_graph_producer() -> None:
                 executor="vestry",
                 title="Publish",
                 instruction="Rank the leak.",
-                spec={
-                    "produces_deliverable_keys": ["ranked-leak-report"],
-                },
+                spec={"produces_deliverable_keys": ["ranked-leak-report"]},
             ),
         )
     )
 
     validate_financial_mission_acceptance_bindings(clauses, graph.nodes)
-
     missing_output = graph.model_copy(
         update={
             "nodes": (
@@ -173,9 +168,7 @@ def test_node_resource_satisfies_acceptance_only_when_producer_is_current() -> N
         executor="vestry",
         title="Compute",
         instruction="Compute NPV.",
-        spec={
-            "produces_metric_keys": ["npv"],
-        },
+        spec={"produces_metric_keys": ["npv"]},
         status=FinancialMissionNodeStatus.SUCCEEDED,
         position=0,
         input_fingerprint=current_fingerprint,
@@ -208,11 +201,7 @@ def test_node_resource_satisfies_acceptance_only_when_producer_is_current() -> N
     assert PostgresFinancialMissionStore._evaluate_acceptance(snapshot).satisfied
 
     other_node = node.model_copy(
-        update={
-            "id": uuid4(),
-            "node_key": "other",
-            "spec": {},
-        }
+        update={"id": uuid4(), "node_key": "other", "spec": {}}
     )
     wrong_producer = snapshot.model_copy(
         update={
@@ -268,9 +257,7 @@ def test_mission_scoped_resource_cannot_satisfy_node_bound_acceptance() -> None:
         executor="vestry",
         title="Compute",
         instruction="Compute NPV.",
-        spec={
-            "produces_metric_keys": ["npv"],
-        },
+        spec={"produces_metric_keys": ["npv"]},
         status=FinancialMissionNodeStatus.SUCCEEDED,
         position=0,
         input_fingerprint=canonical_payload_sha256({"input": 1}),
@@ -404,9 +391,9 @@ def test_local_and_cloud_schema_expose_the_five_table_contract() -> None:
     # so both schemas carry the column and backfill succeeded rows.
     for sql in (FINANCIAL_MISSION_SCHEMA_SQL, migration):
         assert "ADD COLUMN IF NOT EXISTS executed_ledger_revision" in sql
-        assert (
-            "financial_mission_nodes_executed_revision_non_negative" in sql
-        ), "the executed revision needs its own non-negative guard"
+        assert "financial_mission_nodes_executed_revision_non_negative" in sql, (
+            "the executed revision needs its own non-negative guard"
+        )
         assert "SET executed_ledger_revision = mission.active_ledger_revision" in sql
     assert (
         "status IN ('active', 'blocked', 'completed', 'failed', 'cancelled')"

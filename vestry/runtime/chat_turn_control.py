@@ -13,7 +13,7 @@ import asyncio
 import json
 import secrets
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -304,6 +304,8 @@ class ChatTurnControl(Protocol):
         metadata: dict[str, Any],
         last_turn_id: str | None,
         before_turn_id: str | None,
+        prepare_inputs: Callable[[tuple[dict[str, Any], ...]], Awaitable[None]]
+        | None = None,
     ) -> ChatThreadFork: ...
 
     async def steer(
@@ -959,6 +961,8 @@ class PostgresChatTurnControl:
         metadata: dict[str, Any],
         last_turn_id: str | None,
         before_turn_id: str | None,
+        prepare_inputs: Callable[[tuple[dict[str, Any], ...]], Awaitable[None]]
+        | None = None,
     ) -> ChatThreadFork:
         metadata_snapshot = _copy_json_object(metadata)
         if last_turn_id is not None and before_turn_id is not None:
@@ -1038,6 +1042,25 @@ class PostgresChatTurnControl:
                 raise ChatTurnControlError(
                     "THREAD_NOT_FOUND",
                     f"no rollout found for thread id {source_thread_id}",
+                )
+            if prepare_inputs is not None:
+                input_rows = await conn.fetch(
+                    """
+                    SELECT input FROM chat_turn_inputs
+                    WHERE user_id = $1 AND session_id = $2
+                      AND turn_id = ANY($3::text[]) AND state = 'committed'
+                    ORDER BY turn_id, ordinal
+                    """,
+                    user_id,
+                    source_thread_id,
+                    [str(row["turn_id"]) for row in rows],
+                )
+                await prepare_inputs(
+                    tuple(
+                        item
+                        for row in input_rows
+                        for item in _json_object_array(row["input"])
+                    )
                 )
             created_at = await conn.fetchval(
                 """
@@ -1943,6 +1966,8 @@ class InMemoryChatTurnControl:
         metadata: dict[str, Any],
         last_turn_id: str | None,
         before_turn_id: str | None,
+        prepare_inputs: Callable[[tuple[dict[str, Any], ...]], Awaitable[None]]
+        | None = None,
     ) -> ChatThreadFork:
         metadata_snapshot = _copy_json_object(metadata)
         if last_turn_id is not None and before_turn_id is not None:
@@ -1995,6 +2020,18 @@ class InMemoryChatTurnControl:
                 raise ChatTurnControlError(
                     "THREAD_NOT_FOUND",
                     f"no rollout found for thread id {source_thread_id}",
+                )
+            if prepare_inputs is not None:
+                await prepare_inputs(
+                    tuple(
+                        item
+                        for turn_id in source_turn_ids
+                        for entry in self._inputs.get(
+                            (user_id, source_thread_id, turn_id), ()
+                        )
+                        if entry.state == "committed"
+                        for item in entry.input
+                    )
                 )
             created_at = datetime.now(UTC)
             source_active = self._active.get((user_id, source_thread_id))

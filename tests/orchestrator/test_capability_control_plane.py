@@ -4,9 +4,9 @@ from dataclasses import replace
 
 import pytest
 
+from tests.support.responses import assistant_message_events
 from vestry.infrastructure.clients.responses_types import (
     ResponseCompleted,
-    ResponseTextDelta,
     ResponseToolCall,
 )
 from vestry.orchestrator.tool_contract import (
@@ -115,98 +115,98 @@ def resolve_effective_tool_call(
 
 def test_catalog_exposes_versioned_refs_and_stable_schema_digests() -> None:
     tool = ToolDef(
-        name="travel_scenario_compare",
+        name="market_fx_rates",
         input_schema={
             "type": "object",
-            "properties": {"budget": {"type": "number"}},
-            "required": ["budget"],
+            "properties": {"base_currency": {"type": "string"}},
+            "required": ["base_currency"],
         },
         handler=_handler,
-        description_builder="Compare travel scenarios.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(
-            namespace="travel",
+            namespace="market",
             contract_version="3",
             exposure="searchable",
         ),
-        semantics=ToolSemanticsSpec(aliases=("trip_compare",)),
+        semantics=ToolSemanticsSpec(aliases=("fx_rates",)),
     )
     registry = ToolRegistry(tool_defs=(tool,))
 
-    assert tool.tool_ref == "travel_scenario_compare@3"
+    assert tool.tool_ref == "market_fx_rates@3"
     assert tool.schema_digest.startswith("sha256:")
     assert registry.resolve_ref(tool.tool_ref).tool_ref == tool.tool_ref
-    assert registry.get("trip_compare").tool_ref == tool.tool_ref
+    assert registry.get("fx_rates").tool_ref == tool.tool_ref
     assert registry.catalog_revision.startswith("sha256:")
 
 
 async def test_bm25_search_returns_full_schema_and_namespace_browse() -> None:
-    travel = ToolDef(
-        name="travel_scenario_compare",
+    market = ToolDef(
+        name="market_fx_rates",
         input_schema={
             "type": "object",
-            "properties": {"budget": {"type": "number"}},
-            "required": ["budget"],
+            "properties": {"base_currency": {"type": "string"}},
+            "required": ["base_currency"],
         },
         handler=_handler,
-        description_builder="Compare a destination trip budget.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(
-            namespace="travel",
+            namespace="market",
             contract_version="3",
             exposure="searchable",
         ),
-        semantics=ToolSemanticsSpec(aliases=("trip_compare",)),
+        semantics=ToolSemanticsSpec(aliases=("fx_rates",)),
     )
-    risk = ToolDef(
-        name="risk_stress_test",
+    balance = ToolDef(
+        name="quant_get_balance",
         input_schema={"type": "object", "properties": {}},
         handler=_handler,
-        description_builder="Stress a portfolio drawdown.",
-        catalog=ToolCatalogSpec(namespace="risk", exposure="searchable"),
+        description_builder="Read the current account balance.",
+        catalog=ToolCatalogSpec(namespace="quant", exposure="searchable"),
     )
-    registry = ToolRegistry((travel, risk))
+    registry = ToolRegistry((market, balance))
     search = build_tool_search_handler(registry)
 
-    result = await search({"query": "destination trip", "namespace": "travel"})
+    result = await search({"query": "exchange rates", "namespace": "market"})
     assert result["status"] == "ready"
     assert result["results"][0] == {
-        "tool_ref": travel.tool_ref,
-        "name": travel.name,
-        "namespace": "travel",
-        "description": "Compare a destination trip budget.",
-        "input_schema": travel.input_schema,
-        "schema_digest": travel.schema_digest,
+        "tool_ref": market.tool_ref,
+        "name": market.name,
+        "namespace": "market",
+        "description": "Read current foreign exchange rates.",
+        "input_schema": market.input_schema,
+        "schema_digest": market.schema_digest,
         "readiness": "ready",
         "permission_class": "read",
-        "aliases": ["trip_compare"],
+        "aliases": ["fx_rates"],
         "score": result["results"][0]["score"],
     }
     assert result["discovery_grants"] == [
         {
-            "tool_ref": travel.tool_ref,
-            "schema_digest": travel.schema_digest,
+            "tool_ref": market.tool_ref,
+            "schema_digest": market.schema_digest,
             "catalog_revision": registry.catalog_revision,
             "source": "bm25",
         }
     ]
 
-    browse = await search({"query": "", "namespace": "risk"})
-    assert [item["tool_ref"] for item in browse["results"]] == [risk.tool_ref]
+    browse = await search({"query": "", "namespace": "quant"})
+    assert [item["tool_ref"] for item in browse["results"]] == [balance.tool_ref]
     assert browse["confidence"] == "browse"
 
 
 def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> None:
     target = ToolDef(
-        name="travel_scenario_compare",
+        name="market_fx_rates",
         input_schema={
             "type": "object",
-            "properties": {"budget": {"type": "number"}},
-            "required": ["budget"],
+            "properties": {"base_currency": {"type": "string"}},
+            "required": ["base_currency"],
             "additionalProperties": False,
         },
         handler=_handler,
-        description_builder="Compare travel scenarios.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(
-            namespace="travel",
+            namespace="market",
             contract_version="3",
             exposure="searchable",
         ),
@@ -226,7 +226,10 @@ def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> No
     resolved = resolve_effective_tool_call(
         call_id="call-1",
         wire_tool_name="use_tool",
-        wire_arguments={"tool_ref": target.tool_ref, "arguments": {"budget": 5000}},
+        wire_arguments={
+            "tool_ref": target.tool_ref,
+            "arguments": {"base_currency": "HKD"},
+        },
         registry=registry,
         runtime_state=state,
         provider="glm",
@@ -235,23 +238,23 @@ def test_use_tool_resolves_to_granted_target_and_validates_target_schema() -> No
     assert resolved.wire_tool_name == "use_tool"
     assert resolved.effective_tool_name == target.name
     assert resolved.tool_ref == target.tool_ref
-    assert resolved.arguments == {"budget": 5000}
+    assert resolved.arguments == {"base_currency": "HKD"}
     assert resolved.tool_def.tool_ref == target.tool_ref
 
 
 def test_use_tool_accepts_bare_name_after_versioned_discovery_grant() -> None:
     target = ToolDef(
-        name="quant_simulate_spending",
+        name="market_fx_rates",
         input_schema={
             "type": "object",
-            "properties": {"expense_amount": {"type": "number"}},
-            "required": ["expense_amount"],
+            "properties": {"base_currency": {"type": "string"}},
+            "required": ["base_currency"],
             "additionalProperties": False,
         },
         handler=_handler,
-        description_builder="Simulate one-off spend affordability.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(
-            namespace="quant",
+            namespace="market",
             contract_version="1",
             exposure="searchable",
         ),
@@ -272,30 +275,30 @@ def test_use_tool_accepts_bare_name_after_versioned_discovery_grant() -> None:
         call_id="call-bare",
         wire_tool_name="use_tool",
         wire_arguments={
-            "tool_ref": "quant_simulate_spending",
-            "arguments": {"expense_amount": 1200},
+            "tool_ref": "market_fx_rates",
+            "arguments": {"base_currency": "HKD"},
         },
         registry=registry,
         runtime_state=state,
         provider="glm",
     )
 
-    assert resolved.effective_tool_name == "quant_simulate_spending"
-    assert resolved.tool_ref == "quant_simulate_spending@1"
-    assert resolved.arguments == {"expense_amount": 1200}
+    assert resolved.effective_tool_name == "market_fx_rates"
+    assert resolved.tool_ref == "market_fx_rates@1"
+    assert resolved.arguments == {"base_currency": "HKD"}
 
 
 def test_use_tool_decodes_one_json_encoded_arguments_object() -> None:
     target = ToolDef(
-        name="quant_simulate_spending",
+        name="market_fx_rates",
         input_schema={
             "type": "object",
-            "properties": {"expense_amount": {"type": "number"}},
-            "required": ["expense_amount"],
+            "properties": {"base_currency": {"type": "string"}},
+            "required": ["base_currency"],
             "additionalProperties": False,
         },
         handler=_handler,
-        description_builder="Simulate one-off spend affordability.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(exposure="searchable"),
     )
     registry = ToolRegistry((target,))
@@ -315,28 +318,28 @@ def test_use_tool_decodes_one_json_encoded_arguments_object() -> None:
         wire_tool_name="use_tool",
         wire_arguments={
             "tool_ref": target.tool_ref,
-            "arguments": '{"expense_amount": 1200}',
+            "arguments": '{"base_currency": "HKD"}',
         },
         registry=registry,
         runtime_state=state,
     )
 
-    assert resolved.arguments == {"expense_amount": 1200}
+    assert resolved.arguments == {"base_currency": "HKD"}
 
 
 def test_use_tool_bare_name_still_requires_discovery_grant() -> None:
     target = ToolDef(
-        name="quant_simulate_spending",
+        name="market_fx_rates",
         input_schema={
             "type": "object",
-            "properties": {"expense_amount": {"type": "number"}},
-            "required": ["expense_amount"],
+            "properties": {"base_currency": {"type": "string"}},
+            "required": ["base_currency"],
             "additionalProperties": False,
         },
         handler=_handler,
-        description_builder="Simulate one-off spend affordability.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(
-            namespace="quant",
+            namespace="market",
             contract_version="1",
             exposure="searchable",
         ),
@@ -347,8 +350,8 @@ def test_use_tool_bare_name_still_requires_discovery_grant() -> None:
             call_id="call-undiscovered",
             wire_tool_name="use_tool",
             wire_arguments={
-                "tool_ref": "quant_simulate_spending",
-                "arguments": {"expense_amount": 1200},
+                "tool_ref": "market_fx_rates",
+                "arguments": {"base_currency": "HKD"},
             },
             registry=ToolRegistry(tool_defs=(target,)),
             runtime_state=ToolRuntimeState(),
@@ -356,7 +359,7 @@ def test_use_tool_bare_name_still_requires_discovery_grant() -> None:
         )
 
     assert raised.value.code == "capability_not_discovered"
-    assert raised.value.details["tool_ref"] == "quant_simulate_spending@1"
+    assert raised.value.details["tool_ref"] == "market_fx_rates@1"
 
 
 def test_direct_tool_outside_durable_admission_is_rejected() -> None:
@@ -404,9 +407,7 @@ def test_schema_directed_normalization_decodes_json_encoded_blocks() -> None:
         handler=_handler,
         catalog=ToolCatalogSpec(contract_version="5"),
     )
-    encoded_blocks = (
-        '[{"kind":"markdown","template":"private model-authored answer"}]'
-    )
+    encoded_blocks = '[{"kind":"markdown","template":"private model-authored answer"}]'
 
     resolved = resolve_effective_tool_call(
         call_id="call-normalized-schema",
@@ -507,15 +508,11 @@ def test_union_schema_failure_reports_the_actionable_field(
             "required": ["action"],
             "anyOf": [
                 {
-                    "properties": {
-                        "action": {"type": "string", "enum": ["create"]}
-                    },
+                    "properties": {"action": {"type": "string", "enum": ["create"]}},
                     "required": ["action", "name"],
                 },
                 {
-                    "properties": {
-                        "action": {"type": "string", "enum": ["pause"]}
-                    },
+                    "properties": {"action": {"type": "string", "enum": ["pause"]}},
                     "required": ["action", "automation_id"],
                 },
             ],
@@ -629,10 +626,10 @@ def test_direct_tool_execution_rechecks_request_admission(
 
 def test_use_tool_rechecks_automation_admission_after_discovery() -> None:
     target = ToolDef(
-        name="travel_scenario_compare",
+        name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
         handler=_handler,
-        description_builder="Compare travel scenarios.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(exposure="searchable"),
     )
     registry = ToolRegistry((target,))
@@ -657,7 +654,7 @@ def test_use_tool_rechecks_automation_admission_after_discovery() -> None:
             provider=None,
             request_ctx=ToolPoolRequest(
                 mode="automation",
-                enabled_tool_names=frozenset({"risk_stress_test"}),
+                enabled_tool_names=frozenset({"quant_get_balance"}),
             ),
         )
 
@@ -666,10 +663,10 @@ def test_use_tool_rechecks_automation_admission_after_discovery() -> None:
 
 def test_use_tool_discovery_grant_expands_only_chat_name_admission() -> None:
     target = ToolDef(
-        name="quant_eval_formula",
+        name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
         handler=_handler,
-        description_builder="Evaluate formulas.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(exposure="searchable"),
     )
     registry = ToolRegistry((target,))
@@ -710,10 +707,10 @@ def test_use_tool_discovery_grant_expands_only_chat_name_admission() -> None:
 
 def test_use_tool_chat_discovery_grant_does_not_override_disabled_tool() -> None:
     target = ToolDef(
-        name="quant_eval_formula",
+        name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
         handler=_handler,
-        description_builder="Evaluate formulas.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(exposure="searchable"),
     )
     registry = ToolRegistry((target,))
@@ -749,10 +746,10 @@ def test_use_tool_chat_discovery_grant_does_not_override_disabled_tool() -> None
 
 def test_use_tool_chat_discovery_grant_preserves_tool_owned_enablement() -> None:
     target = ToolDef(
-        name="quant_eval_formula",
+        name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
         handler=_handler,
-        description_builder="Evaluate formulas.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(exposure="searchable"),
         semantics=ToolSemanticsSpec(
             is_enabled=lambda request: not request.enabled_tool_names
@@ -793,10 +790,10 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
     from vestry.runtime.loop.model_loop import ModelToolLoop
 
     target = ToolDef(
-        name="quant_eval_formula",
+        name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
         handler=_handler,
-        description_builder="Evaluate formulas.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(exposure="searchable"),
     )
     direct = ToolDef(
@@ -837,7 +834,6 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
         ToolOutcome.succeeded_result(
             tool_name=direct.name,
             output={"discovery_grants": [raw_grant]},
-            read_only=True,
         ),
     )
     assert state.capability_grant(target.tool_ref) is None
@@ -867,7 +863,6 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
                     "discovery_grants": [invalid_grant],
                     "catalog_revision": capability_registry.discovery_catalog_revision,
                 },
-                read_only=True,
             ),
         )
         assert state.capability_grant(target.tool_ref) is None
@@ -880,7 +875,6 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
                 "discovery_grants": [raw_grant],
                 "catalog_revision": capability_registry.discovery_catalog_revision,
             },
-            read_only=True,
         ),
     )
 
@@ -904,10 +898,10 @@ def test_model_loop_mints_discovery_grants_only_from_tool_search() -> None:
 
 def test_use_tool_requires_fresh_search_after_catalog_revision_changes() -> None:
     target = ToolDef(
-        name="quant_eval_formula",
+        name="market_fx_rates",
         input_schema={"type": "object", "properties": {}},
         handler=_handler,
-        description_builder="Evaluate formulas.",
+        description_builder="Read current foreign exchange rates.",
         catalog=ToolCatalogSpec(exposure="searchable"),
     )
     original_registry = ToolRegistry((target,))
@@ -960,19 +954,19 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
     ) -> dict[str, object]:
         assert call_id == "use-1"
         executions.append(dict(arguments))
-        return {"summary": "compared", "value": 42}
+        return {"summary": "rates loaded", "value": 42}
 
     target = ToolDef(
-        name="travel_scenario_compare",
+        name="market_fx_rates",
         input_schema={
             "type": "object",
-            "properties": {"budget": {"type": "number"}},
-            "required": ["budget"],
+            "properties": {"base_currency": {"type": "string"}},
+            "required": ["base_currency"],
             "additionalProperties": False,
         },
         handler=target_handler,
-        description_builder="Compare travel scenarios.",
-        catalog=ToolCatalogSpec(namespace="travel", exposure="searchable"),
+        description_builder="Read current foreign exchange rates.",
+        catalog=ToolCatalogSpec(namespace="market", exposure="searchable"),
     )
     base_catalog = ToolRegistry(tool_defs=(target,))
     search = _tool_search_def(handler=build_tool_search_handler(base_catalog))
@@ -1002,19 +996,20 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
                     yield ResponseToolCall(
                         call_id="search-1",
                         tool_name="tool_search",
-                        arguments='{"exact":"travel_scenario_compare"}',
+                        arguments='{"exact":"market_fx_rates"}',
                     )
                 elif self.turn == 2:
                     yield ResponseToolCall(
                         call_id="use-1",
                         tool_name="use_tool",
                         arguments=(
-                            '{"tool_ref":"travel_scenario_compare@1",'
-                            '"arguments":{"budget":5000}}'
+                            '{"tool_ref":"market_fx_rates@1",'
+                            '"arguments":{"base_currency":"HKD"}}'
                         ),
                     )
                 else:
-                    yield ResponseTextDelta(text="done")
+                    for event in assistant_message_events("done"):
+                        yield event
                 yield ResponseCompleted(response_id=f"response-{self.turn}", usage={})
 
             return stream()
@@ -1039,20 +1034,17 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
     )
     events = [
         event
-        async for event in ModelToolLoop(
-            client=client, tool_registry=registry
-        ).run(
+        async for event in ModelToolLoop(client=client, tool_registry=registry).run(
             model="glm-test",
-            input=[{"role": "user", "content": "compare a trip"}],
+            input=[{"role": "user", "content": "read current exchange rates"}],
         )
     ]
 
-    assert executions == [{"budget": 5000}]
+    assert executions == [{"base_currency": "HKD"}]
     target_end = next(
         event
         for event in events
-        if isinstance(event, RuntimeToolEnd)
-        and event.tool_name == "travel_scenario_compare"
+        if isinstance(event, RuntimeToolEnd) and event.tool_name == "market_fx_rates"
     )
     assert target_end.call_id == "use-1"
     tool_names_by_turn = [
@@ -1066,8 +1058,7 @@ async def test_search_use_tool_keeps_stable_prefix_and_executes_once() -> None:
     ]
 
 
-async def test_repeated_tool_searches_follow_codex_and_execute_normally(
-) -> None:
+async def test_repeated_tool_searches_follow_codex_and_execute_normally() -> None:
     from vestry.orchestrator.tools.spec import _tool_search_def, _use_tool_def
     from vestry.runtime.loop.model_loop import ModelToolLoop, RuntimeToolEnd
 
@@ -1079,7 +1070,7 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally(
             description_builder=f"Run {name}.",
             catalog=ToolCatalogSpec(exposure="searchable"),
         )
-        for name in ("market_fx_rates", "quant_eval_formula")
+        for name in ("market_fx_rates", "quant_get_balance")
     )
     base_catalog = ToolRegistry(tool_defs=targets)
     search = _tool_search_def(handler=build_tool_search_handler(base_catalog))
@@ -1107,7 +1098,7 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally(
                     exact = (
                         "market_fx_rates"
                         if self.turn in {1, 3}
-                        else "quant_eval_formula"
+                        else "quant_get_balance"
                     )
                     yield ResponseToolCall(
                         call_id=f"search-{self.turn}",
@@ -1115,7 +1106,8 @@ async def test_repeated_tool_searches_follow_codex_and_execute_normally(
                         arguments=f'{{"exact":"{exact}"}}',
                     )
                 else:
-                    yield ResponseTextDelta(text="done")
+                    for event in assistant_message_events("done"):
+                        yield event
                 yield ResponseCompleted(response_id=f"response-{self.turn}", usage={})
 
             return stream()
@@ -1218,9 +1210,7 @@ def test_direct_and_use_tool_apply_the_same_target_permission_policy() -> None:
         ResponseToolCall(
             call_id="dispatched",
             tool_name="use_tool",
-            arguments=(
-                f'{{"tool_ref":"{searchable.tool_ref}","arguments":{{}}}}'
-            ),
+            arguments=(f'{{"tool_ref":"{searchable.tool_ref}","arguments":{{}}}}'),
         ),
     )
 

@@ -1,17 +1,26 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+    construction_only_proposal_service,
+)
 from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
     NativeToolAdapter,
     ResourceClaim,
     ToolCatalogSpec,
     ToolDef,
     ToolDisplaySpec,
     ToolResultSpec,
+    ToolRuntimeSpec,
     ToolSemanticsSpec,
     mark_runtime_tool_handler_wrapper,
 )
@@ -61,6 +70,10 @@ def _write_catalog() -> ToolCatalogSpec:
         permission_class="write",
         resource_claims=(ResourceClaim("automation_terminal", "*", "write"),),
     )
+
+
+def _external_runtime() -> ToolRuntimeSpec:
+    return ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE)
 
 
 def test_compile_snapshot_filters_enabled_names_and_keeps_handlers() -> None:
@@ -140,6 +153,7 @@ def test_automation_terminal_tool_replaces_model_authored_finalizer() -> None:
         input_schema=_closed_input_schema(),
         handler=_balance_handler,
         description_builder="Commit the Dream profile.",
+        runtime=_external_runtime(),
         results=_terminal_result_spec(resolve_completion),
         catalog=_write_catalog(),
         display=_display("action"),
@@ -149,6 +163,7 @@ def test_automation_terminal_tool_replaces_model_authored_finalizer() -> None:
         input_schema=_closed_input_schema(),
         handler=_expenses_handler,
         description_builder="Finalize a model-authored report.",
+        runtime=_external_runtime(),
         results=_terminal_result_spec(resolve_completion),
         catalog=_write_catalog(),
         display=_display("action"),
@@ -180,6 +195,7 @@ def test_automation_rejects_multiple_terminal_tools() -> None:
             input_schema=_closed_input_schema(),
             handler=handler,
             description_builder=f"Run {name}.",
+            runtime=_external_runtime(),
             results=_terminal_result_spec(resolve_completion),
             catalog=_write_catalog(),
             display=_display("action"),
@@ -205,7 +221,7 @@ def test_automation_rejects_multiple_terminal_tools() -> None:
 
 def test_automation_searchable_tool_stays_hidden_behind_search_protocol() -> None:
     deferred_tool = ToolDef(
-        name="risk_optimize_allocation",
+        name="advanced_analysis",
         input_schema=_closed_input_schema(),
         handler=_expenses_handler,
         description_builder="Optimize a portfolio.",
@@ -232,7 +248,7 @@ def test_automation_searchable_tool_stays_hidden_behind_search_protocol() -> Non
         ToolRegistry(tool_defs=(deferred_tool, tool_search, use_tool)),
         ToolPoolRequest(
             mode="automation",
-            enabled_tool_names=frozenset({"risk_optimize_allocation"}),
+            enabled_tool_names=frozenset({"advanced_analysis"}),
         ),
     )
 
@@ -241,11 +257,11 @@ def test_automation_searchable_tool_stays_hidden_behind_search_protocol() -> Non
         "use_tool",
     ]
     assert dict(pool.handlers) == {
-        "risk_optimize_allocation": _expenses_handler,
+        "advanced_analysis": _expenses_handler,
         "tool_search": _expenses_handler,
     }
     assert pool.request.enabled_tool_names == frozenset(
-        {"risk_optimize_allocation", "tool_search", "use_tool"}
+        {"advanced_analysis", "tool_search", "use_tool"}
     )
 
 
@@ -303,13 +319,6 @@ def test_deepseek_snapshot_uses_only_wire_supported_request_tools() -> None:
                 display=_display("search"),
             ),
             ToolDef(
-                name="code_interpreter",
-                input_schema={},
-                handler=NativeToolAdapter(name="code_interpreter"),
-                description_builder="Run code.",
-                display=_display("command"),
-            ),
-            ToolDef(
                 name="quant_get_balance",
                 input_schema=_closed_input_schema(),
                 handler=_balance_handler,
@@ -345,26 +354,25 @@ def test_deepseek_snapshot_uses_only_wire_supported_request_tools() -> None:
     assert [thaw_json_value(tool) for tool in mixed.wire_tools] == (
         mixed.provider_tools()
     )
-    assert mixed.get_tool_def("code_interpreter") is not None
 
 
 def test_tool_registry_get_resolves_aliases() -> None:
     registry = ToolRegistry(
         tool_defs=(
             ToolDef(
-                name="market_snapshot",
+                name="canonical_read",
                 input_schema=_closed_input_schema(),
                 handler=_expenses_handler,
                 description_builder="Get live market data.",
                 display=_display(),
-            ).with_aliases("scout_market_snapshot"),
+            ).with_aliases("read_alias"),
         )
     )
 
-    resolved = registry.get("scout_market_snapshot")
+    resolved = registry.get("read_alias")
 
     assert resolved is not None
-    assert resolved.name == "market_snapshot"
+    assert resolved.name == "canonical_read"
 
 
 def test_execution_snapshot_freezes_contract_and_returns_provider_copies() -> None:
@@ -431,6 +439,110 @@ def test_execution_snapshot_id_covers_contract_and_request() -> None:
     )
 
 
+def test_execution_snapshot_enforces_permission_execution_truth_table() -> None:
+    def tool(
+        name: str,
+        *,
+        permission_class: str,
+        execution_mode: ExecutionMode,
+        write_claim: bool,
+        logical_identity: bool = True,
+    ) -> ToolDef:
+        return ToolDef(
+            name=name,
+            input_schema=_closed_input_schema(),
+            handler=_balance_handler,
+            runtime=ToolRuntimeSpec(
+                execution_mode=execution_mode,
+                logical_identity_builder=(
+                    (lambda _arguments: {"operation": name})
+                    if execution_mode is ExecutionMode.WORKSPACE_WRITE
+                    and logical_identity
+                    else None
+                ),
+            ),
+            catalog=ToolCatalogSpec(
+                permission_class=permission_class,  # type: ignore[arg-type]
+                resource_claims=(
+                    (ResourceClaim("runtime", name, "write"),) if write_claim else ()
+                ),
+            ),
+            display=_display("action"),
+        )
+
+    allowed = (
+        tool(
+            "workspace_call_identity",
+            permission_class="read",
+            execution_mode=ExecutionMode.WORKSPACE_WRITE,
+            write_claim=True,
+            logical_identity=False,
+        ),
+        tool(
+            "read",
+            permission_class="read",
+            execution_mode=ExecutionMode.READ,
+            write_claim=False,
+        ),
+        tool(
+            "workspace",
+            permission_class="read",
+            execution_mode=ExecutionMode.WORKSPACE_WRITE,
+            write_claim=True,
+        ),
+        tool(
+            "external",
+            permission_class="write",
+            execution_mode=ExecutionMode.EXTERNAL_WRITE,
+            write_claim=True,
+        ),
+    )
+    for tool_def in allowed:
+        compile_tool_execution_snapshot(ToolRegistry((tool_def,)))
+
+    rejected = (
+        tool(
+            "write_as_read",
+            permission_class="write",
+            execution_mode=ExecutionMode.READ,
+            write_claim=False,
+        ),
+        tool(
+            "write_as_workspace",
+            permission_class="write",
+            execution_mode=ExecutionMode.WORKSPACE_WRITE,
+            write_claim=True,
+        ),
+        tool(
+            "external_without_permission",
+            permission_class="read",
+            execution_mode=ExecutionMode.EXTERNAL_WRITE,
+            write_claim=True,
+        ),
+        tool(
+            "read_with_write_claim",
+            permission_class="read",
+            execution_mode=ExecutionMode.READ,
+            write_claim=True,
+        ),
+        tool(
+            "workspace_without_claim",
+            permission_class="read",
+            execution_mode=ExecutionMode.WORKSPACE_WRITE,
+            write_claim=False,
+        ),
+        tool(
+            "external_without_claim",
+            permission_class="write",
+            execution_mode=ExecutionMode.EXTERNAL_WRITE,
+            write_claim=False,
+        ),
+    )
+    for tool_def in rejected:
+        with pytest.raises(ToolContractCompilationError):
+            compile_tool_execution_snapshot(ToolRegistry((tool_def,)))
+
+
 @pytest.mark.parametrize(
     ("tool_def", "message"),
     [
@@ -448,6 +560,7 @@ def test_execution_snapshot_id_covers_contract_and_request() -> None:
                 name="unclaimed_write",
                 input_schema=_closed_input_schema(),
                 handler=_balance_handler,
+                runtime=_external_runtime(),
                 catalog=ToolCatalogSpec(permission_class="write"),
                 display=_display("action"),
             ),
@@ -490,6 +603,7 @@ def test_execution_snapshot_requires_exact_runtime_bindings() -> None:
         name="claimed_write",
         input_schema=_closed_input_schema(),
         handler=_balance_handler,
+        runtime=_external_runtime(),
         catalog=ToolCatalogSpec(
             permission_class="write",
             resource_claims=(ResourceClaim("ledger", "*", "write"),),
@@ -593,6 +707,46 @@ def test_compiler_rejects_dynamic_local_handlers_and_nested_open_schemas() -> No
     )
     assert compile_tool_execution_snapshot(explicit).get_tool_def("nested_open")
 
+    closed_union = ToolDef(
+        name="closed_union",
+        input_schema={
+            "type": "object",
+            "anyOf": [
+                {
+                    "type": "object",
+                    "properties": {"action": {"const": "create"}},
+                    "required": ["action"],
+                    "additionalProperties": False,
+                },
+                {
+                    "type": "object",
+                    "properties": {"action": {"const": "revise"}},
+                    "required": ["action"],
+                    "additionalProperties": False,
+                },
+            ],
+        },
+        handler=_balance_handler,
+        display=_display(),
+    )
+    assert compile_tool_execution_snapshot(ToolRegistry((closed_union,))).get_tool_def(
+        "closed_union"
+    )
+
+    open_union = replace(
+        closed_union,
+        name="open_union",
+        input_schema={
+            "type": "object",
+            "anyOf": [
+                closed_union.input_schema["anyOf"][0],
+                {"type": "object", "additionalProperties": True},
+            ],
+        },
+    )
+    with pytest.raises(ToolContractCompilationError, match="unbounded input object"):
+        compile_tool_execution_snapshot(ToolRegistry((open_union,)))
+
 
 def test_snapshot_freezes_exact_gemini_wire_projection_and_request() -> None:
     from vestry.infrastructure.clients.gemini_responses import GeminiResponsesClient
@@ -633,20 +787,30 @@ def test_snapshot_freezes_exact_gemini_wire_projection_and_request() -> None:
         tool_pool_request_from_payload({"provider": "gemini"})
 
 
-def test_create_all_tools_exposes_core_and_defers_searchable_capabilities() -> None:
-    from vestry.orchestrator.tools import create_all_tools
+def test_canonical_tool_registry_exposes_core_and_defers_searchable_capabilities() -> (
+    None
+):
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=None,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=construction_only_proposal_service(),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     tools = registry.provider_tools()
-    assert tools[0] == {"type": "code_interpreter"}
+    assert not any(tool.get("type") == "code_interpreter" for tool in tools)
 
     function_tools = [tool for tool in tools if tool.get("type") == "function"]
     function_names = {tool["name"] for tool in function_tools}
     assert "web_search" in function_names
+    assert "analysis_exec" in function_names
+    assert "analysis_write" in function_names
     assert "quant_get_balance" in function_names
     assert "propose_transaction" in function_names
 
@@ -669,6 +833,57 @@ def test_create_all_tools_exposes_core_and_defers_searchable_capabilities() -> N
     assert installment_def.catalog.exposure == "searchable"
     assert "propose_installment" in registry.handlers
     assert "quant_get_balance" in registry.handlers
+
+
+@pytest.mark.parametrize("provider", ["deepseek", "glm", "qwen"])
+def test_normal_agent_tool_surface_keeps_specialized_flows_searchable(
+    provider: str,
+) -> None:
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
+
+    registry = create_tool_registry(
+        quant_agent=SimpleNamespace(),
+        proposal_service=construction_only_proposal_service(),
+        analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+        web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
+    snapshot = compile_tool_execution_snapshot(
+        registry,
+        build_vestry_loop_tool_pool_request(provider=provider),
+    )
+    tools = snapshot.provider_tools()
+    direct_names = {tool["name"] for tool in tools if tool.get("type") == "function"}
+    specialized_names = {
+        "bookkeeping_suggest_defaults",
+        "ledger_card_statement_read",
+        "ledger_credit_card_payment_options_read",
+        "ledger_merchant_spending_summary",
+        "ledger_subscriptions_read",
+        "ledger_upcoming_payments_read",
+        "propose_account_reconciliation",
+        "propose_credit_card_payment",
+        "subscription_search",
+    }
+
+    assert len(direct_names) <= 20
+    assert {
+        "analysis_exec",
+        "analysis_write",
+        "tool_search",
+        "use_tool",
+    } <= direct_names
+    assert not direct_names & specialized_names
+    assert all(
+        registry.get(name).catalog.exposure == "searchable"
+        for name in specialized_names
+    )
+    assert specialized_names <= snapshot.handlers.keys()
+    assert (
+        len(json.dumps(tools, ensure_ascii=False, separators=(",", ":")).encode())
+        <= 30_000
+    )
 
 
 def test_compile_tool_snapshot_for_turn_disables_native_web_search_unless_enabled() -> (
@@ -826,12 +1041,19 @@ def test_automation_resume_keeps_explicit_native_web_tool_enabled() -> None:
     assert scoped.provider_tools() == [{"type": "web_search"}]
 
 
-def test_create_all_tools_uses_stable_search_and_dispatch_protocol() -> None:
-    from vestry.orchestrator.tools import _ASK_USER_QUESTION_TOOL, create_all_tools
+def test_canonical_tool_registry_uses_stable_search_and_dispatch_protocol() -> None:
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
+    from vestry.orchestrator.tools.spec import _ASK_USER_QUESTION_TOOL
 
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=None,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=construction_only_proposal_service(),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     function_tools = [
@@ -842,17 +1064,6 @@ def test_create_all_tools_uses_stable_search_and_dispatch_protocol() -> None:
     assert "tool_search" in function_names
     assert "use_tool" in function_names
     assert "ask_user_question" in function_names
-    assert "risk_optimize_allocation" not in function_names
-    assert "quant_eval_formula" not in function_names
-
-    always_available = registry.get_tool_def("risk_optimize_allocation")
-    assert always_available is not None
-    assert always_available.catalog.exposure == "searchable"
-
-    formula_tool = registry.get_tool_def("quant_eval_formula")
-    assert formula_tool is not None
-    assert formula_tool.catalog.exposure == "searchable"
-
     ask_tool = registry.get_tool_def("ask_user_question")
     assert ask_tool is not None
     assert ask_tool.catalog.exposure == "direct"
@@ -863,31 +1074,18 @@ def test_create_all_tools_uses_stable_search_and_dispatch_protocol() -> None:
     )
 
 
-@pytest.mark.asyncio
-async def test_quant_eval_formula_is_discoverable_by_exact_name() -> None:
-    from vestry.orchestrator.tools import create_all_tools
-
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=None,
-    )
-    search_tool = registry.get_tool_def("tool_search")
-    assert search_tool is not None
-    assert search_tool.custom_handler is not None
-
-    result = await search_tool.custom_handler({"exact": "quant_eval_formula"})
-
-    assert result["summary"] == "Found 1 callable capabilities."
-    assert result["confidence"] == "exact"
-    assert [item["tool_ref"] for item in result["results"]] == ["quant_eval_formula@4"]
-
-
 def test_ask_user_question_error_display_uses_short_summary() -> None:
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=None,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=construction_only_proposal_service(),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
     ask_tool = registry.get_tool_def("ask_user_question")
     assert ask_tool is not None
@@ -908,7 +1106,7 @@ def test_ask_user_question_error_display_uses_short_summary() -> None:
         status="error",
     )
 
-    assert display["label"] == "Double checking question"
+    assert display["label"] == "Question could not be shown"
 
 
 def test_default_vestry_loop_tool_pool_request_encodes_route_and_mode() -> None:

@@ -15,26 +15,29 @@ Architecture Note:
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from functools import lru_cache
-from typing import TYPE_CHECKING, Annotated, Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends
 
+from vestry.analysis_runtime import AnalysisExecutionPolicy, AnalysisWorkspaceService
+from vestry.application.services.proposals import ProposalService
 from vestry.application.services.session_history import SessionHistoryBackend
 from vestry.application.services.session_read_state import SessionReadStateStore
 from vestry.domain.interfaces import (
     IGuardianAgent,
     IQuantAgent,
-    IScoutAgent,
 )
 from vestry.logging import get_logger
 from vestry.orchestrator.tool_pool import (
     ToolPoolRequest,
     build_vestry_loop_tool_pool_request,
 )
-from vestry.runtime.model_routing import set_model_preferences_memory_provider
 
 if TYPE_CHECKING:
+    from vestry.infrastructure.clients.typesafe import TypeSafeClient
     from vestry.infrastructure.rag import MemoryService, RagStore
     from vestry.infrastructure.rag.attribution_evaluations import (
         RagAttributionEvaluationStore,
@@ -43,8 +46,12 @@ if TYPE_CHECKING:
     from vestry.infrastructure.rag.digest import SessionDigestService
     from vestry.infrastructure.rag.entity_extractor import EntityExtractor
     from vestry.infrastructure.rag.knowledge_store import KnowledgeStore
+    from vestry.market.engine import MarketDataEngine
+    from vestry.onboarding.service import OnboardingService
     from vestry.orchestrator.tool_pool import ToolExecutionSnapshot
+    from vestry.orchestrator.tools_web import WebSearchClient
     from vestry.runtime.loop.engine import VestryLoop
+    from vestry.runtime.model_routing import ModelPreferencesRepository
     from vestry.runtime.post_turn.memory_extractor import PostTurnMemoryExtractor
     from vestry.runtime.providers import ProviderRegistry
     from vestry.runtime.retrieval import ContextRetrievalService
@@ -52,37 +59,16 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
+
+@dataclass(frozen=True, slots=True)
+class _MemoryServices:
+    memory: MemoryService | None
+    curated: CuratedMemoryService | None
+
+
 # =====================================================
 # Agent Factories (Singletons via lru_cache)
 # =====================================================
-
-
-class _DeferredQuantAgent:
-    """Resolve the heavy Quant runtime only when a Quant handler executes."""
-
-    async def execute(self, directives: Any) -> Any:
-        return await get_quant_agent().execute(directives)
-
-    async def execute_with_health(self, directives: Any) -> Any:
-        return await get_quant_agent().execute_with_health(directives)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(get_quant_agent(), name)
-
-
-_DEFERRED_QUANT_AGENT = _DeferredQuantAgent()
-
-
-@lru_cache(maxsize=1)
-def get_scout_agent() -> IScoutAgent:
-    """
-    Get the Scout Agent singleton.
-
-    Scout maintains internal caches, so singleton pattern is appropriate.
-    """
-    from vestry.agents.scout import ScoutAgent
-
-    return ScoutAgent()
 
 
 @lru_cache(maxsize=1)
@@ -94,27 +80,55 @@ def get_quant_agent() -> IQuantAgent:
     """
     from vestry.agents.quant import QuantAgent
 
-    return QuantAgent()
+    return QuantAgent(market_data_provider=get_market_data_engine())
 
 
 @lru_cache(maxsize=1)
-def get_scout_tools():
-    """
-    Get singleton Scout tool list (closure-bound to the Scout agent singleton).
-    """
-    from vestry.agents.scout.tools import create_scout_tools
+def get_market_data_engine() -> MarketDataEngine:
+    """Return the process-owned canonical market data engine."""
 
-    return tuple(create_scout_tools(get_scout_agent()))
+    from vestry.market.engine import MarketDataEngine
+
+    return MarketDataEngine()
 
 
 @lru_cache(maxsize=1)
-def get_proposal_service():
+def get_typesafe_client() -> TypeSafeClient:
+    """Reuse connections for typing suggestions; credentials resolve per call."""
+    import httpx
+
+    from vestry.infrastructure.clients.typesafe import TypeSafeClient
+
+    return TypeSafeClient(
+        http=httpx.AsyncClient(
+            timeout=httpx.Timeout(8.0, connect=5.0),
+            follow_redirects=False,
+            limits=httpx.Limits(max_connections=20, max_keepalive_connections=10),
+        )
+    )
+
+
+@lru_cache(maxsize=1)
+def get_web_search_client() -> WebSearchClient:
+    """Return the process-owned provider-neutral web-search client."""
+
+    from vestry.infrastructure.clients.deepseek_web_search import (
+        DeepSeekWebSearchClient,
+    )
+
+    return DeepSeekWebSearchClient()
+
+
+@lru_cache(maxsize=1)
+def get_proposal_service() -> ProposalService:
     """
     Get the proposal lifecycle service singleton.
     """
     from vestry.agents.ledger.tools import create_default_proposal_service
 
-    return create_default_proposal_service()
+    return create_default_proposal_service(
+        market_data_provider=get_market_data_engine()
+    )
 
 
 @lru_cache(maxsize=1)
@@ -124,7 +138,7 @@ def get_goal_prompt_service():
     """
     from vestry.application.services.goal_prompt import GoalPromptService
 
-    return GoalPromptService()
+    return GoalPromptService(market_data_provider=get_market_data_engine())
 
 
 @lru_cache(maxsize=1)
@@ -140,42 +154,45 @@ def get_guardian_agent() -> IGuardianAgent:
 
 
 @lru_cache(maxsize=1)
-def get_memory_service() -> MemoryService | None:
-    """
-    Get the MemoryService singleton for conversation history.
+def _get_memory_services() -> _MemoryServices:
+    """Build the process-owned memory and curated-memory services together."""
 
-    Returns None if memory service cannot be initialized (e.g., missing API key).
-    The service initializes its connection pool lazily on first use.
-
-    When ``settings.use_curated_memory`` and ``settings.use_tiered_memory``
-    are both true, also constructs a ``CuratedMemoryService`` (PR2) and
-    attaches it to the returned ``MemoryService``. The curated service
-    borrows the memory service's pool so we keep one asyncpg pool per
-    process.
-    """
     try:
         from vestry.config import get_settings
         from vestry.infrastructure.rag import MemoryService
 
         settings = get_settings()
-        # Plumb default_user_id from settings so single-tenant deployments
-        # can rename the canonical owner via VESTRY_DEFAULT_USER_ID instead
-        # of being stuck with the literal string "default".
-        service = MemoryService(default_user_id=settings.default_user_id)
-        if settings.use_curated_memory and settings.use_tiered_memory:
-            curated = _build_curated_for(service)
+        curated_enabled = settings.use_curated_memory and settings.use_tiered_memory
+        memory = MemoryService(
+            default_user_id=settings.default_user_id,
+            use_curated_memory=curated_enabled,
+        )
+        curated = None
+        if curated_enabled:
+            curated = _build_curated_for(memory)
             if curated is not None:
-                # Late-attach instead of constructor injection: keeps the
-                # MemoryService -> CuratedMemoryService edge optional and
-                # avoids leaking provider semantics into the service init.
-                service._curated = curated
-                service._use_curated = True
+                memory.attach_curated_memory_service(curated)
                 logger.info("curated_memory_service_attached")
         logger.info("memory_service_created")
-        return service
+        return _MemoryServices(memory=memory, curated=curated)
     except Exception as e:
         logger.warning("memory_service_init_failed", error=str(e))
-        return None
+        return _MemoryServices(memory=None, curated=None)
+
+
+def get_memory_service() -> MemoryService | None:
+    """Return the process-owned conversation memory service."""
+
+    return _get_memory_services().memory
+
+
+def get_model_preferences_repository() -> ModelPreferencesRepository:
+    """Return the process-owned model-preference repository."""
+
+    memory = get_memory_service()
+    if memory is None:
+        raise RuntimeError("model preferences repository is unavailable")
+    return memory
 
 
 def get_attribution_evaluation_store() -> RagAttributionEvaluationStore | None:
@@ -189,12 +206,6 @@ def get_attribution_evaluation_store() -> RagAttributionEvaluationStore | None:
     if memory is None:
         return None
     return RagAttributionEvaluationStore(memory_service=memory)
-
-
-# Model routing (settings-page AI model preferences) reads per-actor prefs
-# from the RAG store. Register the app singleton so background workflows in
-# this process (e.g. in-process CSV import analysis) reuse the same pool.
-set_model_preferences_memory_provider(get_memory_service)
 
 
 def _build_curated_for(memory: MemoryService) -> CuratedMemoryService | None:
@@ -213,28 +224,10 @@ def _build_curated_for(memory: MemoryService) -> CuratedMemoryService | None:
         return None
 
 
-@lru_cache(maxsize=1)
 def get_curated_memory_service() -> CuratedMemoryService | None:
-    """Provider for the curated memory service.
+    """Return the curated service owned by the memory composition."""
 
-    Returns ``None`` unless both ``use_curated_memory`` and
-    ``use_tiered_memory`` are enabled, *and* the memory service was
-    successfully constructed. Mirrors the pattern used by
-    ``get_entity_extractor`` / ``get_digest_service``.
-    """
-    from vestry.config import get_settings
-
-    settings = get_settings()
-    if not (settings.use_curated_memory and settings.use_tiered_memory):
-        return None
-
-    memory = get_memory_service()
-    if memory is None:
-        return None
-    # ``get_memory_service`` already attaches a curated instance when the
-    # flags are on; surface the attached instance so callers don't end up
-    # with two copies pointing at the same pool.
-    return getattr(memory, "_curated", None)
+    return _get_memory_services().curated
 
 
 @lru_cache(maxsize=1)
@@ -258,6 +251,7 @@ def get_dream_consolidation_service():
     if memory is None or profiles is None:
         return None
     return DreamConsolidationService(
+        market_data_provider=get_market_data_engine(),
         memory_service=memory,
         profile_service=profiles,
     )
@@ -426,23 +420,46 @@ def get_context_retrieval_service() -> ContextRetrievalService:
 
 
 @lru_cache(maxsize=1)
+def get_analysis_workspace_service() -> AnalysisWorkspaceService:
+    """Return the process-owned persistent code analysis workspace."""
+
+    from vestry.config import get_settings
+
+    settings = get_settings()
+    return AnalysisWorkspaceService(
+        Path(settings.analysis_workspace_root).expanduser(),
+        execution_policy=AnalysisExecutionPolicy(
+            terminate_grace_seconds=settings.analysis_terminate_grace_seconds,
+        ),
+    )
+
+
+@lru_cache(maxsize=1)
 def _get_tool_definition_registry():
     """Build the immutable tool definition registry once per process."""
     from vestry.orchestrator.tools import create_tool_registry
 
-    quant = _DEFERRED_QUANT_AGENT
+    quant = get_quant_agent()
+    market_data_provider = get_market_data_engine()
     proposal = get_proposal_service()
     curated = get_curated_memory_service()
     dream_consolidation_service = get_dream_consolidation_service()
     automation_service = get_automation_service()
     financial_mission_service = get_financial_mission_service()
+    if dream_consolidation_service is None:
+        raise RuntimeError("Dream profile tool owner is unavailable")
+    if automation_service is None:
+        raise RuntimeError("Automation tool owner is unavailable")
     return create_tool_registry(
         quant_agent=quant,
+        market_data_provider=market_data_provider,
         proposal_service=proposal,
         curated=curated,
         dream_consolidation_service=dream_consolidation_service,
         automation_service=automation_service,
         financial_mission_service=financial_mission_service,
+        analysis_workspace_service=get_analysis_workspace_service(),
+        web_search_client=get_web_search_client(),
     )
 
 
@@ -488,7 +505,9 @@ def get_bookkeeping_schema_provider():
         from vestry.ledger.repositories.transaction import LedgerTransactionRepository
         from vestry.ledger.tag_query import bookkeeping_tag_schema_lines
 
-        repo = LedgerTransactionRepository()
+        repo = LedgerTransactionRepository(
+            market_data_provider=get_market_data_engine()
+        )
         accounts = await repo.get_all_accounts()
         categories = await repo.get_categories()
 
@@ -569,6 +588,7 @@ def get_vestry_loop() -> VestryLoop:
             guardian_agent=guardian_agent,
             tool_permission_store=get_tool_permission_store(),
             tool_result_store=get_tool_result_store(),
+            provider_image_projector=get_analysis_workspace_service(),
             parallel_tool_calls=settings.parallel_tool_calls,
         ),
         provider_registry=provider_registry,
@@ -579,7 +599,15 @@ def get_vestry_loop() -> VestryLoop:
 async def close_vestry_runtime() -> None:
     """Close the process-owned Vestry Loop and every resource it owns."""
 
-    await get_vestry_loop().close()
+    try:
+        await get_vestry_loop().close()
+    finally:
+        try:
+            if get_typesafe_client.cache_info().currsize:
+                await get_typesafe_client().aclose()
+                get_typesafe_client.cache_clear()
+        finally:
+            await get_analysis_workspace_service().aclose()
 
 
 @lru_cache(maxsize=1)
@@ -606,6 +634,7 @@ def get_turn_coordinator() -> TurnCoordinator:
             request_ctx=request_ctx
         ),
         memory_extractor=get_memory_extractor(),
+        model_preferences_repository=get_model_preferences_repository(),
         # No provider/provider_model here: the session_title model slot
         # (settings page) owns the binding per actor.
         session_title_service=SessionTitleService(
@@ -720,6 +749,7 @@ def get_session_manager():
         coordinator=get_turn_coordinator(),
         event_store=event_store,
         proposal_service=get_proposal_service(),
+        attachment_workspace=get_analysis_workspace_service(),
         terminal_commit_participant=(
             build_financial_mission_terminal_participant(
                 service=financial_mission_service,
@@ -790,7 +820,6 @@ def get_analysis_service(
 # =====================================================
 
 # These can be used in router function signatures for cleaner code.
-ScoutAgentDep = Annotated[IScoutAgent, Depends(get_scout_agent)]
 QuantAgentDep = Annotated[IQuantAgent, Depends(get_quant_agent)]
 GuardianAgentDep = Annotated[IGuardianAgent, Depends(get_guardian_agent)]
 TurnCoordinatorDep = Annotated["TurnCoordinator", Depends(get_turn_coordinator)]

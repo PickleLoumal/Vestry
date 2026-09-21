@@ -7,7 +7,7 @@ import uuid
 from collections.abc import AsyncGenerator, Awaitable, Callable, Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from vestry.application.services.session_titles import SessionTitleService
@@ -15,6 +15,7 @@ from vestry.attribution.contracts import AttributionRunSnapshot
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     ToolResultProofPersistenceResult,
+    ToolResultProofRef,
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
@@ -72,6 +73,7 @@ from vestry.orchestrator.tool_scheduler import (
 from vestry.runtime import (
     AnswerDocumentEvent,
     ArtifactEvent,
+    ArtifactPayload,
     ProviderAttemptSummary,
     ReasoningDeltaEvent,
     ReasoningWindowCompletedEvent,
@@ -86,6 +88,7 @@ from vestry.runtime import (
     ToolPermissionResolvedEvent,
     ToolResultEvent,
     WorkActivityEvent,
+    merge_artifact_payloads,
 )
 from vestry.runtime.accounting_barrier import (
     AccountingJob,
@@ -131,6 +134,7 @@ from vestry.runtime.providers.contracts import ProviderName
 from vestry.runtime.run_usage import run_usage_registry
 
 if TYPE_CHECKING:
+    from vestry.runtime.model_routing import ModelPreferencesRepository
     from vestry.runtime.post_turn.memory_extractor import PostTurnMemoryExtractor
 
 logger = get_logger(__name__)
@@ -198,7 +202,7 @@ def _automation_session_registration(
         except ValueError:
             started_at = None
     if started_at is None:
-        started_at = datetime.now(timezone.utc)
+        started_at = datetime.now(UTC)
     raw_attempt_no = metadata.get("automation_attempt_no")
     attempt_no = raw_attempt_no if isinstance(raw_attempt_no, int) else 1
     raw_timezone = metadata.get("automation_timezone")
@@ -441,29 +445,20 @@ def _artifacts_from_events(
     events: Iterable[RuntimeStreamEvent],
     result: TurnOutcome,
 ) -> list[dict[str, object]] | None:
-    artifacts: list[dict[str, object]] = []
-    seen: set[str] = set()
-
-    def add_artifact(artifact: Any) -> None:
-        artifact_id = getattr(artifact, "artifact_id", None)
-        if not isinstance(artifact_id, str) or not artifact_id or artifact_id in seen:
-            return
-        seen.add(artifact_id)
-        artifacts.append(artifact.model_dump(mode="json"))
+    candidates: list[ArtifactPayload] = []
 
     for event in events:
         if isinstance(event, ToolResultEvent):
-            for artifact in event.artifacts:
-                add_artifact(artifact)
+            candidates.extend(event.artifacts)
             continue
         if isinstance(event, ArtifactEvent):
-            add_artifact(event.artifact)
+            candidates.append(event.artifact)
 
     if result.output is not None:
-        for artifact in result.output.artifacts:
-            add_artifact(artifact)
+        candidates.extend(result.output.artifacts)
 
-    return artifacts or None
+    artifacts = merge_artifact_payloads(candidates)
+    return [artifact.model_dump(mode="json") for artifact in artifacts] or None
 
 
 def _tool_permission_status(decision: str) -> str:
@@ -663,6 +658,7 @@ class TurnCoordinator:
         memory_extractor: PostTurnMemoryExtractor | None = None,
         session_title_service: SessionTitleService | None = None,
         background_tasks: set[asyncio.Task[Any]] | None = None,
+        model_preferences_repository: ModelPreferencesRepository,
         intent_checkpoint_store: DurableIntentCheckpointStore | None = None,
         accounting_barrier_store: RunAccountingBarrierStore | None = None,
     ) -> None:
@@ -682,6 +678,7 @@ class TurnCoordinator:
         self._tool_registry_factory = tool_registry_factory
         self._memory_extractor = memory_extractor
         self._session_title_service = session_title_service
+        self._model_preferences_repository = model_preferences_repository
         self._accounting_barrier_store = accounting_barrier_store or (
             accounting_barrier_store_for(memory_service)
             if memory_service is not None
@@ -696,7 +693,10 @@ class TurnCoordinator:
         )
 
     async def _load_model_preferences(self, actor: str) -> UserModelPreferences:
-        return await load_user_model_preferences(self._memory_service, actor=actor)
+        return await load_user_model_preferences(
+            self._model_preferences_repository,
+            actor=actor,
+        )
 
     async def stream(
         self,
@@ -869,7 +869,6 @@ class TurnCoordinator:
                     ),
                 )
                 with turn_context.install_runtime_scopes(
-                    memory_service=self._memory_service,
                     model_preferences=model_preferences,
                     provider_credentials=provider_credentials,
                 ):
@@ -1290,6 +1289,7 @@ class TurnCoordinator:
                     emitter=emitter,
                     attribution_run=attribution_run,
                     execute_current=execute_current,
+                    intent_actor_id=turn_context.actor,
                     intent_user_id=data_user_id,
                     intent_run_id=run_id,
                     intent_lease_id=_intent_lease_id,
@@ -1465,7 +1465,6 @@ class TurnCoordinator:
             request = resumed_context.to_turn_request()
 
             with resumed_context.install_runtime_scopes(
-                memory_service=self._memory_service,
                 model_preferences=model_preferences,
                 provider_credentials=provider_credentials,
             ):
@@ -1686,23 +1685,38 @@ class TurnCoordinator:
         emitter: RunEventEmitter,
         attribution_run: AttributionRun,
         execute_current: bool = True,
+        intent_actor_id: str | None,
         intent_user_id: str,
         intent_run_id: str,
         intent_lease_id: str,
         snapshot_ledger_id: str | None,
     ) -> AsyncGenerator[RuntimeStreamEvent | _ResumedToolCallCompleted, None]:
+        async def _resolve_source_snapshots(
+            proof_refs: tuple[ToolResultProofRef, ...],
+        ) -> tuple[ToolResultSnapshot, ...]:
+            if self._memory_service is None:
+                raise RuntimeError("Tool source snapshot store is unavailable")
+            return await self._memory_service.get_tool_result_snapshots_for_proofs(
+                session_id=session_id,
+                user_id=intent_user_id,
+                proof_refs=proof_refs,
+            )
+
         runtime_handlers = build_runtime_tool_handlers(
             custom_tool_handlers=dict(tool_registry.handlers),
             attribution_run=attribution_run,
             tool_defs=tool_registry.tool_defs,
             intent_store=self._intent_store,
+            intent_actor_id=intent_actor_id,
             intent_user_id=intent_user_id,
             intent_session_id=session_id,
             intent_run_id=intent_run_id,
             intent_lease_id=intent_lease_id,
             source_snapshot_sink=self._persist_tool_result_snapshot,
+            source_snapshot_resolver=_resolve_source_snapshots,
             snapshot_user_id=intent_user_id,
             snapshot_ledger_id=snapshot_ledger_id,
+            tool_snapshot_id=tool_registry.snapshot_id,
         )
         handler = runtime_handlers.get(pending.effective_tool_name)
         if handler is None:
@@ -1734,6 +1748,9 @@ class TurnCoordinator:
             tool_def=tool_def,
             handler=handler,
             permission=None,
+            resource_claims=tool_def.resolve_resource_claims(arguments),
+            interrupt_behavior=tool_def.semantics.interrupt_behavior,
+            deadline_seconds=tool_def.semantics.deadline_seconds,
             item_id=pending.item_id,
             output_index=pending.output_index,
             provider_turn=pending.provider_turn,
@@ -2260,7 +2277,7 @@ class TurnCoordinator:
             query=request.query,
             response_summary=_summarize_markdown(response_text),
             tools_used=self._collect_tool_names(events),
-            output_schema="attributed_answer_v2",
+            output_schema="attributed_answer_v3",
             thinking_steps=[
                 event.model_dump(mode="json", exclude_none=True) for event in events
             ],

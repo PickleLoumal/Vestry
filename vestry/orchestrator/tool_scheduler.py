@@ -19,7 +19,12 @@ from vestry.orchestrator.ask_user_question import (
 from vestry.orchestrator.mission_tool_outcomes import (
     financial_mission_conflict_outcome,
 )
-from vestry.orchestrator.tool_contract import ResourceClaim, ToolDef, ToolHandler
+from vestry.orchestrator.tool_contract import (
+    ExecutionMode,
+    ResourceClaim,
+    ToolDef,
+    ToolHandler,
+)
 from vestry.orchestrator.tool_display import is_user_hidden_tool_call
 from vestry.orchestrator.tool_outcome import (
     ToolDependencyUnavailableError,
@@ -39,8 +44,6 @@ from vestry.orchestrator.tool_runtime_context import (
     set_active_tool_runtime_state,
 )
 from vestry.orchestrator.tool_runtime_state import ToolRuntimeState
-from vestry.runtime.json_types import thaw_json_object
-from vestry.runtime.skills.hooks import SkillHookEngine, get_skill_hook_engine
 
 logger = get_logger(__name__)
 
@@ -198,14 +201,12 @@ class ToolSchedulerV2:
         record_discovery_grants: (
             Callable[[BufferedToolCall, ToolOutcome], None] | None
         ) = None,
-        skill_hook_engine: SkillHookEngine | None = None,
     ) -> None:
         self._tool_runtime_state = tool_runtime_state
         self._tool_result_store = tool_result_store
         self._aggregate_result_budget_chars = aggregate_result_budget_chars
         self._max_concurrency = max(1, max_concurrency)
         self._record_discovery_grants = record_discovery_grants
-        self._skill_hook_engine = skill_hook_engine or get_skill_hook_engine()
 
     async def execute_turn(
         self,
@@ -360,15 +361,10 @@ class ToolSchedulerV2:
                             details={"retryable": True, "recovery": exc.recovery},
                         )
                     else:
-                        failed_outcome = ToolOutcome.preparation_failed(
-                            tool_name=call.effective_tool_name,
-                            error_type=type(exc).__name__,
-                            error_code="permission_matcher_failed",
-                            summary=(
-                                f"{call.effective_tool_name} could not prepare "
-                                "its permission request."
-                            ),
-                        )
+                        raise ToolRuntimeFatalError(
+                            f"{call.effective_tool_name} permission matcher violated "
+                            "its owned contract"
+                        ) from exc
                     turn_result_chars = self._record_raw_result(
                         _RawToolExecution(
                             call=call,
@@ -664,7 +660,7 @@ class ToolSchedulerV2:
                 aggregate_budget_chars=None,
                 summary=summary,
             )
-            event_output = live_prepared.model_output
+            event_output = live_prepared.event_output
         result_event = SchedulerToolResult(
             call_id=raw_result.call.call_id,
             tool_name=raw_result.call.effective_tool_name,
@@ -800,6 +796,7 @@ class ToolSchedulerV2:
         execution_group: SchedulerExecutionGroup | None = None,
     ) -> _RawToolExecution:
         started_at = time.perf_counter()
+        effective_arguments = dict(call.arguments)
 
         prior_error_code = self._tool_runtime_state.nonretryable_failure_for(
             call.effective_tool_name
@@ -814,25 +811,6 @@ class ToolSchedulerV2:
                 duration_ms=0,
                 execution_group=execution_group,
             )
-
-        decision = self._skill_hook_engine.pre_tool_call(
-            call.effective_tool_name,
-            dict(call.arguments),
-            state=self._tool_runtime_state,
-        )
-        if decision.action == "block":
-            duration_ms = int((time.perf_counter() - started_at) * 1000)
-            return _RawToolExecution(
-                call=call,
-                outcome=ToolOutcome.blocked(
-                    tool_name=call.effective_tool_name,
-                    reason=decision.reason,
-                    error_code=decision.error_code or "skill_tool_blocked",
-                ),
-                duration_ms=duration_ms,
-                execution_group=execution_group,
-            )
-        effective_arguments = thaw_json_object(decision.arguments)
 
         if cancel_on_interrupt:
             task = asyncio.create_task(
@@ -849,7 +827,7 @@ class ToolSchedulerV2:
             except asyncio.CancelledError:
                 outcome = ToolOutcome.cancelled(
                     tool_name=call.effective_tool_name,
-                    read_only=_is_read_only(call),
+                    execution_mode=_execution_mode(call),
                 )
             except ToolRuntimeFatalError:
                 raise
@@ -857,7 +835,8 @@ class ToolSchedulerV2:
                 outcome = ToolOutcome.dependency_unavailable(
                     tool_name=call.effective_tool_name,
                     error_type=type(exc).__name__,
-                    read_only=_is_read_only(call),
+                    error_code=exc.error_code,
+                    execution_mode=_execution_mode(call),
                 )
             except Exception as exc:
                 outcome = _handler_failure_outcome(call, exc)
@@ -880,7 +859,7 @@ class ToolSchedulerV2:
                 outcome = ToolOutcome.timed_out(
                     tool_name=call.effective_tool_name,
                     deadline_seconds=deadline_seconds,
-                    read_only=_is_read_only(call),
+                    execution_mode=_execution_mode(call),
                 )
             except ToolRuntimeFatalError:
                 raise
@@ -888,23 +867,14 @@ class ToolSchedulerV2:
                 outcome = ToolOutcome.dependency_unavailable(
                     tool_name=call.effective_tool_name,
                     error_type=type(exc).__name__,
-                    read_only=_is_read_only(call),
+                    error_code=exc.error_code,
+                    execution_mode=_execution_mode(call),
                 )
             except Exception as exc:
                 outcome = _handler_failure_outcome(call, exc)
             else:
                 outcome = _outcome_from_handler_output(call, raw_output)
 
-        post_decision = self._skill_hook_engine.post_tool_call(
-            call.effective_tool_name,
-            outcome,
-            state=self._tool_runtime_state,
-        )
-        if post_decision.action == "suppress":
-            outcome = outcome.suppress_publication(
-                reason=post_decision.reason,
-                error_code=post_decision.error_code or "tool_publication_suppressed",
-            )
         duration_ms = int((time.perf_counter() - started_at) * 1000)
         return _RawToolExecution(
             call=call,
@@ -922,14 +892,14 @@ def _outcome_from_handler_output(
         return ToolOutcome.from_handler_output(
             tool_name=call.effective_tool_name,
             output=output,
-            read_only=_is_read_only(call),
+            execution_mode=_execution_mode(call),
         )
     except (TypeError, ValueError) as exc:
         return ToolOutcome.output_rejected(
             tool_name=call.effective_tool_name,
             stage="json_serialization",
             cause_type=type(exc).__name__,
-            read_only=_is_read_only(call),
+            execution_mode=_execution_mode(call),
         )
 
 
@@ -951,7 +921,7 @@ def _handler_failure_outcome(
         return ToolOutcome.handler_failed(
             tool_name=call.effective_tool_name,
             error_type=type(exc).__name__,
-            read_only=_is_read_only(call),
+            execution_mode=_execution_mode(call),
             error_code="tool_contract_validation",
             summary=(
                 f"{call.effective_tool_name} rejected invalid structured data. "
@@ -971,14 +941,14 @@ def _handler_failure_outcome(
         return ToolOutcome.handler_failed(
             tool_name=call.effective_tool_name,
             error_type=type(exc).__name__,
-            read_only=_is_read_only(call),
+            execution_mode=_execution_mode(call),
             error_code="tool_domain_rejection",
             summary=f"{call.effective_tool_name} rejected the request: {exc}",
         )
     return ToolOutcome.handler_failed(
         tool_name=call.effective_tool_name,
         error_type=type(exc).__name__,
-        read_only=_is_read_only(call),
+        execution_mode=_execution_mode(call),
     )
 
 
@@ -1085,8 +1055,12 @@ def _deadline_seconds(call: BufferedToolCall) -> float | None:
     return None
 
 
-def _is_read_only(call: BufferedToolCall) -> bool:
-    return call.tool_def is None or call.tool_def.is_read_only
+def _execution_mode(call: BufferedToolCall) -> ExecutionMode:
+    return (
+        call.tool_def.execution_mode
+        if call.tool_def is not None
+        else ExecutionMode.READ
+    )
 
 
 __all__ = [

@@ -5,6 +5,7 @@ from .chat_run_events import (
     ChatRunEventStore,
 )
 from .contracts import (
+    merge_artifact_payloads,
     AnswerDocumentEvent,
     ArtifactEvent,
     ArtifactPayload,
@@ -51,6 +52,7 @@ from .contracts import (
 )
 
 __all__ = [
+    "merge_artifact_payloads",
     "AnswerDocumentEvent",
     "ArtifactEvent",
     "ArtifactPayload",

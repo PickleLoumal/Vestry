@@ -2,6 +2,9 @@
 
 import json
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from vestry.orchestrator.tool_contract import ToolRuntimeSpec, ExecutionMode
+
 import pytest
 
 from tests.test_clarification_recovery import question_args
@@ -38,7 +41,7 @@ from vestry.runtime.loop.model_loop import (
 
 def action_tools(proposals, *, clarification_handler=ask_user_question_handler):
     """Real input schemas and Q&A handler; substitute ONLY the ledger write."""
-    schemas, _ = create_ledger_proposal_tools(None)
+    schemas, _ = create_ledger_proposal_tools(None, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
     schema = next(s for s in schemas if s["name"] == "propose_transactions")
 
     @_runtime_tool_handler
@@ -57,6 +60,7 @@ def action_tools(proposals, *, clarification_handler=ask_user_question_handler):
         handler=propose,
         permissions=ToolPermissionSpec(check_permissions=lambda _: "allow"),
         description_builder=schema["description"],
+        runtime=ToolRuntimeSpec(execution_mode=ExecutionMode.EXTERNAL_WRITE),
         catalog=ToolCatalogSpec(
             permission_class="write",
             resource_claims=(ResourceClaim("ledger_transaction", "*", "write"),),

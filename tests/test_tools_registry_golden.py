@@ -1,14 +1,28 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
+
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+    construction_only_proposal_service,
+)
 from vestry.orchestrator.tool_policy import (
     ToolPermissionContext,
     build_default_tool_policy_engine,
 )
-from vestry.orchestrator.tool_pool import ToolPoolRequest
-from vestry.orchestrator.tools import TOOL_EVIDENCE_CONFIGS, create_all_tools
+from vestry.orchestrator.tool_pool import (
+    ToolPoolRequest,
+    compile_tool_execution_snapshot,
+)
+from vestry.orchestrator.tools.evidence import TOOL_EVIDENCE_CONFIGS
+from vestry.orchestrator.tools.registry import create_tool_registry
+from vestry.runtime.skills.registry import SkillRegistry
 
 _GOLDEN = Path(__file__).parent / "golden" / "tools_registry_snapshot.json"
 
@@ -18,9 +32,14 @@ class _FakeQuant:  # handlers are never invoked; only captured by closures
 
 
 def _build_registry():
-    return create_all_tools(
-        quant_agent=_FakeQuant(),
-        proposal_service=None,
+    return compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=_FakeQuant(),
+            proposal_service=construction_only_proposal_service(),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
 
@@ -112,6 +131,21 @@ def test_tools_registry_matches_golden():
     assert actual == expected
 
 
+def test_tool_names_follow_the_cross_provider_function_contract() -> None:
+    registry = _build_registry()
+    assert all(
+        1 <= len(tool.name) <= 64
+        and all(
+            (character.isascii() and character.isalnum()) or character in "_-"
+            for character in tool.name
+        )
+        for tool in registry.tool_defs
+    )
+
+    with pytest.raises(ValueError, match=r"tool name must be 1\.\.64 ASCII"):
+        replace(registry.tool_defs[0], name="invalid.tool.name")
+
+
 def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     registry = _build_registry()
     by_name = {tool.name: tool for tool in registry.tool_defs}
@@ -119,7 +153,8 @@ def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     assert by_name["Skill"].display.capability_kind == "skill"
     assert by_name["ledger_transactions_query"].display.capability_kind == "read"
     assert by_name["web_search"].display.capability_kind == "search"
-    assert by_name["code_interpreter"].display.capability_kind == "command"
+    for name in ("analysis_exec", "analysis_write"):
+        assert by_name[name].display.capability_kind == "command"
     assert by_name["quant_get_expenses"].display.capability_kind == "analysis"
     # These lookup tools used to inherit proposal semantics merely because they
     # were returned by the same factory. Their contract must reflect what they
@@ -140,6 +175,22 @@ def test_registered_tools_publish_explicit_capability_and_surface_contracts():
     assert question.interaction_kind == "question"
     assert question.activity_surface == "work"
     assert question.result_surface == "interaction"
+
+
+def test_active_skill_tool_allowlists_use_the_canonical_registry_surface() -> None:
+    registered = {tool.name for tool in _build_registry().tool_defs}
+    manifests = SkillRegistry.default().manifests_in_listing_order()
+
+    missing = {
+        manifest.id: sorted(set(manifest.allowed_tools) - registered)
+        for manifest in manifests
+        if manifest.id != "dream-profile"
+        and not set(manifest.allowed_tools).issubset(registered)
+    }
+
+    # Dream profile tools are installed only when its consolidation service is
+    # present; their own construction contract is covered in test_dream_profile_tools.
+    assert missing == {}
 
 
 def test_legacy_quant_get_accounts_is_not_registered() -> None:
@@ -227,6 +278,19 @@ def test_card_payment_tools_forbid_advice_from_suppressed_statements():
     assert defs_by_name["propose_credit_card_payment"].tool_ref == (
         "propose_credit_card_payment@3"
     )
-    assert by_name["propose_credit_card_payment"]["parameters"]["properties"][
-        "funding_amount"
-    ]["type"] == "string"
+    assert (
+        by_name["propose_credit_card_payment"]["parameters"]["properties"][
+            "funding_amount"
+        ]["type"]
+        == "string"
+    )
+
+
+def test_general_execution_replaces_domain_calculators():
+    registry = _build_registry()
+    names = {tool.name for tool in registry.tool_defs}
+    assert {"analysis_exec", "analysis_write"} <= names
+    assert not names.intersection({
+        "quant_eval_formula", "travel_budget_builder", "travel_scenario_compare",
+        "travel_budget_affordability_table", "travel_recovery_plan",
+    })

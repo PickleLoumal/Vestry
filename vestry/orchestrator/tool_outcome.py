@@ -7,7 +7,7 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 from vestry.attribution.anchors import proposal_anchor
-from vestry.orchestrator.tool_contract import ToolDef
+from vestry.orchestrator.tool_contract import ExecutionMode, ToolDef
 from vestry.runtime.json_types import (
     freeze_json_object,
     freeze_json_value,
@@ -18,8 +18,8 @@ from vestry.runtime.json_types import (
 if TYPE_CHECKING:
     from vestry.orchestrator.tool_policy import PermissionDecision
 
-TOOL_OUTCOME_SCHEMA_VERSION = 1
-TOOL_INVOCATION_PIPELINE_REVISION = "2"
+TOOL_OUTCOME_SCHEMA_VERSION = 2
+TOOL_INVOCATION_PIPELINE_REVISION = "4"
 _DURABLE_OUTCOME_KIND = "vestry_tool_outcome"
 
 
@@ -28,14 +28,12 @@ class ToolOutcomeKind(StrEnum):
     BLOCKED = "blocked"
     DEFERRED = "deferred"
     INPUT_REJECTED = "input_rejected"
-    PREPARATION_FAILED = "preparation_failed"
     HANDLER_FAILED = "handler_failed"
     OUTPUT_REJECTED = "output_rejected"
     DEPENDENCY_UNAVAILABLE = "dependency_unavailable"
     TIMED_OUT = "timed_out"
     CANCELLED = "cancelled"
     EXECUTION_UNCERTAIN = "execution_uncertain"
-    PUBLICATION_SUPPRESSED = "publication_suppressed"
 
 
 class ToolHandlerExecutionState(StrEnum):
@@ -51,11 +49,6 @@ class ToolSideEffectState(StrEnum):
     UNCERTAIN = "uncertain"
 
 
-class ToolPublicationState(StrEnum):
-    PUBLISHED = "published"
-    SUPPRESSED = "suppressed"
-
-
 class ToolResponseAction(StrEnum):
     CONTINUE = "continue"
     REPAIR_CALL = "repair_call"
@@ -69,9 +62,6 @@ _EXPECTED_EXECUTION_STATES = {
     ToolOutcomeKind.BLOCKED: frozenset({ToolHandlerExecutionState.NOT_STARTED}),
     ToolOutcomeKind.DEFERRED: frozenset({ToolHandlerExecutionState.NOT_STARTED}),
     ToolOutcomeKind.INPUT_REJECTED: frozenset({ToolHandlerExecutionState.NOT_STARTED}),
-    ToolOutcomeKind.PREPARATION_FAILED: frozenset(
-        {ToolHandlerExecutionState.NOT_STARTED}
-    ),
     ToolOutcomeKind.HANDLER_FAILED: frozenset(
         {
             ToolHandlerExecutionState.STARTED,
@@ -87,9 +77,6 @@ _EXPECTED_EXECUTION_STATES = {
     ToolOutcomeKind.EXECUTION_UNCERTAIN: frozenset(
         {ToolHandlerExecutionState.UNCERTAIN}
     ),
-    ToolOutcomeKind.PUBLICATION_SUPPRESSED: frozenset(
-        {ToolHandlerExecutionState.COMPLETED}
-    ),
 }
 
 _EXPECTED_RESPONSE_ACTIONS = {
@@ -97,9 +84,6 @@ _EXPECTED_RESPONSE_ACTIONS = {
     ToolOutcomeKind.BLOCKED: frozenset({ToolResponseAction.CONTINUE_WITHOUT_RESULT}),
     ToolOutcomeKind.DEFERRED: frozenset({ToolResponseAction.CONTINUE_WITHOUT_RESULT}),
     ToolOutcomeKind.INPUT_REJECTED: frozenset({ToolResponseAction.REPAIR_CALL}),
-    ToolOutcomeKind.PREPARATION_FAILED: frozenset(
-        {ToolResponseAction.CONTINUE_WITHOUT_RESULT}
-    ),
     ToolOutcomeKind.HANDLER_FAILED: frozenset(
         {
             ToolResponseAction.CONTINUE_WITHOUT_RESULT,
@@ -110,7 +94,7 @@ _EXPECTED_RESPONSE_ACTIONS = {
         {ToolResponseAction.CONTINUE_WITHOUT_RESULT}
     ),
     ToolOutcomeKind.DEPENDENCY_UNAVAILABLE: frozenset(
-        {ToolResponseAction.RETRY_RUNTIME}
+        {ToolResponseAction.RETRY_RUNTIME, ToolResponseAction.RECONCILE}
     ),
     ToolOutcomeKind.TIMED_OUT: frozenset(
         {ToolResponseAction.RETRY_RUNTIME, ToolResponseAction.RECONCILE}
@@ -119,9 +103,6 @@ _EXPECTED_RESPONSE_ACTIONS = {
         {ToolResponseAction.CONTINUE_WITHOUT_RESULT, ToolResponseAction.RECONCILE}
     ),
     ToolOutcomeKind.EXECUTION_UNCERTAIN: frozenset({ToolResponseAction.RECONCILE}),
-    ToolOutcomeKind.PUBLICATION_SUPPRESSED: frozenset(
-        {ToolResponseAction.CONTINUE_WITHOUT_RESULT}
-    ),
 }
 
 _EXPECTED_SIDE_EFFECT_STATES = {
@@ -132,9 +113,7 @@ _EXPECTED_SIDE_EFFECT_STATES = {
     ToolHandlerExecutionState.COMPLETED: frozenset(
         {ToolSideEffectState.NONE, ToolSideEffectState.POSSIBLE}
     ),
-    ToolHandlerExecutionState.UNCERTAIN: frozenset(
-        {ToolSideEffectState.UNCERTAIN}
-    ),
+    ToolHandlerExecutionState.UNCERTAIN: frozenset({ToolSideEffectState.UNCERTAIN}),
 }
 
 
@@ -144,6 +123,10 @@ class ToolRuntimeFatalError(RuntimeError):
 
 class ToolDependencyUnavailableError(RuntimeError):
     """A handler could not reach a required runtime dependency."""
+
+    def __init__(self, message: str, *, error_code: str) -> None:
+        super().__init__(message)
+        self.error_code = error_code
 
 
 def _default_summary(tool_name: str, output: object) -> str:
@@ -175,17 +158,15 @@ def _error_payload(
 class ToolOutcome:
     """Canonical result of one tool invocation policy pipeline.
 
-    The outcome records execution facts separately from result publication. A
-    post-hook can suppress publication after a write without pretending the
-    handler was rolled back, and an output-contract failure can report that the
-    handler completed even though its result was not safe to publish.
+    The outcome records whether execution happened, whether it may have caused
+    side effects, and how the model loop should proceed. Every invocation emits
+    one outcome; successful canonical results are always published.
     """
 
     tool_name: str
     kind: ToolOutcomeKind
     execution_state: ToolHandlerExecutionState
     side_effect_state: ToolSideEffectState
-    publication_state: ToolPublicationState
     response_action: ToolResponseAction
     summary: str
     error_code: str | None = None
@@ -224,19 +205,8 @@ class ToolOutcome:
         if self.kind is ToolOutcomeKind.SUCCEEDED:
             if self.canonical_output is None:
                 raise ValueError("successful tool outcome requires canonical output")
-            if self.publication_state is not ToolPublicationState.PUBLISHED:
-                raise ValueError("successful tool outcome must be published")
             if self.response_action is not ToolResponseAction.CONTINUE:
                 raise ValueError("successful tool outcome must continue the loop")
-        if self.kind is ToolOutcomeKind.PUBLICATION_SUPPRESSED:
-            if self.canonical_output is None:
-                raise ValueError("suppressed publication requires canonical output")
-            if self.execution_state is not ToolHandlerExecutionState.COMPLETED:
-                raise ValueError("only a completed handler result can be suppressed")
-            if self.publication_state is not ToolPublicationState.SUPPRESSED:
-                raise ValueError("suppressed outcome must suppress publication")
-        elif self.publication_state is ToolPublicationState.SUPPRESSED:
-            raise ValueError("only publication_suppressed may suppress publication")
 
         expected_execution = _EXPECTED_EXECUTION_STATES[self.kind]
         if self.execution_state not in expected_execution:
@@ -281,11 +251,7 @@ class ToolOutcome:
                     "completed handler-reported failures require canonical output"
                 )
         elif (
-            self.kind
-            not in {
-                ToolOutcomeKind.SUCCEEDED,
-                ToolOutcomeKind.PUBLICATION_SUPPRESSED,
-            }
+            self.kind is not ToolOutcomeKind.SUCCEEDED
             and self.canonical_output is not None
         ):
             raise ValueError(f"{self.kind.value} cannot carry canonical output")
@@ -308,16 +274,17 @@ class ToolOutcome:
         *,
         tool_name: str,
         output: object,
-        read_only: bool,
+        execution_mode: ExecutionMode = ExecutionMode.READ,
     ) -> ToolOutcome:
         return cls(
             tool_name=tool_name,
             kind=ToolOutcomeKind.SUCCEEDED,
             execution_state=ToolHandlerExecutionState.COMPLETED,
             side_effect_state=(
-                ToolSideEffectState.NONE if read_only else ToolSideEffectState.POSSIBLE
+                ToolSideEffectState.NONE
+                if execution_mode is ExecutionMode.READ
+                else ToolSideEffectState.POSSIBLE
             ),
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.CONTINUE,
             summary=_default_summary(tool_name, output),
             canonical_output=output,
@@ -329,12 +296,26 @@ class ToolOutcome:
         *,
         tool_name: str,
         output: object,
-        read_only: bool,
+        execution_mode: ExecutionMode = ExecutionMode.READ,
     ) -> ToolOutcome:
         if isinstance(output, ToolOutcome):
             if output.tool_name != tool_name:
                 raise ToolRuntimeFatalError(
                     "runtime handler returned an outcome for a different tool"
+                )
+            if (
+                output.execution_state is ToolHandlerExecutionState.NOT_STARTED
+                or execution_mode is ExecutionMode.READ
+            ):
+                expected_side_effect_state = ToolSideEffectState.NONE
+            elif output.execution_state is ToolHandlerExecutionState.COMPLETED:
+                expected_side_effect_state = ToolSideEffectState.POSSIBLE
+            else:
+                expected_side_effect_state = ToolSideEffectState.UNCERTAIN
+            if output.side_effect_state is not expected_side_effect_state:
+                raise ToolRuntimeFatalError(
+                    "runtime handler returned an outcome with incompatible "
+                    "execution semantics"
                 )
             return output
         if isinstance(output, Mapping) and output.get("error") is True:
@@ -346,10 +327,9 @@ class ToolOutcome:
                 execution_state=ToolHandlerExecutionState.COMPLETED,
                 side_effect_state=(
                     ToolSideEffectState.NONE
-                    if read_only
+                    if execution_mode is ExecutionMode.READ
                     else ToolSideEffectState.POSSIBLE
                 ),
-                publication_state=ToolPublicationState.PUBLISHED,
                 response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
                 summary=summary,
                 error_code=(
@@ -362,57 +342,9 @@ class ToolOutcome:
         return cls.succeeded_result(
             tool_name=tool_name,
             output=output,
-            read_only=read_only,
+            execution_mode=execution_mode,
         )
 
-    @classmethod
-    def blocked(
-        cls,
-        *,
-        tool_name: str,
-        reason: str | None,
-        error_code: str = "tool_blocked",
-    ) -> ToolOutcome:
-        summary = (
-            reason.strip()
-            if isinstance(reason, str) and reason.strip()
-            else f"{tool_name} was blocked before execution."
-        )
-        return cls(
-            tool_name=tool_name,
-            kind=ToolOutcomeKind.BLOCKED,
-            execution_state=ToolHandlerExecutionState.NOT_STARTED,
-            side_effect_state=ToolSideEffectState.NONE,
-            publication_state=ToolPublicationState.PUBLISHED,
-            response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
-            summary=summary,
-            error_code=error_code,
-        )
-
-    @classmethod
-    def nonretryable_retry_blocked(
-        cls,
-        *,
-        tool_name: str,
-        prior_error_code: str,
-    ) -> ToolOutcome:
-        return cls(
-            tool_name=tool_name,
-            kind=ToolOutcomeKind.BLOCKED,
-            execution_state=ToolHandlerExecutionState.NOT_STARTED,
-            side_effect_state=ToolSideEffectState.NONE,
-            publication_state=ToolPublicationState.PUBLISHED,
-            response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
-            summary=(
-                f"{tool_name} was not run again because its prior failure was "
-                "declared non-retryable."
-            ),
-            error_code="tool_nonretryable_retry_blocked",
-            details={
-                "retryable": False,
-                "prior_error_code": prior_error_code,
-            },
-        )
 
     @classmethod
     def permission_denied(
@@ -428,7 +360,6 @@ class ToolOutcome:
             kind=ToolOutcomeKind.BLOCKED,
             execution_state=ToolHandlerExecutionState.NOT_STARTED,
             side_effect_state=ToolSideEffectState.NONE,
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
             summary=decision.reason or f"{tool_name} was denied before execution.",
             error_code="tool_permission_denied",
@@ -436,6 +367,30 @@ class ToolOutcome:
                 "decision": "deny",
                 "status": "resolved",
                 **({"matched_rule": decision.rule_id} if decision.rule_id else {}),
+            },
+        )
+
+    @classmethod
+    def nonretryable_retry_blocked(
+        cls,
+        *,
+        tool_name: str,
+        prior_error_code: str,
+    ) -> ToolOutcome:
+        return cls(
+            tool_name=tool_name,
+            kind=ToolOutcomeKind.BLOCKED,
+            execution_state=ToolHandlerExecutionState.NOT_STARTED,
+            side_effect_state=ToolSideEffectState.NONE,
+            response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
+            summary=(
+                f"{tool_name} was not run again because its prior failure was "
+                "declared non-retryable."
+            ),
+            error_code="tool_nonretryable_retry_blocked",
+            details={
+                "retryable": False,
+                "prior_error_code": prior_error_code,
             },
         )
 
@@ -452,7 +407,6 @@ class ToolOutcome:
             kind=ToolOutcomeKind.DEFERRED,
             execution_state=ToolHandlerExecutionState.NOT_STARTED,
             side_effect_state=ToolSideEffectState.NONE,
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
             summary=summary,
             error_code=reason,
@@ -472,32 +426,10 @@ class ToolOutcome:
             kind=ToolOutcomeKind.INPUT_REJECTED,
             execution_state=ToolHandlerExecutionState.NOT_STARTED,
             side_effect_state=ToolSideEffectState.NONE,
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.REPAIR_CALL,
             summary=summary,
             error_code="tool_input_contract_invalid",
             details=details,
-        )
-
-    @classmethod
-    def preparation_failed(
-        cls,
-        *,
-        tool_name: str,
-        error_type: str,
-        error_code: str,
-        summary: str,
-    ) -> ToolOutcome:
-        return cls(
-            tool_name=tool_name,
-            kind=ToolOutcomeKind.PREPARATION_FAILED,
-            execution_state=ToolHandlerExecutionState.NOT_STARTED,
-            side_effect_state=ToolSideEffectState.NONE,
-            publication_state=ToolPublicationState.PUBLISHED,
-            response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
-            summary=summary,
-            error_code=error_code,
-            internal_error_type=error_type,
         )
 
     @classmethod
@@ -506,7 +438,7 @@ class ToolOutcome:
         *,
         tool_name: str,
         error_type: str,
-        read_only: bool,
+        execution_mode: ExecutionMode = ExecutionMode.READ,
         error_code: str = "tool_execution_failed",
         summary: str | None = None,
     ) -> ToolOutcome:
@@ -515,9 +447,10 @@ class ToolOutcome:
             kind=ToolOutcomeKind.HANDLER_FAILED,
             execution_state=ToolHandlerExecutionState.STARTED,
             side_effect_state=(
-                ToolSideEffectState.NONE if read_only else ToolSideEffectState.UNCERTAIN
+                ToolSideEffectState.NONE
+                if execution_mode is ExecutionMode.READ
+                else ToolSideEffectState.UNCERTAIN
             ),
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
             summary=summary or f"{tool_name} failed during execution.",
             error_code=error_code,
@@ -541,7 +474,6 @@ class ToolOutcome:
             kind=ToolOutcomeKind.HANDLER_FAILED,
             execution_state=ToolHandlerExecutionState.STARTED,
             side_effect_state=ToolSideEffectState.NONE,
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.REPAIR_CALL,
             summary=summary,
             error_code=error_code,
@@ -556,16 +488,17 @@ class ToolOutcome:
         tool_name: str,
         stage: str,
         cause_type: str,
-        read_only: bool,
+        execution_mode: ExecutionMode = ExecutionMode.READ,
     ) -> ToolOutcome:
         return cls(
             tool_name=tool_name,
             kind=ToolOutcomeKind.OUTPUT_REJECTED,
             execution_state=ToolHandlerExecutionState.COMPLETED,
             side_effect_state=(
-                ToolSideEffectState.NONE if read_only else ToolSideEffectState.POSSIBLE
+                ToolSideEffectState.NONE
+                if execution_mode is ExecutionMode.READ
+                else ToolSideEffectState.POSSIBLE
             ),
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
             summary=(
                 f"{tool_name} produced an invalid result. Continue without this "
@@ -586,20 +519,26 @@ class ToolOutcome:
         *,
         tool_name: str,
         error_type: str,
-        read_only: bool,
+        error_code: str,
+        execution_mode: ExecutionMode = ExecutionMode.READ,
     ) -> ToolOutcome:
         return cls(
             tool_name=tool_name,
             kind=ToolOutcomeKind.DEPENDENCY_UNAVAILABLE,
             execution_state=ToolHandlerExecutionState.STARTED,
             side_effect_state=(
-                ToolSideEffectState.NONE if read_only else ToolSideEffectState.UNCERTAIN
+                ToolSideEffectState.NONE
+                if execution_mode is ExecutionMode.READ
+                else ToolSideEffectState.UNCERTAIN
             ),
-            publication_state=ToolPublicationState.PUBLISHED,
-            response_action=ToolResponseAction.RETRY_RUNTIME,
+            response_action=(
+                ToolResponseAction.RETRY_RUNTIME
+                if execution_mode is ExecutionMode.READ
+                else ToolResponseAction.RECONCILE
+            ),
             summary=f"{tool_name} is temporarily unavailable.",
-            error_code="tool_dependency_unavailable",
-            details={"retryable": True},
+            error_code=error_code,
+            details={"retryable": execution_mode is ExecutionMode.READ},
             internal_error_type=error_type,
         )
 
@@ -609,9 +548,10 @@ class ToolOutcome:
         *,
         tool_name: str,
         deadline_seconds: float | None,
-        read_only: bool,
+        execution_mode: ExecutionMode = ExecutionMode.READ,
     ) -> ToolOutcome:
-        details: dict[str, Any] = {"retryable": read_only}
+        retryable = execution_mode is ExecutionMode.READ
+        details: dict[str, Any] = {"retryable": retryable}
         if deadline_seconds is not None:
             details["deadline_seconds"] = deadline_seconds
         return cls(
@@ -619,12 +559,13 @@ class ToolOutcome:
             kind=ToolOutcomeKind.TIMED_OUT,
             execution_state=ToolHandlerExecutionState.STARTED,
             side_effect_state=(
-                ToolSideEffectState.NONE if read_only else ToolSideEffectState.UNCERTAIN
+                ToolSideEffectState.NONE
+                if execution_mode is ExecutionMode.READ
+                else ToolSideEffectState.UNCERTAIN
             ),
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=(
                 ToolResponseAction.RETRY_RUNTIME
-                if read_only
+                if retryable
                 else ToolResponseAction.RECONCILE
             ),
             summary=f"{tool_name} exceeded its execution deadline.",
@@ -637,19 +578,20 @@ class ToolOutcome:
         cls,
         *,
         tool_name: str,
-        read_only: bool,
+        execution_mode: ExecutionMode = ExecutionMode.READ,
     ) -> ToolOutcome:
         return cls(
             tool_name=tool_name,
             kind=ToolOutcomeKind.CANCELLED,
             execution_state=ToolHandlerExecutionState.STARTED,
             side_effect_state=(
-                ToolSideEffectState.NONE if read_only else ToolSideEffectState.UNCERTAIN
+                ToolSideEffectState.NONE
+                if execution_mode is ExecutionMode.READ
+                else ToolSideEffectState.UNCERTAIN
             ),
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=(
                 ToolResponseAction.CONTINUE_WITHOUT_RESULT
-                if read_only
+                if execution_mode is ExecutionMode.READ
                 else ToolResponseAction.RECONCILE
             ),
             summary=f"{tool_name} was cancelled when the turn was interrupted.",
@@ -663,7 +605,6 @@ class ToolOutcome:
             kind=ToolOutcomeKind.EXECUTION_UNCERTAIN,
             execution_state=ToolHandlerExecutionState.UNCERTAIN,
             side_effect_state=ToolSideEffectState.UNCERTAIN,
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.RECONCILE,
             summary=(
                 f"{tool_name} may have completed before the runtime restarted. "
@@ -673,39 +614,24 @@ class ToolOutcome:
             details={"retryable": False},
         )
 
-    def suppress_publication(
-        self,
-        *,
-        reason: str | None,
-        error_code: str,
-    ) -> ToolOutcome:
-        if not self.succeeded:
-            raise ToolRuntimeFatalError(
-                "post-tool hooks may suppress only a successful completed result"
-            )
-        summary = (
-            reason.strip()
-            if isinstance(reason, str) and reason.strip()
-            else f"{self.tool_name} completed, but its result was not published."
-        )
-        return replace(
-            self,
-            kind=ToolOutcomeKind.PUBLICATION_SUPPRESSED,
-            publication_state=ToolPublicationState.SUPPRESSED,
-            response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
-            summary=summary,
-            error_code=error_code,
-        )
-
     def with_canonical_output(self, output: object) -> ToolOutcome:
-        if not self.succeeded:
+        completed_handler_failure = (
+            self.kind is ToolOutcomeKind.HANDLER_FAILED
+            and self.execution_state is ToolHandlerExecutionState.COMPLETED
+        )
+        if not self.succeeded and not completed_handler_failure:
             raise ToolRuntimeFatalError(
-                "only a successful outcome may replace its canonical output"
+                "only a successful or completed handler outcome may replace its "
+                "canonical output"
             )
         return replace(
             self,
             canonical_output=output,
-            summary=_default_summary(self.tool_name, output),
+            summary=(
+                _default_summary(self.tool_name, output)
+                if self.succeeded
+                else self.summary
+            ),
         )
 
     def canonical_payload(self) -> object | None:
@@ -751,7 +677,6 @@ class ToolOutcome:
             "kind": self.kind.value,
             "execution_state": self.execution_state.value,
             "side_effect_state": self.side_effect_state.value,
-            "publication_state": self.publication_state.value,
             "response_action": self.response_action.value,
             "error_code": self.error_code,
         }
@@ -772,7 +697,6 @@ class ToolOutcome:
             "outcome_kind": self.kind.value,
             "execution_state": self.execution_state.value,
             "side_effect_state": self.side_effect_state.value,
-            "publication_state": self.publication_state.value,
             "response_action": self.response_action.value,
             "summary": self.summary,
             "error_code": self.error_code,
@@ -798,7 +722,6 @@ class ToolOutcome:
                 "outcome_kind",
                 "execution_state",
                 "side_effect_state",
-                "publication_state",
                 "response_action",
                 "summary",
             )
@@ -814,9 +737,7 @@ class ToolOutcome:
         internal_error_type = payload.get("internal_error_type")
         if error_code is not None and not isinstance(error_code, str):
             raise ToolRuntimeFatalError("durable tool outcome error_code is invalid")
-        if internal_error_type is not None and not isinstance(
-            internal_error_type, str
-        ):
+        if internal_error_type is not None and not isinstance(internal_error_type, str):
             raise ToolRuntimeFatalError(
                 "durable tool outcome internal_error_type is invalid"
             )
@@ -830,12 +751,7 @@ class ToolOutcome:
                 side_effect_state=ToolSideEffectState(
                     required_strings["side_effect_state"]
                 ),
-                publication_state=ToolPublicationState(
-                    required_strings["publication_state"]
-                ),
-                response_action=ToolResponseAction(
-                    required_strings["response_action"]
-                ),
+                response_action=ToolResponseAction(required_strings["response_action"]),
                 summary=required_strings["summary"],
                 error_code=error_code,
                 canonical_output=payload.get("canonical_output"),
@@ -940,7 +856,6 @@ __all__ = [
     "ToolHandlerExecutionState",
     "ToolOutcome",
     "ToolOutcomeKind",
-    "ToolPublicationState",
     "ToolResponseAction",
     "ToolRuntimeFatalError",
     "ToolSideEffectState",

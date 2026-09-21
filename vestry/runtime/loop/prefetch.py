@@ -15,7 +15,7 @@ from vestry.infrastructure.clients.response_turn_adapter import extract_response
 from vestry.logging import get_logger
 from vestry.runtime.loop.models import TurnExecutionKind, TurnRequest, TurnRoute
 from vestry.runtime.skills.constants import ALWAYS_LOADED_SKILL_IDS
-from vestry.runtime.skills.models import SkillManifest, UserSkillPreferences
+from vestry.runtime.skills.models import SkillManifest
 from vestry.runtime.skills.visibility import visible_skill_manifests
 
 logger = get_logger(__name__)
@@ -143,16 +143,14 @@ class TurnPrefetch:
         *,
         request: TurnRequest,
         provider_registry: Any,
-        activation_context: Mapping[str, Any] | None = None,
+        allowed_skill_ids: tuple[str, ...] | None = None,
     ) -> TurnPrefetch:
         raw_persisted_kind = request.metadata.get("turn_execution_kind")
         if isinstance(raw_persisted_kind, str):
             try:
                 persisted_kind = TurnExecutionKind(raw_persisted_kind)
             except ValueError as exc:
-                raise ValueError(
-                    "durable turn execution kind is invalid"
-                ) from exc
+                raise ValueError("durable turn execution kind is invalid") from exc
             return cls(
                 None,
                 immediate=TurnPlan(
@@ -184,7 +182,7 @@ class TurnPrefetch:
             cls._classify(
                 request=request,
                 provider_registry=provider_registry,
-                activation_context=activation_context,
+                allowed_skill_ids=allowed_skill_ids,
             ),
             name=f"vestry-prefetch-{request.run_id}",
         )
@@ -195,7 +193,7 @@ class TurnPrefetch:
         *,
         request: TurnRequest,
         provider_registry: Any,
-        activation_context: Mapping[str, Any] | None,
+        allowed_skill_ids: tuple[str, ...] | None,
     ) -> TurnPlan:
         from vestry.runtime.model_routing import ModelSlot, resolve_provider_client
         from vestry.runtime.skills.registry import get_skill_registry
@@ -208,8 +206,7 @@ class TurnPrefetch:
                 manifest
                 for manifest in visible_skill_manifests(
                     get_skill_registry(),
-                    UserSkillPreferences(),
-                    activation_ctx=activation_context,
+                    allowed_skill_ids=allowed_skill_ids,
                 )
                 if manifest.id not in ALWAYS_LOADED_SKILL_IDS
             ]

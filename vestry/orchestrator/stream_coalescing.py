@@ -17,7 +17,6 @@ from vestry.infrastructure.clients.responses_types import (
     ResponseAssistantMessageDelta,
     ResponseReasoningDelta,
     ResponseStreamEvent,
-    ResponseTextDelta,
 )
 
 DEFAULT_DELTA_COALESCE_SECONDS = 0.020
@@ -26,8 +25,6 @@ DEFAULT_DELTA_COALESCE_SECONDS = 0.020
 def _channel(event: ResponseStreamEvent) -> tuple[object, ...] | None:
     if isinstance(event, ResponseReasoningDelta):
         return (ResponseReasoningDelta,)
-    if isinstance(event, ResponseTextDelta):
-        return (ResponseTextDelta,)
     if isinstance(event, ResponseAssistantMessageDelta):
         return (
             ResponseAssistantMessageDelta,
@@ -45,8 +42,6 @@ def _merge(
     if isinstance(left, ResponseReasoningDelta) and isinstance(
         right, ResponseReasoningDelta
     ):
-        return replace(left, text=f"{left.text}{right.text}")
-    if isinstance(left, ResponseTextDelta) and isinstance(right, ResponseTextDelta):
         return replace(left, text=f"{left.text}{right.text}")
     if isinstance(left, ResponseAssistantMessageDelta) and isinstance(
         right, ResponseAssistantMessageDelta

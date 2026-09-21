@@ -5,21 +5,23 @@ from __future__ import annotations
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from vestry.attribution import (
-    AnswerAttributor,
-    AttributionRun,
+from vestry.attribution.anchors import value_anchor
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.contracts import (
+    AnswerDocument,
+    ArtifactRefBlock,
+    AttributionIssue,
     CanonicalQuantity,
     EvidenceDraft,
 )
-from vestry.attribution.anchors import value_anchor
-from vestry.attribution.contracts import AttributionIssue
+from vestry.attribution.run import AttributionRun
 from vestry.infrastructure.rag.memory import MemoryService
 from vestry.infrastructure.rag.models import Interaction
 from vestry.runtime import (
@@ -32,22 +34,24 @@ from vestry.runtime import (
     FinancialMissionUpdatedEvent,
     ProvenanceLocator,
     ProvenanceRecord,
-    RetrievalEvent,
     RetrievalItem,
-    RunCompletedEvent,
     RunError,
-    RunInterruptedEvent,
-    RunOutput,
     RunStartedEvent,
     RuntimeStreamEvent,
     TokenUsage,
     ToolPermissionResolvedEvent,
     ToolResultEvent,
-    VerificationEvent,
     WorkActivityEvent,
 )
 from vestry.runtime.chat_run_events import ChatRunEventRecord, ChatRunEventStore
-from vestry.runtime.contracts import WebSearchActivityDetails
+from vestry.runtime.contracts import (
+    RetrievalEvent,
+    RunCompletedEvent,
+    RunInterruptedEvent,
+    RunOutput,
+    VerificationEvent,
+    WebSearchActivityDetails,
+)
 from vestry.runtime.json_types import freeze_json_object
 
 
@@ -113,12 +117,19 @@ def test_terminal_output_rejects_legacy_answer_shape() -> None:
 def test_artifacts_link_only_to_attribution_sources() -> None:
     answer = _answer()
     source_id = answer.attribution.sources[0].source_id
+    evidence_id = answer.attribution.evidence[0].evidence_id
     artifact = ArtifactPayload(
+        schema_version=2,
         artifact_id="artifact-1",
         kind="chart",
-        mime_type="application/json",
-        data={"series": [1, 2]},
+        name="cash-series.json",
+        mime="application/json",
+        sha256="d4b05b25833e627fcbaf6141e6a2b57575124d9fc6d14e3f82f3baa2fd5297b3",
+        byte_length=16,
+        content={"kind": "inline", "data": {"series": [1, 2]}},
         source_ids=(source_id,),
+        evidence_ids=(evidence_id,),
+        derivation_ids=(),
     )
 
     output = RunOutput(
@@ -127,6 +138,7 @@ def test_artifacts_link_only_to_attribution_sources() -> None:
         artifacts=(artifact,),
     )
     assert output.artifacts[0].source_ids == (source_id,)
+    assert output.artifacts[0].evidence_ids == (evidence_id,)
 
     with pytest.raises(ValidationError, match="unknown attribution source ids"):
         RunOutput(
@@ -138,6 +150,105 @@ def test_artifacts_link_only_to_attribution_sources() -> None:
         )
 
 
+def test_inline_artifact_manifest_uses_cross_runtime_canonical_json() -> None:
+    artifact = ArtifactPayload(
+        schema_version=2,
+        artifact_id="artifact-canonical-json",
+        kind="json",
+        name="canonical.json",
+        mime="application/json",
+        sha256="baac67e708e9a170d239fe3143e02ca3d270ca481f7f2c81444d3e348b3cbf24",
+        byte_length=100,
+        content={
+            "kind": "inline",
+            "data": {
+                "float": 1.0,
+                "negative_zero": -0.0,
+                "small": 1e-7,
+                "large": 1e20,
+                "𐀀": "astral",
+                "": "bmp",
+            },
+        },
+        source_ids=(),
+        evidence_ids=(),
+        derivation_ids=(),
+    )
+
+    assert artifact.byte_length == 100
+    with pytest.raises(ValidationError, match="sha256 does not match"):
+        ArtifactPayload.model_validate(
+            {
+                **artifact.model_dump(mode="json"),
+                "sha256": "a" * 64,
+            }
+        )
+    with pytest.raises(ValidationError, match="exactly representable as binary64"):
+        ArtifactPayload.model_validate(
+            {
+                **artifact.model_dump(mode="json"),
+                "content": {"kind": "inline", "data": 9_007_199_254_740_993},
+            }
+        )
+
+
+def test_stored_artifact_uses_the_authenticated_workspace_cell_route() -> None:
+    artifact = ArtifactPayload(
+        schema_version=2,
+        artifact_id="artifact-stored",
+        kind="text",
+        name="result.txt",
+        mime="text/plain",
+        sha256="a" * 64,
+        byte_length=3,
+        content={
+            "kind": "stored",
+            "href": (
+                "/agents/sessions/session-1/analysis-artifacts/"
+                "workspace-1/cell-1/artifact-1"
+            ),
+        },
+        source_ids=(),
+        evidence_ids=(),
+        derivation_ids=(),
+    )
+
+    assert artifact.content.kind == "stored"
+    with pytest.raises(ValidationError, match="analysis-artifact URL"):
+        ArtifactPayload.model_validate(
+            {
+                **artifact.model_dump(mode="json"),
+                "content": {
+                    "kind": "stored",
+                    "href": (
+                        "/agents/sessions/session-1/analysis-artifacts/"
+                        "cell-1/artifact-1"
+                    ),
+                },
+            }
+        )
+
+
+def test_terminal_output_requires_every_document_artifact_reference() -> None:
+    answer = _answer()
+    document = AnswerDocument.create(
+        document_id=answer.document.document_id,
+        revision=answer.document.revision,
+        visibility=answer.document.visibility,
+        blocks=(
+            *answer.document.blocks,
+            ArtifactRefBlock(
+                block_id="block-missing-artifact",
+                artifact_id="artifact-missing",
+            ),
+        ),
+        plain_text=answer.document.plain_text,
+    )
+
+    with pytest.raises(ValidationError, match="missing artifact ids"):
+        RunOutput(document=document, attribution=answer.attribution)
+
+
 def test_tool_result_does_not_duplicate_evidence_or_provenance() -> None:
     event = ToolResultEvent(
         run_id="run-runtime",
@@ -145,6 +256,14 @@ def test_tool_result_does_not_duplicate_evidence_or_provenance() -> None:
         call_id="call-ledger",
         tool_name="ledger_balance",
         status="success",
+        outcome={
+            "schema_version": 2,
+            "kind": "succeeded",
+            "execution_state": "completed",
+            "side_effect_state": "none",
+            "response_action": "continue",
+            "error_code": None,
+        },
         output={"handle": "e_deadbeefdeadbeefdead"},
     )
     assert "evidence" not in event.model_dump(mode="json")
@@ -182,7 +301,7 @@ def test_evidence_frontier_version_tracks_durable_state_transition() -> None:
 
 
 def test_financial_mission_update_is_a_typed_runtime_event() -> None:
-    now = datetime(2026, 8, 28, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 28, tzinfo=UTC)
     mission_id = uuid4()
     event = FinancialMissionUpdatedEvent(
         run_id="run-runtime",
@@ -222,6 +341,113 @@ def test_financial_mission_update_is_a_typed_runtime_event() -> None:
     assert parsed.cause_call_id == "call-mission-1"
 
 
+def test_runtime_json_payloads_preserve_whitespace_recursively() -> None:
+    output = {
+        "stdout": {"text": "  value\n"},
+        "manifest": {"replay_steps": [{"code": "\n  x = 1\n"}]},
+        "nested": [{"  exact key  ": "\tindented\t"}],
+    }
+    event = ToolResultEvent(
+        run_id="run-whitespace",
+        sequence=4,
+        call_id="call-whitespace",
+        tool_name="analysis_exec",
+        status="success",
+        outcome={
+            "schema_version": 2,
+            "kind": "succeeded",
+            "execution_state": "completed",
+            "side_effect_state": "none",
+            "response_action": "continue",
+            "error_code": None,
+        },
+        output=output,
+    )
+    permission = ToolPermissionResolvedEvent(
+        run_id="run-whitespace",
+        sequence=5,
+        call_id="call-question-whitespace",
+        tool_name="ask_user_question",
+        decision="allow",
+        answers={"  question key  ": "  exact user response\n"},
+    )
+
+    event_payload = event.model_dump(mode="json")
+    permission_payload = permission.model_dump(mode="json")
+    assert event_payload["output"] == output
+    assert permission_payload["answers"] == {
+        "  question key  ": "  exact user response\n"
+    }
+    assert (
+        TypeAdapter(RuntimeStreamEvent)
+        .validate_python(event_payload, strict=True)
+        .model_dump(mode="json")["output"]
+        == output
+    )
+    assert (
+        TypeAdapter(RuntimeStreamEvent)
+        .validate_python(permission_payload, strict=True)
+        .model_dump(mode="json")["answers"]
+        == permission_payload["answers"]
+    )
+
+    with pytest.raises(ValidationError):
+        ToolResultEvent(
+            run_id="run-non-finite",
+            sequence=1,
+            call_id="call-non-finite",
+            tool_name="analysis_exec",
+            status="success",
+            output={"value": float("inf")},
+        )
+    with pytest.raises(TypeError, match="valid JSON number"):
+        freeze_json_object({"value": float("nan")})
+
+
+def test_tool_output_artifact_extraction_rejects_invalid_payloads() -> None:
+    from vestry.runtime.loop.execution import _artifact_payloads_from_tool_output
+
+    with pytest.raises(ValidationError):
+        _artifact_payloads_from_tool_output(
+            {
+                "_artifacts": [
+                    {
+                        "artifact_id": "legacy-artifact",
+                        "kind": "text",
+                        "mime_type": "text/plain",
+                        "data": "legacy",
+                    }
+                ]
+            }
+        )
+
+    artifact = {
+        "schema_version": 2,
+        "artifact_id": "duplicate-artifact",
+        "kind": "text",
+        "name": "analysis.txt",
+        "mime": "text/plain",
+        "sha256": "49e9fcfb5617aad332d56d58ffd0c7020d29ec1d0d0a03b7d7c47f268820acf3",
+        "byte_length": 5,
+        "content": {"kind": "inline", "data": "one"},
+        "source_ids": [],
+        "evidence_ids": [],
+        "derivation_ids": [],
+    }
+    with pytest.raises(ValueError, match="conflicting artifact payloads"):
+        _artifact_payloads_from_tool_output(
+            {
+                "_artifacts": [
+                    artifact,
+                    {
+                        **artifact,
+                        "name": "other.txt",
+                    },
+                ]
+            }
+        )
+
+
 def test_tool_result_outcome_records_execution_without_internal_error() -> None:
     event = ToolResultEvent(
         run_id="run-runtime",
@@ -231,11 +457,10 @@ def test_tool_result_outcome_records_execution_without_internal_error() -> None:
         status="error",
         output={"error": True, "error_code": "tool_output_contract_invalid"},
         outcome={
-            "schema_version": 1,
+            "schema_version": 2,
             "kind": "output_rejected",
             "execution_state": "completed",
             "side_effect_state": "possible",
-            "publication_state": "published",
             "response_action": "continue_without_result",
             "error_code": "tool_output_contract_invalid",
         },
@@ -363,6 +588,14 @@ def test_runtime_json_contracts_accept_durable_frozen_values() -> None:
         call_id="call-frozen",
         tool_name="frozen_tool",
         status="success",
+        outcome={
+            "schema_version": 2,
+            "kind": "succeeded",
+            "execution_state": "completed",
+            "side_effect_state": "none",
+            "response_action": "continue",
+            "error_code": None,
+        },
         output=frozen,
     )
 
@@ -390,11 +623,17 @@ def test_answer_and_artifact_events_are_typed_and_round_trip() -> None:
         run_id="run-runtime",
         sequence=6,
         artifact=ArtifactPayload(
+            schema_version=2,
             artifact_id="artifact-1",
             kind="table",
-            mime_type="application/json",
-            data={"rows": []},
+            name="rows.json",
+            mime="application/json",
+            sha256="1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+            byte_length=11,
+            content={"kind": "inline", "data": {"rows": []}},
             source_ids=(answer.attribution.sources[0].source_id,),
+            evidence_ids=(answer.attribution.evidence[0].evidence_id,),
+            derivation_ids=(),
         ),
     )
     adapter = TypeAdapter(RuntimeStreamEvent)
@@ -518,6 +757,18 @@ def test_verification_event_is_run_level_not_fact_match_metadata() -> None:
     assert "claims" not in payload
     assert "match_type" not in payload
 
+    with pytest.raises(ValidationError):
+        VerificationEvent(
+            run_id="run-runtime",
+            sequence=8,
+            status="passed",
+            summary="Invalid hash",
+            graph_hash="z" * 64,
+            checked_claim_count=0,
+            checked_mention_count=0,
+            checked_formula_count=0,
+        )
+
 
 def test_verification_event_round_trips_durable_json_issues_in_strict_mode() -> None:
     answer = _answer()
@@ -600,16 +851,33 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
     answer = _answer()
     run_id = "run-recovery"
     session_id = "session-recovery"
-    created_at = datetime(2026, 7, 29, tzinfo=timezone.utc)
+    created_at = datetime(2026, 7, 29, tzinfo=UTC)
     started = RunStartedEvent(
         run_id=run_id,
         sequence=0,
         input="Recover this persisted answer.",
     )
+    artifact = ArtifactPayload(
+        schema_version=2,
+        artifact_id="artifact-recovery",
+        kind="json",
+        name="recovery.json",
+        mime="application/json",
+        sha256="1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655",
+        byte_length=11,
+        content={"kind": "inline", "data": {"rows": []}},
+        source_ids=(answer.attribution.sources[0].source_id,),
+        evidence_ids=(answer.attribution.evidence[0].evidence_id,),
+        derivation_ids=(),
+    )
     completed = RunCompletedEvent(
         run_id=run_id,
         sequence=1,
-        output=RunOutput(document=answer.document, attribution=answer.attribution),
+        output=RunOutput(
+            document=answer.document,
+            attribution=answer.attribution,
+            artifacts=(artifact,),
+        ),
         final_response_identity={
             "response_id": None,
             "item_id": f"{run_id}:assistant",
@@ -682,6 +950,10 @@ async def test_completed_interaction_recovery_rehydrates_jsonb_tuple_fields(
     assert recovered.query == "Recover this persisted answer."
     assert recovered.document == answer.document
     assert recovered.attribution == answer.attribution
+    assert recovered.interaction_metadata is not None
+    assert recovered.interaction_metadata["artifacts"] == [
+        artifact.model_dump(mode="json")
+    ]
 
 
 def test_run_interrupted_event_carries_usage_consumed_before_interrupt() -> None:

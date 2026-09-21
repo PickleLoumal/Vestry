@@ -111,7 +111,11 @@ def _tool_registry_fixture() -> ToolRegistry:
                     validate_output=lambda output: {
                         **output,
                         "output_validated": True,
-                    }
+                    },
+                    model_projector=lambda output: {
+                        **output,
+                        "projection_owner": "sample_read",
+                    },
                 ),
                 display=ToolDisplaySpec(
                     user_facing_name="Sample Read",
@@ -394,6 +398,7 @@ def test_agents_tools_execute_runs_read_only_handler(monkeypatch) -> None:
     assert body["output"]["value"] == 42
     assert body["output"]["owner_user_id"] == "00000000-0000-0000-0000-000000000001"
     assert body["output"]["output_validated"] is True
+    assert body["output"]["projection_owner"] == "sample_read"
     assert len(body["evidence"]) == 1
     evidence = body["evidence"][0]
     assert evidence["handle"]["alias"].startswith("e_")

@@ -16,49 +16,13 @@ not define a second presentation streaming protocol.
 from __future__ import annotations
 
 from abc import abstractmethod
+from datetime import date
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from vestry.agents.quant.models import (
-        QuantReport,
-        QuantResultWithHealth,
-        SpendingSimulationReport,
-    )
-    from vestry.agents.scout.models import IntelligencePayload
+    from vestry.agents.quant.models import DeepScanWindow, QuantReport
     from vestry.attribution.contracts import AttributedAnswer
     from vestry.attribution.validation import AttributionValidationReport
-    from vestry.orchestrator.models import (
-        QuantDirectives,
-        ScoutDirectives,
-    )
-
-
-class IScoutAgent(Protocol):
-    """
-    Interface for the Scout Agent.
-
-    Responsibilities:
-    - External intelligence gathering (web search, market data)
-    - Macro-economic data fetching
-    """
-
-    @abstractmethod
-    async def execute(self, directives: ScoutDirectives) -> IntelligencePayload:
-        """
-        Execute intelligence gathering based on Orchestrator directives.
-
-        Args:
-            directives: Structured directives specifying what data to fetch.
-
-        Returns:
-            IntelligencePayload with gathered intelligence.
-        """
-        ...
-
-    @abstractmethod
-    async def close(self) -> None:
-        """Clean up resources (HTTP clients, LLM clients, etc.)."""
-        ...
 
 
 class IQuantAgent(Protocol):
@@ -67,69 +31,21 @@ class IQuantAgent(Protocol):
 
     Responsibilities:
     - Internal ledger analysis (PostgreSQL)
-    - Financial metrics computation
-    - Simulation and stress testing
+    - Stable financial metrics computation
     """
-
-    @abstractmethod
-    async def execute(
-        self, directives: QuantDirectives
-    ) -> QuantReport | SpendingSimulationReport:
-        """
-        Execute analysis based on directives from Orchestrator.
-
-        Args:
-            directives: Structured directives specifying analysis mode and params.
-
-        Returns:
-            QuantReport or SpendingSimulationReport depending on mode.
-        """
-        ...
-
-    @abstractmethod
-    async def execute_with_health(
-        self, directives: QuantDirectives
-    ) -> QuantResultWithHealth:
-        """
-        Execute analysis and return result with health metadata.
-
-        Args:
-            directives: Structured directives from Orchestrator
-
-        Returns:
-            QuantResultWithHealth containing both the report and health metadata
-        """
-        ...
 
     @abstractmethod
     async def perform_deep_scan(
         self,
-        cash_flow_series: list[float] | None = None,
-        current_cash: float = 0.0,
-        cash_flow_months: int = 3,
-        shock_income_drop_pct: float = 0.2,
-        shock_expense_increase_pct: float = 0.15,
-        fx_rates: dict[str, float] | None = None,
-        use_sql: bool = True,
+        cash_flow_months: DeepScanWindow = ...,
         account_id: str | None = None,
         account_activity_days: int = 30,
         tag: str | None = None,
         overview_anchor_date: str | None = None,
         overview_range_start: str | None = None,
-        background_historical_drawdown: bool = False,
+        as_of: str | date | None = None,
     ) -> QuantReport:
-        """Execute a full financial health scan with currency normalization."""
-        ...
-
-    @abstractmethod
-    async def simulate_spending_plan(
-        self,
-        expense_amount: float,
-        expense_currency: str | None = None,
-        fx_rate: float = 1.0,
-        safety_margin_pct: float = 0.05,
-    ) -> SpendingSimulationReport:
-        """Simulate a specific spending plan with liquidity checks."""
+        """Read one canonical financial snapshot and its stable metrics."""
         ...
 
 

@@ -224,17 +224,18 @@ async def test_fork_before_turn_snapshots_ancestors_into_a_new_linear_thread() -
     replacement = await _start(
         control, "turn-replacement", thread_id="thread-fork", text="edited"
     )
-    assert await control.thread_turn_ids(
-        user_id="user-1", thread_id="thread-fork"
-    ) == (root.id, replacement.id)
-    assert await control.thread_turn_ids(
-        user_id="user-1", thread_id="thread-1"
-    ) == (root.id, original.id)
+    assert await control.thread_turn_ids(user_id="user-1", thread_id="thread-fork") == (
+        root.id,
+        replacement.id,
+    )
+    assert await control.thread_turn_ids(user_id="user-1", thread_id="thread-1") == (
+        root.id,
+        original.id,
+    )
 
 
 @pytest.mark.asyncio
-async def test_fork_without_boundary_freezes_owned_snapshot_without_mutating_source(
-) -> None:
+async def test_fork_without_boundary_freezes_snapshot_without_mutating_source() -> None:
     control = _control()
     completed = await _start(control, "turn-completed", text="completed")
     await control.append_protocol_records(
@@ -311,13 +312,12 @@ async def test_fork_without_boundary_freezes_owned_snapshot_without_mutating_sou
     assert fork.session_id == "thread-fork"
     metadata["settings"]["serviceTier"] = "mutated"
     assert fork.metadata["settings"] == {"serviceTier": "priority"}
-    assert await control.thread_metadata(
-        user_id="user-1", thread_id="thread-fork"
-    ) == fork.metadata
+    assert (
+        await control.thread_metadata(user_id="user-1", thread_id="thread-fork")
+        == fork.metadata
+    )
     fork.metadata["settings"]["serviceTier"] = "mutated response"
-    assert await control.thread_metadata(
-        user_id="user-1", thread_id="thread-fork"
-    ) == {
+    assert await control.thread_metadata(user_id="user-1", thread_id="thread-fork") == {
         "model": "glm-5.2",
         "provider": "glm",
         "settings": {"serviceTier": "priority"},
@@ -336,11 +336,14 @@ async def test_fork_without_boundary_freezes_owned_snapshot_without_mutating_sou
     child_records = await control.protocol_records(
         user_id="user-1", thread_id="thread-fork"
     )
-    assert await control.protocol_records(
-        user_id="user-1",
-        thread_id="thread-fork",
-        after_sequence=0,
-    ) == child_records
+    assert (
+        await control.protocol_records(
+            user_id="user-1",
+            thread_id="thread-fork",
+            after_sequence=0,
+        )
+        == child_records
+    )
     assert [(record.turn_id, record.sequence) for record in child_records] == [
         (completed.id, 1),
         (active.id, 2),
@@ -387,11 +390,14 @@ async def test_fork_without_boundary_freezes_owned_snapshot_without_mutating_sou
     )
     assert appended[0].sequence == marker.sequence + 1
     assert retried[0].sequence == appended[0].sequence
-    assert await control.protocol_records(
-        user_id="user-1",
-        thread_id="thread-fork",
-        after_sequence=marker.sequence,
-    ) == appended
+    assert (
+        await control.protocol_records(
+            user_id="user-1",
+            thread_id="thread-fork",
+            after_sequence=marker.sequence,
+        )
+        == appended
+    )
 
     await control.append_protocol_records(
         user_id="user-1",
@@ -493,8 +499,9 @@ async def test_fork_boundaries_and_nested_fork_use_owned_child_turns() -> None:
 
 
 @pytest.mark.asyncio
-async def test_failed_turn_cancels_pending_input_and_remains_in_thread_history(
-) -> None:
+async def test_failed_turn_cancels_pending_input_and_remains_in_thread_history() -> (
+    None
+):
     control = _control()
     turn = await _start(control, "turn-failed", client_id="message-start")
     await control.steer(
@@ -516,9 +523,9 @@ async def test_failed_turn_cancels_pending_input_and_remains_in_thread_history(
         ),
     )
 
-    assert await control.thread_turn_ids(
-        user_id="user-1", thread_id="thread-1"
-    ) == (turn.id,)
+    assert await control.thread_turn_ids(user_id="user-1", thread_id="thread-1") == (
+        turn.id,
+    )
     stored_states = [
         item.state for item in control._inputs[("user-1", "thread-1", turn.id)]
     ]
@@ -526,3 +533,54 @@ async def test_failed_turn_cancels_pending_input_and_remains_in_thread_history(
         "committed",
         "cancelled",
     ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("boundary", ["before", "last", "all"])
+async def test_fork_prepares_only_committed_inputs_in_selected_snapshot(boundary):
+    control = _control()
+    first = await _start(control, "first", text="early attachment")
+    await control.commit_terminal(
+        user_id="user-1",
+        thread_id="thread-1",
+        turn_id=first.id,
+        items=(),
+        terminal=_completed(first.id),
+    )
+    await _start(control, "second", text="later attachment")
+    await control.steer(
+        user_id="user-1",
+        thread_id="thread-1",
+        expected_turn_id="second",
+        client_user_message_id="pending",
+        input_items=({"type": "text", "text": "uncommitted attachment"},),
+    )
+    prepared = []
+
+    async def prepare(inputs):
+        prepared.extend(inputs)
+
+    await control.fork_thread(
+        user_id="user-1",
+        source_thread_id="thread-1",
+        new_thread_id="fork",
+        metadata={},
+        last_turn_id="first" if boundary == "last" else None,
+        before_turn_id="second" if boundary == "before" else None,
+        prepare_inputs=prepare,
+    )
+    expected = ["early attachment"]
+    if boundary == "all":
+        expected.append("later attachment")
+    assert [item["text"] for item in prepared] == expected
+    prepared.clear()
+    await control.fork_thread(
+        user_id="user-1",
+        source_thread_id="fork",
+        new_thread_id="nested",
+        metadata={},
+        last_turn_id=None,
+        before_turn_id=None,
+        prepare_inputs=prepare,
+    )
+    assert [item["text"] for item in prepared] == expected

@@ -4,11 +4,11 @@ import json
 
 import pytest
 
+from vestry.orchestrator.tool_contract import ExecutionMode
 from vestry.orchestrator.tool_outcome import (
     ToolHandlerExecutionState,
     ToolOutcome,
     ToolOutcomeKind,
-    ToolPublicationState,
     ToolResponseAction,
     ToolRuntimeFatalError,
     ToolSideEffectState,
@@ -31,7 +31,7 @@ def test_tool_outcome_owns_execution_projection_and_durable_round_trip() -> None
     outcome = ToolOutcome.succeeded_result(
         tool_name="quant_tool",
         output=output,
-        read_only=True,
+        execution_mode=ExecutionMode.READ,
     )
 
     assert outcome.summary == "Fetched ledger rows"
@@ -52,28 +52,21 @@ def test_tool_outcome_owns_execution_projection_and_durable_round_trip() -> None
     }
 
 
-def test_suppressed_write_preserves_canonical_evidence_and_execution_fact() -> None:
+def test_successful_write_always_publishes_canonical_evidence() -> None:
     outcome = ToolOutcome.succeeded_result(
         tool_name="write_tool",
         output={"summary": "Written", "evidence": [{"id": "ev-1"}]},
-        read_only=False,
-    ).suppress_publication(
-        reason="Result publication was withheld by policy.",
-        error_code="publication_policy_blocked",
+        execution_mode=ExecutionMode.EXTERNAL_WRITE,
     )
 
-    assert outcome.kind is ToolOutcomeKind.PUBLICATION_SUPPRESSED
+    assert outcome.kind is ToolOutcomeKind.SUCCEEDED
     assert outcome.execution_state is ToolHandlerExecutionState.COMPLETED
     assert outcome.side_effect_state is ToolSideEffectState.POSSIBLE
-    assert outcome.publication_state is ToolPublicationState.SUPPRESSED
-    assert outcome.response_action is ToolResponseAction.CONTINUE_WITHOUT_RESULT
+    assert outcome.response_action is ToolResponseAction.CONTINUE
     assert outcome.evidence() == [{"id": "ev-1"}]
     assert outcome.public_payload() == {
-        "error": True,
-        "kind": "tool_error",
-        "error_code": "publication_policy_blocked",
-        "tool_name": "write_tool",
-        "summary": "Result publication was withheld by policy.",
+        "summary": "Written",
+        "evidence": [{"id": "ev-1"}],
     }
 
 
@@ -105,20 +98,6 @@ def test_permission_payloads_remain_one_typed_pipeline_projection() -> None:
     }
 
 
-def test_preparation_failure_proves_handler_never_started() -> None:
-    outcome = ToolOutcome.preparation_failed(
-        tool_name="write_tool",
-        error_type="PermissionMatcherError",
-        error_code="permission_matcher_failed",
-        summary="write_tool could not prepare its permission request.",
-    )
-
-    assert outcome.kind is ToolOutcomeKind.PREPARATION_FAILED
-    assert outcome.execution_state is ToolHandlerExecutionState.NOT_STARTED
-    assert outcome.side_effect_state is ToolSideEffectState.NONE
-    assert outcome.handler_executed is False
-
-
 def test_outcome_rejects_kind_execution_state_drift() -> None:
     with pytest.raises(ValueError, match="blocked cannot have execution state"):
         ToolOutcome(
@@ -126,7 +105,6 @@ def test_outcome_rejects_kind_execution_state_drift() -> None:
             kind=ToolOutcomeKind.BLOCKED,
             execution_state=ToolHandlerExecutionState.STARTED,
             side_effect_state=ToolSideEffectState.UNCERTAIN,
-            publication_state=ToolPublicationState.PUBLISHED,
             response_action=ToolResponseAction.CONTINUE_WITHOUT_RESULT,
             summary="Blocked.",
             error_code="tool_blocked",
@@ -137,9 +115,27 @@ def test_durable_outcome_rejects_corrupt_typed_state() -> None:
     payload = ToolOutcome.succeeded_result(
         tool_name="read_tool",
         output={"value": 1},
-        read_only=True,
+        execution_mode=ExecutionMode.READ,
     ).to_durable_payload()
     payload["outcome_kind"] = "blocked"
 
     with pytest.raises(ToolRuntimeFatalError, match="durable tool outcome is invalid"):
         ToolOutcome.from_durable_payload(payload)
+
+
+def test_handler_outcome_must_match_declared_execution_mode() -> None:
+    read_outcome = ToolOutcome.succeeded_result(
+        tool_name="analysis_exec",
+        output={"value": 1},
+        execution_mode=ExecutionMode.READ,
+    )
+
+    with pytest.raises(
+        ToolRuntimeFatalError,
+        match="incompatible execution semantics",
+    ):
+        ToolOutcome.from_handler_output(
+            tool_name="analysis_exec",
+            output=read_outcome,
+            execution_mode=ExecutionMode.WORKSPACE_WRITE,
+        )

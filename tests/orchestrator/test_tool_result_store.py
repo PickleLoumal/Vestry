@@ -150,9 +150,9 @@ def test_file_tool_result_store_reports_invalid_list_select_path(
     reference = store.persist(
         session_id="sess-1",
         call_id="call-1",
-        tool_name="quant_get_budget_diagnostics",
+        tool_name="budget_history_read",
         output={"categories": [{"name": "餐饮"}]},
-        summary="Budget diagnostics",
+        summary="Budget history",
         reference_kind="json_ref",
         fetch_tool_name="tool_result_fetch",
     )
@@ -175,7 +175,7 @@ def test_file_tool_result_store_reports_invalid_list_select_path(
         "valid_index_range": "0-0",
     }
     assert result["preview"] == {
-        "summary": "Budget diagnostics",
+        "summary": "Budget history",
         "key_metrics": {"categories.length": 1},
     }
 
@@ -207,11 +207,11 @@ def test_runtime_repair_bypasses_success_projection_and_omits_internal_diagnosti
     assert "availability" not in payload
     assert "internal_error_type" not in payload
 
-    failure = ToolOutcome.preparation_failed(
+    failure = ToolOutcome.handler_failed(
         tool_name="ask_user_question",
         error_type="InternalPrivateType",
-        error_code="permission_matcher_failed",
-        summary="Unable to prepare question.",
+        error_code="question_handler_failed",
+        summary="Unable to execute question.",
     )
     assert "InternalPrivateType" not in str(
         project_tool_model_output(failure.public_payload(), definition)

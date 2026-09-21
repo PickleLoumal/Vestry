@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -19,9 +21,9 @@ def test_secondary_clients_do_not_expose_legacy_piggy_entry_points() -> None:
     package_cli_entry = (ROOT / "packages/cli/src/index.tsx").read_text(
         encoding="utf-8"
     )
-    package_cli_schema = (ROOT / "packages/cli/src/api/schema.ts").read_text(
-        encoding="utf-8"
-    )
+    shared_openapi_schema = (
+        ROOT / "packages/runtime-contracts/src/openapi.ts"
+    ).read_text(encoding="utf-8")
     package_cli_dist = (ROOT / "packages/cli/dist/vestry.js").read_text(
         encoding="utf-8"
     )
@@ -35,9 +37,9 @@ def test_secondary_clients_do_not_expose_legacy_piggy_entry_points() -> None:
 
     assert not (ROOT / "packages/cli/src/commands/piggy.ts").exists()
     assert "registerPiggyCommands" not in package_cli_entry
-    assert "/piggy-banks" not in package_cli_schema
-    assert "linked_piggy_bank_id" not in package_cli_schema
-    assert "PiggyBank" not in package_cli_schema
+    assert "/piggy-banks" not in shared_openapi_schema
+    assert "linked_piggy_bank_id" not in shared_openapi_schema
+    assert "PiggyBank" not in shared_openapi_schema
     assert "registerPiggyCommands" not in package_cli_dist
     assert "/piggy-banks" not in package_cli_dist
     assert "registerPiggyCommands" not in package_cli_map
@@ -62,8 +64,12 @@ def test_ledger_proposal_registry_does_not_expose_legacy_savings_transfer() -> N
         create_ledger_proposal_tools,
     )
 
-    service = create_default_proposal_service()
-    tools, handlers = create_ledger_proposal_tools(service)
+    service = create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    tools, handlers = create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     assert "propose_savings_transfer" not in {tool["name"] for tool in tools}
     assert "propose_savings_transfer" not in handlers

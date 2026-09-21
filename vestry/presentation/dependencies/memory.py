@@ -38,8 +38,11 @@ def require_memory_services() -> tuple[Any, Any]:
 
 
 def get_memory_dream_facade() -> MemoryDreamFacade:
+    from vestry.presentation.dependencies.providers import get_market_data_engine
+
     curated, memory = require_memory_services()
     return MemoryDreamFacade(
+        market_data_provider=get_market_data_engine(),
         curated=curated,
         memory=memory,
     )

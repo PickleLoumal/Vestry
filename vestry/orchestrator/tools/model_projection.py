@@ -204,40 +204,7 @@ def _base_projection(output: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-_NORMALIZED_FINANCIAL_STATE_FIELDS: dict[str, tuple[str, ...]] = {
-    "cashflow_project_runway": (
-        "base_scenario_state",
-        "optimistic_scenario_state",
-        "pessimistic_scenario_state",
-        "status",
-        "recommendation",
-        "input_source",
-        "baseline_source",
-    ),
-    "risk_analyze_drawdown": (
-        "scenario_id",
-        "scenario_start_date",
-        "scenario_end_date",
-        "recovered",
-        "calculation_method",
-        "source_issues",
-        "input_source",
-    ),
-    "valuation_prepay_vs_invest": (
-        "recommendation",
-        "calculation_method",
-        "assumption_source",
-    ),
-    "market_macro_indicators": (
-        "source",
-        "retrieved_at",
-        "source_issues",
-    ),
-    "scoring_burn_stats": (
-        "volatility",
-        "input_source",
-    ),
-}
+_MACRO_STATE_FIELDS = ("source", "retrieved_at", "source_issues")
 
 
 def _project_financial_evidence_entry(
@@ -263,21 +230,11 @@ def _project_financial_evidence_entry(
     return {key: value for key, value in projected.items() if value is not None}
 
 
-def project_normalized_financial_result_for_model(output: Any) -> Any:
-    """Project one normalized finance envelope without discarding its semantics.
-
-    Quantities stay inside reference-owned evidence cells. The state section only
-    carries qualitative decisions, provenance and scenario identity, so there is
-    one model-facing contract for all normalized finance families instead of five
-    tool-specific wrappers.
-    """
+def project_macro_indicators_for_model(output: Any) -> Any:
+    """Project macro observations while keeping quantities reference-owned."""
 
     if not isinstance(output, dict):
         return output
-    tool_name = str(output.get("tool_name") or "").strip()
-    state_fields = _NORMALIZED_FINANCIAL_STATE_FIELDS.get(tool_name)
-    if state_fields is None:
-        return _base_projection(output)
 
     query_scope = output.get("query_scope")
     scope = (
@@ -323,7 +280,7 @@ def project_normalized_financial_result_for_model(output: Any) -> Any:
         "claim_constraints": output.get("claim_constraints") or [],
         "scope": scope,
         "health": health_projection,
-        "state": {field: output.get(field) for field in state_fields},
+        "state": {field: output.get(field) for field in _MACRO_STATE_FIELDS},
         "evidence": [
             projected
             for entry in _materialized_evidence(output)
@@ -331,30 +288,22 @@ def project_normalized_financial_result_for_model(output: Any) -> Any:
         ],
     }
 
-    if tool_name == "market_macro_indicators":
-        observations = output.get("observations")
-        projection["observation_identity"] = [
-            {
-                key: observation.get(key)
-                for key in (
-                    "metric_id",
-                    "unit",
-                    "entity_id",
-                    "observation_date",
-                    "provider",
-                    "source_key",
-                )
-            }
-            for observation in observations or []
-            if isinstance(observation, dict)
-        ]
-    elif tool_name == "scoring_burn_stats":
-        observations = output.get("observations")
-        projection["observation_periods"] = [
-            observation.get("period")
-            for observation in observations or []
-            if isinstance(observation, dict) and observation.get("period") is not None
-        ]
+    observations = output.get("observations")
+    projection["observation_identity"] = [
+        {
+            key: observation.get(key)
+            for key in (
+                "metric_id",
+                "unit",
+                "entity_id",
+                "observation_date",
+                "provider",
+                "source_key",
+            )
+        }
+        for observation in observations or []
+        if isinstance(observation, dict)
+    ]
     return projection
 
 
@@ -1152,150 +1101,6 @@ def project_goal_result_for_model(output: Any) -> Any:
     return projected
 
 
-def _formula_envelope_errors(output: dict[str, Any]) -> list[dict[str, Any]]:
-    """Surface schema/runtime envelopes that never produced a `results` list."""
-
-    if output.get("error") is not True:
-        return []
-    error: dict[str, Any] = {}
-    error_code = (
-        output.get("error_code") or output.get("code") or output.get("error_type")
-    )
-    if error_code not in (None, ""):
-        error["error_code"] = str(error_code)
-    message = (
-        output.get("error_message")
-        or output.get("summary")
-        or output.get("summary_text")
-    )
-    if isinstance(message, str) and message.strip():
-        error["error"] = message.strip()
-    for key in ("validation_path", "validation_keyword", "tool_ref", "kind"):
-        value = output.get(key)
-        if value not in (None, ""):
-            error[key] = value
-    if not error:
-        error["error"] = (
-            "Formula evaluation failed before publishing results; "
-            "revise arguments using the declared schema and retry."
-        )
-        error["error_code"] = "formula_envelope_failed"
-    return [error]
-
-
-def project_formula_for_model(output: Any) -> Any:
-    """Expose formula references plus explicit, claim-blocking failures."""
-
-    if not isinstance(output, dict):
-        return output
-    evidence: list[dict[str, str]] = []
-    for entry in _materialized_evidence(output):
-        cell = _cell(entry)
-        item = _item(entry)
-        if cell is None:
-            continue
-        evidence.append(
-            {
-                **cell,
-                "label": str(item.get("label") or "").strip(),
-                "field": str(item.get("locator") or "").strip(),
-            }
-        )
-
-    errors: list[dict[str, Any]] = []
-    results = output.get("results")
-    if isinstance(results, list):
-        for result in results:
-            if not isinstance(result, dict) or result.get("ok") is not False:
-                continue
-            errors.append(
-                {
-                    key: result[key]
-                    for key in (
-                        "label",
-                        "error_code",
-                        "error",
-                        "invalid_inputs",
-                        "actual_identity",
-                        "expected_identity",
-                        "available_corrections",
-                    )
-                    if result.get(key) not in (None, "", [])
-                }
-            )
-    elif not evidence:
-        # Schema / invocation / validate_output failures arrive as error
-        # envelopes without `results`. Keep the actionable reason visible.
-        errors.extend(_formula_envelope_errors(output))
-
-    if evidence and errors:
-        status = "partial"
-    elif evidence:
-        status = "success"
-    else:
-        status = "failed"
-    if status == "failed" and errors:
-        first_error = str(errors[0].get("error") or "").strip()
-        summary_text = (
-            first_error
-            if first_error
-            else "Formula evaluation failed; no computed evidence was published."
-        )
-    else:
-        summary_text = {
-            "success": "Formula evaluation succeeded.",
-            "partial": (
-                "Formula batch completed with successful and failed calculations."
-            ),
-            "failed": "Formula evaluation failed; no computed evidence was published.",
-        }[status]
-    retryable = output.get("retryable")
-    failed_control = (
-        {
-            "error": True,
-            "retryable": retryable,
-            "error_code": output.get("error_code"),
-        }
-        if status == "failed" and output.get("error") is True
-        else {}
-    )
-    if status == "failed" and retryable is False:
-        recovery_usage = (
-            "This tool is unavailable for this turn. Do not call it again; "
-            "use another available source of calculation evidence or state that "
-            "the calculation is unavailable."
-        )
-    elif (status == "failed" and retryable is True) or status == "partial":
-        recovery_usage = (
-            "Use successful results. For failed rows, use diagnostics to repair "
-            "expressions or obtain missing evidence. Do not repeat unchanged calls."
-        )
-    elif status == "failed":
-        recovery_usage = (
-            "This failure has no valid retry contract. Do not retry this calculation; "
-            "state that it is unavailable."
-        )
-    else:
-        recovery_usage = "Use only successful returned values."
-    return {
-        **_base_projection(output),
-        **failed_control,
-        "summary_text": summary_text,
-        "status": status,
-        "evidence": evidence,
-        "errors": errors,
-        "usage": (
-            "Each successful value includes its run-local evidence ref; select "
-            "that ref directly. The ref, this tool's internal name, formula "
-            "variables, and evaluator details are private authoring metadata: "
-            "never repeat or explain them in the final answer. Describe a useful "
-            "method only in domain language. Treat every listed error as a failed "
-            "calculation and never claim it succeeded. "
-            f"{recovery_usage} Never invent the sum in prose."
-        ),
-    }
-
-
 def project_budget_plan_for_model(output: Any) -> Any:
     """Project an authored plan once per scope, with refs on metric cells."""
 
@@ -1496,7 +1301,7 @@ def _bound_execution_scopes(
 
 
 def project_budget_execution_for_model(output: Any) -> Any:
-    """Keep a complete cross-section while expanding only attention scopes."""
+    """Project current execution facts without publishing product-only forecasts."""
 
     if not isinstance(output, dict):
         return output
@@ -1539,28 +1344,6 @@ def project_budget_execution_for_model(output: Any) -> Any:
             "remaining_day_count": "remaining_days",
         },
     )
-    pace = output.get("pace") if isinstance(output.get("pace"), dict) else {}
-    projected["pace"] = {
-        "status": pace.get("status"),
-        "eta_status": pace.get("eta_status"),
-        "eta_basis": pace.get("eta_basis"),
-        "metrics": _selected_metrics(
-            index,
-            entity_scope="budget_plan",
-            names={
-                "expected_amount": "expected_spend_to_date",
-                "expected_pct": "expected_utilization",
-                "actual_pct": "actual_utilization",
-                "delta_pct": "pace_variance",
-                "reserve_amount": "pace_reserve",
-                "deficit_amount": "pace_deficit",
-                "projected_month_end_amount": "projected_month_end_spend",
-                "projected_overspend_amount": "projected_overspend",
-                "historical_risk_pct": "exhaustion_risk",
-                "eta_date": "eta_date",
-            },
-        ),
-    }
     category_rows = _project_execution_scopes(
         values=output.get("categories"),
         index=index,
@@ -1584,94 +1367,6 @@ def project_budget_execution_for_model(output: Any) -> Any:
         projected["category_scope_index"] = category_index
     if tag_index:
         projected["tag_scope_index"] = tag_index
-    return projected
-
-
-def project_budget_diagnostics_for_model(output: Any) -> Any:
-    """Group historical distribution refs by category and omit samples by default."""
-
-    if not isinstance(output, dict):
-        return output
-    projected = _base_projection(output)
-    query_scope = output.get("query_scope")
-    query_scope = query_scope if isinstance(query_scope, dict) else {}
-    diagnostics = output.get("budget_diagnostics")
-    diagnostics = diagnostics if isinstance(diagnostics, dict) else {}
-    projected["scope"] = {
-        "as_of": query_scope.get("as_of"),
-        "period": diagnostics.get("period"),
-        "currency": diagnostics.get("currency") or output.get("reporting_currency"),
-        "scope_fingerprint": output.get("scope_fingerprint"),
-    }
-    if output.get("availability") not in {"available", "partial"}:
-        return projected
-
-    evidence = _materialized_evidence(output)
-    index = _metric_index(evidence)
-    projected["cash_flow"] = _selected_metrics(
-        index,
-        entity_scope="budget_diagnostics",
-        names={
-            "budget_average_income": "average_income",
-            "budget_average_expense": "average_expense",
-            "budget_average_net": "average_net",
-        },
-    )
-    detail = str((query_scope.get("arguments") or {}).get("detail") or "summary")
-    categories: list[dict[str, Any]] = []
-    raw_categories = diagnostics.get("categories") or []
-    raw_categories = raw_categories if isinstance(raw_categories, list) else []
-    for position, item in enumerate(raw_categories[:_MAX_DIAGNOSTIC_CATEGORIES]):
-        if not isinstance(item, dict):
-            continue
-        category_id = str(item.get("category_id") or "").strip()
-        entity_scope = (
-            f"category:{category_id}" if category_id else f"diagnostic:{position}"
-        )
-        metrics = _selected_metrics(
-            index,
-            entity_scope=entity_scope,
-            names={
-                "budget_category_average": "average",
-                "budget_category_p75": "p75",
-                "budget_category_p90": "p90",
-                "budget_category_p95": "p95",
-                "budget_category_reserve_hint": "reserve_hint",
-            },
-        )
-        category = {
-            "category_id": category_id or None,
-            "name": item.get("category"),
-            "classification": index.get(
-                (entity_scope, "budget_category_classification")
-            ),
-            "classification_basis": item.get("classification_basis"),
-            "requires_user_confirmation": item.get("requires_user_confirmation"),
-            "metrics": metrics,
-        }
-        if detail == "monthly":
-            monthly: dict[str, dict[str, str]] = {}
-            for entry in evidence:
-                if _entity_scope(entry) != entity_scope:
-                    continue
-                if _measure(entry) != "budget_category_monthly":
-                    continue
-                month = str(_quantity(entry).get("temporal_scope") or "").strip()
-                cell = _cell(entry)
-                if month and cell is not None:
-                    monthly[month] = cell
-            category["monthly"] = monthly
-        categories.append(category)
-    projected["categories"] = categories
-    if len(raw_categories) > _MAX_DIAGNOSTIC_CATEGORIES:
-        projected["category_scope_index"] = [
-            {
-                "category_id": item.get("category_id"),
-                "name": item.get("category"),
-            }
-            for item in raw_categories[_MAX_DIAGNOSTIC_CATEGORIES:]
-            if isinstance(item, dict)
-        ]
     return projected
 
 
@@ -1892,7 +1587,7 @@ def project_transactions_query_for_model(output: Any) -> Any:
 
 
 def project_merchant_spending_summary_for_model(output: Any) -> Any:
-    """Expose server-owned merchant rankings through attributable value cells."""
+    """Expose canonical merchant aggregates through attributable value cells."""
 
     if not isinstance(output, dict):
         return output
@@ -1923,8 +1618,6 @@ def project_merchant_spending_summary_for_model(output: Any) -> Any:
                 f"{locator_root}.last_transaction_date"
             ),
             "is_repeated": item.get("is_repeated"),
-            "is_small_repeated": item.get("is_small_repeated"),
-            "reduction_rank": locators.get(f"{locator_root}.reduction_rank"),
         }
 
     merchants = []
@@ -1980,7 +1673,6 @@ def project_account_snapshot_for_model(output: Any) -> Any:
             "account_role": account.get("account_role"),
             "currency_code": account.get("currency_code"),
             "include_net_worth": account.get("include_net_worth"),
-            "is_liquid": account.get("is_liquid"),
             "card_network": account.get("card_network"),
             "last_activity_date": account.get("last_activity_date"),
             "current_balance": locators.get("account.current_balance"),
@@ -2016,7 +1708,6 @@ def project_accounts_read_for_model(output: Any) -> Any:
                 "currency": account.get("currency_code"),
                 "account_role": account.get("account_role"),
                 "include_net_worth": account.get("include_net_worth"),
-                "is_liquid": account.get("is_liquid"),
                 "is_system": account.get("is_system"),
                 "system_purpose": account.get("system_purpose"),
                 "managed_by_goal_id": account.get("managed_by_goal_id"),
@@ -2248,14 +1939,14 @@ def project_upcoming_payments_for_model(output: Any) -> Any:
             for position, item in enumerate(output.get("obligations") or [])
             if isinstance(item, dict)
         ],
-        "summary": [
+        "source_currency_totals": [
             {
                 "source_type": item.get("source_type"),
                 "currency": item.get("currency"),
-                "count": locators.get(f"summary.{position}.count"),
-                "amount": locators.get(f"summary.{position}.amount"),
+                "count": locators.get(f"source_currency_totals.{position}.count"),
+                "amount": locators.get(f"source_currency_totals.{position}.amount"),
             }
-            for position, item in enumerate(output.get("summary") or [])
+            for position, item in enumerate(output.get("source_currency_totals") or [])
             if isinstance(item, dict)
         ],
     }
@@ -2265,13 +1956,11 @@ __all__ = [
     "project_account_snapshot_for_model",
     "project_accounts_read_for_model",
     "project_bookkeeping_defaults_for_model",
-    "project_budget_diagnostics_for_model",
     "project_budget_execution_for_model",
     "project_budget_plan_for_model",
     "project_card_statement_for_model",
-    "project_formula_for_model",
     "project_goal_result_for_model",
-    "project_normalized_financial_result_for_model",
+    "project_macro_indicators_for_model",
     "project_subscriptions_for_model",
     "project_transactions_query_for_model",
     "project_upcoming_payments_for_model",

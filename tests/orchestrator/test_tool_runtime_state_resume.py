@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.runtime.turn_coordinator import TurnCoordinator
 
 
@@ -47,7 +48,7 @@ def test_runtime_state_merge_prefers_newer_replacement_for_same_call_id() -> Non
     newer_state = {
         "discovered_capabilities": [
             {
-                "tool_ref": "risk_optimize_allocation@1",
+                "tool_ref": "synthetic_read@1",
                 "schema_digest": "sha256:schema",
                 "catalog_revision": "sha256:catalog",
                 "discovered_at_turn": 1,
@@ -73,7 +74,7 @@ def test_runtime_state_merge_prefers_newer_replacement_for_same_call_id() -> Non
 
     assert merged is not None
     assert [grant["tool_ref"] for grant in merged["discovered_capabilities"]] == [
-        "risk_optimize_allocation@1"
+        "synthetic_read@1"
     ]
     assert merged["content_replacements"] == [
         {
@@ -172,8 +173,8 @@ def test_runtime_state_has_distinct_durable_and_session_projections() -> None:
         ),
     )
     state.record_nonretryable_tool_failure(
-        tool_name="quant_eval_formula",
-        error_code="formula_batch_failed",
+        tool_name="analysis_exec",
+        error_code="analysis_manifest_invalid",
     )
 
     assert "automation_finalization" in state.to_dict()
@@ -204,7 +205,7 @@ async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest()
     digest_state = {
         "discovered_capabilities": [
             {
-                "tool_ref": "risk_optimize_allocation@1",
+                "tool_ref": "synthetic_read@1",
                 "schema_digest": "sha256:schema",
                 "catalog_revision": "sha256:catalog",
                 "discovered_at_turn": 1,
@@ -257,6 +258,7 @@ async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest()
     )
     coordinator = TurnCoordinator(
         loop=SimpleNamespace(),  # type: ignore[arg-type]
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         memory_service=memory,
     )
 
@@ -264,7 +266,7 @@ async def test_turn_coordinator_restores_tool_runtime_state_from_latest_digest()
 
     assert restored is not None
     assert [grant["tool_ref"] for grant in restored["discovered_capabilities"]] == [
-        "risk_optimize_allocation@1"
+        "synthetic_read@1"
     ]
     assert restored["permission_overrides"] == {"call-gated-1": "allow"}
     assert {record["call_id"] for record in restored["content_replacements"]} == {

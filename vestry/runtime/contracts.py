@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
+import re
+from collections.abc import Iterable, Mapping
+from enum import StrEnum
 from types import MappingProxyType
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import (
     AfterValidator,
@@ -21,14 +26,19 @@ from pydantic import (
 from pydantic.json_schema import SkipJsonSchema
 
 from vestry.attribution.contracts import (
+    AnswerBlock,
     AnswerDocument,
+    ArtifactRefBlock,
     AttributedAnswer,
     AttributionGraphSnapshot,
     AttributionIssue,
     AttributionRunSnapshot,
+    BlockquoteBlock,
+    ListBlock,
 )
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.automation.publication import AutomationPublication
+from vestry.canonical_json import canonical_json_bytes
 from vestry.runtime.json_types import (
     freeze_json_value,
     normalize_json_input,
@@ -52,6 +62,9 @@ ArtifactKind = Literal[
     "text",
     "formula",
     "timeseries",
+    "document",
+    "image",
+    "file",
     "other",
 ]
 ProvenanceSourceKind = Literal[
@@ -106,7 +119,33 @@ ToolDisplayState = Literal[
     "deny",
     "passthrough",
 ]
+type ToolLogicalIdentity = str | Mapping[str, Any]
 PreservedText = Annotated[str, StringConstraints(strip_whitespace=False)]
+FiniteJsonFloat = Annotated[float, Field(allow_inf_nan=False)]
+type PreservedJsonValue = (
+    PreservedText
+    | bool
+    | int
+    | FiniteJsonFloat
+    | None
+    | list[PreservedJsonValue]
+    | dict[PreservedText, PreservedJsonValue]
+)
+type PreservedJsonObject = dict[PreservedText, PreservedJsonValue]
+
+
+class ExecutionMode(StrEnum):
+    """Physical execution semantics owned by the durable runtime.
+
+    ``READ`` executions may be coalesced and restarted after an interrupted
+    lease. ``WORKSPACE_WRITE`` mutates only a run-owned analysis workspace,
+    while ``EXTERNAL_WRITE`` may mutate authoritative or external state. Both
+    write modes require exact durable identity and are never silently retried.
+    """
+
+    READ = "read"
+    WORKSPACE_WRITE = "workspace_write"
+    EXTERNAL_WRITE = "external_write"
 
 
 class RuntimeModel(BaseModel):
@@ -126,13 +165,13 @@ def _coerce_tuple(value: object) -> object:
 
 
 FrozenJsonValue = Annotated[
-    JsonValue,
+    PreservedJsonValue,
     BeforeValidator(normalize_json_input),
     AfterValidator(freeze_json_value),
     PlainSerializer(thaw_json_value, return_type=JsonValue),
 ]
 FrozenJsonObject = Annotated[
-    dict[str, JsonValue],
+    PreservedJsonObject,
     BeforeValidator(normalize_json_input),
     AfterValidator(freeze_json_value),
     PlainSerializer(thaw_json_value, return_type=dict[str, JsonValue]),
@@ -207,21 +246,156 @@ class ProvenanceRecord(RuntimeModel):
     metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
 
 
-class ArtifactPayload(RuntimeModel):
-    """Renderable artifact emitted during or after a run."""
+class InlineArtifactContent(RuntimeModel):
+    """Small JSON artifact carried directly by the runtime event."""
 
+    kind: Literal["inline"] = "inline"
+    data: FrozenJsonValue
+
+
+class StoredArtifactContent(RuntimeModel):
+    """Authenticated application URL for an analysis-workspace artifact."""
+
+    kind: Literal["stored"] = "stored"
+    href: str = Field(min_length=1)
+
+    @field_validator("href")
+    @classmethod
+    def validate_authenticated_relative_href(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme
+            or parsed.netloc
+            or parsed.query
+            or parsed.fragment
+            or re.fullmatch(
+                r"/agents/sessions/[^/?#]+/analysis-artifacts/"
+                r"[^/?#]+/[^/?#]+/[^/?#]+",
+                parsed.path,
+            )
+            is None
+        ):
+            raise ValueError(
+                "stored artifact href must be an authenticated relative "
+                "analysis-artifact URL"
+            )
+        return value
+
+
+ArtifactContent = Annotated[
+    InlineArtifactContent | StoredArtifactContent,
+    Field(discriminator="kind"),
+]
+
+
+class ArtifactPayload(RuntimeModel):
+    """Versioned, content-addressed artifact emitted during or after a run."""
+
+    schema_version: Literal[2]
     artifact_id: str = Field(min_length=1)
     kind: ArtifactKind
-    title: str | None = Field(default=None)
-    mime_type: str = Field(min_length=1)
-    data: FrozenJsonValue = Field(
-        description="Artifact payload suitable for JSON serialization and replay.",
-    )
+    name: str = Field(min_length=1)
+    mime: str = Field(min_length=1)
+    sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    byte_length: int = Field(ge=0)
+    content: ArtifactContent
     source_ids: StringTuple = Field(
-        default_factory=tuple,
         description="AttributionGraphSnapshot source ids used to produce the artifact.",
     )
-    metadata: FrozenJsonObject = Field(default_factory=_empty_frozen_object)
+    evidence_ids: StringTuple = Field(
+        description="Canonical evidence ids used to produce the artifact.",
+    )
+    derivation_ids: StringTuple = Field(
+        description="Canonical formula/derivation ids used to produce the artifact.",
+    )
+
+    @model_validator(mode="after")
+    def validate_content_manifest(self) -> ArtifactPayload:
+        for label, values in (
+            ("source_ids", self.source_ids),
+            ("evidence_ids", self.evidence_ids),
+            ("derivation_ids", self.derivation_ids),
+        ):
+            if any(not value for value in values):
+                raise ValueError(f"{label} must contain only non-empty ids")
+            if len(values) != len(set(values)):
+                raise ValueError(f"{label} must not contain duplicate ids")
+        if isinstance(self.content, InlineArtifactContent):
+            encoded = canonical_json_bytes(thaw_json_value(self.content.data))
+            if self.byte_length != len(encoded):
+                raise ValueError("inline artifact byte_length does not match content")
+            if self.sha256 != hashlib.sha256(encoded).hexdigest():
+                raise ValueError("inline artifact sha256 does not match content")
+        return self
+
+
+def merge_artifact_payloads(
+    artifacts: Iterable[ArtifactPayload],
+) -> tuple[ArtifactPayload, ...]:
+    """Merge repeated terminal reports for the same immutable artifact."""
+
+    by_id: dict[str, ArtifactPayload] = {}
+    ordered_ids: list[str] = []
+    for artifact in artifacts:
+        existing = by_id.get(artifact.artifact_id)
+        if existing is None:
+            by_id[artifact.artifact_id] = artifact.model_copy(
+                update={
+                    "source_ids": tuple(sorted(artifact.source_ids)),
+                    "evidence_ids": tuple(sorted(artifact.evidence_ids)),
+                    "derivation_ids": tuple(sorted(artifact.derivation_ids)),
+                }
+            )
+            ordered_ids.append(artifact.artifact_id)
+            continue
+        existing_manifest = (
+            existing.kind,
+            existing.name,
+            existing.mime,
+            existing.sha256,
+            existing.byte_length,
+            existing.content,
+        )
+        incoming_manifest = (
+            artifact.kind,
+            artifact.name,
+            artifact.mime,
+            artifact.sha256,
+            artifact.byte_length,
+            artifact.content,
+        )
+        if existing_manifest != incoming_manifest:
+            raise ValueError(
+                "conflicting artifact payloads share artifact_id "
+                f"{artifact.artifact_id!r}"
+            )
+        by_id[artifact.artifact_id] = existing.model_copy(
+            update={
+                "source_ids": tuple(
+                    sorted({*existing.source_ids, *artifact.source_ids})
+                ),
+                "evidence_ids": tuple(
+                    sorted({*existing.evidence_ids, *artifact.evidence_ids})
+                ),
+                "derivation_ids": tuple(
+                    sorted({*existing.derivation_ids, *artifact.derivation_ids})
+                ),
+            }
+        )
+    return tuple(by_id[artifact_id] for artifact_id in ordered_ids)
+
+
+def _document_artifact_ids(blocks: tuple[AnswerBlock, ...]) -> set[str]:
+    artifact_ids: set[str] = set()
+    for block in blocks:
+        if isinstance(block, ArtifactRefBlock):
+            artifact_ids.add(block.artifact_id)
+        elif isinstance(block, ListBlock):
+            for item in block.items:
+                artifact_ids.update(_document_artifact_ids(item.blocks))
+        elif isinstance(block, BlockquoteBlock):
+            artifact_ids.update(_document_artifact_ids(block.blocks))
+    return artifact_ids
 
 
 class TokenUsage(RuntimeModel):
@@ -328,15 +502,48 @@ class RunOutput(RuntimeModel):
                 raise ValueError(
                     "Automation publication metadata must belong to the answer session"
                 )
-        available_ids = {source.source_id for source in self.attribution.sources}
+        available_source_ids = {source.source_id for source in self.attribution.sources}
+        available_evidence_ids = {
+            evidence.evidence_id for evidence in self.attribution.evidence
+        }
+        available_derivation_ids = {
+            formula.formula_id for formula in self.attribution.formulas
+        }
+        artifact_ids = tuple(artifact.artifact_id for artifact in self.artifacts)
+        if len(artifact_ids) != len(set(artifact_ids)):
+            raise ValueError("RunOutput artifact ids must be unique")
         for artifact in self.artifacts:
-            unknown_source_ids = set(artifact.source_ids) - available_ids
+            unknown_source_ids = set(artifact.source_ids) - available_source_ids
             if unknown_source_ids:
                 unknown = ", ".join(sorted(unknown_source_ids))
                 raise ValueError(
                     f"ArtifactPayload {artifact.artifact_id} references unknown "
                     f"attribution source ids: {unknown}"
                 )
+            unknown_evidence_ids = set(artifact.evidence_ids) - available_evidence_ids
+            if unknown_evidence_ids:
+                unknown = ", ".join(sorted(unknown_evidence_ids))
+                raise ValueError(
+                    f"ArtifactPayload {artifact.artifact_id} references unknown "
+                    f"attribution evidence ids: {unknown}"
+                )
+            unknown_derivation_ids = (
+                set(artifact.derivation_ids) - available_derivation_ids
+            )
+            if unknown_derivation_ids:
+                unknown = ", ".join(sorted(unknown_derivation_ids))
+                raise ValueError(
+                    f"ArtifactPayload {artifact.artifact_id} references unknown "
+                    f"attribution derivation ids: {unknown}"
+                )
+        missing_artifact_ids = _document_artifact_ids(self.document.blocks) - set(
+            artifact_ids
+        )
+        if missing_artifact_ids:
+            missing = ", ".join(sorted(missing_artifact_ids))
+            raise ValueError(
+                f"AnswerDocument references missing artifact ids: {missing}"
+            )
         return self
 
 
@@ -422,7 +629,7 @@ WebSearchActivitySourceTuple = Annotated[
 class WebSearchActivityDetails(RuntimeModel):
     """Typed public details for a provider-native web-search lifecycle item."""
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     action: Literal["search", "open_page", "find_in_page", "other"] | None = None
     query: str | None = Field(default=None, min_length=1)
     queries: StringTuple = ()
@@ -620,24 +827,21 @@ class ToolInvocationOutcomePayload(BaseModel):
 
     model_config = RUNTIME_MODEL_CONFIG
 
-    schema_version: Literal[1] = 1
+    schema_version: Literal[2] = 2
     kind: Literal[
         "succeeded",
         "blocked",
         "deferred",
         "input_rejected",
-        "preparation_failed",
         "handler_failed",
         "output_rejected",
         "dependency_unavailable",
         "timed_out",
         "cancelled",
         "execution_uncertain",
-        "publication_suppressed",
     ]
     execution_state: Literal["not_started", "started", "completed", "uncertain"]
     side_effect_state: Literal["none", "possible", "uncertain"]
-    publication_state: Literal["published", "suppressed"]
     response_action: Literal[
         "continue",
         "repair_call",
@@ -664,9 +868,7 @@ class ToolResultEvent(RuntimeEventBase):
     output_index: int | None = Field(default=None, ge=0)
     provider_turn: int | None = Field(default=None, ge=0)
     status: Literal["success", "error"]
-    # ``None`` is accepted only when reading persisted events created before
-    # the typed invocation-outcome contract. Every live emitter supplies it.
-    outcome: ToolInvocationOutcomePayload | None = Field(default=None)
+    outcome: ToolInvocationOutcomePayload
     summary: str | None = Field(default=None)
     output: FrozenJsonValue | None = Field(default=None)
     artifacts: ArtifactTuple = Field(default_factory=tuple)
@@ -749,7 +951,7 @@ class VerificationEvent(RuntimeEventBase):
     verifier: str = Field(default="guardian", min_length=1)
     status: Literal["passed", "flagged", "failed"]
     summary: str = Field(min_length=1)
-    graph_hash: str = Field(min_length=64, max_length=64)
+    graph_hash: str = Field(pattern=r"^[a-f0-9]{64}$")
     issues: AttributionIssueTuple = ()
     checked_claim_count: int = Field(ge=0)
     checked_mention_count: int = Field(ge=0)
@@ -1025,6 +1227,7 @@ RuntimeStreamEvent = Annotated[
 
 __all__ = [
     "AnswerDocumentEvent",
+    "ArtifactContent",
     "ArtifactEvent",
     "ArtifactPayload",
     "AssistantMessageDeltaEvent",
@@ -1034,8 +1237,10 @@ __all__ = [
     "ContextCompactionEvent",
     "ContextWindowUsageEvent",
     "EvidenceFrontierUpdatedEvent",
+    "ExecutionMode",
     "FinalResponseIdentity",
     "FinancialMissionUpdatedEvent",
+    "InlineArtifactContent",
     "JsonValue",
     "ProvenanceLocator",
     "ProvenanceRecord",
@@ -1052,11 +1257,13 @@ __all__ = [
     "RunOutput",
     "RunStartedEvent",
     "RuntimeStreamEvent",
+    "StoredArtifactContent",
     "StreamErrorEvent",
     "TokenUsage",
     "ToolCallEvent",
     "ToolExecutionGroup",
     "ToolInvocationOutcomePayload",
+    "ToolLogicalIdentity",
     "ToolPermissionDecision",
     "ToolPermissionRequestEvent",
     "ToolPermissionResolvedEvent",

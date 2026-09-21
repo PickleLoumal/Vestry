@@ -13,15 +13,35 @@ Chat runtime:
 from __future__ import annotations
 
 import asyncio
+import io
 import json
 import time
 import uuid
+from collections.abc import AsyncIterator, Mapping
 from dataclasses import dataclass
-from typing import Annotated, Any, Literal
+from pathlib import PurePosixPath
+from typing import Annotated, Any, BinaryIO, Literal
+from urllib.parse import quote
 
-from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    HTTPException,
+    Response,
+    UploadFile,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from fastapi.responses import JSONResponse, StreamingResponse
 
+from vestry.analysis_runtime import (
+    AnalysisProcessError,
+    AnalysisWorkspaceError,
+    AnalysisWorkspaceResourceLimitError,
+    AnalysisWorkspaceService,
+    analysis_session_scope_id,
+)
 from vestry.application.services.analysis import AnalysisService
 from vestry.application.services.posthoc_verification import (
     PostHocAnswerNotAttributed,
@@ -29,7 +49,10 @@ from vestry.application.services.posthoc_verification import (
     PostHocVerificationService,
 )
 from vestry.application.services.proposal_models import document_to_proposal_group_api
-from vestry.application.services.proposals import ProposalVersionConflictError
+from vestry.application.services.proposals import (
+    ProposalService,
+    ProposalVersionConflictError,
+)
 from vestry.application.services.session_history import SessionHistoryUnavailable
 from vestry.application.services.session_read_state import SessionReadStateStore
 from vestry.attribution.contracts import AttributionRunSnapshot
@@ -40,12 +63,14 @@ from vestry.attribution.posthoc_verification import (
 from vestry.attribution.run import AttributionRun
 from vestry.attribution.source_snapshot import (
     ToolResultProofPersistenceResult,
+    ToolResultProofRef,
     ToolResultSnapshot,
     persist_tool_result_snapshot_with_retry,
 )
 from vestry.attribution.tool_evidence import MaterializedToolEvidence
 from vestry.config import settings
 from vestry.infrastructure.rag.memory import MemoryService
+from vestry.infrastructure.rag.store import RagStore
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.subscription import StaleSubscriptionVersionError
@@ -63,13 +88,19 @@ from vestry.orchestrator.tool_pool import (
     ToolRegistry,
     is_tool_admitted,
 )
-from vestry.orchestrator.tool_result_store import project_model_output
+from vestry.orchestrator.tool_result_store import (
+    project_model_output,
+    project_tool_model_output,
+)
 from vestry.orchestrator.tool_runtime_handlers import build_runtime_tool_handlers
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_analysis_service,
+    get_analysis_workspace_service,
     get_current_user,
+    get_market_data_engine,
     get_memory_service,
+    get_model_preferences_repository,
     get_proposal_service,
     get_rag_store,
     get_session_manager,
@@ -118,11 +149,10 @@ from vestry.presentation.schemas.skills import (
     SkillCatalogItem,
     SkillCatalogResponse,
     SkillSourceFileResponse,
-    UserSkillPreferencesResponse,
-    UserSkillPreferencesUpdate,
 )
 from vestry.presentation.schemas.ws import (
     CLIENT_MESSAGE_ADAPTER,
+    ChatAttachmentReferenceModel,
     LatencyObservationRequestModel,
     SubscribeRequestModel,
     ThreadForkRequestModel,
@@ -155,6 +185,7 @@ from vestry.runtime.accounting_barrier import (
 from vestry.runtime.json_types import thaw_json_value
 from vestry.runtime.model_routing import (
     MODEL_OPTIONS,
+    ModelPreferencesRepository,
     ModelSlot,
     SlotOverride,
     UserModelPreferences,
@@ -162,11 +193,6 @@ from vestry.runtime.model_routing import (
     load_user_model_preferences,
     resolve_all,
     save_user_model_preferences,
-)
-from vestry.runtime.skills.models import UserSkillPreferences
-from vestry.runtime.skills.preferences import (
-    load_user_skill_preferences,
-    save_user_skill_preferences,
 )
 from vestry.runtime.skills.registry import get_skill_registry
 from vestry.runtime.skills.visibility import user_visible_skill_manifests
@@ -231,9 +257,7 @@ def _tool_playground_admission(tool_def: ToolDef) -> _ToolPlaygroundAdmission:
         return _ToolPlaygroundAdmission(
             is_read_only=is_read_only,
             is_destructive=is_destructive,
-            disabled_reason=(
-                f"Capability is currently {tool_def.catalog.readiness}."
-            ),
+            disabled_reason=(f"Capability is currently {tool_def.catalog.readiness}."),
         )
     try:
         admitted = is_tool_admitted(tool_def, _TOOL_PLAYGROUND_REQUEST)
@@ -347,6 +371,7 @@ def _tool_catalog_item(tool_def: ToolDef) -> ToolCatalogItem:
 # WebSocket session actor endpoint (VES-168)
 # =============================================================================
 
+
 def _desktop_startup_token_valid(websocket: WebSocket) -> bool:
     """Validate the shared browser WebSocket startup-token contract."""
 
@@ -392,6 +417,7 @@ async def _ws_send_loop(
 async def _build_ws_session_state(
     session_id: str,
     *,
+    analysis_service: AnalysisService,
     actor: str,
     active_tip_turn_id: str | None,
     active_turn_id: str | None,
@@ -403,26 +429,10 @@ async def _build_ws_session_state(
     beside the one canonical event transcript. Legacy history is materialized
     once by migration and never selected at runtime.
     """
-    from vestry.presentation.dependencies.providers import (
-        get_session_history_service,
+    history_rows = await analysis_service.get_turn_history(
+        list(visible_turn_ids),
+        user_id=actor,
     )
-
-    analysis = AnalysisService(
-        get_session_history_service(),
-        get_proposal_service(),
-    )
-    history_rows: list[dict[str, Any]] = []
-    try:
-        history_rows = await analysis.get_turn_history(
-            list(visible_turn_ids),
-            user_id=actor,
-        )
-    except Exception as exc:
-        logger.warning(
-            "ws_session_state_history_failed",
-            session_id=session_id,
-            error=str(exc),
-        )
 
     feedback_votes: dict[str, int] = {}
     interactions: list[dict[str, Any]] = []
@@ -459,6 +469,7 @@ async def _bootstrap_ws_send_loop(
     subscriber,
     *,
     session_id: str,
+    analysis_service: AnalysisService,
     actor: str,
     after_seq: int,
     subscribe_request_id: str | int,
@@ -478,6 +489,7 @@ async def _bootstrap_ws_send_loop(
         ]
         session_state = await _build_ws_session_state(
             session_id,
+            analysis_service=analysis_service,
             actor=actor,
             active_tip_turn_id=await actor_handle.active_tip_turn_id(user_id=actor),
             active_turn_id=await actor_handle.active_turn_id(user_id=actor),
@@ -517,16 +529,41 @@ async def _bootstrap_ws_send_loop(
         subscriber.put({"id": subscribe_request_id, "result": {}})
         for message in buffered_live:
             subscriber.put(message)
-    except BaseException:
+    except asyncio.CancelledError:
         ready.set()
         raise
+    except Exception as exc:
+        ready.set()
+        logger.warning(
+            "ws_session_bootstrap_failed",
+            session_id=session_id,
+            error=str(exc),
+        )
+        await websocket.send_json(
+            {
+                "id": subscribe_request_id,
+                "error": {
+                    "code": -32603,
+                    "message": "Chat session bootstrap failed",
+                },
+            }
+        )
+        await websocket.close(code=1011)
+        return
 
     ready.set()
     await _ws_send_loop(websocket, subscriber, after_seq=after_seq)
 
 
 @router.websocket("/ws")
-async def agents_ws(websocket: WebSocket) -> None:
+async def agents_ws(
+    websocket: WebSocket,
+    analysis_service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    workspace_service: Annotated[
+        AnalysisWorkspaceService,
+        Depends(get_analysis_workspace_service),
+    ],
+) -> None:
     """Single WebSocket per client: Codex RPC in, notifications out.
 
     Replaces the chat SSE endpoints. The connection subscribes to a resident
@@ -620,6 +657,7 @@ async def agents_ws(websocket: WebSocket) -> None:
                 actor_handle,
                 subscriber,
                 session_id=first_params.session_id,
+                analysis_service=analysis_service,
                 actor=actor,
                 after_seq=first_params.after_seq,
                 subscribe_request_id=first_request.id,
@@ -670,6 +708,7 @@ async def agents_ws(websocket: WebSocket) -> None:
                 request,
                 actor=actor,
                 thread_id=first_params.session_id,
+                workspace_service=workspace_service,
             )
     except WebSocketDisconnect:
         pass
@@ -695,6 +734,7 @@ async def _process_ws_request(
     *,
     actor: str,
     thread_id: str,
+    workspace_service: AnalysisWorkspaceService,
 ) -> None:
     """Admit one request while preserving per-connection wire ordering."""
 
@@ -709,6 +749,7 @@ async def _process_ws_request(
             request,
             actor=actor,
             thread_id=thread_id,
+            workspace_service=workspace_service,
         )
     except asyncio.CancelledError:
         if interrupt_turn_id is not None:
@@ -749,13 +790,14 @@ class _WsRequestError(Exception):
 _MAX_USER_INPUT_TEXT_CHARS = 1 << 20
 _MAX_CHAT_IMAGES = 4
 _DEEPSEEK_VISION_MODEL = "deepseek-v4-flash-vision-exp"
+_CHAT_IMAGE_MEDIA_TYPES = frozenset(
+    {"image/png", "image/jpeg", "image/gif", "image/webp"}
+)
 
 
 def _validate_codex_user_input_limit(items: list[Any]) -> None:
     actual_chars = sum(
-        len(item.text)
-        for item in items
-        if getattr(item, "type", None) == "text"
+        len(item.text) for item in items if getattr(item, "type", None) == "text"
     )
     if actual_chars <= _MAX_USER_INPUT_TEXT_CHARS:
         return
@@ -780,6 +822,35 @@ def _canonical_image_data_url(value: str) -> str:
         return canonical_image_data_url(value)
     except ValueError as exc:
         raise _WsRequestError(code=-32602, message=str(exc)) from exc
+def _attachment_filename(value: str) -> str:
+    filename = PurePosixPath(value.replace("\\", "/")).name.strip()
+    if filename in {"", ".", ".."}:
+        raise ValueError("file input name is invalid")
+    return filename
+
+
+def _attachment_metadata_filename(metadata: Mapping[str, Any]) -> str:
+    value = metadata.get("name")
+    if not isinstance(value, str):
+        raise ValueError("attachment source has no canonical filename")
+    return _attachment_filename(value)
+
+
+def _chat_attachment_content_href(session_id: str, attachment_id: str) -> str:
+    return (
+        f"/agents/sessions/{quote(session_id, safe='')}/attachments/"
+        f"{quote(attachment_id, safe='')}/content"
+    )
+
+
+def _chat_attachment_id(source_id: str) -> str:
+    prefix = "attachment:"
+    if not source_id.startswith(prefix) or len(source_id) == len(prefix):
+        raise _WsRequestError(
+            code=-32602,
+            message="Chat input source is not an attachment",
+        )
+    return source_id[len(prefix) :]
 
 
 async def _resolve_chat_mentions(
@@ -829,7 +900,7 @@ async def _resolve_chat_mentions(
         try:
             with ledger_owner_scope(actor):
                 visible_accounts = await LedgerAccountRepository(
-                    owner_user_id=actor
+                    market_data_provider=get_market_data_engine(), owner_user_id=actor
                 ).get_account_identities(requested_account_ids)
         except (TypeError, ValueError) as exc:
             raise _WsRequestError(
@@ -883,11 +954,15 @@ async def _resolve_chat_mentions(
     return tuple(resolved)
 
 
-def _canonical_chat_input_items(
+async def _canonical_chat_input_items(
     items: list[Any],
     mentions: tuple[dict[str, Any], ...],
+    *,
+    actor: str,
+    session_id: str,
+    workspace_service: AnalysisWorkspaceService | None,
 ) -> tuple[dict[str, Any], ...]:
-    """Persist server-owned mention identity while preserving input order."""
+    """Resolve immutable Chat workspace references into canonical turn input."""
     canonical: list[dict[str, Any]] = []
     mention_index = 0
     for item in items:
@@ -905,10 +980,105 @@ def _canonical_chat_input_items(
                 "path": f"{mention['type']}://{mention['id']}",
             }
         elif dumped.get("type") == "image":
+            if workspace_service is None:
+                raise RuntimeError("Chat attachment workspace is unavailable")
+            binding = await workspace_service.session_data_binding(
+                owner_id=actor,
+                session_id=session_id,
+                source_id=dumped["sourceId"],
+            )
+            if binding is None or any(
+                (
+                    binding.relative_path != dumped["relativePath"],
+                    binding.media_type != dumped["mediaType"],
+                    binding.sha256 != dumped["sha256"],
+                    binding.byte_length != dumped["byteLength"],
+                )
+            ):
+                raise _WsRequestError(
+                    code=-32602,
+                    message="image input reference no longer resolves in this Chat",
+                )
+            if binding.media_type not in _CHAT_IMAGE_MEDIA_TYPES:
+                raise _WsRequestError(
+                    code=-32602,
+                    message="image input must be PNG, JPEG, GIF, or WebP",
+                )
+            if binding.byte_length > _MAX_CHAT_IMAGE_BYTES:
+                raise _WsRequestError(
+                    code=-32602,
+                    message=(
+                        f"image input must not exceed {_MAX_CHAT_IMAGE_BYTES} bytes"
+                    ),
+                )
+            attachment_id = _chat_attachment_id(binding.source_id)
+            if dumped["id"] != attachment_id:
+                raise _WsRequestError(
+                    code=-32602,
+                    message="image input ID does not match its immutable source",
+                )
+            try:
+                filename = _attachment_metadata_filename(binding.metadata)
+            except ValueError as exc:
+                raise _WsRequestError(code=-32602, message=str(exc)) from exc
             dumped = {
                 "type": "image",
-                "url": _canonical_image_data_url(dumped["url"]),
-                "detail": dumped.get("detail", "high"),
+                "id": attachment_id,
+                "detail": dumped.get("detail") or "high",
+                "name": filename,
+                "sourceId": binding.source_id,
+                "relativePath": binding.relative_path,
+                "mediaType": binding.media_type,
+                "sha256": binding.sha256,
+                "byteLength": binding.byte_length,
+                "contentHref": _chat_attachment_content_href(
+                    session_id,
+                    attachment_id,
+                ),
+            }
+        elif dumped.get("type") == "file":
+            if workspace_service is None:
+                raise RuntimeError("Chat attachment workspace is unavailable")
+            binding = await workspace_service.session_data_binding(
+                owner_id=actor,
+                session_id=session_id,
+                source_id=dumped["sourceId"],
+            )
+            if binding is None or any(
+                (
+                    binding.relative_path != dumped["relativePath"],
+                    binding.media_type != dumped["mediaType"],
+                    binding.sha256 != dumped["sha256"],
+                    binding.byte_length != dumped["byteLength"],
+                )
+            ):
+                raise _WsRequestError(
+                    code=-32602,
+                    message="file input reference no longer resolves in this Chat",
+                )
+            attachment_id = _chat_attachment_id(binding.source_id)
+            if dumped["id"] != attachment_id:
+                raise _WsRequestError(
+                    code=-32602,
+                    message="file input ID does not match its immutable source",
+                )
+            try:
+                filename = _attachment_metadata_filename(binding.metadata)
+            except ValueError as exc:
+                raise _WsRequestError(code=-32602, message=str(exc)) from exc
+            dumped = {
+                "type": "file",
+                "id": attachment_id,
+                "name": filename,
+                "mediaType": binding.media_type,
+                "sourceId": binding.source_id,
+                "relativePath": binding.relative_path,
+                "sha256": binding.sha256,
+                "byteLength": binding.byte_length,
+                "contentHref": _chat_attachment_content_href(
+                    session_id,
+                    attachment_id,
+                ),
             }
         canonical.append(dumped)
     if mention_index != len(mentions):
@@ -954,6 +1124,7 @@ async def _execute_ws_request(
     *,
     actor: str,
     thread_id: str,
+    workspace_service: AnalysisWorkspaceService | None = None,
 ) -> _WsExecution:
     """Translate one wire method into the Chat Turn Control Interface."""
     from vestry.runtime.chat_turn_control import new_turn_id
@@ -1086,13 +1257,22 @@ async def _execute_ws_request(
                 ),
             }
         mentions = await _resolve_chat_mentions(params.input, actor=actor)
-        input_items = _canonical_chat_input_items(params.input, mentions)
+        canonical_input = await _canonical_chat_input_items(
+            params.input,
+            mentions,
+            actor=actor,
+            session_id=thread_id,
+            workspace_service=workspace_service,
+        )
+        input_items = canonical_input
         query_parts = [item.text for item in params.input if item.type == "text"]
         query = "\n".join(query_parts)
         if not query:
             query = " ".join(f"@{mention['label_snapshot']}" for mention in mentions)
         if not query and image_count:
             query = "Analyze the attached image."
+        if not query and any(item.type == "file" for item in params.input):
+            query = "Analyze the attached files."
         submission = actor_handle.submit(
             TurnStartOp(
                 kind="turn/start",
@@ -1153,6 +1333,13 @@ async def _execute_ws_request(
         # the same server trust boundary as turn/start so a client cannot smuggle
         # an unavailable plugin (or an account it cannot see) into the active run.
         mentions = await _resolve_chat_mentions(params.input, actor=actor)
+        canonical_input = await _canonical_chat_input_items(
+            params.input,
+            mentions,
+            actor=actor,
+            session_id=thread_id,
+            workspace_service=workspace_service,
+        )
         submission = actor_handle.submit(
             TurnSteerOp(
                 kind="turn/steer",
@@ -1160,7 +1347,7 @@ async def _execute_ws_request(
                 user_id=actor,
                 expected_turn_id=params.expected_turn_id,
                 client_user_message_id=params.client_user_message_id,
-                input_items=_canonical_chat_input_items(params.input, mentions),
+                input_items=canonical_input,
             )
         )
         completed = await submission
@@ -1189,17 +1376,14 @@ async def _execute_ws_request(
         model = str(source_config["model"])
         model_provider = str(source_config["modelProvider"])
         cwd = str(source_config["cwd"])
-        turns = (
-            []
-            if params.exclude_turns
-            else [
-                await actor_handle.codex_full_turn_wire(
-                    turn,
-                    thread_id=fork.thread_id,
-                )
-                for turn in fork.turns
-            ]
-        )
+        inherited_turns = [
+            await actor_handle.codex_full_turn_wire(
+                turn,
+                thread_id=fork.thread_id,
+            )
+            for turn in fork.turns
+        ]
+        turns = [] if params.exclude_turns else inherited_turns
         from vestry import __version__
 
         thread = {
@@ -1304,6 +1488,119 @@ async def _execute_ws_request(
 # Proposal-group endpoints below are the sole approval surface.
 
 
+@router.post(
+    "/sessions/{session_id}/attachments",
+    response_model=ChatAttachmentReferenceModel,
+)
+async def upload_chat_attachment(
+    session_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    workspace_service: Annotated[
+        AnalysisWorkspaceService,
+        Depends(get_analysis_workspace_service),
+    ],
+    file: UploadFile = File(..., description="Chat workspace file"),
+) -> ChatAttachmentReferenceModel:
+    """Stage one immutable file until a turn that references it is admitted."""
+
+    try:
+        filename = _attachment_filename(file.filename or "")
+        if len(filename) > 255:
+            raise ValueError("Attachment filename is too long")
+        attachment_id = uuid.uuid4().hex
+        media_type = (file.content_type or "application/octet-stream").lower()
+        binding = await workspace_service.stage_session_data_file(
+            owner_id=current_user.actor,
+            session_id=session_id,
+            source_id=f"attachment:{attachment_id}",
+            relative_path=f"attachments/{attachment_id}-{filename}",
+            media_type=media_type,
+            handle=file.file,
+            metadata={"kind": "chat_file", "name": filename},
+        )
+    except AnalysisWorkspaceResourceLimitError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except (AnalysisWorkspaceError, OSError) as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    return ChatAttachmentReferenceModel(
+        id=attachment_id,
+        name=filename,
+        mediaType=binding.media_type,
+        sourceId=binding.source_id,
+        relativePath=binding.relative_path,
+        sha256=binding.sha256,
+        byteLength=binding.byte_length,
+        contentHref=_chat_attachment_content_href(session_id, attachment_id),
+    )
+
+
+@router.delete(
+    "/sessions/{session_id}/attachments/{attachment_id}",
+    status_code=204,
+)
+async def discard_chat_attachment(
+    session_id: str,
+    attachment_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    workspace_service: Annotated[
+        AnalysisWorkspaceService,
+        Depends(get_analysis_workspace_service),
+    ],
+) -> Response:
+    """Discard a staged attachment that has not entered canonical history."""
+
+    await workspace_service.discard_staged_session_data_files(
+        owner_id=current_user.actor,
+        session_id=session_id,
+        source_ids=frozenset({f"attachment:{attachment_id}"}),
+    )
+    return Response(status_code=204)
+
+
+@router.get(
+    "/sessions/{session_id}/attachments/{attachment_id}/content",
+    include_in_schema=False,
+)
+async def read_chat_attachment_content(
+    session_id: str,
+    attachment_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    workspace_service: Annotated[
+        AnalysisWorkspaceService,
+        Depends(get_analysis_workspace_service),
+    ],
+) -> StreamingResponse:
+    """Stream an owned staged or committed attachment by immutable identity."""
+
+    data_file = await workspace_service.session_data_file(
+        owner_id=current_user.actor,
+        session_id=session_id,
+        source_id=f"attachment:{attachment_id}",
+    )
+    if data_file is None:
+        raise HTTPException(status_code=404, detail="Chat attachment not found")
+    filename = str(data_file.metadata.get("name") or attachment_id)
+    return StreamingResponse(
+        _stream_analysis_artifact(io.BytesIO(data_file.content())),
+        media_type=data_file.media_type,
+        headers={
+            "ETag": f'"{data_file.sha256}"',
+            "Content-Length": str(data_file.byte_length),
+            "Content-Disposition": f"inline; filename*=UTF-8''{quote(filename)}",
+        },
+    )
+
+
+async def _stream_analysis_artifact(handle: BinaryIO) -> AsyncIterator[bytes]:
+    try:
+        while chunk := await asyncio.to_thread(handle.read, 64 * 1024):
+            yield chunk
+    finally:
+        await asyncio.to_thread(handle.close)
+
+
 @router.get(
     "/proposal-groups/{group_id}",
     response_model=ProposalGroupResponse,
@@ -1311,13 +1608,13 @@ async def _execute_ws_request(
 async def get_proposal_group(
     group_id: str,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    proposal_service: Annotated[object, Depends(get_proposal_service)],
+    proposal_service: Annotated[ProposalService, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
-    get_doc = getattr(proposal_service, "get_group_document", None)
-    if not callable(get_doc):
-        raise HTTPException(status_code=503, detail="Proposal groups are not available")
-    doc = await get_doc(group_id, actor=current_user.actor)  # type: ignore[misc]
-    if doc is None or getattr(doc, "actor", None) != current_user.actor:
+    doc = await proposal_service.get_group_document(
+        group_id,
+        actor=current_user.actor,
+    )
+    if doc is None or doc.actor != current_user.actor:
         raise HTTPException(status_code=404, detail="Proposal group not found")
     return ProposalGroupResponse(
         proposal_group=document_to_proposal_group_api(doc),
@@ -1332,18 +1629,15 @@ async def approve_all_proposal_group(
     group_id: str,
     body: ProposalApproveAllRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    proposal_service: Annotated[object, Depends(get_proposal_service)],
+    proposal_service: Annotated[ProposalService, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
-    approve_all = getattr(proposal_service, "approve_all", None)
-    if not callable(approve_all):
-        raise HTTPException(status_code=503, detail="Proposal groups are not available")
     try:
-        doc = await approve_all(  # type: ignore[misc]
+        doc = await proposal_service.approve_all(
             group_id,
             actor=current_user.actor,
             expected_version=body.expected_version,
         )
-        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+        if doc.actor != current_user.actor:
             raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
@@ -1389,18 +1683,15 @@ async def reject_all_proposal_group(
     group_id: str,
     body: ProposalApproveAllRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    proposal_service: Annotated[object, Depends(get_proposal_service)],
+    proposal_service: Annotated[ProposalService, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
-    reject_all = getattr(proposal_service, "reject_all", None)
-    if not callable(reject_all):
-        raise HTTPException(status_code=503, detail="Proposal groups are not available")
     try:
-        doc = await reject_all(  # type: ignore[misc]
+        doc = await proposal_service.reject_all(
             group_id,
             actor=current_user.actor,
             expected_version=body.expected_version,
         )
-        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+        if doc.actor != current_user.actor:
             raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
@@ -1427,13 +1718,10 @@ async def approve_proposal_group_item(
     item_id: str,
     body: ProposalApproveItemRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    proposal_service: Annotated[object, Depends(get_proposal_service)],
+    proposal_service: Annotated[ProposalService, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
-    approve_item = getattr(proposal_service, "approve_item", None)
-    if not callable(approve_item):
-        raise HTTPException(status_code=503, detail="Proposal groups are not available")
     try:
-        doc = await approve_item(  # type: ignore[misc]
+        doc = await proposal_service.approve_item(
             group_id,
             item_id,
             actor=current_user.actor,
@@ -1441,7 +1729,7 @@ async def approve_proposal_group_item(
             patch=body.patch,
             supersede_pending_siblings=body.supersede_pending_siblings,
         )
-        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+        if doc.actor != current_user.actor:
             raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
@@ -1490,19 +1778,16 @@ async def reject_proposal_group_item(
     item_id: str,
     body: ProposalRejectItemRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    proposal_service: Annotated[object, Depends(get_proposal_service)],
+    proposal_service: Annotated[ProposalService, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
-    reject_item = getattr(proposal_service, "reject_item", None)
-    if not callable(reject_item):
-        raise HTTPException(status_code=503, detail="Proposal groups are not available")
     try:
-        doc = await reject_item(  # type: ignore[misc]
+        doc = await proposal_service.reject_item(
             group_id,
             item_id,
             actor=current_user.actor,
             expected_version=body.expected_version,
         )
-        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+        if doc.actor != current_user.actor:
             raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
@@ -1529,20 +1814,17 @@ async def edit_proposal_group_item(
     item_id: str,
     body: ProposalEditItemRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    proposal_service: Annotated[object, Depends(get_proposal_service)],
+    proposal_service: Annotated[ProposalService, Depends(get_proposal_service)],
 ) -> ProposalGroupResponse:
-    edit_item = getattr(proposal_service, "edit_item", None)
-    if not callable(edit_item):
-        raise HTTPException(status_code=503, detail="Proposal groups are not available")
     try:
-        doc = await edit_item(  # type: ignore[misc]
+        doc = await proposal_service.edit_item(
             group_id,
             item_id,
             actor=current_user.actor,
             patch=body.patch,
             expected_version=body.expected_version,
         )
-        if getattr(doc, "actor", current_user.actor) != current_user.actor:
+        if doc.actor != current_user.actor:
             raise KeyError(group_id)
     except ProposalVersionConflictError as exc:
         return JSONResponse(
@@ -1705,11 +1987,23 @@ async def execute_tool_playground(
             )
         return proof_result
 
+    async def resolve_source_snapshots(
+        proof_refs: tuple[ToolResultProofRef, ...],
+    ) -> tuple[ToolResultSnapshot, ...]:
+        if memory_service is None:
+            raise RuntimeError("Tool source snapshot store is unavailable")
+        return await memory_service.get_tool_result_snapshots_for_proofs(
+            session_id=playground_session_id,
+            proof_refs=proof_refs,
+            user_id=current_user.actor,
+        )
+
     runtime_handler = build_runtime_tool_handlers(
         custom_tool_handlers={tool_def.name: handler},
         attribution_run=attribution_run,
         tool_defs=(tool_def,),
         source_snapshot_sink=persist_source_snapshot,
+        source_snapshot_resolver=resolve_source_snapshots,
         snapshot_user_id=current_user.actor,
     )[tool_def.name]
 
@@ -1723,7 +2017,7 @@ async def execute_tool_playground(
         outcome = ToolOutcome.handler_failed(
             tool_name=tool_def.name,
             error_type=type(exc).__name__,
-            read_only=tool_def.is_read_only,
+            execution_mode=tool_def.execution_mode,
         )
     duration_ms = int((time.perf_counter() - started_at) * 1000)
     summary = outcome.summary
@@ -1742,7 +2036,12 @@ async def execute_tool_playground(
         )
     else:
         proof = ToolProofStatus(status="not_required", attempts=0)
-    projected_output = project_model_output(outcome.public_payload(), body.projection)
+    public_output = outcome.public_payload()
+    projected_output = (
+        project_tool_model_output(public_output, tool_def)
+        if body.projection == "analysis"
+        else project_model_output(public_output, body.projection)
+    )
     if isinstance(projected_output, dict):
         projected_output = {
             key: value for key, value in projected_output.items() if key != "evidence"
@@ -1831,13 +2130,19 @@ async def update_session_read_state(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionReadStateResponse:
     """Advance the authenticated user's cursor through rendered session activity."""
-    if service is None:
-        raise HTTPException(status_code=503, detail="Session read state unavailable")
-    state = await service.mark_read(
-        session_id=session_id,
-        user_id=current_user.actor,
-        through_global_seq=body.through_global_seq,
-    )
+    try:
+        if service is None:
+            raise SessionHistoryUnavailable("session read state unavailable")
+        state = await service.mark_read(
+            session_id=session_id,
+            user_id=current_user.actor,
+            through_global_seq=body.through_global_seq,
+        )
+    except SessionHistoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Session read state unavailable",
+        ) from exc
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
     return SessionReadStateResponse(
@@ -1859,12 +2164,18 @@ async def update_session_organization(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionOrganizationResponse:
     """Update pinned/archive state for an owner-scoped chat session."""
-    state = await service.update_session_organization(
-        session_id,
-        user_id=current_user.actor,
-        is_pinned=body.is_pinned,
-        is_archived=body.is_archived,
-    )
+    try:
+        state = await service.update_session_organization(
+            session_id,
+            user_id=current_user.actor,
+            is_pinned=body.is_pinned,
+            is_archived=body.is_archived,
+        )
+    except SessionHistoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Session organization unavailable",
+        ) from exc
     if state is None:
         raise HTTPException(status_code=404, detail="Session not found")
     archived_at = state.get("archived_at")
@@ -1886,10 +2197,16 @@ async def lookup_session_titles(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionTitleLookupResponse:
     """Return persisted custom titles for the requested session ids."""
-    titles, statuses = await service.get_session_title_lookup(
-        body.session_ids,
-        user_id=current_user.actor,
-    )
+    try:
+        titles, statuses = await service.get_session_title_lookup(
+            body.session_ids,
+            user_id=current_user.actor,
+        )
+    except SessionHistoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Session title lookup unavailable",
+        ) from exc
     return SessionTitleLookupResponse(titles=titles, statuses=statuses)
 
 
@@ -1953,11 +2270,17 @@ async def patch_session(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> dict[str, str]:
     """Set the user-visible title for a chat session."""
-    await service.set_session_title(
-        session_id,
-        body.title.strip(),
-        user_id=current_user.actor,
-    )
+    try:
+        await service.set_session_title(
+            session_id,
+            body.title.strip(),
+            user_id=current_user.actor,
+        )
+    except SessionHistoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Session title update unavailable",
+        ) from exc
     return {"status": "ok"}
 
 
@@ -1968,11 +2291,25 @@ async def patch_session(
 async def delete_session(
     session_id: str,
     service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    workspace_service: Annotated[
+        AnalysisWorkspaceService,
+        Depends(get_analysis_workspace_service),
+    ],
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SessionDeleteResponse:
-    """Delete all stored messages and metadata for a session."""
+    """Stop session analysis, delete the Chat, then remove its workspaces."""
     from vestry.runtime.chat_turn_control import ChatTurnControlError
 
+    try:
+        owned = await service.session_exists(
+            session_id,
+            user_id=current_user.actor,
+        )
+    except SessionHistoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Session store unavailable",
+        ) from exc
     manager = get_session_manager()
     if manager is not None:
         try:
@@ -1982,7 +2319,50 @@ async def delete_session(
             )
         except ChatTurnControlError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
-    deleted = await service.delete_session(session_id, user_id=current_user.actor)
+    try:
+        workspace_ids = await workspace_service.prepare_session_deletion(
+            owner_id=current_user.actor,
+            session_id=session_id,
+        )
+    except (
+        AnalysisProcessError,
+        AnalysisWorkspaceError,
+        OSError,
+        ValueError,
+    ) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "session_analysis_prepare_failed",
+                "message": "Analysis cleanup could not be prepared.",
+            },
+        ) from exc
+
+    deleted = 0
+    if owned:
+        try:
+            deleted = await service.delete_session(
+                session_id,
+                user_id=current_user.actor,
+            )
+        except SessionHistoryUnavailable as exc:
+            raise HTTPException(
+                status_code=503,
+                detail="Session store unavailable",
+            ) from exc
+
+    try:
+        await workspace_service.commit_session_deletion(
+            workspace_ids=workspace_ids,
+        )
+    except (AnalysisProcessError, AnalysisWorkspaceError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail={
+                "code": "session_analysis_cleanup_pending",
+                "message": "Analysis cleanup is pending; retry session deletion.",
+            },
+        ) from exc
     return SessionDeleteResponse(deleted=deleted)
 
 
@@ -2017,6 +2397,74 @@ async def get_session_history(
         ) from exc
 
 
+@router.get(
+    "/sessions/{session_id}/analysis-artifacts/"
+    "{workspace_id}/{execution_id}/{artifact_id}",
+    response_class=StreamingResponse,
+)
+async def get_analysis_artifact(
+    session_id: str,
+    workspace_id: str,
+    execution_id: str,
+    artifact_id: str,
+    current_user: Annotated[CurrentUser, Depends(get_current_user)],
+    service: Annotated[AnalysisService, Depends(get_analysis_service)],
+    workspace_service: Annotated[
+        AnalysisWorkspaceService,
+        Depends(get_analysis_workspace_service),
+    ],
+) -> StreamingResponse:
+    """Stream one immutable analysis artifact from an owner-scoped session."""
+
+    try:
+        owned = await service.session_exists(
+            session_id,
+            user_id=current_user.actor,
+        )
+    except SessionHistoryUnavailable as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Session store unavailable",
+        ) from exc
+    if not owned:
+        raise HTTPException(status_code=404, detail="Analysis artifact not found")
+
+    expected_session_scope_id = analysis_session_scope_id(
+        owner_id=current_user.actor,
+        session_id=session_id,
+    )
+    try:
+        artifact, handle = await asyncio.to_thread(
+            workspace_service.resolve_artifact,
+            workspace_id,
+            execution_id,
+            artifact_id,
+            expected_session_scope_id=expected_session_scope_id,
+        )
+    except (AnalysisWorkspaceError, OSError, ValueError) as exc:
+        raise HTTPException(
+            status_code=404,
+            detail="Analysis artifact not found",
+        ) from exc
+    filename = PurePosixPath(artifact.relative_path).name
+    encoded_filename = quote(filename)
+    content_disposition = (
+        f"inline; filename*=utf-8''{encoded_filename}"
+        if encoded_filename != filename
+        else f'inline; filename="{filename}"'
+    )
+    return StreamingResponse(
+        _stream_analysis_artifact(handle),
+        media_type=artifact.mime_type,
+        headers={
+            "Cache-Control": "private, no-store",
+            "ETag": f'"{artifact.sha256}"',
+            "Content-Disposition": content_disposition,
+            "Content-Length": str(artifact.byte_length),
+        },
+    )
+
+
 @router.put(
     "/sessions/{session_id}/interactions/{interaction_id}/feedback",
     response_model=InteractionFeedbackResponse,
@@ -2027,7 +2475,7 @@ async def set_interaction_feedback(
     body: InteractionFeedbackRequest,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
-    rag_store: Annotated[object | None, Depends(get_rag_store)],
+    rag_store: Annotated[RagStore | None, Depends(get_rag_store)],
 ) -> InteractionFeedbackResponse:
     """Persist thumbs feedback and sync user-validated success-case learning."""
     if memory_service is None:
@@ -2046,12 +2494,12 @@ async def set_interaction_feedback(
 
     if rag_store is not None:
         try:
-            if body.vote == 1 and hasattr(rag_store, "upsert_validated_success_case"):
+            if body.vote == 1:
                 await rag_store.upsert_validated_success_case(
                     interaction,
                     user_id=current_user.actor,
                 )
-            elif hasattr(rag_store, "mark_success_case_validation"):
+            else:
                 await rag_store.mark_success_case_validation(
                     interaction_id=interaction_id,
                     validated=False,
@@ -2126,7 +2574,7 @@ async def verify_interaction_snapshot(
 
 
 # =============================================================================
-# Runtime skills (catalog + preferences)
+# Runtime skills
 # =============================================================================
 
 
@@ -2137,7 +2585,7 @@ async def verify_interaction_snapshot(
 async def get_skills_catalog(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
 ) -> SkillCatalogResponse:
-    """List built-in skills with effective enablement for this actor."""
+    """List the built-in runtime skill catalog."""
     _ = current_user
     registry = get_skill_registry()
     items: list[SkillCatalogItem] = []
@@ -2148,11 +2596,9 @@ async def get_skills_catalog(
                 display_name=manifest.display_name,
                 description=manifest.description,
                 when_to_use=manifest.when_to_use,
-                body_markdown=registry.load_preview_markdown(manifest.id) or "",
+                body_markdown=registry.load_body(manifest.id) or "",
                 source_files=list(registry.list_source_files(manifest.id)),
                 allowed_tools=list(manifest.allowed_tools),
-                enabled_by_default=True,
-                user_enabled=True,
             )
         )
     return SkillCatalogResponse(items=items)
@@ -2177,50 +2623,6 @@ async def get_skill_source_file(
         skill_id=skill_id,
         file_name=file_name,
         markdown=markdown,
-    )
-
-
-@router.get(
-    "/skills/preferences",
-    response_model=UserSkillPreferencesResponse,
-)
-async def get_skills_preferences(
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
-) -> UserSkillPreferencesResponse:
-    prefs = await load_user_skill_preferences(memory_service, actor=current_user.actor)
-    return UserSkillPreferencesResponse(
-        disabled_ids=sorted(prefs.disabled_ids),
-        version=prefs.version,
-    )
-
-
-@router.put(
-    "/skills/preferences",
-    response_model=UserSkillPreferencesResponse,
-)
-async def put_skills_preferences(
-    body: UserSkillPreferencesUpdate,
-    current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
-) -> UserSkillPreferencesResponse:
-    if memory_service is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Memory service is unavailable; cannot persist skill preferences.",
-        )
-    prefs = UserSkillPreferences(
-        disabled_ids=frozenset(body.disabled_ids),
-        version=1,
-    )
-    await save_user_skill_preferences(
-        memory_service,
-        actor=current_user.actor,
-        prefs=prefs,
-    )
-    return UserSkillPreferencesResponse(
-        disabled_ids=sorted(prefs.disabled_ids),
-        version=prefs.version,
     )
 
 
@@ -2273,7 +2675,10 @@ def _model_preferences_response(
 )
 async def get_model_preferences(
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    memory_service: Annotated[
+        ModelPreferencesRepository,
+        Depends(get_model_preferences_repository),
+    ],
 ) -> ModelPreferencesResponse:
     prefs = await load_user_model_preferences(memory_service, actor=current_user.actor)
     return _model_preferences_response(prefs)
@@ -2286,14 +2691,11 @@ async def get_model_preferences(
 async def put_model_preferences(
     body: ModelPreferencesUpdate,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
-    memory_service: Annotated[MemoryService | None, Depends(get_memory_service)],
+    memory_service: Annotated[
+        ModelPreferencesRepository,
+        Depends(get_model_preferences_repository),
+    ],
 ) -> ModelPreferencesResponse:
-    if memory_service is None:
-        raise HTTPException(
-            status_code=503,
-            detail="Memory service is unavailable; cannot persist model preferences.",
-        )
-
     overrides: dict[ModelSlot, SlotOverride] = {}
     for entry in body.slots:
         try:
@@ -2302,9 +2704,6 @@ async def put_model_preferences(
             raise HTTPException(
                 status_code=400, detail=f"Unknown model slot: {entry.slot}"
             ) from exc
-        # Chat turn model lives in ChatInput — never accept settings overrides.
-        if slot is ModelSlot.CHAT_DEFAULT:
-            continue
         try:
             definition = get_slot_definition(slot)
         except KeyError as exc:
@@ -2361,3 +2760,6 @@ async def put_model_preferences(
         prefs=prefs,
     )
     return _model_preferences_response(prefs)
+
+
+_MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024
