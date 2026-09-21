@@ -4,7 +4,7 @@ Unified FX lookup and conversion helpers backed by FxRateModel.
 
 from __future__ import annotations
 
-from datetime import date, datetime, time, timedelta, timezone
+from datetime import UTC, date, datetime, time, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import select
@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from vestry.ledger.db import session_scope
 from vestry.ledger.models import FxRateModel, LedgerModel
 from vestry.ledger.repositories.base import LedgerRepositoryBase
+from vestry.market.tools import MarketDataProvider
 
 
 class MissingFxRatesError(ValueError):
@@ -22,12 +23,6 @@ class MissingFxRatesError(ValueError):
         self.missing_fx_rates = missing_fx_rates
         pairs = ", ".join(f"{item['from']}/{item['to']}" for item in missing_fx_rates)
         super().__init__(f"Missing FX rates: {pairs}")
-
-
-def _new_market_data_engine():
-    from vestry.agents.quant.engines.market_data import MarketDataEngine
-
-    return MarketDataEngine()
 
 
 def resolve_rate_from_snapshot(
@@ -119,6 +114,16 @@ def _resolve_rate(
 
 class LedgerFxService(LedgerRepositoryBase):
     """Resolve reporting and settlement FX rates from the shared fx_rates table."""
+
+    def __init__(
+        self,
+        *,
+        market_data_provider: MarketDataProvider,
+        ledger_id: str | None = None,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
 
     async def get_rate(
         self,
@@ -217,15 +222,10 @@ class LedgerFxService(LedgerRepositoryBase):
                     (
                         str(from_currency).upper(),
                         str(to_currency).upper(),
-                        (
-                            as_of.date()
-                            if isinstance(as_of, datetime)
-                            else as_of
-                        ),
+                        (as_of.date() if isinstance(as_of, datetime) else as_of),
                     )
                     for from_currency, to_currency, as_of in requests
-                    if str(from_currency).strip()
-                    and str(to_currency).strip()
+                    if str(from_currency).strip() and str(to_currency).strip()
                 },
                 key=lambda item: (item[0], item[1], item[2]),
             )
@@ -255,19 +255,18 @@ class LedgerFxService(LedgerRepositoryBase):
                     rate_snapshot=snapshot,
                 )
             except MissingFxRatesError:
-                missing_by_pair.setdefault(
-                    (from_currency, to_currency), set()
-                ).add(as_of)
+                missing_by_pair.setdefault((from_currency, to_currency), set()).add(
+                    as_of
+                )
 
         if not missing_by_pair:
             return resolved
 
-        market_data = _new_market_data_engine()
         for (from_currency, to_currency), as_of_dates in sorted(
             missing_by_pair.items()
         ):
             try:
-                fetched = await market_data.get_historical_fx_pair_rates(
+                fetched = await self._market_data_provider.get_historical_fx_pair_rates(
                     from_currency,
                     to_currency,
                     as_of_dates=tuple(sorted(as_of_dates)),
@@ -335,20 +334,25 @@ class LedgerFxService(LedgerRepositoryBase):
                     session=session,
                     ledger_id=ledger_id,
                 )
-                resolved = historical.get(
-                    (normalized_from, normalized_to, as_of_date)
-                )
+                resolved = historical.get((normalized_from, normalized_to, as_of_date))
                 if resolved is not None:
                     return resolved
                 raise MissingFxRatesError(
                     [{"from": normalized_from, "to": normalized_to}]
                 ) from None
-            fetched = await _new_market_data_engine().get_fx_pair_rate(
+            observation = await self._market_data_provider.get_fx_pair_rate(
                 normalized_from,
                 normalized_to,
-                allow_fallback=False,
             )
-            if fetched is None or fetched <= 0:
+            if (observation.base_currency, observation.quote_currency) != (
+                normalized_from,
+                normalized_to,
+            ):
+                raise ValueError(
+                    "FX provider returned a different currency pair"
+                ) from None
+            fetched = observation.rate
+            if fetched is None:
                 raise MissingFxRatesError(
                     [{"from": normalized_from, "to": normalized_to}]
                 ) from None
@@ -363,7 +367,7 @@ class LedgerFxService(LedgerRepositoryBase):
                     base_currency=normalized_from,
                     quote_currency=normalized_to,
                     rate=rate,
-                    as_of=_coerce_as_of(as_of) or datetime.now(timezone.utc),
+                    as_of=_coerce_as_of(date.fromisoformat(observation.rate_as_of)),
                     source="market_data",
                 )
             )
@@ -414,6 +418,6 @@ def _coerce_as_of(value: date | datetime | None) -> datetime | None:
         return None
     if isinstance(value, datetime):
         if value.tzinfo is None:
-            return value.replace(tzinfo=timezone.utc)
+            return value.replace(tzinfo=UTC)
         return value
-    return datetime.combine(value, time.max).replace(tzinfo=timezone.utc)
+    return datetime.combine(value, time.max).replace(tzinfo=UTC)

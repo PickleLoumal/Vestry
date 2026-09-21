@@ -1,17 +1,17 @@
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 
 import pandas as pd
 import pytest
 
-from vestry.agents.quant.engine_evidence import (
+from vestry.market.engine import MarketDataEngine
+from vestry.market.evidence import (
     extract_market_evidence,
     extract_market_history_evidence,
 )
-from vestry.agents.quant.engines.market_data import MarketDataEngine
 from vestry.orchestrator.tools.evidence import _attach_evidence
+from vestry.orchestrator.tools.handlers.financial import FinancialToolContext
 from vestry.orchestrator.tools.handlers.market import build_market_handlers
 
 
@@ -72,6 +72,23 @@ async def test_quote_history_emits_citable_quote_and_trend_evidence(
 
 
 @pytest.mark.asyncio
+async def test_quote_history_marks_all_missing_symbols_unavailable(monkeypatch) -> None:
+    engine = MarketDataEngine()
+    monkeypatch.setattr(
+        engine,
+        "_fetch_price_history_yfinance",
+        lambda _tickers, _period: _btc_prices(),
+    )
+
+    payload = await engine.get_quote_history(tickers=["ETH-USD"], period="3mo")
+
+    assert payload["availability"] == "unavailable"
+    assert payload["source"] == "unavailable"
+    assert payload["market_data"] == {}
+    assert payload["source_issues"] == ["quote_provider_missing:ETH-USD"]
+
+
+@pytest.mark.asyncio
 async def test_market_handler_returns_evidence_from_combined_result(
     monkeypatch,
 ) -> None:
@@ -81,9 +98,23 @@ async def test_market_handler_returns_evidence_from_combined_result(
         "_fetch_price_history_yfinance",
         lambda _tickers, _period: _btc_prices(),
     )
-    handlers = build_market_handlers(
-        SimpleNamespace(market_data_engine=engine),
-    )
+
+    class _Repo:
+        async def resolved_ledger_id(self) -> str:
+            return "ledger-market"
+
+        async def get_reporting_currency(self) -> str:
+            return "HKD"
+
+    async def resolve_context(**_kwargs) -> FinancialToolContext:
+        return FinancialToolContext(
+            ledger_id=await _Repo().resolved_ledger_id(),
+            as_of="2026-08-14",
+            timezone="UTC",
+            reporting_currency=await _Repo().get_reporting_currency(),
+        )
+
+    handlers = build_market_handlers(engine, context_resolver=resolve_context)
 
     output = await handlers["market_quote_history"](
         {"tickers": ["BTC-USD"], "period": "3mo"}
@@ -91,4 +122,9 @@ async def test_market_handler_returns_evidence_from_combined_result(
     output = _attach_evidence("market_quote_history", output)
 
     assert output["evidence"]
+    assert output["availability"] == "available"
+    assert output["query_scope"]["arguments"] == {
+        "tickers": ["BTC-USD"],
+        "period": "3mo",
+    }
     assert output["summary_text"].startswith("Latest quote")
