@@ -147,7 +147,7 @@ type Story = StoryObj<typeof meta>
 function ExampleWorkingChainPreview() {
   const [input, setInput] = useState('')
   const [mentions, setMentions] = useState<ChatMention[]>([])
-  const [model, setModel] = useState('glm-5.2')
+  const [model, setModel] = useState('glm-5.2-effort-high')
   const [showAfterSurface, setShowAfterSurface] = useState(true)
   const [agentOrbStateIndex, setAgentOrbStateIndex] = useState(0)
   const [keepAuthorizedVisible, setKeepAuthorizedVisible] = useState(false)

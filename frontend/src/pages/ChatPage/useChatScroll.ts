@@ -298,8 +298,21 @@ export function useChatScroll({
   const pendingContentHeightRef = useRef<number | null>(null)
   /** Stable CSS scroll-range floor for the active user turn. */
   const anchorRangeFloorRef = useRef(0)
+  // The transcript reducer replaces changed messages and preserves the others.
+  // Keep the same layout signature, without rescanning every historical timeline.
+  const messageSignatures = useRef(new WeakMap<object, string>())
   const transcriptLayoutSignature = useMemo(
-    () => chatHistory.map(messageLayoutSignature).join('|'),
+    () =>
+      chatHistory
+        .map((message) => {
+          if (!message || typeof message !== 'object') return messageLayoutSignature(message)
+          const cached = messageSignatures.current.get(message)
+          if (cached !== undefined) return cached
+          const signature = messageLayoutSignature(message)
+          messageSignatures.current.set(message, signature)
+          return signature
+        })
+        .join('|'),
     [chatHistory]
   )
 
