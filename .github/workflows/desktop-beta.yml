@@ -237,7 +237,10 @@ jobs:
           cache_key="$(
             shasum -a 256 \
               desktop/requirements-runtime.lock \
+              desktop/requirements-runtime-build.lock \
+              uv.lock \
               desktop/scripts/prepare-resources.sh \
+              desktop/scripts/install-pg-contrib.sh \
               desktop/scripts/prune-runtime-bytecode.sh |
               shasum -a 256 |
               awk '{print $1}'

@@ -52,6 +52,12 @@ test -d "$RESOURCES/backend/vestry" || {
   echo "bundled Vestry backend is missing: $RESOURCES/backend/vestry" >&2
   exit 1
 }
+for notice in LICENSE THIRD_PARTY_NOTICES.md; do
+  if ! cmp -s "$REPO_ROOT/$notice" "$RESOURCES/backend/$notice"; then
+    echo "packaged distribution notice differs from source: $notice" >&2
+    exit 1
+  fi
+done
 if ! diff -qr "$REPO_ROOT/supabase/migrations" "$RESOURCES/backend/supabase/migrations"; then
   echo "packaged backend migrations differ from the authoritative source tree" >&2
   exit 1
@@ -97,6 +103,8 @@ test -f "$RESOURCES/pg/share/postgresql/extension/pgcrypto.control" || {
   exit 1
 }
 dev_only_packages=(
+  setuptools
+  wheel
   polyfactory
   pytest
   pytest-asyncio
@@ -152,38 +160,20 @@ cleanup() {
 }
 trap cleanup EXIT
 
-mkdir -p \
-  "$SMOKE_HOME/cache/matplotlib" \
-  "$SMOKE_HOME/cache/xdg" \
-  "$SMOKE_HOME/cache/numba" \
-  "$SMOKE_HOME/cache/joblib"
 PYTHONPATH="$RESOURCES/backend" \
-MPLCONFIGDIR="$SMOKE_HOME/cache/matplotlib" \
-MPLBACKEND=Agg \
-XDG_CACHE_HOME="$SMOKE_HOME/cache/xdg" \
-NUMBA_CACHE_DIR="$SMOKE_HOME/cache/numba" \
-JOBLIB_TEMP_FOLDER="$SMOKE_HOME/cache/joblib" \
 "$PYTHON" - <<'PY'
-import matplotlib
-
-from vestry.agents.quant.agent import QuantAgent
+from vestry.domain.financial_metrics import calculate_survival_runway
 from vestry.ledger.currencies import supported_currency_codes
 
-if matplotlib.get_backend().lower() != "agg":
-    raise RuntimeError(f"desktop matplotlib backend is not headless: {matplotlib.get_backend()}")
 if "HKD" not in supported_currency_codes():
     raise RuntimeError("packaged backend currency catalog is unavailable")
-
-agent = QuantAgent()
-for engine_name in (
-    "scoring_engine",
-    "valuation_engine",
-    "market_data_engine",
-    "risk_model_engine",
-    "cashflow_engine",
-):
-    if getattr(agent, engine_name) is None:
-        raise RuntimeError(f"failed to initialize {engine_name}")
+runway = calculate_survival_runway(
+    liquid_assets=12_000,
+    average_monthly_income=0,
+    average_monthly_expense=1_000,
+)
+if runway.months != 12:
+    raise RuntimeError("packaged canonical runway metric is unavailable")
 PY
 
 PYTHONPATH="$RESOURCES/backend" \
@@ -222,3 +212,11 @@ try:
 finally:
     postgres.stop()
 PY
+
+ANALYSIS_SMOKE="$RESOURCES/backend/vestry/analysis_runtime/smoke.py"
+test -f "$ANALYSIS_SMOKE" || {
+  echo "bundled analysis runtime smoke is missing: $ANALYSIS_SMOKE" >&2
+  exit 1
+}
+"$PYTHON" -I "$ANALYSIS_SMOKE" \
+  --workspace-root "$SMOKE_HOME/analysis-workspaces"

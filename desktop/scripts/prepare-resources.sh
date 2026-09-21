@@ -59,14 +59,17 @@ echo "==> backend source"
 rm -rf "$RESOURCES/backend"
 mkdir -p "$RESOURCES/backend"
 rsync -a \
-  --exclude '__pycache__' --exclude '*.pyc' --exclude '.pytest_cache' \
+  --exclude '.DS_Store' --exclude '__pycache__' --exclude '*.py[co]' \
+  --exclude '.pytest_cache' \
   "$REPO_ROOT/vestry" "$RESOURCES/backend/"
-rsync -a --exclude '__pycache__' "$REPO_ROOT/alembic" "$RESOURCES/backend/"
+rsync -a --exclude '.DS_Store' --exclude '__pycache__' --exclude '*.py[co]' \
+  "$REPO_ROOT/alembic" "$RESOURCES/backend/"
 mkdir -p "$RESOURCES/backend/supabase/migrations"
-rsync -a --delete "$REPO_ROOT/supabase/migrations/" "$RESOURCES/backend/supabase/migrations/"
+rsync -a --delete --exclude '.DS_Store' \
+  "$REPO_ROOT/supabase/migrations/" "$RESOURCES/backend/supabase/migrations/"
 cp "$REPO_ROOT/alembic.ini" "$RESOURCES/backend/"
-cp "$REPO_ROOT/LICENSE" "$RESOURCES/backend/" 2>/dev/null || true
-cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/backend/" 2>/dev/null || true
+cp "$REPO_ROOT/LICENSE" "$RESOURCES/backend/"
+cp "$REPO_ROOT/THIRD_PARTY_NOTICES.md" "$RESOURCES/backend/"
 
 # ---------------------------------------------------------------------------
 # 2. Relocatable CPython + dependencies (python-build-standalone)
@@ -87,16 +90,35 @@ if [ "$SKIP_PYTHON" = false ]; then
 
   echo "==> installing locked backend dependencies into bundled python"
   DESKTOP_RUNTIME_LOCK="$DESKTOP_DIR/requirements-runtime.lock"
+  DESKTOP_RUNTIME_BUILD_LOCK="$DESKTOP_DIR/requirements-runtime-build.lock"
   test -s "$DESKTOP_RUNTIME_LOCK" || {
     echo "desktop runtime lock is missing: $DESKTOP_RUNTIME_LOCK" >&2
     exit 1
   }
+  test -s "$DESKTOP_RUNTIME_BUILD_LOCK" || {
+    echo "desktop runtime build lock is missing: $DESKTOP_RUNTIME_BUILD_LOCK" >&2
+    exit 1
+  }
+  # yfinance's pure-Python multitasking dependency publishes only an sdist.
+  # Install its exact build backend from the canonical uv lock, then build the
+  # hash-checked source without an isolated environment or unpinned downloads.
   "$RESOURCES/python/bin/python3" -m pip install \
     --disable-pip-version-check \
+    --no-cache-dir \
     --require-hashes \
     --only-binary=:all: \
     --no-deps \
+    -r "$DESKTOP_RUNTIME_BUILD_LOCK"
+  "$RESOURCES/python/bin/python3" -m pip install \
+    --disable-pip-version-check \
+    --no-cache-dir \
+    --require-hashes \
+    --only-binary=:all: \
+    --no-binary=multitasking \
+    --no-build-isolation \
+    --no-deps \
     -r "$DESKTOP_RUNTIME_LOCK"
+  "$RESOURCES/python/bin/python3" -m pip uninstall --yes setuptools wheel
 fi
 
 # ---------------------------------------------------------------------------
@@ -213,7 +235,8 @@ if [ "$SKIP_FRONTEND" = false ]; then
   echo "==> frontend build (local_app mode)"
   rm -rf "$RESOURCES/frontend"
   (cd "$REPO_ROOT/frontend" && npm run build:desktop)
-  rsync -a --exclude '*.map' "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"
+  rsync -a --exclude '.DS_Store' --exclude '*.map' \
+    "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"
 fi
 
 echo "==> done. Local: cd desktop && npm run dist; release: npm run dist:sentry"

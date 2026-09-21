@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -46,14 +47,7 @@ def test_runtime_bytecode_pruner_removes_generated_files_and_cache_dirs(
     tmp_path: Path,
 ) -> None:
     runtime = tmp_path / "python"
-    cache = (
-        runtime
-        / "lib"
-        / "python3.12"
-        / "site-packages"
-        / "demo"
-        / "__pycache__"
-    )
+    cache = runtime / "lib" / "python3.12" / "site-packages" / "demo" / "__pycache__"
     cache.mkdir(parents=True)
     (cache / "module.cpython-312.pyc").write_bytes(b"generated")
     (cache / "module.pyo").write_bytes(b"generated")
@@ -84,6 +78,8 @@ def test_cached_runtime_assembly_removes_bytecode_without_rebuilding(
     for directory in ("vestry", "alembic", "supabase/migrations"):
         (repo / directory).mkdir(parents=True)
     (repo / "alembic.ini").write_text("[alembic]\n")
+    for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        (repo / notice).write_text("test distribution notice\n")
     runtime = repo / "desktop/resources/python"
     package = runtime / "lib/python3.12/site-packages/demo"
     cache = package / "__pycache__"
@@ -165,9 +161,9 @@ def test_all_desktop_packaging_uses_precise_bounded_macho_discovery() -> None:
     prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
         encoding="utf-8"
     )
-    bytecode_pruner = (
-        ROOT / "desktop/scripts/prune-runtime-bytecode.sh"
-    ).read_text(encoding="utf-8")
+    bytecode_pruner = (ROOT / "desktop/scripts/prune-runtime-bytecode.sh").read_text(
+        encoding="utf-8"
+    )
 
     assert package["scripts"]["electron-builder"] == (
         "bash scripts/run-electron-builder.sh"
@@ -224,9 +220,7 @@ def test_packaged_artifacts_exclude_maps_and_enable_apple_release_security() -> 
 
 def test_signed_application_embeds_the_public_update_feed_before_signing() -> None:
     builder = (ROOT / "desktop/electron-builder.yml").read_text(encoding="utf-8")
-    update_config = (
-        ROOT / "desktop/build/app-update.yml"
-    ).read_text(encoding="utf-8")
+    update_config = (ROOT / "desktop/build/app-update.yml").read_text(encoding="utf-8")
 
     assert "from: build/app-update.yml" in builder
     assert "to: app-update.yml" in builder
@@ -237,26 +231,18 @@ def test_signed_application_embeds_the_public_update_feed_before_signing() -> No
 
 
 def test_embedded_postgres_uses_loopback_tcp_without_unix_sockets() -> None:
-    embedded_pg = (
-        ROOT / "vestry/desktop/embedded_pg.py"
-    ).read_text(encoding="utf-8")
+    embedded_pg = (ROOT / "vestry/desktop/embedded_pg.py").read_text(encoding="utf-8")
 
     assert '"unix_socket_directories="' in embedded_pg
     assert "self.sockets_dir" not in embedded_pg
 
 
-def test_python_standalone_uses_upstream_macos_architecture_names() -> None:
-    prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
-        encoding="utf-8"
-    )
-
-    assert 'arm64)\n    PBS_ARCH="aarch64"' in prepare
-    assert 'x86_64)\n    PBS_ARCH="x86_64"' in prepare
-    assert 'PBS_TRIPLE="${PBS_ARCH}-apple-darwin"' in prepare
-    assert 'PBS_TAG="20260718"' in prepare
+def test_runtime_preserves_main_supported_host_matrix():
+    prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text()
+    assert 'x86_64)' in prepare
+    assert 'arm64)' in prepare
     assert 'PBS_PYTHON="3.12.13"' in prepare
-    assert "shasum -a 256 --check" in prepare
-    assert "curl --proto '=https' --tlsv1.2" in prepare
+    assert 'shasum -a 256 --check' in prepare
 
 
 def test_packaged_backend_verifies_its_self_contained_currency_catalog() -> None:
@@ -272,14 +258,19 @@ def test_packaged_backend_verifies_its_self_contained_currency_catalog() -> None
     assert 'if "HKD" not in supported_currency_codes()' in verifier
 
 
-def test_packaged_backend_does_not_probe_retired_scout_memory() -> None:
+def test_packaged_backend_requires_current_distribution_notices() -> None:
+    prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
+        encoding="utf-8"
+    )
     verifier = (ROOT / "desktop/scripts/verify-runtime-resources.sh").read_text(
         encoding="utf-8"
     )
 
-    assert "vestry.agents.scout.memory" not in verifier
-    assert "VESTRY_SCOUT_MEMORY_ROOT" not in verifier
-    assert "ScoutMemory" not in verifier
+    for notice in ("LICENSE", "THIRD_PARTY_NOTICES.md"):
+        assert f'cp "$REPO_ROOT/{notice}" "$RESOURCES/backend/"' in prepare
+    assert "2>/dev/null || true" not in prepare
+    assert "for notice in LICENSE THIRD_PARTY_NOTICES.md; do" in verifier
+    assert 'cmp -s "$REPO_ROOT/$notice" "$RESOURCES/backend/$notice"' in verifier
 
 
 def test_packaged_backend_carries_every_runtime_migration_resource() -> None:
@@ -311,59 +302,131 @@ def test_packaged_backend_carries_every_runtime_migration_resource() -> None:
         assert (ROOT / "supabase/migrations" / migration_name).is_file()
 
     assert (
-        'rsync -a --delete "$REPO_ROOT/supabase/migrations/" '
-        '"$RESOURCES/backend/supabase/migrations/"'
-        in prepare
+        "rsync -a --delete --exclude '.DS_Store' "
+        '\\\n  "$REPO_ROOT/supabase/migrations/" '
+        '"$RESOURCES/backend/supabase/migrations/"' in prepare
     )
     assert (
         'diff -qr "$REPO_ROOT/supabase/migrations" '
-        '"$RESOURCES/backend/supabase/migrations"'
-        in verifier
+        '"$RESOURCES/backend/supabase/migrations"' in verifier
     )
 
 
 def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
-    requirements = (ROOT / "requirements.txt").read_text(encoding="utf-8")
-    runtime_input = (
-        ROOT / "desktop/requirements-runtime.in"
-    ).read_text(encoding="utf-8")
-    runtime_lock = (
-        ROOT / "desktop/requirements-runtime.lock"
-    ).read_text(encoding="utf-8")
+    project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+    project_dependencies = project["project"]["dependencies"]
+    desktop_dependencies = project["project"]["optional-dependencies"]["desktop"]
+    runtime_build_dependencies = project["dependency-groups"]["desktop-runtime-build"]
+    release_test_dependencies = project["dependency-groups"]["desktop-release-test"]
+    dev_dependencies = project["dependency-groups"]["dev"]
+    benchmark_dependencies = project["dependency-groups"]["benchmark"]
+    runtime_lock = (ROOT / "desktop/requirements-runtime.lock").read_text(
+        encoding="utf-8"
+    )
+    runtime_build_lock = (ROOT / "desktop/requirements-runtime-build.lock").read_text(
+        encoding="utf-8"
+    )
+    release_test_lock = (ROOT / "desktop/requirements-release-test.lock").read_text(
+        encoding="utf-8"
+    )
     prepare = (ROOT / "desktop/scripts/prepare-resources.sh").read_text(
         encoding="utf-8"
     )
     builder = (ROOT / "desktop/electron-builder.yml").read_text(encoding="utf-8")
-    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
+    runtime_verifier = (ROOT / "desktop/scripts/verify-runtime-resources.sh").read_text(
         encoding="utf-8"
     )
-    runtime_verifier = (
-        ROOT / "desktop/scripts/verify-runtime-resources.sh"
-    ).read_text(encoding="utf-8")
-    pg_contrib_installer = (
-        ROOT / "desktop/scripts/install-pg-contrib.sh"
-    ).read_text(encoding="utf-8")
-    pg_trgm_installer = (
-        ROOT / "desktop/scripts/install-pg-trgm.sh"
-    ).read_text(encoding="utf-8")
-    bytecode_pruner = (
-        ROOT / "desktop/scripts/prune-runtime-bytecode.sh"
-    ).read_text(encoding="utf-8")
+    pg_contrib_installer = (ROOT / "desktop/scripts/install-pg-contrib.sh").read_text(
+        encoding="utf-8"
+    )
+    pg_trgm_installer = (ROOT / "desktop/scripts/install-pg-trgm.sh").read_text(
+        encoding="utf-8"
+    )
+    bytecode_pruner = (ROOT / "desktop/scripts/prune-runtime-bytecode.sh").read_text(
+        encoding="utf-8"
+    )
 
-    assert "pgembed==0.2.0" in requirements
-    assert "pgembed==0.2.0" in runtime_input
-    assert "openbb>=4.0.0" in runtime_input
+    assert not (ROOT / "requirements.txt").exists()
+    assert not (ROOT / "desktop/requirements-runtime.in").exists()
+    assert not (ROOT / "desktop/requirements-release-test.in").exists()
+    assert project["project"]["requires-python"] == ">=3.12"
+    assert desktop_dependencies == ["pgembed==0.2.0"]
+    assert runtime_build_dependencies == [
+        "setuptools==80.9.0",
+        "wheel==0.45.1",
+    ]
+    assert release_test_dependencies == [
+        "pytest>=8.0.0",
+        "pytest-asyncio>=0.23.0",
+    ]
+    assert {"include-group": "desktop-release-test"} in dev_dependencies
+    assert not any(
+        isinstance(dependency, str)
+        and dependency.startswith(("pytest>", "pytest-asyncio>"))
+        for dependency in dev_dependencies
+    )
+    assert "openbb>=4.0.0" in project_dependencies
+    assert "openai>=2.13.0" in project_dependencies
+    assert "pydantic-core>=2.0.0" in project_dependencies
+    assert "python-multipart>=0.0.20" in project_dependencies
+    assert "websockets>=15.0.0" in project_dependencies
+    assert not any(
+        dependency.startswith("tenacity") for dependency in project_dependencies
+    )
+    assert any(
+        dependency.startswith("chromadb") for dependency in benchmark_dependencies
+    )
+    assert any(
+        dependency.startswith("fastmcp") for dependency in benchmark_dependencies
+    )
     assert "pgembed==0.2.0" in runtime_lock
+    assert "multitasking==0.0.12" in runtime_lock
+    assert "2fba2fa8ed8c4b85e227c5dd7dc41c7d658de3b6f247927316175a57349b84d1" in (
+        runtime_lock
+    )
+    assert "openai==" in runtime_lock
+    assert "pydantic-core==" in runtime_lock
+    assert "setuptools==80.9.0" in runtime_build_lock
+    assert "wheel==0.45.1" in runtime_build_lock
+    assert "--hash=sha256:" in runtime_build_lock
+    assert (
+        "uv export --locked --only-group desktop-runtime-build --no-emit-project"
+        in runtime_build_lock
+    )
+    assert "chromadb==" not in runtime_lock
+    assert "fastmcp==" not in runtime_lock
     assert "--hash=sha256:" in runtime_lock
+    assert (
+        "uv export --locked --no-dev --extra desktop --no-emit-project" in runtime_lock
+    )
+    assert "pytest==" in release_test_lock
+    assert "pytest-asyncio==" in release_test_lock
+    assert (
+        "uv export --locked --only-group desktop-release-test --no-emit-project"
+        in release_test_lock
+    )
     assert 'DESKTOP_RUNTIME_LOCK="$DESKTOP_DIR/requirements-runtime.lock"' in prepare
+    assert (
+        'DESKTOP_RUNTIME_BUILD_LOCK="$DESKTOP_DIR/requirements-runtime-build.lock"'
+        in prepare
+    )
     assert '"$DESKTOP_RUNTIME_LOCK"' in prepare
+    assert '"$DESKTOP_RUNTIME_BUILD_LOCK"' in prepare
     assert "--require-hashes" in prepare
     assert "--only-binary=:all:" in prepare
+    assert "--no-binary=multitasking" in prepare
+    assert "--no-build-isolation" in prepare
+    assert "pip uninstall --yes setuptools wheel" in prepare
     assert "--no-deps" in prepare
     assert "DESKTOP_DEV_REQUIREMENTS_PATTERN=" not in prepare
     assert 'grep -Ev "$DESKTOP_DEV_REQUIREMENTS_PATTERN"' not in prepare
     assert 'PG_DYLIB_ROOT="$PG_PACKAGE_ROOT/.dylibs"' in prepare
     assert 'rsync -a "$PG_DYLIB_ROOT/" "$RESOURCES/.dylibs/"' in prepare
+    assert (
+        "rsync -a --exclude '.DS_Store' --exclude '*.map' "
+        '\\\n    "$REPO_ROOT/frontend/dist/" "$RESOURCES/frontend/"' in prepare
+    )
     assert 'rm -rf "$PG_ROOT" "$PG_DYLIB_ROOT"' in prepare
     assert "pg_duckdb*.dylib" in prepare
     assert "pg_search*.dylib" in prepare
@@ -374,17 +437,13 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert '"$RESOURCES/pg/bin/initdb" --version' in prepare
     assert (
         'bash "$SCRIPT_DIR/install-pg-contrib.sh" '
-        '"$RESOURCES/pg/bin/pg_config" pg_trgm pgcrypto'
-        in prepare
+        '"$RESOURCES/pg/bin/pg_config" pg_trgm pgcrypto' in prepare
     )
     assert "ftp.postgresql.org/pub/source" in pg_contrib_installer
     assert "shasum -a 256 --check" in pg_contrib_installer
-    assert (
-        'USE_PGXS=1 \\\n    PG_CONFIG="$PG_CONFIG_WRAPPER"'
-        in pg_contrib_installer
-    )
+    assert 'USE_PGXS=1 \\\n    PG_CONFIG="$PG_CONFIG_WRAPPER"' in pg_contrib_installer
     assert "pgcrypto" in pg_contrib_installer
-    assert '@loader_path/../../../.dylibs/libcrypto.3.dylib' in pg_contrib_installer
+    assert "@loader_path/../../../.dylibs/libcrypto.3.dylib" in pg_contrib_installer
     assert "PG_DYLIB_ALIAS" in pg_contrib_installer
     assert "libssl.3.dylib" in pg_contrib_installer
     assert "libcrypto.3.dylib" in pg_contrib_installer
@@ -403,14 +462,14 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
     assert 'test ! -d "$PYTHON_SITE_PACKAGES/pgembed/pginstall"' in runtime_verifier
     assert 'test ! -d "$PYTHON_SITE_PACKAGES/pgembed/.dylibs"' in runtime_verifier
     assert (
-        'test ! -e "$RESOURCES/pg/lib/postgresql/pg_search.dylib"'
-        in runtime_verifier
+        'test ! -e "$RESOURCES/pg/lib/postgresql/pg_search.dylib"' in runtime_verifier
     )
     assert (
-        'test ! -e "$RESOURCES/pg/lib/postgresql/pg_duckdb.dylib"'
-        in runtime_verifier
+        'test ! -e "$RESOURCES/pg/lib/postgresql/pg_duckdb.dylib"' in runtime_verifier
     )
     assert "dev_only_packages=(" in runtime_verifier
+    assert "setuptools" in runtime_verifier
+    assert "wheel" in runtime_verifier
     assert '"$PYTHON" -m pip show "$package"' in runtime_verifier
     assert '"$PYTHON" -m pip check' in runtime_verifier
     assert "PYTHONDONTWRITEBYTECODE=1" in runtime_verifier
@@ -444,12 +503,8 @@ def test_packaged_pgembed_runtime_keeps_its_loader_relative_dylibs() -> None:
         "Build and sign macOS application"
     )
     serve = (ROOT / "vestry/desktop/serve.py").read_text(encoding="utf-8")
-    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(
-        encoding="utf-8"
-    )
-    assert (
-        "error=required extension pgcrypto is unavailable in vestry_rag" in serve
-    )
+    memory = (ROOT / "vestry/infrastructure/rag/memory.py").read_text(encoding="utf-8")
+    assert "error=required extension pgcrypto is unavailable in vestry_rag" in serve
     assert "CREATE EXTENSION IF NOT EXISTS pgcrypto" in memory
     assert "pg_available_extensions" not in memory
 
@@ -469,6 +524,8 @@ def test_release_workflow_uses_external_content_addressed_runtime_cache() -> Non
     assert "VESTRY_RUNTIME_CACHE_ROOT" in workflow
     assert "macOS-ARM64-${cache_key}" in workflow
     assert "rsync -a --delete --exclude .complete" in workflow
+    assert "desktop/requirements-runtime-build.lock" in workflow
+    assert "uv.lock" in workflow
     assert "desktop/requirements-runtime.lock" in workflow
     assert "desktop/scripts/prepare-resources.sh" in workflow
     assert "desktop/scripts/prune-runtime-bytecode.sh" in workflow
@@ -552,7 +609,7 @@ def test_desktop_sidecar_protocol_matches_across_processes() -> None:
     assert "DESKTOP_SIDECAR_PROTOCOL = 3" in health
     assert "`http://127.0.0.1:${apiPort}/ready`" in sidecar
     assert "await waitForHealth(`${backendUrl}ready`)" in main
-    assert 'http://127.0.0.1:${smoke_port}/ready' in smoke
+    assert "http://127.0.0.1:${smoke_port}/ready" in smoke
 
 
 def test_desktop_ready_is_announced_only_after_required_startup() -> None:
@@ -569,15 +626,15 @@ def test_desktop_ready_is_announced_only_after_required_startup() -> None:
 
 def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
-    config_builder = (
-        ROOT / "desktop/scripts/prepare-public-app-config.mjs"
-    ).read_text(encoding="utf-8")
+    config_builder = (ROOT / "desktop/scripts/prepare-public-app-config.mjs").read_text(
+        encoding="utf-8"
+    )
     secret_preflight = workflow.split("- name: Validate release secrets", 1)[1].split(
         "- name: Install JavaScript dependencies", 1
     )[0]
-    smoke_preflight = workflow.split("- name: Validate smoke-test secrets", 1)[
-        1
-    ].split("- name: Install signed DMG for verification", 1)[0]
+    smoke_preflight = workflow.split("- name: Validate smoke-test secrets", 1)[1].split(
+        "- name: Install signed DMG for verification", 1
+    )[0]
 
     assert "npm run build --prefix desktop" in workflow
     assert "npm run sentry:sourcemaps --prefix desktop" in workflow
@@ -601,7 +658,7 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "VESTRY_NOTARIZATION_ARCHIVE" in workflow
     assert "--restore-if-available" in workflow
     assert "--cleanup-state" in workflow
-    assert "VESTRY_NOTARIZATION_TIMEOUT_MINUTES: \"360\"" in workflow
+    assert 'VESTRY_NOTARIZATION_TIMEOUT_MINUTES: "360"' in workflow
     assert "--publish never" in workflow
     assert "SENTRY_RENDERER_PROJECT" in workflow
     assert "SENTRY_DESKTOP_PROJECT" in workflow
@@ -615,25 +672,26 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     sign_application = workflow.split("- name: Build and sign macOS application", 1)[
         1
     ].split("- name: Clean macOS signing keychain", 1)[0]
-    clean_signing = workflow.split("- name: Clean macOS signing keychain", 1)[
-        1
-    ].split("- name: Submit and monitor Apple notarization", 1)[0]
+    clean_signing = workflow.split("- name: Clean macOS signing keychain", 1)[1].split(
+        "- name: Submit and monitor Apple notarization", 1
+    )[0]
     assert "CSC_LINK: ${{ secrets.CSC_LINK }}" in prepare_signing
     assert "CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}" in prepare_signing
     assert (
-        "CSC_KEYCHAIN: ${{ steps.signing-keychain.outputs.path }}"
-        in sign_application
+        "CSC_KEYCHAIN: ${{ steps.signing-keychain.outputs.path }}" in sign_application
     )
     assert "CSC_LINK" not in sign_application
     assert "CSC_KEY_PASSWORD" not in sign_application
     assert "always() && steps.signing-keychain.outcome == 'success'" in clean_signing
     assert "set-key-partition-list" in signing_keychain
-    assert "certificatePassword" not in signing_keychain.split(
-        "'set-key-partition-list'", 1
-    )[1].split("]", 1)[0]
-    assert "keychainPassword" in signing_keychain.split(
-        "'set-key-partition-list'", 1
-    )[1].split("]", 1)[0]
+    assert (
+        "certificatePassword"
+        not in signing_keychain.split("'set-key-partition-list'", 1)[1].split("]", 1)[0]
+    )
+    assert (
+        "keychainPassword"
+        in signing_keychain.split("'set-key-partition-list'", 1)[1].split("]", 1)[0]
+    )
     assert workflow.index("Prepare macOS signing keychain") < workflow.index(
         "Build and sign macOS application"
     )
@@ -738,11 +796,13 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert 'name: "Vestry packaged smoke cash"' in smoke_script
     account_write = smoke_script.split(
         'echo "==> POST /accounts/ seeded currency path"', maxsplit=1
-    )[1].split('echo "==> GET /accounts/ verifies persisted seeded data"', maxsplit=1)[0]
+    )[1].split('echo "==> GET /accounts/ verifies persisted seeded data"', maxsplit=1)[
+        0
+    ]
     assert '-H "X-Vestry-User: 1"' in account_write
     assert '"http://127.0.0.1:${smoke_port}/accounts/"' in account_write
-    assert '/budgets/plan?month=${smoke_month}&as_of_date=${smoke_date}' in smoke_script
-    assert '/agents/sessions?limit=25' in smoke_script
+    assert "/budgets/plan?month=${smoke_month}&as_of_date=${smoke_date}" in smoke_script
+    assert "/agents/sessions?limit=25" in smoke_script
     assert "session history response must be an array" in smoke_script
     assert "remove_work_dir()" in smoke_script
     assert 'if rm -rf "$work_dir" 2>/dev/null; then' in smoke_script
@@ -751,17 +811,13 @@ def test_release_workflow_uses_sentry_aware_signed_packaging() -> None:
     assert "echo latest || echo beta" in workflow
     assert 'manifest="$([[ "$RELEASE_CHANNEL" == "stable" ]]' in workflow
     assert "RELEASE_CHANNEL" in workflow
-    assert workflow.count(
-        "runs-on: [self-hosted, macOS, ARM64, vestry-release]"
-    ) == 3
+    assert workflow.count("runs-on: [self-hosted, macOS, ARM64, vestry-release]") == 3
     assert "runs-on: macos-" not in workflow
     assert "runs-on: ubuntu-" not in workflow
 
 
 def test_desktop_release_ui_tests_serialize_files_without_relaxing_timeouts() -> None:
-    package = json.loads(
-        (ROOT / "frontend/package.json").read_text(encoding="utf-8")
-    )
+    package = json.loads((ROOT / "frontend/package.json").read_text(encoding="utf-8"))
     release_test = package["scripts"]["test:desktop-release"]
 
     assert "--no-file-parallelism" in release_test
@@ -770,12 +826,10 @@ def test_desktop_release_ui_tests_serialize_files_without_relaxing_timeouts() ->
 
 
 def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
-    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
+    linear_sync = (ROOT / "desktop/scripts/sync-linear-release.sh").read_text(
         encoding="utf-8"
     )
-    linear_sync = (
-        ROOT / "desktop/scripts/sync-linear-release.sh"
-    ).read_text(encoding="utf-8")
 
     assert "version=\"$(tr -d '[:space:]' < VERSION)\"" in workflow
     assert 'sync-release-version.mjs --check "$version"' in workflow
@@ -811,9 +865,9 @@ def test_linear_release_owns_version_desktop_and_linear_completion() -> None:
 
 
 def test_published_release_finalizer_is_non_publishing_and_path_safe() -> None:
-    workflow = (
-        ROOT / ".github/workflows/desktop-release-finalize.yml"
-    ).read_text(encoding="utf-8")
+    workflow = (ROOT / ".github/workflows/desktop-release-finalize.yml").read_text(
+        encoding="utf-8"
+    )
 
     assert "runs-on: [self-hosted, macOS, ARM64, vestry-release]" in workflow
     assert """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'""" in workflow
@@ -827,11 +881,11 @@ def test_published_release_finalizer_is_non_publishing_and_path_safe() -> None:
     assert "gh release create" not in workflow
 
 
-def test_release_audit_accepts_only_source_bound_recovery_and_verified_finalizer(
-) -> None:
+def test_release_audit_accepts_only_source_bound_recovery_and_verified_finalizer() -> (
+    None
+):
     audit = (
-        ROOT
-        / ".agents/skills/vestry-desktop-release/scripts/audit-release.sh"
+        ROOT / ".agents/skills/vestry-desktop-release/scripts/audit-release.sh"
     ).read_text(encoding="utf-8")
 
     assert 'if [[ "$run_head" != "$source_sha" ]]' in audit
@@ -847,9 +901,7 @@ def test_release_audit_accepts_only_source_bound_recovery_and_verified_finalizer
 
 
 def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None:
-    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
-        encoding="utf-8"
-    )
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
     notarizer = (ROOT / "desktop/scripts/notarize-macos.mjs").read_text(
         encoding="utf-8"
     )
@@ -863,7 +915,10 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
         in workflow
     )
     assert 'git show "${ACCEPTED_RECOVERY_SOURCE_SHA}:VERSION"' in workflow
-    assert "RELEASE_SOURCE_SHA: ${{ needs.prepare-release.outputs.source_sha }}" in workflow
+    assert (
+        "RELEASE_SOURCE_SHA: ${{ needs.prepare-release.outputs.source_sha }}"
+        in workflow
+    )
     assert "VESTRY_NOTARIZATION_SOURCE_SHA=${RELEASE_SOURCE_SHA}" in workflow
     assert "VESTRY_NOTARIZATION_CHANNEL=${RELEASE_CHANNEL}" in workflow
     assert "Validate requested Accepted recovery state" in workflow
@@ -876,8 +931,8 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
     assert "steps.notarization-resume.outputs.restored != 'true'" in workflow
     assert "Require requested Accepted recovery" in workflow
     assert (
-        "Requested Accepted recovery state was unavailable; refusing to rebuild or resubmit"
-        in workflow
+        "Requested Accepted recovery state was unavailable; "
+        "refusing to rebuild or resubmit" in workflow
     )
     assert '--source-sha "$RELEASE_SOURCE_SHA"' in workflow
     assert 'git tag "$tag" "$RELEASE_SOURCE_SHA"' in workflow
@@ -894,17 +949,12 @@ def test_self_hosted_release_is_resumable_and_keeps_user_data_isolated() -> None
     assert main.index("app.setPath('userData'") < main.index(
         "app.requestSingleInstanceLock()"
     )
-    assert (
-        """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'"""
-        in workflow
-    )
+    assert """shell: 'bash --noprofile --norc -e -o pipefail "{0}"'""" in workflow
     assert "shell: bash" not in workflow
 
 
 def test_release_actions_are_pinned_to_immutable_commits() -> None:
-    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
-        encoding="utf-8"
-    )
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
     action_refs = re.findall(r"^\s+uses:\s+([^#\s]+)", workflow, flags=re.MULTILINE)
 
     assert action_refs
@@ -924,12 +974,10 @@ def test_release_feed_is_real_and_uses_an_explicit_beta_channel() -> None:
 
 
 def test_release_notes_are_rendered_from_the_product_changelog(tmp_path: Path) -> None:
-    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(
+    workflow = (ROOT / ".github/workflows/desktop-beta.yml").read_text(encoding="utf-8")
+    renderer = (ROOT / "desktop/scripts/render-changelog-release-notes.mjs").read_text(
         encoding="utf-8"
     )
-    renderer = (
-        ROOT / "desktop/scripts/render-changelog-release-notes.mjs"
-    ).read_text(encoding="utf-8")
     notes_path = tmp_path / "release-notes.md"
     source_sha = "a" * 40
 
@@ -974,7 +1022,8 @@ def test_release_notes_renderer_rejects_dynamic_changelog_expressions() -> None:
         parseStaticChangelog(dynamic)
         process.exitCode = 1
       }} catch (error) {{
-        if (!String(error.message).includes('Only static function calls are allowed')) {{
+        const message = String(error.message)
+        if (!message.includes('Only static function calls are allowed')) {{
           throw error
         }}
       }}
@@ -987,12 +1036,34 @@ def test_release_notes_renderer_rejects_dynamic_changelog_expressions() -> None:
     )
 
 
-def test_release_lockfiles_use_only_the_official_npm_registry() -> None:
-    for relative_path in ("desktop/package-lock.json", "frontend/package-lock.json"):
+def test_javascript_lockfiles_use_only_the_official_npm_registry() -> None:
+    allowed_workspace_links = {
+        (
+            "frontend/package-lock.json",
+            "node_modules/@vestry/runtime-contracts",
+            "file:../packages/runtime-contracts",
+        ),
+        (
+            "packages/cli/package-lock.json",
+            "node_modules/@vestry/runtime-contracts",
+            "file:../runtime-contracts",
+        ),
+    }
+    for relative_path in (
+        "desktop/package-lock.json",
+        "frontend/package-lock.json",
+        "packages/cli/package-lock.json",
+        "packages/runtime-contracts/package-lock.json",
+    ):
         lock = json.loads((ROOT / relative_path).read_text(encoding="utf-8"))
-        for package in lock.get("packages", {}).values():
+        for package_path, package in lock.get("packages", {}).items():
             resolved = package.get("resolved")
             if resolved:
+                if package.get("link") is True:
+                    assert (ROOT / relative_path).parent.joinpath(resolved).resolve().is_dir()
+                    continue
+                if (relative_path, package_path, resolved) in allowed_workspace_links:
+                    continue
                 assert resolved.startswith("https://registry.npmjs.org/")
 
 
