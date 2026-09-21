@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.goal_assessment import GoalAssessmentService
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 from vestry.ledger.repositories.fx import MissingFxRatesError
@@ -62,7 +63,7 @@ def _revision(revision_id: str, effective_from: date, factor: dict) -> dict:
         "factors": [factor],
         "funding_plan": None,
         "metadata": {},
-        "recorded_at": datetime(2026, 8, 7, tzinfo=timezone.utc),
+        "recorded_at": datetime(2026, 8, 7, tzinfo=UTC),
     }
 
 
@@ -74,8 +75,8 @@ def _goal(goal_id: str, revision: dict) -> dict:
         "definition": revision,
         "assessment": None,
         "funding": None,
-        "created_at": datetime(2026, 6, 1, tzinfo=timezone.utc),
-        "updated_at": datetime(2026, 8, 7, tzinfo=timezone.utc),
+        "created_at": datetime(2026, 6, 1, tzinfo=UTC),
+        "updated_at": datetime(2026, 8, 7, tzinfo=UTC),
     }
 
 
@@ -217,6 +218,7 @@ async def test_metric_series_uses_current_definition_across_the_requested_histor
     service = GoalAssessmentService(
         goal_repository=GoalRepo([_goal("goal-1", revision)], {"goal-1": [revision]}),
         analytics_repository=AnalyticsRepo(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.metric_series(
@@ -248,6 +250,7 @@ async def test_current_portfolio_uses_signed_gap_and_source_identity() -> None:
     service = GoalAssessmentService(
         goal_repository=GoalRepo([_goal("goal-1", revision)], {"goal-1": [revision]}),
         analytics_repository=analytics,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.portfolio()
@@ -258,7 +261,7 @@ async def test_current_portfolio_uses_signed_gap_and_source_identity() -> None:
     assert factor["signed_gap"] == Decimal("10")
     assert factor["normalized_margin"] == Decimal("1") / Decimal("3")
     assert factor["observation"]["source_revision"].startswith(
-        "ledger-goal-observation@3:"
+        "ledger-goal-observation@4:"
     )
     assert len(factor["observation"]["scope_fingerprint"]) == 64
     typed_scope = GoalObservationScopePayload.model_validate(
@@ -270,7 +273,7 @@ async def test_current_portfolio_uses_signed_gap_and_source_identity() -> None:
 
 
 @pytest.mark.asyncio
-async def test_current_run_rate_keeps_availability_and_partialness_separate() -> None:
+async def test_current_actual_keeps_availability_and_partialness_separate() -> None:
     factor = _factor(
         "factor-1",
         metric_key="monthly_income",
@@ -282,21 +285,22 @@ async def test_current_run_rate_keeps_availability_and_partialness_separate() ->
     service = GoalAssessmentService(
         goal_repository=GoalRepo([], {}),
         analytics_repository=AnalyticsRepo(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     point = await service._assessment(
         {"id": "goal-1", "ledger_id": "ledger-1", "definition": revision},
         as_of=date(2026, 8, 7),
         period_state="current_partial",
-        captured_at=datetime(2026, 8, 7, tzinfo=timezone.utc),
+        captured_at=datetime(2026, 8, 7, tzinfo=UTC),
     )
 
     observation = point["factors"][0]["observation"]
-    assert observation["canonical_value"] == Decimal("3100")
+    assert observation["canonical_value"] == Decimal("700")
     assert observation["availability"] == "available"
     assert observation["is_partial"] is True
-    assert observation["value_kind"] == "current_period_run_rate"
-    assert point["health"] == "healthy"
+    assert observation["value_kind"] == "current_period_actual"
+    assert point["health"] == "critical"
     assert point["completeness"] == "partial"
 
 
@@ -322,6 +326,7 @@ async def test_history_uses_revision_identity_and_batch_snapshot_io(
     service = GoalAssessmentService(
         goal_repository=repo,
         analytics_repository=AnalyticsRepo(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.health_series_batch(
@@ -364,6 +369,7 @@ async def test_closed_snapshot_hits_before_health_evaluation(monkeypatch) -> Non
     service = GoalAssessmentService(
         goal_repository=repo,
         analytics_repository=AnalyticsRepo(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     arguments = {
         "goal_ids": ["goal-1"],
@@ -402,6 +408,7 @@ async def test_batch_series_shares_position_observation_across_goals(
     service = GoalAssessmentService(
         goal_repository=repo,
         analytics_repository=analytics,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.health_series_batch(
@@ -472,6 +479,7 @@ async def test_batch_memoizes_raw_observation_without_rule_identity(
     service = GoalAssessmentService(
         goal_repository=repo,
         analytics_repository=AnalyticsRepo(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.health_series_batch(
@@ -501,13 +509,14 @@ async def test_reporting_currency_change_fails_factor_closed() -> None:
     service = GoalAssessmentService(
         goal_repository=GoalRepo([], {}),
         analytics_repository=AnalyticsRepo(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     point = await service._assessment(
         {"id": "goal-1", "ledger_id": "ledger-1", "definition": revision},
         as_of=date(2026, 8, 7),
         period_state="closed",
-        captured_at=datetime(2026, 8, 7, tzinfo=timezone.utc),
+        captured_at=datetime(2026, 8, 7, tzinfo=UTC),
     )
 
     observation = point["factors"][0]["observation"]
@@ -550,6 +559,7 @@ async def test_one_unavailable_factor_does_not_abort_portfolio() -> None:
             },
         ),
         analytics_repository=AnalyticsRepo(position_unavailable=True),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.portfolio()
@@ -586,6 +596,7 @@ async def test_goal_position_observation_preserves_decimal_beyond_float_precisio
     service = GoalAssessmentService(
         goal_repository=GoalRepo([_goal("goal-1", revision)], {"goal-1": [revision]}),
         analytics_repository=ExactAnalytics(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.portfolio()
@@ -625,6 +636,7 @@ async def test_factor_filter_keeps_all_ordered_health_inputs_for_replay(
     service = GoalAssessmentService(
         goal_repository=repo,
         analytics_repository=AnalyticsRepo(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await service.health_series_batch(

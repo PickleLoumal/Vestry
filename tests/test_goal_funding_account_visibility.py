@@ -8,6 +8,7 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.account_visibility import (
     account_lifetime_visible_as_of,
     user_or_goal_funding_account_visible_as_of,
@@ -65,7 +66,9 @@ def test_account_payload_marks_virtual_goal_account_as_system_managed() -> None:
         system_purpose="goal_funding",
     )
 
-    payload = LedgerAccountRepository()._to_account_dict(
+    payload = LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._to_account_dict(
         account,
         AccountBalanceView(
             ledger_balance=Decimal("5000.00"),
@@ -160,7 +163,9 @@ def test_account_lifetime_uses_ledger_business_date() -> None:
 
 @pytest.mark.asyncio
 async def test_generic_account_pickers_request_real_accounts_only(monkeypatch) -> None:
-    repo = LedgerAccountRepository()
+    repo = LedgerAccountRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     calls: list[tuple[str | None, bool]] = []
 
     async def fake_list_accounts(

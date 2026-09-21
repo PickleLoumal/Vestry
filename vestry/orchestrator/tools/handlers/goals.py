@@ -21,12 +21,18 @@ from vestry.ledger.business_date import (
 )
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.goal import LedgerGoalRepository
+from vestry.market.tools import MarketDataProvider
 
 
-async def _build_goal_read_context() -> tuple[GoalAssessmentService, str, str]:
-    goal_repository = LedgerGoalRepository()
-    analytics_repository = LedgerAnalyticsRepository()
+async def _build_goal_read_context(
+    market_data_provider: MarketDataProvider,
+) -> tuple[GoalAssessmentService, str, str]:
+    goal_repository = LedgerGoalRepository(market_data_provider=market_data_provider)
+    analytics_repository = LedgerAnalyticsRepository(
+        market_data_provider=market_data_provider
+    )
     service = GoalAssessmentService(
+        market_data_provider=market_data_provider,
         goal_repository=goal_repository,
         analytics_repository=analytics_repository,
     )
@@ -124,13 +130,17 @@ def _contractualize_goal_result(
     )
 
 
-def build_goal_handlers() -> dict[str, Any]:
+def build_goal_handlers(
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
     async def goal_portfolio_read(arguments: dict[str, Any]) -> dict[str, Any]:
         query_arguments = validate_goal_tool_arguments(
             "goal_portfolio_read",
             arguments,
         )
-        service, ledger_id, reporting_currency = await _build_goal_read_context()
+        service, ledger_id, reporting_currency = await _build_goal_read_context(
+            market_data_provider
+        )
         lifecycle_states = tuple(query_arguments.lifecycle_states)
         result = await service.portfolio(
             lifecycle_states=lifecycle_states,
@@ -154,7 +164,9 @@ def build_goal_handlers() -> dict[str, Any]:
             "goal_definition_read",
             arguments,
         )
-        service, ledger_id, reporting_currency = await _build_goal_read_context()
+        service, ledger_id, reporting_currency = await _build_goal_read_context(
+            market_data_provider
+        )
         goal_id = query_arguments.goal_id
         goal = await service.definition(goal_id)
         result = {
@@ -187,7 +199,9 @@ def build_goal_handlers() -> dict[str, Any]:
             "goal_factor_catalog_read",
             arguments,
         )
-        _service, ledger_id, reporting_currency = await _build_goal_read_context()
+        _service, ledger_id, reporting_currency = await _build_goal_read_context(
+            market_data_provider
+        )
         catalog = goal_factor_catalog_payload()
         result = _contractualize_goal_result(
             tool_name="goal_factor_catalog_read",
@@ -209,12 +223,12 @@ def build_goal_handlers() -> dict[str, Any]:
             "goal_health_series_read",
             arguments,
         )
-        service, ledger_id, reporting_currency = await _build_goal_read_context()
+        service, ledger_id, reporting_currency = await _build_goal_read_context(
+            market_data_provider
+        )
         goal_ids = tuple(query_arguments.goal_ids)
         raw_factor_keys = query_arguments.factor_keys
-        factor_keys = (
-            tuple(raw_factor_keys) if raw_factor_keys is not None else None
-        )
+        factor_keys = tuple(raw_factor_keys) if raw_factor_keys is not None else None
         start_date = query_arguments.start_date
         end_date = query_arguments.end_date
         result = await service.health_series_batch(

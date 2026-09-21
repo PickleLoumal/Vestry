@@ -3,13 +3,19 @@
 from __future__ import annotations
 
 from calendar import monthrange
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from copy import deepcopy
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
 from vestry.attribution.scope import scope_fingerprint
+from vestry.domain.financial_metrics import (
+    LiquidityCoverage,
+    RunwayState,
+    SavingsRate,
+    calculate_survival_runway,
+)
 from vestry.domain.goals import (
     GOAL_ASSESSMENT_EVALUATOR_VERSION,
     GOAL_FACTOR_CATALOG,
@@ -21,11 +27,13 @@ from vestry.domain.goals import (
     validate_factor_rule,
 )
 from vestry.ledger.business_date import ledger_business_date, resolve_ledger_timezone
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.goal import LedgerGoalRepository
+from vestry.market.tools import MarketDataProvider
 
-_SOURCE_PRODUCER_VERSION = "ledger-goal-observation@3"
+_SOURCE_PRODUCER_VERSION = "ledger-goal-observation@4"
 
 
 def _month_start(value: date) -> date:
@@ -36,9 +44,12 @@ def _month_end(value: date) -> date:
     return value.replace(day=monthrange(value.year, value.month)[1])
 
 
-def _shift_months(value: date, months: int) -> date:
-    total = value.year * 12 + value.month - 1 + months
-    return date(total // 12, total % 12 + 1, 1)
+def _flow_window_start(window: dict[str, Any], as_of: date) -> date:
+    return CashFlowWindow.resolve(
+        mode=CashFlowWindowMode.TRAILING_MONTHS,
+        months=int(window["months"]) if window["kind"] == "trailing_months" else 1,
+        as_of=as_of,
+    ).start_date
 
 
 def _month_span(start: date, end: date) -> int:
@@ -130,11 +141,16 @@ class GoalAssessmentService:
     def __init__(
         self,
         *,
+        market_data_provider: MarketDataProvider,
         goal_repository: LedgerGoalRepository | None = None,
         analytics_repository: LedgerAnalyticsRepository | None = None,
     ) -> None:
-        self._goals = goal_repository or LedgerGoalRepository()
-        self._analytics = analytics_repository or LedgerAnalyticsRepository()
+        self._goals = goal_repository or LedgerGoalRepository(
+            market_data_provider=market_data_provider
+        )
+        self._analytics = analytics_repository or LedgerAnalyticsRepository(
+            market_data_provider=market_data_provider
+        )
         self._position_cache: dict[date, dict[str, Any]] = {}
         self._flow_cache: dict[tuple[date, date], dict[str, Any]] = {}
         self._reporting_currency_cache: str | None = None
@@ -155,7 +171,7 @@ class GoalAssessmentService:
     ) -> dict[str, Any]:
         self._reset_read_context()
         as_of = ledger_business_date()
-        captured_at = datetime.now(timezone.utc)
+        captured_at = datetime.now(UTC)
         goals = await self._goals.list(lifecycle_states=lifecycle_states)
         assessed = [
             await self._with_assessment(
@@ -192,7 +208,7 @@ class GoalAssessmentService:
         return await self._with_assessment(
             goal,
             as_of=ledger_business_date(),
-            captured_at=datetime.now(timezone.utc),
+            captured_at=datetime.now(UTC),
         )
 
     async def health_series_batch(
@@ -235,18 +251,28 @@ class GoalAssessmentService:
         }
         pending_snapshots: list[dict[str, Any]] = []
 
-        basis_requirements = self._series_basis_requirements(
-            goals=goals,
-            revisions_by_goal=revisions_by_goal,
-            closed_period_ends=tuple(closed_period_ends),
-            partial_period_end=(
-                end_date
+        period_ends = (
+            *closed_period_ends,
+            *(
+                (end_date,)
                 if include_partial and end_date >= current_month_start
-                else None
+                else ()
             ),
         )
+        factor_periods = []
+        for goal in goals:
+            for period_end in period_ends:
+                revision = self._effective_revision(
+                    revisions_by_goal[str(goal["id"])], as_of=period_end
+                )
+                if revision is not None:
+                    factor_periods.extend(
+                        (factor, period_end)
+                        for factor in revision["factors"]
+                        if factor.get("enabled", True)
+                    )
         self._batch_basis = await self._analytics.get_goal_assessment_basis(
-            **basis_requirements
+            **self._basis_requirements(factor_periods)
         )
         self._reporting_currency_cache = str(
             self._batch_basis["reporting_currency"]
@@ -310,7 +336,7 @@ class GoalAssessmentService:
                 self._filter_point(point, factor_keys=normalized_factor_keys)
                 for point in item["points"]
             ]
-        captured_at = datetime.now(timezone.utc)
+        captured_at = datetime.now(UTC)
         return {
             "series": series,
             "grain": "month",
@@ -382,42 +408,11 @@ class GoalAssessmentService:
         if include_partial and end_date >= current_month_start:
             periods.append((end_date, "current_partial"))
 
-        position_dates: set[date] = set()
-        flow_starts: list[date] = []
-        flow_ends: list[date] = []
-        for period_end, _period_state in periods:
-            for factor in selected_factors:
-                metric_key = str(factor["metric_key"])
-                if metric_key in {
-                    "net_worth",
-                    "liquid_assets",
-                    "liquidity_coverage_months",
-                    "survival_runway_months",
-                }:
-                    position_dates.add(period_end)
-                if metric_key in {"net_worth", "liquid_assets"}:
-                    continue
-                window = factor["window"]
-                if window["kind"] == "calendar_month":
-                    flow_start = _month_start(period_end)
-                else:
-                    flow_start = _shift_months(
-                        _month_start(period_end),
-                        -(int(window["months"]) - 1),
-                    )
-                flow_starts.append(flow_start)
-                flow_ends.append(period_end)
-
-        flow_start_date = min(flow_starts) if flow_starts else None
-        flow_end_date = max(flow_ends) if flow_ends else None
         self._batch_basis = await self._analytics.get_goal_assessment_basis(
-            position_dates=tuple(sorted(position_dates)),
-            flow_start_date=flow_start_date,
-            flow_end_date=flow_end_date,
-            flow_buckets=(
-                _monthly_buckets(flow_start_date, flow_end_date)
-                if flow_start_date is not None and flow_end_date is not None
-                else ()
+            **self._basis_requirements(
+                (factor, period_end)
+                for period_end, _period_state in periods
+                for factor in selected_factors
             ),
         )
         self._reporting_currency_cache = str(
@@ -468,7 +463,7 @@ class GoalAssessmentService:
                 }
             )
 
-        captured_at = datetime.now(timezone.utc)
+        captured_at = datetime.now(UTC)
         return {
             "goal_id": str(goal["id"]),
             "title": str(goal["definition"]["title"]),
@@ -480,49 +475,25 @@ class GoalAssessmentService:
             "freshness": self._freshness(as_of=end_date, captured_at=captured_at),
         }
 
-    def _series_basis_requirements(
-        self,
-        *,
-        goals: list[dict[str, Any]],
-        revisions_by_goal: dict[str, list[dict[str, Any]]],
-        closed_period_ends: tuple[date, ...],
-        partial_period_end: date | None,
+    @staticmethod
+    def _basis_requirements(
+        factor_periods: Iterable[tuple[dict[str, Any], date]],
     ) -> dict[str, Any]:
         position_dates: set[date] = set()
         flow_starts: list[date] = []
         flow_ends: list[date] = []
-        period_ends = (
-            *closed_period_ends,
-            *((partial_period_end,) if partial_period_end else ()),
-        )
-        for goal in goals:
-            revisions = revisions_by_goal[str(goal["id"])]
-            for period_end in period_ends:
-                revision = self._effective_revision(revisions, as_of=period_end)
-                if revision is None:
-                    continue
-                for factor in revision["factors"]:
-                    if not factor.get("enabled", True):
-                        continue
-                    metric_key = str(factor["metric_key"])
-                    if metric_key in {
-                        "net_worth",
-                        "liquid_assets",
-                        "liquidity_coverage_months",
-                        "survival_runway_months",
-                    }:
-                        position_dates.add(period_end)
-                    if metric_key not in {"net_worth", "liquid_assets"}:
-                        window = factor["window"]
-                        if window["kind"] == "calendar_month":
-                            flow_start = _month_start(period_end)
-                        else:
-                            flow_start = _shift_months(
-                                _month_start(period_end),
-                                -(int(window["months"]) - 1),
-                            )
-                        flow_starts.append(flow_start)
-                        flow_ends.append(period_end)
+        for factor, period_end in factor_periods:
+            metric_key = str(factor["metric_key"])
+            if metric_key in {
+                "net_worth",
+                "liquid_assets",
+                "liquidity_coverage_months",
+                "survival_runway_months",
+            }:
+                position_dates.add(period_end)
+            if metric_key not in {"net_worth", "liquid_assets"}:
+                flow_starts.append(_flow_window_start(factor["window"], period_end))
+                flow_ends.append(period_end)
         flow_start_date = min(flow_starts) if flow_starts else None
         flow_end_date = max(flow_ends) if flow_ends else None
         return {
@@ -579,7 +550,7 @@ class GoalAssessmentService:
                         },
                         as_of=end_date,
                         period_state="current_partial",
-                        captured_at=datetime.now(timezone.utc),
+                        captured_at=datetime.now(UTC),
                     )
                 )
 
@@ -632,7 +603,7 @@ class GoalAssessmentService:
             goal,
             as_of=as_of,
             period_state="closed",
-            captured_at=datetime.now(timezone.utc),
+            captured_at=datetime.now(UTC),
             prepared_identity=identity,
         )
         pending_snapshots.append(
@@ -724,21 +695,9 @@ class GoalAssessmentService:
             },
             as_of=as_of,
             period_state="current_partial",
-            captured_at=datetime.now(timezone.utc),
+            captured_at=datetime.now(UTC),
         )
-        return {
-            "assessed_at": point["captured_at"],
-            "data_as_of": point["period_end"],
-            "evaluator_version": point["evaluator_version"],
-            "availability": point["availability"],
-            "scope_payload": point["scope_payload"],
-            "scope_fingerprint": point["scope_fingerprint"],
-            "health": point["health"],
-            "completeness": point["completeness"],
-            "weakest_factor_rule_id": point["weakest_factor_rule_id"],
-            "health_inputs": point["health_inputs"],
-            "factors": point["factors"],
-        }
+        return self._current_assessment(point)
 
     async def _with_assessment(
         self,
@@ -763,7 +722,13 @@ class GoalAssessmentService:
             period_state="current_partial",
             captured_at=captured_at,
         )
-        result["assessment"] = {
+        result["assessment"] = self._current_assessment(point)
+        result.pop("ledger_id", None)
+        return result
+
+    @staticmethod
+    def _current_assessment(point: dict[str, Any]) -> dict[str, Any]:
+        return {
             "assessed_at": point["captured_at"],
             "data_as_of": point["period_end"],
             "evaluator_version": point["evaluator_version"],
@@ -776,8 +741,6 @@ class GoalAssessmentService:
             "health_inputs": point["health_inputs"],
             "factors": point["factors"],
         }
-        result.pop("ledger_id", None)
-        return result
 
     async def _assessment(
         self,
@@ -1017,13 +980,8 @@ class GoalAssessmentService:
             )
         if kind == "current_position":
             start = as_of
-        elif kind == "calendar_month":
-            start = _month_start(as_of)
         else:
-            start = _shift_months(
-                _month_start(as_of),
-                -(int(window["months"]) - 1),
-            )
+            start = _flow_window_start(window, as_of)
 
         is_partial = period_state == "current_partial" and kind != "current_position"
         special_state: str | None = None
@@ -1113,49 +1071,21 @@ class GoalAssessmentService:
                         "missing_fx_rates": [],
                         "basis_locator": "cashflow.buckets",
                     }
-                projected_income_total = Decimal("0")
-                projected_expense_total = Decimal("0")
                 observed_income_total = Decimal("0")
                 observed_expense_total = Decimal("0")
                 month_count = Decimal("0")
             else:
-                projected: list[tuple[Decimal, Decimal]] = []
-                observed: list[tuple[Decimal, Decimal]] = []
-                for bucket in raw_buckets:
-                    bucket_start = date.fromisoformat(str(bucket["start_date"]))
-                    bucket_end = date.fromisoformat(str(bucket["end_date"]))
-                    income = _as_decimal(bucket["income"])
-                    expense = _as_decimal(bucket["expense"])
-                    observed.append((income, expense))
-                    observed_days = Decimal((bucket_end - bucket_start).days + 1)
-                    calendar_days = Decimal(
-                        monthrange(bucket_start.year, bucket_start.month)[1]
-                    )
-                    scale = (
-                        calendar_days / observed_days
-                        if bucket_end < _month_end(bucket_start)
-                        else Decimal("1")
-                    )
-                    projected.append((income * scale, expense * scale))
                 month_count = Decimal(len(raw_buckets))
                 observed_income_total = sum(
-                    (item[0] for item in observed),
+                    (_as_decimal(bucket["income"]) for bucket in raw_buckets),
                     start=Decimal("0"),
                 )
                 observed_expense_total = sum(
-                    (item[1] for item in observed),
+                    (_as_decimal(bucket["expense"]) for bucket in raw_buckets),
                     start=Decimal("0"),
                 )
-                projected_income_total = sum(
-                    (item[0] for item in projected),
-                    start=Decimal("0"),
-                )
-                projected_expense_total = sum(
-                    (item[1] for item in projected),
-                    start=Decimal("0"),
-                )
-                assessed_income = projected_income_total / month_count
-                assessed_expense = projected_expense_total / month_count
+                assessed_income = observed_income_total / month_count
+                assessed_expense = observed_expense_total / month_count
                 liquid_assets: Decimal | None = None
                 if metric_key in {
                     "liquidity_coverage_months",
@@ -1225,13 +1155,11 @@ class GoalAssessmentService:
                     value = None
             locator = metric_key
             value_kind = (
-                "current_period_run_rate" if is_partial else "closed_period_actual"
+                "current_period_actual" if is_partial else "closed_period_actual"
             )
             inputs = {
                 "observed_income_total": observed_income_total,
                 "observed_expense_total": observed_expense_total,
-                "assessed_income_total": projected_income_total,
-                "assessed_expense_total": projected_expense_total,
                 "month_count": month_count,
             }
             if (
@@ -1297,7 +1225,7 @@ class GoalAssessmentService:
         availability = (
             "unavailable" if value is None and special_state is None else "available"
         )
-        calculated_at = datetime.now(timezone.utc)
+        calculated_at = datetime.now(UTC)
         observation = {
             "metric_key": metric_key,
             "window_start": start,
@@ -1385,24 +1313,34 @@ class GoalAssessmentService:
                 None,
             )
         if metric_key == "savings_rate_percent":
-            if assessed_income <= 0:
-                return None, None, "non_positive_income"
-            return (
-                (assessed_income - assessed_expense) / assessed_income * Decimal("100"),
-                None,
-                None,
+            savings_rate = SavingsRate.from_flows(
+                net=assessed_income - assessed_expense,
+                income=assessed_income,
             )
+            return savings_rate.percent, None, savings_rate.reason
         if liquid_assets is None:
             raise RuntimeError(f"{metric_key} requires a liquid-assets position")
         if metric_key == "liquidity_coverage_months":
-            if assessed_expense <= 0:
-                return None, None, "non_positive_expense_basis"
-            return liquid_assets / assessed_expense, None, None
+            coverage = LiquidityCoverage.calculate(
+                liquid_assets=liquid_assets,
+                average_monthly_expense=assessed_expense,
+            )
+            return coverage.months, None, coverage.reason
         if metric_key == "survival_runway_months":
-            assessed_burn = assessed_expense - assessed_income
-            if assessed_burn <= 0:
-                return None, "not_depleting", None
-            return liquid_assets / assessed_burn, None, None
+            runway = calculate_survival_runway(
+                liquid_assets=liquid_assets,
+                average_monthly_income=assessed_income,
+                average_monthly_expense=assessed_expense,
+            )
+            return (
+                runway.months,
+                (
+                    runway.state.value
+                    if runway.state is RunwayState.NOT_DEPLETING
+                    else None
+                ),
+                None,
+            )
         raise ValueError(f"Unsupported Goal factor: {metric_key}")
 
     @staticmethod
@@ -1411,23 +1349,23 @@ class GoalAssessmentService:
         # Algebraically canceling month_count changes finite-precision Decimal
         # rounding, so the simplified expression cannot prove the stored value.
         expressions = {
-            "monthly_income": "assessed_income_total / month_count",
-            "monthly_expense": "assessed_expense_total / month_count",
+            "monthly_income": "observed_income_total / month_count",
+            "monthly_expense": "observed_expense_total / month_count",
             "monthly_net_cash_flow": (
-                "assessed_income_total / month_count - "
-                "assessed_expense_total / month_count"
+                "observed_income_total / month_count - "
+                "observed_expense_total / month_count"
             ),
             "savings_rate_percent": (
-                "((assessed_income_total / month_count - "
-                "assessed_expense_total / month_count) / "
-                "(assessed_income_total / month_count)) * 100"
+                "((observed_income_total / month_count - "
+                "observed_expense_total / month_count) / "
+                "(observed_income_total / month_count)) * 100"
             ),
             "liquidity_coverage_months": (
-                "liquid_assets / (assessed_expense_total / month_count)"
+                "liquid_assets / (observed_expense_total / month_count)"
             ),
             "survival_runway_months": (
-                "liquid_assets / (assessed_expense_total / month_count - "
-                "assessed_income_total / month_count)"
+                "liquid_assets / (observed_expense_total / month_count - "
+                "observed_income_total / month_count)"
             ),
         }
         return expressions[metric_key]
@@ -1447,9 +1385,7 @@ class GoalAssessmentService:
 
     async def _position(self, as_of: date) -> dict[str, Any]:
         if self._batch_basis is not None:
-            position = dict(self._batch_basis.get("positions") or {}).get(as_of)
-            if position is not None:
-                return position
+            return self._batch_basis["positions"][as_of]
         if as_of not in self._position_cache:
             self._position_cache[as_of] = await self._analytics.get_net_worth(
                 as_of=as_of,
@@ -1465,21 +1401,18 @@ class GoalAssessmentService:
     ) -> dict[str, Any]:
         key = (start, end)
         if self._batch_basis is not None:
-            basis_flow = self._batch_basis.get("flow")
-            if isinstance(basis_flow, dict):
-                by_range = {
-                    (
-                        date.fromisoformat(str(item["start_date"])),
-                        date.fromisoformat(str(item["end_date"])),
-                    ): item
-                    for item in basis_flow.get("buckets") or []
-                }
-                selected = [by_range.get(bucket) for bucket in buckets]
-                if all(item is not None for item in selected):
-                    return {
-                        "reporting_currency": basis_flow["reporting_currency"],
-                        "buckets": selected,
-                    }
+            basis_flow = self._batch_basis["flow"]
+            by_range = {
+                (
+                    date.fromisoformat(str(item["start_date"])),
+                    date.fromisoformat(str(item["end_date"])),
+                ): item
+                for item in basis_flow["buckets"]
+            }
+            return {
+                "reporting_currency": basis_flow["reporting_currency"],
+                "buckets": [by_range[bucket] for bucket in buckets],
+            }
         if key not in self._flow_cache:
             self._flow_cache[key] = await self._analytics.get_cashflow_period(
                 start_date=start,

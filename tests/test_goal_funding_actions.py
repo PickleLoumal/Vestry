@@ -6,6 +6,7 @@ from typing import Any
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.goal_funding_actions import (
     GoalFundingActionService,
 )
@@ -138,6 +139,7 @@ async def test_binding_actionability_has_one_typed_expected_state_owner() -> Non
         goal_repository=goals,
         account_repository=_Accounts(_account("account-1", currency="HKD")),
         fx_service=_Fx(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     preview = await service.preview_binding(
@@ -165,6 +167,7 @@ async def test_binding_actionability_blocks_owned_account_and_nonzero_unbind() -
         goal_repository=goals,
         account_repository=_Accounts(_account("account-1", currency="HKD")),
         fx_service=_Fx(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     rebind = await service.preview_binding(
@@ -191,6 +194,7 @@ async def test_same_currency_transfer_freezes_decimal_identity_and_executes_once
         goal_repository=goals,
         account_repository=_Accounts(_account("source", currency="HKD")),
         fx_service=_Fx(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     quote = await service.quote_transfer(
@@ -224,6 +228,7 @@ async def test_release_is_limited_to_goal_attributed_amount() -> None:
         goal_repository=_Goals(goal),
         account_repository=_Accounts(_account("destination", currency="HKD")),
         fx_service=_Fx(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     with pytest.raises(ValueError, match="Goal account balance"):
@@ -242,6 +247,7 @@ async def test_cross_currency_quote_distinguishes_system_and_user_settlement() -
         goal_repository=goals,
         account_repository=_Accounts(_account("source", currency="HKD")),
         fx_service=_Fx("0.1282"),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     system = await service.quote_transfer(
@@ -278,6 +284,7 @@ async def test_transfer_rejects_fee_when_total_debit_exceeds_balance() -> None:
             _account("source", currency="HKD", balance="100.00")
         ),
         fx_service=_Fx(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     with pytest.raises(ValueError, match="exceeds the source account balance"):
@@ -311,6 +318,7 @@ async def test_virtual_archive_freezes_provenance_replacement_and_fx_override() 
         goal_repository=goals,
         account_repository=_Accounts(_account("destination", currency="HKD")),
         fx_service=_Fx("7.8"),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     actionability = await service.preview_archive(
@@ -353,6 +361,7 @@ async def test_existing_binding_archive_has_no_return_leg_or_fx_channel() -> Non
         goal_repository=_Goals(_goal(funding_mode="existing")),
         account_repository=_Accounts(),
         fx_service=_Fx(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     actionability = await service.preview_archive(
@@ -376,6 +385,7 @@ async def test_execute_propagates_atomic_stale_state_conflict_without_requoting(
         goal_repository=goals,
         account_repository=_Accounts(_account("source", currency="HKD")),
         fx_service=_Fx(),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     quote = await service.quote_transfer(
         goal_id="goal-1",

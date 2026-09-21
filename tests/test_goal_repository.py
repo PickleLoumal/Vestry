@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.domain.goals import GoalCommandStateConflictError
 from vestry.ledger.models import (
     AccountModel,
@@ -25,7 +26,7 @@ def _rows():
     ledger_id = uuid4()
     goal_id = uuid4()
     revision_id = uuid4()
-    now = datetime(2026, 8, 7, tzinfo=timezone.utc)
+    now = datetime(2026, 8, 7, tzinfo=UTC)
     goal = GoalModel(
         id=goal_id,
         ledger_id=ledger_id,
@@ -163,9 +164,9 @@ async def test_funding_scope_serializes_business_date_before_fingerprinting(
         lambda: business_date,
     )
 
-    result = await LedgerGoalRepository()._funding_by_goal_id(
-        Session(), ledger_id, [goal]
-    )
+    result = await LedgerGoalRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._funding_by_goal_id(Session(), ledger_id, [goal])
 
     funding = result[str(goal.id)]
     assert funding["as_of"] == business_date
@@ -197,7 +198,9 @@ async def test_lifecycle_transition_appends_an_event(monkeypatch) -> None:
     async def fake_scope():
         yield Session()
 
-    repo = LedgerGoalRepository()
+    repo = LedgerGoalRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr("vestry.ledger.repositories.goal.session_scope", fake_scope)
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     monkeypatch.setattr(
@@ -254,7 +257,9 @@ async def test_funded_goal_must_use_atomic_archive_workflow(monkeypatch) -> None
     async def fake_scope():
         yield Session()
 
-    repo = LedgerGoalRepository()
+    repo = LedgerGoalRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr("vestry.ledger.repositories.goal.session_scope", fake_scope)
     monkeypatch.setattr(repo, "_resolve_ledger_id", AsyncMock(return_value=ledger_id))
     binding = GoalFundingBindingModel(
@@ -320,8 +325,16 @@ async def test_goal_transfer_replays_system_generated_fx_without_regenerating(
     destination_account_id = str(uuid4())
 
     class TransactionModule:
-        def __init__(self, *, ledger_id: str) -> None:
+        def __init__(
+            self,
+            *,
+            ledger_id: str,
+            market_data_provider: object,
+            owner_user_id: str | None = None,
+        ) -> None:
+            assert market_data_provider is CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
             assert ledger_id == str(goal.ledger_id)
+            assert owner_user_id is None
 
         async def get_by_idempotency_key(self, *_args, **_kwargs):
             return {
@@ -343,7 +356,9 @@ async def test_goal_transfer_replays_system_generated_fx_without_regenerating(
         TransactionModule,
     )
 
-    result = await LedgerGoalRepository()._replay_goal_transfer_if_exists(
+    result = await LedgerGoalRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._replay_goal_transfer_if_exists(
         session=object(),
         ledger_id=ledger_id,
         idempotency_key="goal-system-fx-replay-0001",

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Mapping
 from datetime import date
-from decimal import Decimal
 from typing import Annotated, Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -26,6 +24,7 @@ from vestry.application.services.goal_assessment import (
     validate_goal_health_series_query,
 )
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
+from vestry.domain.financial_metrics import assert_finite_numbers
 from vestry.presentation.schemas.goals import (
     GoalDecimal,
     GoalDefinitionInput,
@@ -48,15 +47,11 @@ GoalReadToolName = Literal[
 class GoalPortfolioQueryArguments(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
 
-    lifecycle_states: list[
-        Literal["draft", "active", "paused", "archived"]
-    ] = Field(
+    lifecycle_states: list[Literal["draft", "active", "paused", "archived"]] = Field(
         default_factory=lambda: ["active", "paused"],
         min_length=1,
         max_length=4,
-        description=(
-            "Exact lifecycle states to read; defaults to active and paused."
-        ),
+        description=("Exact lifecycle states to read; defaults to active and paused."),
         json_schema_extra={
             "uniqueItems": True,
             "default": ["active", "paused"],
@@ -132,13 +127,11 @@ class GoalHealthSeriesQueryArguments(BaseModel):
 
     @model_validator(mode="after")
     def validate_canonical_query(self) -> GoalHealthSeriesQueryArguments:
-        normalized_goal_ids, normalized_factor_keys = (
-            validate_goal_health_series_query(
-                goal_ids=self.goal_ids,
-                factor_keys=self.factor_keys,
-                start_date=self.start_date,
-                end_date=self.end_date,
-            )
+        normalized_goal_ids, normalized_factor_keys = validate_goal_health_series_query(
+            goal_ids=self.goal_ids,
+            factor_keys=self.factor_keys,
+            start_date=self.start_date,
+            end_date=self.end_date,
         )
         self.goal_ids = list(normalized_goal_ids)
         self.factor_keys = (
@@ -214,37 +207,27 @@ class _GoalVirtualFundingProposalArguments(_GoalFundingBindingProposalArguments)
     funding_mode: Literal["virtual"]
 
 
-class GoalFundingBindExistingProposalArguments(
-    _GoalExistingFundingProposalArguments
-):
+class GoalFundingBindExistingProposalArguments(_GoalExistingFundingProposalArguments):
     action: Literal["bind"]
 
 
-class GoalFundingBindVirtualProposalArguments(
-    _GoalVirtualFundingProposalArguments
-):
+class GoalFundingBindVirtualProposalArguments(_GoalVirtualFundingProposalArguments):
     action: Literal["bind"]
 
 
-class GoalFundingRebindExistingProposalArguments(
-    _GoalExistingFundingProposalArguments
-):
+class GoalFundingRebindExistingProposalArguments(_GoalExistingFundingProposalArguments):
     action: Literal["rebind"]
     reason: StrictStr | None = Field(default=None, max_length=1000)
     funds_disposition: Literal["transfer", "return"]
 
 
-class GoalFundingRebindVirtualProposalArguments(
-    _GoalVirtualFundingProposalArguments
-):
+class GoalFundingRebindVirtualProposalArguments(_GoalVirtualFundingProposalArguments):
     action: Literal["rebind"]
     reason: StrictStr | None = Field(default=None, max_length=1000)
     funds_disposition: Literal["transfer", "return"]
 
 
-class GoalFundingUnbindProposalArguments(
-    _GoalFundingBindingProposalArguments
-):
+class GoalFundingUnbindProposalArguments(_GoalFundingBindingProposalArguments):
     action: Literal["unbind"]
     reason: StrictStr | None = Field(default=None, max_length=1000)
 
@@ -302,9 +285,7 @@ class GoalFundsContributeProposalArguments(_GoalFundsTransferProposalArguments):
     source_account_id: StrictStr = Field(min_length=1, max_length=128)
 
 
-class GoalFundsContributeWithFeeProposalArguments(
-    _GoalFundsTransferWithFeeArguments
-):
+class GoalFundsContributeWithFeeProposalArguments(_GoalFundsTransferWithFeeArguments):
     action: Literal["contribute"]
     source_account_id: StrictStr = Field(min_length=1, max_length=128)
 
@@ -314,9 +295,7 @@ class GoalFundsReleaseProposalArguments(_GoalFundsTransferProposalArguments):
     destination_account_id: StrictStr = Field(min_length=1, max_length=128)
 
 
-class GoalFundsReleaseWithFeeProposalArguments(
-    _GoalFundsTransferWithFeeArguments
-):
+class GoalFundsReleaseWithFeeProposalArguments(_GoalFundsTransferWithFeeArguments):
     action: Literal["release"]
     destination_account_id: StrictStr = Field(min_length=1, max_length=128)
 
@@ -408,8 +387,7 @@ class GoalArchiveProposalArguments(_GoalProposalArguments):
             if any(not str(key).strip() for key in mapping):
                 raise ValueError("Goal archive mapping keys cannot be blank")
         if any(
-            not str(value).strip()
-            for value in self.replacement_account_ids.values()
+            not str(value).strip() for value in self.replacement_account_ids.values()
         ):
             raise ValueError("replacement account ids cannot be blank")
         return self
@@ -422,21 +400,6 @@ GoalProposalArguments = (
     | GoalFundsTransferProposalArguments
     | GoalArchiveProposalArguments
 )
-
-
-def _assert_finite_numbers(value: Any, *, path: str = "result") -> None:
-    if isinstance(value, bool) or value is None:
-        return
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(f"{path} contains a non-finite number")
-    if isinstance(value, Decimal) and not value.is_finite():
-        raise ValueError(f"{path} contains a non-finite decimal")
-    if isinstance(value, dict):
-        for key, item in value.items():
-            _assert_finite_numbers(item, path=f"{path}.{key}")
-    elif isinstance(value, (list, tuple)):
-        for index, item in enumerate(value):
-            _assert_finite_numbers(item, path=f"{path}.{index}")
 
 
 class GoalToolQueryScope(BaseModel):
@@ -574,9 +537,7 @@ class GoalPortfolioToolResult(_GoalToolResult):
             assert assessment is not None
             expected_counts[assessment.health.value] += 1
         if self.health_counts.model_dump(mode="json") != expected_counts:
-            raise ValueError(
-                "Goal portfolio health counts do not match assessed Goals"
-            )
+            raise ValueError("Goal portfolio health counts do not match assessed Goals")
         return self
 
 
@@ -670,11 +631,38 @@ class GoalHealthSeriesToolResult(_GoalToolResult):
         return self
 
 
+class GoalPortfolioMaterializedToolResult(GoalPortfolioToolResult):
+    evidence: list[dict[str, Any]]
+    summary: str = Field(min_length=1)
+
+
+class GoalDefinitionMaterializedToolResult(GoalDefinitionToolResult):
+    evidence: list[dict[str, Any]]
+    summary: str = Field(min_length=1)
+
+
+class GoalFactorCatalogMaterializedToolResult(GoalFactorCatalogToolResult):
+    evidence: list[dict[str, Any]]
+    summary: str = Field(min_length=1)
+
+
+class GoalHealthSeriesMaterializedToolResult(GoalHealthSeriesToolResult):
+    evidence: list[dict[str, Any]]
+    summary: str = Field(min_length=1)
+
+
 _RESULT_MODELS: dict[str, type[_GoalToolResult]] = {
     "goal_portfolio_read": GoalPortfolioToolResult,
     "goal_definition_read": GoalDefinitionToolResult,
     "goal_factor_catalog_read": GoalFactorCatalogToolResult,
     "goal_health_series_read": GoalHealthSeriesToolResult,
+}
+
+_MATERIALIZED_RESULT_MODELS: dict[str, type[_GoalToolResult]] = {
+    "goal_portfolio_read": GoalPortfolioMaterializedToolResult,
+    "goal_definition_read": GoalDefinitionMaterializedToolResult,
+    "goal_factor_catalog_read": GoalFactorCatalogMaterializedToolResult,
+    "goal_health_series_read": GoalHealthSeriesMaterializedToolResult,
 }
 
 _ARGUMENT_MODELS: dict[str, type[BaseModel]] = {
@@ -737,7 +725,20 @@ def _canonical_json_schema(schema: dict[str, Any]) -> dict[str, Any]:
     result = normalize(schema)
     if not isinstance(result, dict):
         raise TypeError("Goal tool schema must be an object")
-    if result.get("type") == "object":
+    variants = result.get("anyOf")
+    if (
+        result.get("type") is None
+        and isinstance(variants, list)
+        and variants
+        and all(
+            isinstance(variant, dict) and variant.get("type") == "object"
+            for variant in variants
+        )
+    ):
+        # Function parameters are always a JSON object on provider APIs. Keep
+        # the discriminated union constraints while declaring that root type.
+        result["type"] = "object"
+    if result.get("type") == "object" and "anyOf" not in result:
         result.setdefault("additionalProperties", False)
     return result
 
@@ -792,12 +793,39 @@ def goal_tool_output_schema(tool_name: str) -> dict[str, Any]:
     return model.model_json_schema()
 
 
+def goal_tool_materialized_output_schema(tool_name: str) -> dict[str, Any]:
+    try:
+        model = _MATERIALIZED_RESULT_MODELS[tool_name]
+    except KeyError as exc:
+        raise ValueError(f"Unsupported Goal read tool: {tool_name}") from exc
+    return model.model_json_schema()
+
+
 def validate_goal_tool_result(tool_name: str, payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise TypeError("Goal tool result must be an object")
-    _assert_finite_numbers(payload)
+    assert_finite_numbers(payload, path="result")
     try:
         model = _RESULT_MODELS[tool_name]
+    except KeyError as exc:
+        raise ValueError(f"Unsupported Goal read tool: {tool_name}") from exc
+    validated = model.model_validate(payload)
+    return to_jsonable_python(
+        validated.model_dump(mode="json"),
+        temporal_mode="iso8601",
+        timedelta_mode="iso8601",
+    )
+
+
+def validate_goal_materialized_tool_result(
+    tool_name: str,
+    payload: Any,
+) -> dict[str, Any]:
+    if not isinstance(payload, dict):
+        raise TypeError("Materialized Goal tool result must be an object")
+    assert_finite_numbers(payload, path="result")
+    try:
+        model = _MATERIALIZED_RESULT_MODELS[tool_name]
     except KeyError as exc:
         raise ValueError(f"Unsupported Goal read tool: {tool_name}") from exc
     validated = model.model_validate(payload)
@@ -849,8 +877,10 @@ __all__ = [
     "GoalToolQueryScope",
     "goal_proposal_input_schema",
     "goal_tool_input_schema",
+    "goal_tool_materialized_output_schema",
     "goal_tool_output_schema",
     "make_goal_query_scope",
+    "validate_goal_materialized_tool_result",
     "validate_goal_proposal_arguments",
     "validate_goal_tool_arguments",
     "validate_goal_tool_result",
