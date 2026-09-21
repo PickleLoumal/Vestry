@@ -1,8 +1,8 @@
-import type { AnswerBlock } from '@/shared/api/attribution'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { fireEvent, render, screen } from '@testing-library/react'
+import type { AnswerBlock } from '@vestry/runtime-contracts'
 import { type ReactNode, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
@@ -161,7 +161,7 @@ vi.mock('@/components/widgets', () => ({
             )
             return (
               <div key={block.block_id} data-artifact-ref={block.artifact_id}>
-                {artifact?.title ?? block.artifact_id}
+                {artifact?.name ?? block.artifact_id}
               </div>
             )
           }
@@ -795,13 +795,17 @@ describe('StructuredStrategistRow', () => {
 
   it('renders a referenced artifact inside the typed answer body', () => {
     const artifact: ArtifactPayload = {
+      schema_version: 2,
       artifact_id: 'artifact-1',
       kind: 'table',
-      title: 'Runway schedule',
-      mime_type: 'application/json',
-      data: { rows: [] },
+      name: 'Runway schedule',
+      mime: 'application/json',
+      sha256: '1633902c6cbba5e7770dbed172df754a25078bb76efe1f23474edc87f1a47655',
+      byte_length: 11,
+      content: { kind: 'inline', data: { rows: [] } },
       source_ids: [],
-      metadata: {},
+      evidence_ids: [],
+      derivation_ids: [],
     }
     const answer = answerWithBlocks('See the schedule.', [
       { type: 'artifact_ref', block_id: 'artifact-block', artifact_id: artifact.artifact_id },

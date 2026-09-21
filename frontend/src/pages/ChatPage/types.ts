@@ -1,16 +1,9 @@
 // Type definitions for ChatPage
 
 // Import OpenAPI-generated types
-import type { ChatResponse } from '@/shared/api'
 
-import type { ChatImageAttachment } from '@/components/chat/chatTurnQueue'
-import type {
-  AnswerDocument,
-  AttributionGraphSnapshot,
-  MaterializedToolEvidence,
-} from '@/shared/api/attribution'
+import type { ChatFileAttachment, ChatImageAttachment } from '@/components/chat/chatTurnQueue'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
-import type { WebSearchActivityDetails } from '@/shared/api/runtimeEvents'
 // Import streaming types for thinking chain + verification
 import type {
   ArtifactPayload,
@@ -22,6 +15,12 @@ import type {
   ToolResultEvent,
   UsageSummary,
 } from '@/shared/api/streaming'
+import type {
+  AnswerDocument,
+  AttributionGraphSnapshot,
+  MaterializedToolEvidence,
+} from '@vestry/runtime-contracts'
+import type { WebSearchActivityDetails } from '@vestry/runtime-contracts'
 import type { ChatMention } from './mentions/types'
 import type { ProposalGroupView } from './proposals/types'
 
@@ -61,6 +60,7 @@ export type WorkActivityItem = {
     | 'assembling_context'
     | 'preparing_verification'
     | 'starting_analysis'
+    | 'context_compaction'
     | 'web_search'
   status: 'started' | 'completed' | 'failed'
   durationMs?: number | null
@@ -93,6 +93,7 @@ export type RunTimelineItem =
       content: string
       mentions?: ChatMention[]
       images?: ChatImageAttachment[]
+      files?: ChatFileAttachment[]
       status: 'pending' | 'accepted'
     }
   | {
@@ -208,10 +209,10 @@ export interface ChatMessage {
   clientUserMessageId?: string
   mentions?: ChatMention[]
   images?: ChatImageAttachment[]
+  files?: ChatFileAttachment[]
   timestamp: string
   interactionId?: string
   ref?: string
-  response?: ChatResponse
   isLoading?: boolean
   /** False while the canonical Turn stream is open; omitted means persisted history. */
   streamComplete?: boolean

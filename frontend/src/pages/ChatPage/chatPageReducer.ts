@@ -3,7 +3,7 @@ import {
   type AttributionGraphSnapshot,
   type MaterializedToolEvidence,
   parseAttributedAnswer,
-} from '@/shared/api/attribution'
+} from '@vestry/runtime-contracts'
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
 import {

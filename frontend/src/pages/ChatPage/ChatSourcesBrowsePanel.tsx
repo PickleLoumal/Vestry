@@ -1,66 +1,97 @@
-export interface ChatSourceBrowseEntry {
-  url: string
-  domain: string
-  title: string | null
+import { WorkspaceIcon } from '@/components/chat-workspace/WorkspaceChrome'
+import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
+import { useState } from 'react'
+import type { ChatSourceBrowseEntry } from './chatSources'
+import { useChatAttachmentImageUrl } from './useChatAttachmentImageUrl'
+
+function PageIcon({ domain }: { domain: string }) {
+  const [failed, setFailed] = useState(false)
+  return failed ? (
+    <span className="cw-source-initial" aria-hidden>
+      {domain[0]?.toUpperCase()}
+    </span>
+  ) : (
+    <img
+      className="cw-source-thumbnail"
+      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`}
+      alt=""
+      loading="lazy"
+      referrerPolicy="no-referrer"
+      onError={() => setFailed(true)}
+    />
+  )
 }
 
-function faviconUrl(domain: string): string {
-  return `https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=32`
+function AttachmentThumbnail({ file }: { file: ChatFileAttachment }) {
+  const url = useChatAttachmentImageUrl({ ...file, detail: 'auto' })
+  return url ? (
+    <img className="cw-source-thumbnail" src={url} alt="" />
+  ) : (
+    <WorkspaceIcon name="document" />
+  )
 }
 
-interface ChatSourcesBrowsePanelProps {
+/** Codex SourcesSidePanelList / SourceDetails: source title, address and provenance. */
+export function ChatSourcesBrowsePanel({
+  entries,
+  files = [],
+  onOpenFile,
+}: {
   entries: ChatSourceBrowseEntry[]
-  /** User prompt for the latest assistant turn (shown when there are no sources). */
-  turnUserPrompt?: string
-}
-
-/**
- * Links-style list for the Sources transcript tab (light theme, Perplexity-inspired rows).
- */
-export function ChatSourcesBrowsePanel({ entries, turnUserPrompt }: ChatSourcesBrowsePanelProps) {
-  if (entries.length === 0) {
-    const label = turnUserPrompt?.trim() || '—'
-    return (
-      <p className="text-[13px] leading-normal text-zinc-500">
-        No web sources for:{' '}
-        <span className="font-medium text-zinc-800">{label}</span>
-      </p>
-    )
-  }
-
+  files?: ChatFileAttachment[]
+  onOpenFile?: (file: ChatFileAttachment) => void
+}) {
+  if (!entries.length && !files.length)
+    return <p className="cw-sources-empty">No sources in this conversation.</p>
   return (
-    <div className="pb-32 pt-2">
-      <p className="mb-6 text-[11px] font-medium uppercase tracking-wide text-zinc-400">
-        Sources ({entries.length})
-      </p>
-      <ul className="flex flex-col gap-8">
-        {entries.map((entry) => (
-          <li key={entry.url} className="flex gap-4 border-b border-zinc-100 pb-8 last:border-0">
-            <div className="min-w-0 flex-1">
-              <div className="mb-1 flex items-center gap-2">
-                <img
-                  src={faviconUrl(entry.domain)}
-                  alt=""
-                  className="size-4 shrink-0 rounded-sm bg-white"
-                  onError={(event) => {
-                    ;(event.target as HTMLImageElement).style.visibility = 'hidden'
-                  }}
+    <ul className="cw-source-details" aria-label="Conversation sources">
+      {[...files].reverse().map((file) => (
+        <li key={file.id}>
+          <button
+            type="button"
+            className="cw-source-heading"
+            aria-label={file.name}
+            onClick={() => onOpenFile?.(file)}
+          >
+            <span className="cw-source-icon">
+              {file.mediaType.startsWith('image/') ? (
+                <AttachmentThumbnail file={file} />
+              ) : (
+                <WorkspaceIcon
+                  name={
+                    file.mediaType.includes('csv') || /\.csv$/i.test(file.name)
+                      ? 'spreadsheet'
+                      : 'document'
+                  }
                 />
-                <span className="text-[12px] text-zinc-600">{entry.domain}</span>
-              </div>
-              <p className="mb-1 truncate font-mono text-[11px] text-zinc-400">{entry.url}</p>
-              <a
-                href={entry.url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-[15px] font-medium text-zinc-900 hover:underline"
-              >
-                {entry.title?.trim() || entry.domain}
-              </a>
-            </div>
-          </li>
-        ))}
-      </ul>
-    </div>
+              )}
+            </span>
+            <span className="cw-source-text">
+              <span className="cw-source-title">{file.name}</span>
+              <span className="cw-source-address">{file.relativePath}</span>
+            </span>
+          </button>
+          <p className="cw-source-description">Attached to the conversation</p>
+        </li>
+      ))}
+      {entries.map((entry) => (
+        <li key={entry.url}>
+          <a
+            className="cw-source-heading"
+            href={entry.url}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            <span className="cw-source-icon">
+              <PageIcon domain={entry.domain} />
+            </span>
+            <span className="cw-source-text">
+              <span className="cw-source-title">{entry.title || entry.domain}</span>
+              <span className="cw-source-address">{entry.url}</span>
+            </span>
+          </a>
+        </li>
+      ))}
+    </ul>
   )
 }

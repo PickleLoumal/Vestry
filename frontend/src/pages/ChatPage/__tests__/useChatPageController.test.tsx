@@ -95,26 +95,17 @@ vi.mock('@/contexts/UserAuthContext', () => ({
 }))
 
 vi.mock('../chatModelSelection', () => ({
-  // Chat is GLM-only: mirror the real module's allowlist + default.
+  // Mirror the canonical GLM profiles used by these controller tests.
   // biome-ignore lint/style/useNamingConvention: mock must match the exported constant.
   DEFAULT_CHAT_MODEL_ID: 'glm-5.2-effort-high',
   isAllowedChatModelId: (modelId: string) =>
-    modelId.startsWith('glm') || modelId.startsWith('glm-5.'),
+    /^glm-5\.2-effort-(none|high|max)$/.test(modelId) || /^glm-5\.1(?:-thinking)?$/.test(modelId),
   chatModelReasoningEffort: (modelId: string) =>
-    modelId.includes('max')
-      ? 'max'
-      : modelId.includes('high') || modelId === 'glm-thinking'
-        ? 'high'
-        : 'off',
+    modelId.includes('max') ? 'max' : modelId.includes('high') ? 'high' : 'off',
   getModelById: (modelId: string) => ({
-    id:
-      modelId === 'glm-thinking'
-        ? 'glm-5.2-effort-high'
-        : modelId === 'glm-thinking-max'
-          ? 'glm-5.2-effort-max'
-          : modelId,
+    id: modelId,
     provider: modelId.startsWith('gemini') ? 'gemini' : modelId.startsWith('glm') ? 'glm' : 'xai',
-    providerModel: modelId.startsWith('glm') ? 'glm-5.2' : 'grok-4.3-latest',
+    providerModel: modelId.startsWith('glm-5.1') ? 'glm-5.1' : 'glm-5.2',
   }),
 }))
 
@@ -380,15 +371,8 @@ describe('useChatPageController (event-sourced subscriber)', () => {
     expect(result.current.modelPreference).toBe('glm-5.1-thinking')
   })
 
-  it('accepts a stored GLM model preference', async () => {
-    storage[MODEL_STORAGE_KEY] = 'glm-thinking'
-    const { useChatPageController } = await import('../useChatPageController')
-    const { result } = renderHook(() => useChatPageController(), { wrapper })
-    expect(result.current.modelPreference).toBe('glm-5.2-effort-high')
-  })
-
-  it('accepts a stored GLM max-effort model preference', async () => {
-    storage[MODEL_STORAGE_KEY] = 'glm-thinking-max'
+  it('accepts a stored canonical GLM max-effort model preference', async () => {
+    storage[MODEL_STORAGE_KEY] = 'glm-5.2-effort-max'
     const { useChatPageController } = await import('../useChatPageController')
     const { result } = renderHook(() => useChatPageController(), { wrapper })
     expect(result.current.modelPreference).toBe('glm-5.2-effort-max')

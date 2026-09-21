@@ -998,7 +998,7 @@ function DesktopSidebarPeek({
   const popupOpenRef = useRef(false)
   const blockingDialogOpenRef = useRef(false)
   const resizingRef = useRef(false)
-  const intentTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const intentTimerRef = useRef<number | null>(null)
   const shouldReduceMotion = Boolean(useReducedMotion())
 
   const updateOpenState = useCallback(() => {

@@ -11,7 +11,7 @@ import {
 } from 'react'
 
 export const COMMENTARY_DISCLOSURE_DURATION_SEC = 0.3
-export const COMMENTARY_DISCLOSURE_EASE = [0.19, 1, 0.22, 1] as const
+export const COMMENTARY_DISCLOSURE_EASE: [number, number, number, number] = [0.19, 1, 0.22, 1]
 export const COMMENTARY_HEADER_MIN_LIFETIME_MS = 1_000
 const SCROLL_FADE_THRESHOLD_PX = 1
 const SCROLL_FADE_DISTANCE = '1.5rem'
@@ -32,7 +32,7 @@ const disclosureTransition = (reduceMotion: boolean | null) =>
     ? { duration: 0 }
     : {
         duration: COMMENTARY_DISCLOSURE_DURATION_SEC,
-        ease: [...COMMENTARY_DISCLOSURE_EASE],
+        ease: COMMENTARY_DISCLOSURE_EASE,
       }
 
 export function useVerticalScrollFade(scrollRef: RefObject<HTMLElement | null>, enabled = true) {

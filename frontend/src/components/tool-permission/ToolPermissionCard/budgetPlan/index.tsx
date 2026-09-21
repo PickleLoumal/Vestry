@@ -182,7 +182,6 @@ export type BudgetPlanAllocationRow = {
 type BudgetPlanAllocationStats = {
   meanAmount: number | null
   standardDeviationAmount: number | null
-  varianceAmount: number | null
   coefficientOfVariation: number | null
   p75Amount: number | null
   p90Amount: number | null
@@ -297,7 +296,6 @@ const budgetPlanAllocationStatsByKey = (
           {
             meanAmount: readNumber(obj.mean_amount) ?? readNumber(obj.amount),
             standardDeviationAmount: readNumber(obj.standard_deviation_amount),
-            varianceAmount: readNumber(obj.variance_amount),
             coefficientOfVariation: readNumber(obj.coefficient_of_variation),
             p75Amount: readNumber(obj.p75_amount),
             p90Amount: readNumber(obj.p90_amount),
@@ -397,14 +395,6 @@ const budgetPlanTextStatsRow = (
   value: ReactNode | null | undefined
 ): BudgetPlanStatsHoverRow | null => (value ? { label, value } : null)
 
-const BudgetPlanVarianceValue = ({
-  amount,
-  currency,
-}: {
-  amount: number
-  currency: string
-}) => <MoneyParts amount={amount} currency={`${currency}²`} className="inline-block text-right" />
-
 const compactBudgetPlanRows = (
   rows: Array<BudgetPlanStatsHoverRow | null>
 ): BudgetPlanStatsHoverRow[] =>
@@ -453,12 +443,6 @@ const budgetPlanStatsHoverGroups = (
       title: 'Spread',
       rows: compactBudgetPlanRows([
         budgetPlanMoneyStatsRow('SD', stats?.standardDeviationAmount, currency),
-        isBudgetPlanStatNumber(stats?.varianceAmount)
-          ? {
-              label: 'Variance',
-              value: <BudgetPlanVarianceValue amount={stats.varianceAmount} currency={currency} />,
-            }
-          : null,
         budgetPlanTextStatsRow('CV', cvLabel),
       ]),
     },

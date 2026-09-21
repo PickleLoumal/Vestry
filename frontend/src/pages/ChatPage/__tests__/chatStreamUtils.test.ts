@@ -1,4 +1,4 @@
-import { parseRuntimeStreamEvent } from '@/shared/api/streaming'
+import { ArtifactPayloadSchema, parseRuntimeStreamEvent } from '@/shared/api/streaming'
 import type { UsageSummary } from '@/shared/api/streaming'
 import { setActiveProfileTimezone } from '@/shared/profileTimezone'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
@@ -273,7 +273,12 @@ describe('runtime timeline projection', () => {
         kind: 'tool',
         callId: 'call-1',
         toolName: 'ledger_read',
-        executionGroup: { id: 'parallel-1', mode: 'parallel', index: 0, size: 2 },
+        executionGroup: {
+          id: 'parallel-1',
+          mode: 'parallel',
+          index: 0,
+          size: 2,
+        },
         step: {
           type: 'log',
           agent: 'orchestrator',
@@ -309,7 +314,12 @@ describe('runtime timeline projection', () => {
       {
         kind: 'tool',
         callId: 'call-1',
-        executionGroup: { id: 'parallel-1', mode: 'parallel', index: 0, size: 2 },
+        executionGroup: {
+          id: 'parallel-1',
+          mode: 'parallel',
+          index: 0,
+          size: 2,
+        },
         step: {
           action: 'Finished Ledger Read',
           metadata: {
@@ -346,7 +356,12 @@ describe('runtime timeline projection', () => {
       callId: 'call-late',
       toolName: 'ledger_read',
       display,
-      executionGroup: { id: 'parallel-late', mode: 'parallel', index: 0, size: 2 },
+      executionGroup: {
+        id: 'parallel-late',
+        mode: 'parallel',
+        index: 0,
+        size: 2,
+      },
       step: {
         type: 'log',
         agent: 'orchestrator',
@@ -401,7 +416,6 @@ describe('runtime timeline projection', () => {
         checked_claim_count: 1,
         checked_mention_count: 1,
         checked_formula_count: 0,
-        checked_citation_group_count: 0,
       },
     })
   })
@@ -524,7 +538,10 @@ describe('runtime timeline projection', () => {
     expect(settleRunningRunTimelineTools([running, complete], 'Stopped')).toMatchObject([
       {
         callId: 'call-running',
-        step: { action: 'Failed ledger_read: Stopped', metadata: { status: 'error' } },
+        step: {
+          action: 'Failed ledger_read: Stopped',
+          metadata: { status: 'error' },
+        },
       },
       complete,
     ])
@@ -581,7 +598,11 @@ describe('tool permission contracts', () => {
 
   it('preserves request arguments and never reopens a terminal permission', () => {
     const allowed = permission({ decision: 'allow', status: 'allowed' })
-    const latePending = permission({ arguments: {}, decision: 'ask', status: 'pending' })
+    const latePending = permission({
+      arguments: {},
+      decision: 'ask',
+      status: 'pending',
+    })
 
     expect(upsertToolPermissions([permission()], allowed)).toEqual([
       expect.objectContaining({
@@ -629,9 +650,15 @@ describe('proposal groups', () => {
       proposal_group: proposalPayload(),
     })
 
-    expect(group).toMatchObject({ group_id: 'pg-1', version: 1, items: [{ item_id: 'item-1' }] })
+    expect(group).toMatchObject({
+      group_id: 'pg-1',
+      version: 1,
+      items: [{ item_id: 'item-1' }],
+    })
     expect(
-      proposalGroupFromToolOutput('ledger_read', { proposal_group: proposalPayload() })
+      proposalGroupFromToolOutput('ledger_read', {
+        proposal_group: proposalPayload(),
+      })
     ).toBeNull()
     expect(proposalGroupFromToolOutput('propose_transaction', { malformed: true })).toBeNull()
   })
@@ -770,6 +797,118 @@ describe('history reconstruction', () => {
     ).toThrow()
   })
 
+  it('restores only v2 artifact payloads from history', () => {
+    const answer = attributedAnswerFixture('The chart is attached.', {
+      runId: 'run-history',
+      sessionId: 'session-history',
+    })
+    const base = {
+      id: 'hist-artifact',
+      query: 'Show the chart.',
+      created_at: '2026-08-28T00:00:00Z',
+      success: true,
+      document: answer.document,
+      attribution: answer.attribution,
+    }
+    const artifact = {
+      schema_version: 2 as const,
+      artifact_id: 'artifact-history',
+      kind: 'image' as const,
+      name: 'chart.png',
+      mime: 'image/png',
+      sha256: 'a'.repeat(64),
+      byte_length: 128,
+      content: {
+        kind: 'stored' as const,
+        href: '/agents/sessions/session-history/analysis-artifacts/workspace-1/cell-1/artifact-history',
+      },
+      source_ids: [],
+      evidence_ids: [],
+      derivation_ids: [],
+    }
+
+    const messages = buildChatHistoryFromHistory([{ ...base, artifacts: [artifact] }])
+    expect(messages[1]?.artifacts).toEqual([artifact])
+
+    expect(() =>
+      buildChatHistoryFromHistory([
+        {
+          ...base,
+          artifacts: [{ ...artifact, source_ids: ['source-missing'] }],
+        },
+      ])
+    ).toThrow()
+
+    expect(() =>
+      buildChatHistoryFromHistory([
+        {
+          ...base,
+          document: {
+            ...answer.document,
+            blocks: [
+              ...answer.document.blocks,
+              {
+                type: 'artifact_ref' as const,
+                block_id: 'block-missing-artifact',
+                artifact_id: 'artifact-missing',
+              },
+            ],
+          },
+          artifacts: [artifact],
+        },
+      ])
+    ).toThrow()
+
+    expect(() =>
+      buildChatHistoryFromHistory([
+        {
+          ...base,
+          artifacts: [
+            {
+              artifact_id: 'legacy-artifact',
+              kind: 'text',
+              title: 'Legacy artifact',
+              mime_type: 'text/plain',
+              data: 'legacy',
+              source_ids: [],
+              metadata: {},
+            } as never,
+          ],
+        },
+      ])
+    ).toThrow()
+  })
+
+  it('validates inline artifact manifests with cross-runtime canonical JSON', () => {
+    const astralKey = '𐀀'
+    const artifact = {
+      schema_version: 2 as const,
+      artifact_id: 'artifact-canonical-json',
+      kind: 'json' as const,
+      name: 'canonical.json',
+      mime: 'application/json',
+      sha256: 'baac67e708e9a170d239fe3143e02ca3d270ca481f7f2c81444d3e348b3cbf24',
+      byte_length: 100,
+      content: {
+        kind: 'inline' as const,
+        data: {
+          float: 1.0,
+          negative_zero: -0.0,
+          small: 1e-7,
+          large: 1e20,
+          [astralKey]: 'astral',
+          '': 'bmp',
+        },
+      },
+      source_ids: [],
+      evidence_ids: [],
+      derivation_ids: [],
+    }
+
+    expect(ArtifactPayloadSchema.parse(artifact)).toEqual(artifact)
+    expect(() => ArtifactPayloadSchema.parse({ ...artifact, sha256: 'a'.repeat(64) })).toThrow()
+  })
+
   it('restores failed turns as system errors without an answer document', () => {
     const messages = buildChatHistoryFromHistory(
       [
@@ -863,7 +1002,9 @@ describe('streaming utilities', () => {
 
     expect(retained).toHaveLength(MAX_THINKING_STEPS)
     expect(retained[0]).toMatchObject({ action: 'step-0' })
-    expect(retained.at(-1)).toMatchObject({ action: `step-${MAX_THINKING_STEPS + 1}` })
+    expect(retained.at(-1)).toMatchObject({
+      action: `step-${MAX_THINKING_STEPS + 1}`,
+    })
   })
 
   it('builds optimistic user and loading rows with typed-answer placeholders', () => {

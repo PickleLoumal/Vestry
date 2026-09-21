@@ -96,7 +96,8 @@ export function useAgentAnalyzeStream({
       const query = payload?.query ?? input
       const queryMentions = payload?.mentions ?? mentions
       const images = payload?.images ?? []
-      if (!query.trim() && images.length === 0) {
+      const files = payload?.files ?? []
+      if (!query.trim() && images.length === 0 && files.length === 0) {
         return
       }
 
@@ -110,6 +111,7 @@ export function useAgentAnalyzeStream({
         query,
         mentions: queryMentions,
         images,
+        files,
         model: selectedModel.providerModel,
         effort: codexEffort(modelPreference),
         currentRoute,
@@ -149,6 +151,8 @@ export function useAgentAnalyzeStream({
         clientUserMessageId: requestId,
         query,
         mentions: editedUserMessage.mentions ?? [],
+        images: editedUserMessage.images,
+        files: editedUserMessage.files,
         model: selectedModel.providerModel,
         effort: codexEffort(modelPreference),
         currentRoute,
@@ -201,6 +205,8 @@ export function useAgentAnalyzeStream({
         clientUserMessageId: requestId,
         query: userMessage.content,
         mentions: userMessage.mentions ?? [],
+        images: userMessage.images,
+        files: userMessage.files,
         model: selectedModel.providerModel,
         effort: codexEffort(modelPreference),
         currentRoute,

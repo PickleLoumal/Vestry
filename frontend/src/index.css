@@ -304,10 +304,6 @@ input[type="number"] {
   background-color: #10b981;
   opacity: 0.4;
 }
-.line-scout {
-  background-color: #f59e0b;
-  opacity: 0.4;
-}
 .line-strategist {
   background-color: #8b5cf6;
   opacity: 0.4;
@@ -536,7 +532,7 @@ input[type="number"] {
   --vc-bg: rgb(253 224 71 / 0.3); /* highlighter yellow */
   --vc-underline: rgb(161 98 7 / 0.45); /* warm gold underline */
 }
-.verified-claim[data-source="scout"] {
+.verified-claim[data-source="market"] {
   --vc-bg: rgb(147 197 253 / 0.3); /* soft sky blue */
   --vc-underline: rgb(37 99 235 / 0.4); /* muted blue underline */
 }
@@ -925,6 +921,42 @@ input[type="number"] {
   --vcw-body: color-mix(in oklab, var(--color-foreground) 60%, transparent);
   --vcw-border: color-mix(in oklab, var(--color-foreground) 8%, transparent);
   --vcw-hover: var(--color-foreground);
+  /* Codex Shell token bridge. These are the recovered electron-light values,
+     mapped once onto Vestry's foreground instead of restyling the component. */
+  --color-token-foreground: var(--color-foreground);
+  --color-token-description-foreground: color-mix(
+    in oklab,
+    var(--color-foreground) 70%,
+    transparent
+  );
+  --color-token-text-tertiary: color-mix(in oklab, var(--color-foreground) 50%, transparent);
+  --color-token-input-placeholder-foreground: color-mix(
+    in oklab,
+    var(--color-foreground) 50%,
+    transparent
+  );
+  --color-token-text-code-block-background: color-mix(
+    in oklab,
+    var(--color-foreground) 5%,
+    transparent
+  );
+  --color-border-heavy: color-mix(in oklab, var(--color-foreground) 12%, transparent);
+  --color-token-terminal-ansi-black: #000;
+  --color-token-terminal-ansi-red: #d53538;
+  --color-token-terminal-ansi-green: #008809;
+  --color-token-terminal-ansi-yellow: #bd5800;
+  --color-token-terminal-ansi-blue: #001bcb;
+  --color-token-terminal-ansi-magenta: #751ed9;
+  --color-token-terminal-ansi-cyan: #0071ea;
+  --color-token-terminal-ansi-white: #666;
+  --color-token-terminal-ansi-bright-black: #000;
+  --color-token-terminal-ansi-bright-red: #f44a4c;
+  --color-token-terminal-ansi-bright-green: #59d24e;
+  --color-token-terminal-ansi-bright-yellow: #f87915;
+  --color-token-terminal-ansi-bright-blue: #006aff;
+  --color-token-terminal-ansi-bright-magenta: #9840ff;
+  --color-token-terminal-ansi-bright-cyan: #20b8ff;
+  --color-token-terminal-ansi-bright-white: #828282;
   --conversation-item-gap: 16px;
   --conversation-grouped-item-gap: 4px;
   color: var(--vcw-body);

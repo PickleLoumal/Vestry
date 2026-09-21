@@ -6,9 +6,9 @@ import {
   CommentaryTerminalIcon,
   CommentaryWrenchIcon,
 } from '@/components/ui/Icons'
-import type { MaterializedToolEvidence } from '@/shared/api/attribution'
 import { normalizeToolDisplay } from '@/shared/api/streaming'
 import type { NormalizedToolDisplay } from '@/shared/api/streaming'
+import type { MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { Fragment, useId, useLayoutEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import { useChatScrollLayoutChange, useCoordinatedDisclosure } from './ChatScrollLayoutContext'
@@ -396,13 +396,20 @@ const buildTimelineSegments = (items: RunTimelineItem[], active: boolean): Timel
 
 const activeTimelineSegmentIndex = (segments: TimelineSegment[], active: boolean): number => {
   if (!active) return -1
-  return segments.findLastIndex((segment) => {
-    if (segment.kind === 'tool_group') return isToolGroupRunning(segment)
-    if (segment.kind === 'work_activity_group') {
-      return segment.items.some(isActiveTimelineCandidate)
+  for (let index = segments.length - 1; index >= 0; index -= 1) {
+    const segment = segments[index]
+    if (!segment) continue
+    if (segment.kind === 'tool_group') {
+      if (isToolGroupRunning(segment)) return index
+      continue
     }
-    return isActiveTimelineCandidate(segment.item)
-  })
+    if (segment.kind === 'work_activity_group') {
+      if (segment.items.some(isActiveTimelineCandidate)) return index
+      continue
+    }
+    if (isActiveTimelineCandidate(segment.item)) return index
+  }
+  return -1
 }
 
 const TimelineDisclosureGroup = ({

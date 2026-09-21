@@ -6,10 +6,12 @@ import {
   SchoolTieIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { ChatAttachmentIcon, CsvPreviewButton, useWorkspaceUploads } from './ChatCsvPreview'
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 
 import type {
+  ChatFileAttachment,
   ChatImageAttachment,
   ChatQueueingPreference,
   ChatTurnQueueSnapshot,
@@ -18,6 +20,11 @@ import type {
 import type { FinancialMission } from '@/features/missions'
 import { recordInputToNextPaint } from '@/lib/performanceMetrics'
 import { cn } from '@/lib/utils'
+import {
+  discardChatAttachment,
+  discardChatAttachments,
+  uploadChatAttachment,
+} from '@/shared/api/chatAttachments'
 import { AgentActivityPill, type AgentActivityState } from './AgentActivityPill'
 import { ChatInputQueue } from './ChatInputQueue'
 import { ChatModelEffortPicker } from './ChatModelEffortPicker'
@@ -38,10 +45,11 @@ const NOOP_QUEUE_RESUME = () => {}
 const MAX_CHAT_IMAGES = 4
 const MAX_CHAT_IMAGE_BYTES = 20 * 1024 * 1024
 const VISION_MODEL_PREFIX = 'deepseek-v4-flash-vision-exp-effort-'
+const CHAT_IMAGE_MEDIA_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
 
-const readImageFile = (file: File): Promise<ChatImageAttachment> =>
+const readImageFile = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
-    if (!['image/png', 'image/jpeg', 'image/gif', 'image/webp'].includes(file.type)) {
+    if (!CHAT_IMAGE_MEDIA_TYPES.has(file.type)) {
       reject(new Error(`${file.name} is not a supported image`))
       return
     }
@@ -51,15 +59,56 @@ const readImageFile = (file: File): Promise<ChatImageAttachment> =>
     }
     const reader = new FileReader()
     reader.onerror = () => reject(reader.error ?? new Error(`Could not read ${file.name}`))
-    reader.onload = () =>
-      resolve({
-        id: crypto.randomUUID(),
-        name: file.name,
-        url: String(reader.result),
-        detail: 'high',
-      })
+    reader.onload = () => resolve(String(reader.result))
     reader.readAsDataURL(file)
   })
+
+type StagedChatAttachment =
+  | { kind: 'image'; attachment: ChatImageAttachment }
+  | { kind: 'file'; attachment: ChatFileAttachment }
+
+async function stageChatAttachment(sessionId: string, file: File): Promise<StagedChatAttachment> {
+  if (!CHAT_IMAGE_MEDIA_TYPES.has(file.type)) {
+    return {
+      kind: 'file',
+      attachment: await uploadChatAttachment(sessionId, file),
+    }
+  }
+
+  const upload = uploadChatAttachment(sessionId, file)
+  try {
+    const [previewUrl, uploaded] = await Promise.all([readImageFile(file), upload])
+    return {
+      kind: 'image',
+      attachment: { ...uploaded, previewUrl, detail: 'high' },
+    }
+  } catch (error) {
+    const uploaded = await upload.catch(() => null)
+    if (uploaded) await discardChatAttachment(sessionId, uploaded.id)
+    throw error
+  }
+}
+
+async function resolveStagedChatAttachments(
+  sessionId: string,
+  results: PromiseSettledResult<StagedChatAttachment>[],
+  isActiveSession: boolean
+): Promise<StagedChatAttachment[]> {
+  const successful = results.flatMap((result) =>
+    result.status === 'fulfilled' ? [result.value] : []
+  )
+  const failure = results.find(
+    (result): result is PromiseRejectedResult => result.status === 'rejected'
+  )
+  if (failure || !isActiveSession) {
+    await discardChatAttachments(
+      sessionId,
+      successful.map((result) => result.attachment)
+    )
+  }
+  if (failure) throw failure.reason
+  return isActiveSession ? successful : []
+}
 
 interface TurnSubmitButtonProps {
   isProcessing: boolean
@@ -181,6 +230,7 @@ function ActivityPillRow({
 }
 
 interface ChatInputProps {
+  sessionId?: string
   input: string
   setInput: (value: string) => void
   mentions: ChatMention[]
@@ -220,6 +270,7 @@ interface ChatInputProps {
 }
 
 export const ChatInput = memo(function ChatInput({
+  sessionId,
   input: externalInput,
   setInput,
   mentions: externalMentions = EMPTY_MENTIONS,
@@ -255,14 +306,31 @@ export const ChatInput = memo(function ChatInput({
   const [mentions, setComposerMentions] = useState(externalMentions)
   const [images, setImages] = useState<ChatImageAttachment[]>([])
   const [previewImageId, setPreviewImageId] = useState<string | null>(null)
+  const [isDragActive, setIsDragActive] = useState(false)
+  const [files, setFiles] = useState<ChatFileAttachment[]>([])
+  const [pendingUploads, setPendingUploads] = useState(0)
+  const isUploading = pendingUploads > 0
   const [mentionMenuOpenKey, setMentionMenuOpenKey] = useState(0)
   const [mentionMenuOpen, setMentionMenuOpen] = useState(false)
-  const [isDragActive, setIsDragActive] = useState(false)
+  const activeAttachmentSessionRef = useRef<string | undefined>(sessionId)
   const payloadRef = useRef<ChatTurnSendPayload>({
     query: externalInput,
     mentions: externalMentions,
     images: [],
   })
+
+  useEffect(() => {
+    activeAttachmentSessionRef.current = sessionId
+    return () => {
+      activeAttachmentSessionRef.current = undefined
+      if (!sessionId) return
+      const staged = [...(payloadRef.current.images ?? []), ...(payloadRef.current.files ?? [])]
+      payloadRef.current = { ...payloadRef.current, images: [], files: [] }
+      if (staged.length > 0) {
+        void discardChatAttachments(sessionId, staged).catch(() => undefined)
+      }
+    }
+  }, [sessionId])
 
   useEffect(() => {
     const current = payloadRef.current
@@ -281,19 +349,21 @@ export const ChatInput = memo(function ChatInput({
   }, [externalInput, externalMentions])
 
   const submitCurrentPayload = useCallback(() => {
+    if (isUploading) return
     const payload = payloadRef.current
     const q = String(payload.query ?? '')
-    if (q.trim() || (payload.images?.length ?? 0) > 0) {
+    if (q.trim() || (payload.images?.length ?? 0) > 0 || (payload.files?.length ?? 0) > 0) {
       payloadRef.current = { query: '', mentions: EMPTY_MENTIONS, images: [] }
       setComposerInput('')
       setComposerMentions(EMPTY_MENTIONS)
-      setImages([])
       setPreviewImageId(null)
+      setImages([])
+      setFiles([])
       setInput('')
       setMentions(EMPTY_MENTIONS)
       handleSend(payload)
     }
-  }, [handleSend, setInput, setMentions])
+  }, [handleSend, isUploading, setInput, setMentions])
 
   const handleSendClick = submitCurrentPayload
   const handleComposerSend = submitCurrentPayload
@@ -333,20 +403,60 @@ export const ChatInput = memo(function ChatInput({
     [model, onModelChange]
   )
 
-  const addFiles = useCallback(
-    async (files: File[]) => {
-      const results = await Promise.allSettled(files.map(readImageFile))
-      addImages(results.flatMap((result) => (result.status === 'fulfilled' ? [result.value] : [])))
-      const errors = results.flatMap((result) =>
-        result.status === 'rejected'
-          ? [result.reason instanceof Error ? result.reason.message : 'Could not read file']
-          : []
-      )
-      if (errors.length)
-        toast.error('Some files could not be added', { description: errors.join('\n') })
-    },
-    [addImages]
-  )
+  const addFiles = useCallback((next: ChatFileAttachment[]) => {
+    setFiles((current) => {
+      const merged = [...current, ...next]
+      payloadRef.current = { ...payloadRef.current, files: merged }
+      return merged
+    })
+  }, [])
+
+  const stageFiles = useCallback((selectedFiles: File[]) => {
+    if (isUploading) return
+      let remainingImages = Math.max(0, MAX_CHAT_IMAGES - images.length)
+      let droppedImages = 0
+      const files = selectedFiles.filter((file) => {
+        if (!CHAT_IMAGE_MEDIA_TYPES.has(file.type)) return true
+        if (remainingImages > 0) {
+          remainingImages -= 1
+          return true
+        }
+        droppedImages += 1
+        return false
+      })
+      if (droppedImages > 0) {
+        toast.error(`You can attach up to ${MAX_CHAT_IMAGES} images`)
+      }
+      if (!sessionId) {
+        toast.error('Open a Chat before attaching files')
+        return
+      }
+      setPendingUploads((current) => current + 1)
+      void Promise.allSettled(files.map((file) => stageChatAttachment(sessionId, file)))
+        .then(async (results) => {
+          const successful = await resolveStagedChatAttachments(
+            sessionId,
+            results,
+            activeAttachmentSessionRef.current === sessionId
+          )
+          const selectedImages = successful.flatMap((result) =>
+            result.kind === 'image' ? [result.attachment] : []
+          )
+          const uploadedFiles = successful.flatMap((result) =>
+            result.kind === 'file' ? [result.attachment] : []
+          )
+          if (selectedImages.length > 0) addImages(selectedImages)
+          if (uploadedFiles.length > 0) addFiles(uploadedFiles)
+        })
+        .catch((error: unknown) =>
+          toast.error('Could not add files', {
+            description: error instanceof Error ? error.message : undefined,
+          })
+        )
+        .finally(() => setPendingUploads((current) => Math.max(0, current - 1)))
+  }, [addFiles, addImages, images.length, isUploading, sessionId])
+
+  useWorkspaceUploads(files, images, stageFiles, isUploading)
 
   useEffect(() => {
     const isFileDrag = (event: DragEvent) =>
@@ -380,8 +490,8 @@ export const ChatInput = memo(function ChatInput({
         (_file, index) => !items[index]?.webkitGetAsEntry?.()?.isDirectory
       )
       if (accepted.length !== dropped.length)
-        toast.error('Folders cannot be attached. Choose image files instead.')
-      void addFiles(accepted)
+        toast.error('Folders cannot be attached. Choose files instead.')
+      stageFiles(accepted)
     }
 
     const reset = () => setIsDragActive(false)
@@ -408,39 +518,58 @@ export const ChatInput = memo(function ChatInput({
       window.removeEventListener('dragend', reset)
       window.removeEventListener('blur', reset)
     }
-  }, [addFiles])
+  }, [stageFiles])
 
   const handleAddFiles = useCallback(() => {
-    const pickDesktopImages = window.vestryDesktop?.pickChatImages
-    if (pickDesktopImages) {
-      void pickDesktopImages()
-        .then(addImages)
-        .catch((error: unknown) =>
-          toast.error('Could not add files', {
-            description: error instanceof Error ? error.message : undefined,
-          })
-        )
-      return
-    }
+    if (isUploading) return
     const picker = document.createElement('input')
     picker.type = 'file'
-    picker.accept = 'image/png,image/jpeg,image/gif,image/webp'
     picker.multiple = true
-    picker.onchange = () => {
-      const files = Array.from(picker.files ?? [])
-      void addFiles(files)
-    }
+    picker.onchange = () => stageFiles(Array.from(picker.files ?? []))
     picker.click()
-  }, [addFiles, addImages])
+  }, [isUploading, stageFiles])
 
-  const removeImage = useCallback((id: string) => {
-    setPreviewImageId((current) => (current === id ? null : current))
-    setImages((current) => {
-      const next = current.filter((image) => image.id !== id)
-      payloadRef.current = { ...payloadRef.current, images: next }
-      return next
-    })
-  }, [])
+  const removeImage = useCallback(
+    async (id: string) => {
+      const attachment = payloadRef.current.images?.find((image) => image.id === id)
+      if (!attachment || !sessionId) return
+      try {
+        await discardChatAttachment(sessionId, id)
+      } catch (error) {
+        toast.error('Could not remove file', {
+          description: error instanceof Error ? error.message : undefined,
+        })
+        return
+      }
+      setImages((current) => {
+        const next = current.filter((image) => image.id !== id)
+        payloadRef.current = { ...payloadRef.current, images: next }
+        return next
+      })
+    },
+    [sessionId]
+  )
+
+  const removeFile = useCallback(
+    async (id: string) => {
+      const attachment = payloadRef.current.files?.find((file) => file.id === id)
+      if (!attachment || !sessionId) return
+      try {
+        await discardChatAttachment(sessionId, id)
+      } catch (error) {
+        toast.error('Could not remove file', {
+          description: error instanceof Error ? error.message : undefined,
+        })
+        return
+      }
+      setFiles((current) => {
+        const next = current.filter((file) => file.id !== id)
+        payloadRef.current = { ...payloadRef.current, files: next }
+        return next
+      })
+    },
+    [sessionId]
+  )
 
   const handleEnableMission = useCallback(() => {
     onMissionArmedChange?.(true)
@@ -491,13 +620,13 @@ export const ChatInput = memo(function ChatInput({
               </span>
             </output>
           ) : null}
-          <div>
-            {images.length > 0 ? (
+          <div className="min-w-0">
+            {(images.length > 0 || files.length > 0) ? (
               <div className="p-2 pb-1.5" data-composer-attachments data-visible-attachments>
                 <div
                   className="w-full overflow-x-auto p-px [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                   data-composer-attachments-scroll-container
-                  aria-label="Attached images"
+                  aria-label="Attached files"
                 >
                   <div className="flex min-w-max items-end gap-2" data-composer-attachments-row>
                     {images.map((image) => (
@@ -506,7 +635,7 @@ export const ChatInput = memo(function ChatInput({
                         className="relative inline-flex size-20 shrink-0 cursor-default overflow-visible rounded-[10px] border border-[rgba(24,24,27,0.12)] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
                       >
                         <ImagePreviewDialog
-                          src={image.url}
+                          src={image.previewUrl ?? image.contentHref}
                           alt={image.name}
                           filename={image.name}
                           open={previewImageId === image.id}
@@ -518,7 +647,7 @@ export const ChatInput = memo(function ChatInput({
                               className="absolute inset-0 cursor-pointer overflow-hidden rounded-[10px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                             >
                               <img
-                                src={image.url}
+                                src={image.previewUrl ?? image.contentHref}
                                 alt={image.name}
                                 className="size-full object-cover"
                               />
@@ -535,9 +664,49 @@ export const ChatInput = memo(function ChatInput({
                           onClick={(event) => {
                             event.preventDefault()
                             event.stopPropagation()
-                            removeImage(image.id)
+                            void removeImage(image.id)
                           }}
                           className="absolute right-1 top-1 flex size-4 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm"
+                        >
+                          <HugeiconsIcon
+                            icon={Cancel01Icon}
+                            size={10}
+                            strokeWidth={1.8}
+                            aria-hidden
+                          />
+                        </button>
+                      </div>
+                    ))}
+                    {files.map((file) => (
+                      <div
+                        key={file.id}
+                        className="relative flex h-20 w-56 shrink-0 items-center gap-3 rounded-[10px] border border-[rgba(24,24,27,0.12)] bg-white px-3 pr-8"
+                      >
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-500">
+                          <ChatAttachmentIcon file={file} />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block truncate text-[13px] font-medium text-zinc-800">
+                            {file.name}
+                          </span>
+                          <span className="block truncate text-[11px] text-zinc-400">
+                            {file.mediaType}
+                          </span>
+                        </span>
+                        <CsvPreviewButton file={file} />
+                        <button
+                          type="button"
+                          aria-label={`Remove ${file.name}`}
+                          onPointerDown={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                          }}
+                          onClick={(event) => {
+                            event.preventDefault()
+                            event.stopPropagation()
+                            void removeFile(file.id)
+                          }}
+                          className="absolute right-2 top-2 flex size-4 items-center justify-center rounded-full bg-zinc-900 text-white shadow-sm"
                         >
                           <HugeiconsIcon
                             icon={Cancel01Icon}
@@ -552,7 +721,12 @@ export const ChatInput = memo(function ChatInput({
                 </div>
               </div>
             ) : null}
-            <div className={cn('px-2.5 pb-1', images.length > 0 ? 'pt-0' : 'pt-3')}>
+            <div
+              className={cn(
+                'px-2.5 pb-1',
+                images.length > 0 || files.length > 0 ? 'pt-0' : 'pt-3'
+              )}
+            >
               {isEditingMessage ? (
                 <div className="mb-1 flex items-center justify-between gap-3 rounded-lg bg-zinc-50 px-2.5 py-1.5 text-[12px] leading-normal text-zinc-500">
                   <span>Editing previous message</span>
@@ -572,8 +746,10 @@ export const ChatInput = memo(function ChatInput({
                 dropUp={dropUp}
                 placeholderVariant={composerPlaceholderVariant}
                 placeholderText={composerPlaceholder}
-                disabled={false}
-                canSend={input.trim().length > 0 || images.length > 0}
+                disabled={isUploading}
+                canSend={
+                  !isUploading && (input.trim().length > 0 || images.length > 0 || files.length > 0)
+                }
                 focusKey={focusKey}
                 mentionMenuOpenKey={mentionMenuOpenKey}
                 onMentionMenuOpenChange={setMentionMenuOpen}
@@ -616,7 +792,9 @@ export const ChatInput = memo(function ChatInput({
 
             {/* Right: Model + Mic + Send */}
             <div className="flex items-center gap-1.5">
-              {contextWindowUsage ? <ContextWindowIndicator usage={contextWindowUsage} /> : null}
+              {contextWindowUsage ? (
+                <ContextWindowIndicator usage={contextWindowUsage} className="-mr-1.5" />
+              ) : null}
               <div>
                 <ChatModelEffortPicker
                   model={model}
@@ -644,7 +822,9 @@ export const ChatInput = memo(function ChatInput({
               <div className="ml-1 flex items-center gap-1">
                 <TurnSubmitButton
                   isProcessing={isProcessing}
-                  canSend={Boolean(input.trim()) || images.length > 0}
+                  canSend={
+                    !isUploading && (Boolean(input.trim()) || images.length > 0 || files.length > 0)
+                  }
                   interruptPending={turnQueue?.interruptPending ?? false}
                   queueingPreference={turnQueue?.queueingPreference ?? 'queue'}
                   onSend={handleSendClick}

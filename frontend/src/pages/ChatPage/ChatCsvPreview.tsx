@@ -1,0 +1,770 @@
+import { WorkspaceFileTabs } from '@/components/chat-workspace/WorkspaceFileTabs'
+import {
+  WorkspaceButton,
+  WorkspaceIcon,
+  WorkspaceRow,
+  WorkspaceSection,
+  WorkspaceSummary,
+} from '@/components/chat-workspace/WorkspaceChrome'
+import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
+import { AppSidebarResizeHandle } from '@/components/layout/AppSidebarResizeHandle'
+import { csvWorkbook, decodeCsv } from '@/components/ledger-spreadsheet/csvWorkbook'
+import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
+import { customFetchBlob } from '@/shared/api/fetcher'
+import { LayoutAlignLeftIcon, LayoutAlignRightIcon } from '@hugeicons/core-free-icons'
+import { HugeiconsIcon } from '@hugeicons/react'
+import * as Popover from '@radix-ui/react-popover'
+import { type MotionValue, animate, motion, useMotionValue, useMotionValueEvent, useReducedMotion, useTransform } from 'framer-motion'
+import {
+  type ReactNode,
+  Suspense,
+  createContext,
+  lazy,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
+import { toast } from 'sonner'
+import { ChatSourcesBrowsePanel } from './ChatSourcesBrowsePanel'
+import type { ChatSourceBrowseEntry } from './chatSources'
+
+const LedgerWorkbook = lazy(() => import('@/components/ledger-spreadsheet/LedgerWorkbook'))
+const ignoreReady = () => {}
+const EMPTY_FILES: ChatFileAttachment[] = []
+type Uploads = {
+  files: ChatFileAttachment[]
+  add: (files: File[]) => void
+  busy: boolean
+}
+type WorkspaceContextValue = {
+  open: (file: ChatFileAttachment) => void
+  setUploads: (uploads: Uploads | null) => void
+}
+const PreviewContext = createContext<WorkspaceContextValue | null>(null)
+
+export function isCsvAttachment(file: ChatFileAttachment) {
+  return /\.csv$/i.test(file.name) || file.mediaType.split(';')[0].trim() === 'text/csv'
+}
+export function ChatAttachmentIcon({ file }: { file: ChatFileAttachment }) {
+  return <WorkspaceIcon name={isCsvAttachment(file) ? 'spreadsheet' : 'document'} />
+}
+export function CsvPreviewButton({ file }: { file: ChatFileAttachment }) {
+  const workspace = useContext(PreviewContext)
+  if (!workspace || !isCsvAttachment(file)) return null
+  return (
+    <button
+      type="button"
+      aria-label={`Preview ${file.name}`}
+      title={`Preview ${file.name}`}
+      className="absolute inset-0 cursor-pointer rounded-[inherit] transition-colors hover:bg-zinc-900/[0.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      onClick={() => workspace.open(file)}
+    />
+  )
+}
+
+/** Register the existing composer's upload operation; no second upload pipeline. */
+export function useWorkspaceUploads(
+  files: ChatFileAttachment[],
+  images: ChatFileAttachment[],
+  add: (files: File[]) => void,
+  busy: boolean
+) {
+  const setUploads = useContext(PreviewContext)?.setUploads
+  useEffect(() => {
+    setUploads?.({ files: [...files, ...images], add, busy })
+    return () => setUploads?.(null)
+  }, [setUploads, files, images, add, busy])
+}
+
+type WorkspaceTab = { id: string; file?: ChatFileAttachment }
+export function ChatCsvPreviewProvider({
+  sessionId,
+  children,
+  files = EMPTY_FILES,
+  running = false,
+  webSources,
+}: {
+  sessionId: string | undefined
+  children: ReactNode
+  files?: ChatFileAttachment[]
+  running?: boolean
+  webSources?: ChatSourceBrowseEntry[]
+}) {
+  // Keying the state owner guarantees no cross-session file flashes or late reads.
+  return (
+    <ChatWorkspace
+      key={sessionId ?? 'new'}
+      {...{
+        sessionId,
+        children,
+        files,
+        running,
+        webSources,
+      }}
+    />
+  )
+}
+function ChatWorkspace({
+  sessionId,
+  children,
+  files,
+  running,
+  webSources,
+}: Required<
+  Pick<Parameters<typeof ChatCsvPreviewProvider>[0], 'files' | 'running'>
+> &
+  Parameters<typeof ChatCsvPreviewProvider>[0]) {
+  const [tabs, setTabs] = useState<WorkspaceTab[]>([])
+  const tabScrollPosition = useRef(0)
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [visible, setVisible] = useState(false)
+  const [paneMounted, setPaneMounted] = useState(false)
+  const [resizing, setResizing] = useState(false)
+  const [full, setFull] = useState(false)
+  const [details, setDetails] = useState(false)
+  const [summaryOpen, setSummaryOpen] = useState(false)
+  const [uploads, setUploads] = useState<Uploads | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  const headerActionsRef = useRef<HTMLDivElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
+  const lastOpener = useRef<HTMLElement | null>(null)
+  const active = tabs.find((tab) => tab.id === activeId)
+  const sources = useMemo(
+    () =>
+      Array.from(
+        new Map([...files, ...(uploads?.files ?? [])].map((file) => [file.id, file])).values()
+      ),
+    [files, uploads]
+  )
+  const open = useCallback((file: ChatFileAttachment) => {
+    lastOpener.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null
+    setTabs((current) => {
+      const existing = current.find((tab) => tab.id === file.id)
+      return existing
+        ? current.map((tab) => (tab.id === file.id ? { id: file.id, file } : tab))
+        : [...current, { id: file.id, file }]
+    })
+    setActiveId(file.id)
+    setVisible(true)
+    setSummaryOpen(false)
+  }, [])
+  const context = useMemo(() => ({ open, setUploads }), [open])
+  const showSources = () => {
+    setTabs((current) =>
+      current.some((tab) => tab.id === 'sources') ? current : [...current, { id: 'sources' }]
+    )
+    setActiveId('sources')
+    setVisible(true)
+    setSummaryOpen(false)
+  }
+  const closeTab = (id: string) => {
+    const index = tabs.findIndex((tab) => tab.id === id)
+    const remaining = tabs.filter((tab) => tab.id !== id)
+    setTabs(remaining)
+    if (activeId === id) setActiveId(remaining[Math.min(index, remaining.length - 1)]?.id ?? null)
+    if (!remaining.length) hide()
+  }
+  // Codex zL/chi → PL, rNa and ZMa/QOa: animate the clip width while
+  // retaining the pane's layout width, so its contents do not squeeze on entry.
+  const reducedMotion = useReducedMotion()
+  // One layout snapshot owns all non-animated dimensions. Only panel ratios
+  // and visibility progress belong to Motion; controls never animate their slot.
+  const [layout, setLayout] = useState({ width: 0, height: 0, controlsWidth: 0 })
+  const paneRatio = useMotionValue<number | null>(null)
+  // ASAR ypi / wpi: unified workspace panes have a 320px floor.
+  const defaultPaneWidth = Math.max(
+    320,
+    Math.min(layout.height * 1.6, layout.width - 500),
+    Math.min(640, layout.width - 352)
+  )
+  const maximumPaneWidth = Math.max(320, layout.width - 320)
+  const splitPaneWidth = useTransform(paneRatio, (ratio) => ratio === null
+    ? Math.min(maximumPaneWidth, defaultPaneWidth)
+    : 320 + ratio * (maximumPaneWidth - 320))
+  const openProgress = useMotionValue(0)
+  const fullProgress = useMotionValue(0)
+  // rNa: explicit inputs, shared by pane layout, clip, and divider. No second
+  // size calculation in pointer handlers or a CSS compensation layer.
+  const paneWidth = useTransform([splitPaneWidth, fullProgress], ([split, progress]: number[]) =>
+    split + (layout.width - split) * Math.max(0, Math.min(1, progress)))
+  const paneAnimatedWidth = useTransform([openProgress, paneWidth], ([progress, width]: number[]) =>
+    Math.max(0, Math.min(1, progress)) * width)
+  const chatFrameWidth = useTransform([splitPaneWidth, paneAnimatedWidth], ([split, occupied]: number[]) =>
+    `${Math.max(0, layout.width - Math.min(split, occupied))}px`)
+  const paneLayoutWidth = useTransform(paneWidth, (width) => (full ? '100%' : `${width}px`))
+  // ZMa: a single polygon clips the retained tab row and body. It excludes
+  // the measured controlsWidth used by the tab spacer; no painted cover.
+  const paneClipPath = useTransform(paneAnimatedWidth, (width) => {
+    if (full) return 'none'
+    const end = Math.max(0, width - layout.controlsWidth)
+    return `polygon(0 0, ${end}px 0, ${end}px var(--cw-toolbar-height), 100% var(--cw-toolbar-height), 100% 100%, 0 100%)`
+  })
+  // iAa -> RV/LV: consume observer layout boxes, not transformed DOM rects.
+  // The static tab spacer and clip share the same observer measurement.
+  const [layoutObserver] = useState(() => new ResizeObserver((entries) => {
+      const measured: Partial<typeof layout> = {}
+      for (const entry of entries) {
+        const box = Array.isArray(entry.borderBoxSize)
+          ? entry.borderBoxSize[0]
+          : entry.borderBoxSize
+        const width = box ? box.inlineSize : entry.contentRect.width
+        const height = box ? box.blockSize : entry.contentRect.height
+        if (entry.target === headerActionsRef.current) measured.controlsWidth = width
+        else if (entry.target === root.current) {
+          measured.width = width
+          measured.height = height
+          // lNa initializes once, so resizing the window preserves the ratio.
+          if (paneRatio.get() === null && width > 0) {
+            const maximum = Math.max(320, width - 320)
+            const initial = Math.max(320, Math.min(height * 1.6, width - 500), Math.min(640, width - 352))
+            paneRatio.set(maximum === 320 ? 0 : Math.min(1, (initial - 320) / (maximum - 320)))
+          }
+        }
+      }
+      setLayout((current) => {
+        const next = { ...current, ...measured }
+        return current.width === next.width && current.height === next.height && current.controlsWidth === next.controlsWidth
+          ? current : next
+      })
+    }))
+  // RV/rQi/iQi: observation belongs to the actual node's attach/detach cycle.
+  // A replaced node must not keep using an effect's captured predecessor.
+  const attachWorkspace = useCallback((node: HTMLDivElement | null) => {
+    if (root.current) layoutObserver.unobserve(root.current)
+    root.current = node
+    if (node) layoutObserver.observe(node)
+  }, [layoutObserver])
+  const attachHeaderActions = useCallback((node: HTMLDivElement | null) => {
+    if (headerActionsRef.current) layoutObserver.unobserve(headerActionsRef.current)
+    headerActionsRef.current = node
+    if (node) layoutObserver.observe(node)
+  }, [layoutObserver])
+  useLayoutEffect(() => {
+    openProgress.stop()
+    if (visible) setPaneMounted(true)
+    if (reducedMotion) {
+      openProgress.jump(Number(visible))
+      if (!visible) setPaneMounted(false)
+      return
+    }
+    const transition = { type: 'spring', duration: 0.5, bounce: 0.1 } as const
+    const opening = animate(openProgress, Number(visible), {
+      ...transition,
+      onComplete: () => {
+        if (!visible) setPaneMounted(false)
+      },
+    })
+    return () => opening.stop()
+  }, [visible, reducedMotion, openProgress])
+  useLayoutEffect(() => {
+    fullProgress.stop()
+    if (reducedMotion) {
+      fullProgress.jump(Number(full))
+      return
+    }
+    const expanding = animate(fullProgress, Number(full), {
+      type: 'spring',
+      duration: 0.5,
+      bounce: 0.1,
+    })
+    return () => expanding.stop()
+  }, [full, reducedMotion, fullProgress])
+  // bRi completes visibility before changing split/full layout. Letting both
+  // springs run together multiplies their widths and produces a different path.
+  const changeFull = useCallback((next: boolean) => {
+    if (next === full) return
+    openProgress.stop()
+    openProgress.set(1)
+    setFull(next)
+  }, [full, openProgress])
+  const hide = useCallback(() => {
+    // Source BL skips the close animation when leaving full-width mode.
+    if (full) {
+      openProgress.jump(0)
+      fullProgress.jump(0)
+      setPaneMounted(false)
+    }
+    setVisible(false)
+    setFull(false)
+    lastOpener.current?.isConnected && lastOpener.current.focus()
+  }, [full, openProgress, fullProgress])
+  // ZMa + QMa: pointer motion may cross the split bounds. 160px is
+  // NL(320), the source threshold for collapsing either workspace pane.
+  const resizePane = useCallback((size: number) => {
+    const width = layout.width
+    const maximum = Math.max(320, width - 320)
+    const open = size >= 160
+    const expanded = size > maximum && width - size < 160
+    setVisible(open)
+    changeFull(open && expanded)
+    if (open && !expanded) {
+      const range = maximum - 320
+      paneRatio.set(range === 0 ? 0 : Math.min(1, Math.max(0, (size - 320) / range)))
+    }
+  }, [changeFull, paneRatio, layout.width])
+  useEffect(() => {
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (summaryOpen) setSummaryOpen(false)
+      else if (visible) hide()
+    }
+    window.addEventListener('keydown', handleEscape)
+    return () => window.removeEventListener('keydown', handleEscape)
+  }, [hide, summaryOpen, visible])
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      toast.success('Copied')
+    } catch {
+      toast.error('Could not copy. Try again.')
+    }
+  }
+  const sourceRows = (limit?: number) =>
+    sources.slice(0, limit).map((file) => (
+      <WorkspaceRow
+        key={file.id}
+        icon={isCsvAttachment(file) ? 'spreadsheet' : 'document'}
+        onClick={() => open(file)}
+        title={file.name}
+      >
+        {file.name}
+      </WorkspaceRow>
+    ))
+  const summary = (
+    <VestrySelectionMenuShell className="cw-island">
+      <div className="cw-island-content">
+        <WorkspaceSection title="Environment">
+          <WorkspaceRow
+            icon="runtime"
+            onClick={() => {
+              showSources()
+              setDetails(true)
+            }}
+            trailing={<span className="cw-row-meta">{running ? 'Running' : 'Idle'}</span>}
+          >
+            Vestry Runtime
+          </WorkspaceRow>
+          <WorkspaceRow
+            icon="document"
+            onClick={() => void copy(sessionId ?? '')}
+            title={sessionId}
+          >
+            Current session
+            <span className="cw-row-meta"> · {sessionId?.slice(0, 8) ?? 'New conversation'}</span>
+          </WorkspaceRow>
+          <WorkspaceRow
+            icon="folder"
+            onClick={showSources}
+            trailing={<span className="cw-row-meta">{sources.length}</span>}
+          >
+            Attachments
+          </WorkspaceRow>
+        </WorkspaceSection>
+        <WorkspaceSection
+          title="Sources"
+          action={
+            <WorkspaceButton
+              icon="plus"
+              label="Add attachments"
+              disabled={!uploads || uploads.busy}
+              onClick={() => picker.current?.click()}
+            />
+          }
+        >
+          {sourceRows(3)}
+          {!!webSources?.length && (
+            <WorkspaceRow icon="link" onClick={showSources}>
+              Web sources<span className="cw-row-meta"> · {webSources.length}</span>
+            </WorkspaceRow>
+          )}
+          {!sources.length && !webSources?.length && (
+            <span className="cw-row-meta">No sources yet</span>
+          )}
+          <WorkspaceRow icon="link" onClick={showSources}>
+            View all
+          </WorkspaceRow>
+        </WorkspaceSection>
+      </div>
+    </VestrySelectionMenuShell>
+  )
+  const toolbar = (
+    <div className="cw-chrome cw-header-actions">
+      <WorkspaceButton
+        icon="summary"
+        label="Environment and sources"
+        color={summaryOpen ? 'secondary' : 'ghost'}
+        aria-pressed={summaryOpen}
+        aria-expanded={summaryOpen}
+        aria-controls="chat-workspace-summary"
+        onClick={() => setSummaryOpen((open) => !open)}
+      />
+    </div>
+  )
+  const tabStrip = (visible || paneMounted) && (
+    <WorkspaceFileTabs
+      tabs={tabs.map((tab) => ({ id: tab.id, title: tab.file?.name ?? 'Sources',
+        icon: tab.file ? (isCsvAttachment(tab.file) ? 'spreadsheet' : 'document') : 'link' }))}
+      activeId={activeId}
+      scrollPosition={tabScrollPosition}
+      onActivate={setActiveId}
+      onClose={closeTab}
+      onReorder={(ids) => setTabs((current) => ids.flatMap((id) => {
+        const tab = current.find((tab) => tab.id === id)
+        return tab ? [tab] : []
+      }))}
+      onDoubleClick={() => changeFull(!full)}
+      afterSticky={<WorkspaceButton icon="plus" label="Browse files" onClick={showSources} />}
+      after={<>
+        <WorkspaceButton icon={full ? 'collapse' : 'expand'}
+          label={full ? 'Restore split' : 'Expand panel'} aria-pressed={full}
+          onClick={() => changeFull(!full)} />
+        <div className="cw-header-spacer" style={{ width: layout.controlsWidth }} aria-hidden />
+      </>}
+    />
+  )
+  const panelActions = (
+    <div ref={attachHeaderActions} className="cw-chrome cw-panel-actions">
+      <WorkspaceButton
+        icon="bottomPanel"
+        label="File information"
+        color={details ? 'secondary' : 'ghost'}
+        aria-pressed={details}
+        onClick={() => {
+          if (visible) setDetails(!details)
+          else {
+            showSources()
+            setDetails(true)
+          }
+        }}
+      />
+      <WorkspaceButton
+        className="cw-button-uniform"
+        label={visible ? 'Close CSV preview' : 'Open side panel'}
+        color={visible ? 'secondary' : 'ghost'}
+        aria-pressed={visible}
+        onClick={() => {
+          if (visible) hide()
+          else if (tabs.length) setVisible(true)
+          else showSources()
+        }}
+      >
+        <HugeiconsIcon
+          icon={visible ? LayoutAlignLeftIcon : LayoutAlignRightIcon}
+          size={16}
+          strokeWidth={1.6}
+          aria-hidden
+        />
+      </WorkspaceButton>
+    </div>
+  )
+  return (
+    <PreviewContext.Provider value={context}>
+      <input
+        ref={picker}
+        type="file"
+        multiple
+        hidden
+        aria-label="Add conversation attachments"
+        onChange={(event) => {
+          uploads?.add(Array.from(event.target.files ?? []))
+          event.target.value = ''
+        }}
+      />
+      <div className="cw-workspace" data-chat-workspace>
+        <div ref={attachWorkspace} className="cw-split" data-open={visible}>
+          <header className="cw-chat-header" data-chat-workspace-toolbar>
+            <div className="cw-header-context">{!full && toolbar}</div>
+            <motion.div
+              className="cw-header-slot"
+              style={{ width: full ? layout.controlsWidth : paneAnimatedWidth }}
+            >
+              {panelActions}
+            </motion.div>
+          </header>
+          <div className="cw-chat" inert={full && visible}>
+            <motion.div className="cw-chat-frame" style={{ width: chatFrameWidth }}>
+              <div className="cw-chat-content">
+                {children}
+                <WorkspaceSummary open={summaryOpen} fullWidth={full}>
+                  {summary}
+                </WorkspaceSummary>
+              </div>
+            </motion.div>
+          </div>
+          {(visible || paneMounted || resizing) && (
+            <motion.aside
+              style={{ width: paneAnimatedWidth }}
+              aria-hidden={!visible}
+              inert={!visible && !resizing}
+              className="cw-chrome cw-panel"
+              data-full={full}
+              aria-label={active?.file ? `CSV preview: ${active.file.name}` : 'Sources'}
+            >
+              <div className="cw-pane-resize">
+                {((visible && !full) || resizing) && (
+                  <WorkspaceResizeHandle
+                    paneWidth={paneWidth}
+                    workspaceWidth={layout.width}
+                    defaultPaneWidth={defaultPaneWidth}
+                    setSize={resizePane}
+                    onResizingChange={setResizing}
+                  />
+                )}
+              </div>
+              <motion.div className="cw-pane-clip" style={{ clipPath: paneClipPath }}>
+                <motion.div
+                  className="cw-pane-frame"
+                  style={{ width: paneLayoutWidth, minWidth: paneLayoutWidth }}
+                >
+                  <div className="cw-pane-content">
+                    {tabStrip}
+                    <div
+                      id="chat-file-panel"
+                      role="tabpanel"
+                      className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                    >
+                      {active?.file ? (
+                        <FilePreview
+                          key={`${active.file.id}:${active.file.sha256}`}
+                          file={active.file}
+                        />
+                      ) : (
+                        <div className="cw-file-content overflow-auto!">
+                          <ChatSourcesBrowsePanel
+                            entries={webSources ?? []}
+                            files={sources}
+                            onOpenFile={open}
+                          />
+                        </div>
+                      )}
+                    </div>
+                    {details && (
+                      <section className="cw-detail" aria-label="File information">
+                        <div className="cw-file-toolbar">
+                          <span className="cw-breadcrumb">
+                            {active?.file ? 'File information' : 'Session information'}
+                          </span>
+                          <WorkspaceButton
+                            icon="close"
+                            label="Close file information"
+                            onClick={() => setDetails(false)}
+                          />
+                        </div>
+                        <dl>
+                          <dt>Session</dt>
+                          <dd>{sessionId ?? 'New conversation'}</dd>
+                          <dt>Runtime status</dt>
+                          <dd>{running ? 'Running' : 'Idle'}</dd>
+                          {active?.file && (
+                            <>
+                              <dt>Path</dt>
+                              <dd>{active.file.relativePath}</dd>
+                              <dt>File size</dt>
+                              <dd>{active.file.byteLength.toLocaleString()} bytes</dd>
+                              <dt>SHA-256</dt>
+                              <dd>{active.file.sha256}</dd>
+                            </>
+                          )}
+                        </dl>
+                      </section>
+                    )}
+                  </div>
+                </motion.div>
+              </motion.div>
+            </motion.aside>
+          )}
+        </div>
+      </div>
+    </PreviewContext.Provider>
+  )
+}
+
+// ASAR ZMa/QMa: subscribe at the divider boundary, not in the transcript
+// owner. Microtasks commit only the latest width after Motion's derivations.
+function WorkspaceResizeHandle({
+  paneWidth,
+  workspaceWidth,
+  defaultPaneWidth,
+  setSize,
+  onResizingChange,
+}: {
+  paneWidth: MotionValue<number>
+  workspaceWidth: number
+  defaultPaneWidth: number
+  setSize: (size: number) => void
+  onResizingChange: (resizing: boolean) => void
+}) {
+  const [size, setCurrentSize] = useState(() => paneWidth.get())
+  useMotionValueEvent(paneWidth, 'change', (next) => {
+    queueMicrotask(() => {
+      if (paneWidth.get() === next) setCurrentSize(next)
+    })
+  })
+  return (
+    <AppSidebarResizeHandle
+      edge="left"
+      ariaLabel="Resize workspace panes"
+      minimumSize={320}
+      maximumSize={Math.max(320, workspaceWidth - 320)}
+      defaultSize={defaultPaneWidth}
+      getCurrentSize={() => size}
+      setSize={setSize}
+      onResizingChange={onResizingChange}
+    />
+  )
+}
+
+function FilePreview({ file }: { file: ChatFileAttachment }) {
+  const [data, setData] = useState<{
+    blob: Blob
+    text: string
+    csv: ReturnType<typeof csvWorkbook> | null
+  } | null>(null)
+  const [error, setError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  const [source, setSource] = useState(false)
+  const [url, setUrl] = useState<string | null>(null)
+  const csv = isCsvAttachment(file)
+  const image = file.mediaType.startsWith('image/')
+  const pdf = file.mediaType === 'application/pdf'
+  // biome-ignore lint/correctness/useExhaustiveDependencies: attempt deliberately restarts the same authenticated read on retry.
+  useEffect(() => {
+    const controller = new AbortController()
+    setError(false)
+    void customFetchBlob(
+      file.contentHref,
+      { sha256: file.sha256, byteLength: file.byteLength },
+      {},
+      controller.signal
+    )
+      .then(async (blob) => {
+        const bytes = new Uint8Array(await blob.arrayBuffer())
+        if (controller.signal.aborted) return
+        const text = image || pdf ? '' : decodeCsv(bytes)
+        setData({
+          blob,
+          text,
+          csv: csv ? csvWorkbook(text, file.id, file.name) : null,
+        })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError(true)
+      })
+    return () => controller.abort()
+  }, [file, attempt, csv, image, pdf])
+  useEffect(() => {
+    if (!data || (!image && !pdf)) return
+    const objectUrl = URL.createObjectURL(data.blob)
+    setUrl(objectUrl)
+    return () => URL.revokeObjectURL(objectUrl)
+  }, [data, image, pdf])
+  const copy = async (value: string) => {
+    try {
+      await navigator.clipboard.writeText(value)
+      toast.success('Copied')
+    } catch {
+      toast.error('Could not copy. Try again.')
+    }
+  }
+  const download = () => {
+    if (!data) return
+    const objectUrl = URL.createObjectURL(data.blob)
+    const anchor = document.createElement('a')
+    anchor.href = objectUrl
+    anchor.download = file.name
+    anchor.click()
+    setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
+  }
+  return (
+    <>
+      <div className="cw-file-toolbar">
+        <nav className="cw-breadcrumb" aria-label="File path">
+          <span>Chat</span>
+          <WorkspaceIcon name="right" />
+          <span>attachments</span>
+          <WorkspaceIcon name="right" />
+          <span title={file.relativePath}>{file.name}</span>
+        </nav>
+        {csv && (
+          <WorkspaceButton
+            label={source ? 'View table' : 'View source'}
+            aria-pressed={source}
+            onClick={() => setSource(!source)}
+          >
+            {source ? 'View table' : 'View source'}
+          </WorkspaceButton>
+        )}
+        <WorkspaceButton
+          icon="copy"
+          label="Copy file contents"
+          disabled={!data || image || pdf}
+          onClick={() => data && void copy(data.text)}
+        />
+        <Popover.Root>
+          <Popover.Trigger asChild>
+            <WorkspaceButton
+              icon="folder"
+              label="File actions"
+              className="border! border-zinc-200!"
+            >
+              Download
+              <WorkspaceIcon name="down" />
+            </WorkspaceButton>
+          </Popover.Trigger>
+          <Popover.Portal>
+            <Popover.Content align="end" sideOffset={6} className="cw-chrome cw-popover">
+              <VestrySelectionMenuShell className="cw-island">
+                <div className="cw-island-content">
+                  <WorkspaceSection title={file.name}>
+                    <WorkspaceRow icon="folder" disabled={!data} onClick={download}>
+                      Download original
+                    </WorkspaceRow>
+                    <WorkspaceRow icon="copy" onClick={() => void copy(file.relativePath)}>
+                      Copy path
+                    </WorkspaceRow>
+                  </WorkspaceSection>
+                </div>
+              </VestrySelectionMenuShell>
+            </Popover.Content>
+          </Popover.Portal>
+        </Popover.Root>
+      </div>
+      <div className="cw-file-content">
+        {error ? (
+          <div role="alert" className="cw-status">
+            <p>Could not preview this CSV.</p>
+            <WorkspaceButton label="Try again" onClick={() => setAttempt((value) => value + 1)}>
+              Try again
+            </WorkspaceButton>
+          </div>
+        ) : !data ? (
+          <PreviewLoading />
+        ) : image ? (
+          url && <img src={url} alt={file.name} className="h-full w-full object-contain p-5" />
+        ) : pdf ? (
+          url && <iframe src={url} title={file.name} className="h-full w-full border-0" />
+        ) : data.csv && !source ? (
+          <Suspense fallback={<PreviewLoading />}>
+            <LedgerWorkbook
+              initialData={data.csv.workbook}
+              sheets={[]}
+              lookup={{}}
+              editable={false}
+              onReady={ignoreReady}
+            />
+          </Suspense>
+        ) : (
+          <pre className="cw-raw">{data.text}</pre>
+        )}
+      </div>
+    </>
+  )
+}
+function PreviewLoading() {
+  return <output className="cw-status">Loading preview…</output>
+}

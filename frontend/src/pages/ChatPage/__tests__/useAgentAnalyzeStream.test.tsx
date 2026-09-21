@@ -24,16 +24,9 @@ import { useAgentAnalyzeStream } from '../useAgentAnalyzeStream'
 
 vi.mock('../chatModelSelection', () => ({
   chatModelReasoningEffort: (modelId: string) =>
-    modelId === 'glm' ? 'off' : modelId.includes('max') ? 'max' : 'high',
+    modelId.includes('none') ? 'off' : modelId.includes('max') ? 'max' : 'high',
   getModelById: (modelId: string) => ({
-    id:
-      modelId === 'glm'
-        ? 'glm-5.2-effort-none'
-        : modelId === 'glm-thinking'
-          ? 'glm-5.2-effort-high'
-          : modelId === 'glm-thinking-max'
-            ? 'glm-5.2-effort-max'
-            : modelId,
+    id: modelId,
     provider: modelId.startsWith('gemini') ? 'gemini' : modelId.startsWith('glm') ? 'glm' : 'xai',
     providerModel: modelId.startsWith('gemini')
       ? 'gemini-3-flash-preview'
@@ -315,7 +308,7 @@ describe('useAgentAnalyzeStream — send', () => {
 
   it('sends the canonical GLM off profile', async () => {
     const { result } = renderHook(
-      () => useHarness({ input: 'hello glm', modelPreference: 'glm' }),
+      () => useHarness({ input: 'hello glm', modelPreference: 'glm-5.2-effort-none' }),
       { wrapper }
     )
     await completeInitialReplay()
@@ -336,7 +329,7 @@ describe('useAgentAnalyzeStream — send', () => {
 
   it('sends the canonical GLM high profile', async () => {
     const { result } = renderHook(
-      () => useHarness({ input: 'hello glm thinking', modelPreference: 'glm-thinking' }),
+      () => useHarness({ input: 'hello glm thinking', modelPreference: 'glm-5.2-effort-high' }),
       { wrapper }
     )
     await completeInitialReplay()
@@ -357,7 +350,7 @@ describe('useAgentAnalyzeStream — send', () => {
 
   it('sends the canonical GLM max profile', async () => {
     const { result } = renderHook(
-      () => useHarness({ input: 'hello glm max', modelPreference: 'glm-thinking-max' }),
+      () => useHarness({ input: 'hello glm max', modelPreference: 'glm-5.2-effort-max' }),
       { wrapper }
     )
     await completeInitialReplay()

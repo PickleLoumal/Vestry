@@ -14,6 +14,7 @@
  */
 
 import 'fake-indexeddb/auto'
+import { readFileSync } from 'node:fs'
 
 import type { RuntimeEnvelope, RuntimeStreamEvent } from '@/shared/api/streaming'
 import type { CanonicalChatNotification } from '@/shared/api/ws'
@@ -288,18 +289,10 @@ vi.mock('@/components/widgets', () => ({
   ),
 }))
 
-vi.mock('framer-motion', () => {
-  const MotionElement = ({ children, ...props }: { children?: ReactNode }) => (
-    <div {...props}>{children}</div>
-  )
-  const motion = new Proxy({}, { get: () => MotionElement })
-  return {
-    motion,
-    AnimatePresence: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    LayoutGroup: ({ children }: { children?: ReactNode }) => <>{children}</>,
-    useReducedMotion: () => true,
-  }
-})
+vi.mock('framer-motion', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('framer-motion')>()),
+  useReducedMotion: () => true,
+}))
 
 import { ChatStreamProvider, useChatStream } from '@/components/chat/ChatStreamProvider'
 import ChatPage from '../ChatPage'
@@ -594,6 +587,47 @@ describe('ChatPage (event-sourced)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
   })
 
+  it('does not revisit unchanged history while typing in a long conversation', async () => {
+    const sessionId = 'typing-performance-session'
+    const { container } = renderChatPage({ fixedSessionId: sessionId })
+    await completeInitialReplay()
+    const history = Array.from({ length: 100 }, (_, id) => ({
+      id,
+      role: 'user' as const,
+      content: `Historical message ${id}`,
+      timestamp: '10:00:00',
+    }))
+    act(() => transcriptStore?.dispatch(sessionId, chatPageActions.replaceHistory(history)))
+    const firstRow = container.querySelector('[data-chat-message-role]')
+    const map = vi.spyOn(history, 'map')
+    const flatMap = vi.spyOn(history, 'flatMap')
+    const some = vi.spyOn(history, 'some')
+    for (let index = 1; index <= 10; index += 1) {
+      fireEvent.change(screen.getByLabelText('chat-input'), {
+        target: { value: 'Draft text'.slice(0, index) },
+      })
+    }
+    expect(screen.getByLabelText('chat-input')).toHaveValue('Draft text')
+    expect(container.querySelector('[data-chat-message-role]')).toBe(firstRow)
+    expect({
+      map: map.mock.calls.length,
+      flatMap: flatMap.mock.calls.length,
+      some: some.mock.calls.length,
+    }).toEqual({ map: 0, flatMap: 0, some: 0 })
+    act(() =>
+      transcriptStore?.dispatch(
+        sessionId,
+        chatPageActions.appendUserMessage({
+          id: 100,
+          role: 'user',
+          content: 'New message still appears',
+          timestamp: '10:01:00',
+        })
+      )
+    )
+    expect(screen.getByText('New message still appears')).toBeInTheDocument()
+  })
+
   it('groups each user message more closely with its strategist answer', async () => {
     const sessionId = 'message-spacing-session'
     const { container } = renderChatPage({ fixedSessionId: sessionId })
@@ -622,16 +656,40 @@ describe('ChatPage (event-sourced)', () => {
     expect(nextQuestion).toHaveClass('mt-16', 'md:mt-24')
   })
 
-  it('uses the top-right view menu instead of transcript tabs in an active chat', async () => {
-    renderChatPage()
+  it('keeps the transcript fade and Chat background when opening and closing Sources', async () => {
+    const { container } = renderChatPage()
+    const style = document.createElement('style')
+    style.textContent = readFileSync('src/components/chat-workspace/workspaceChrome.css', 'utf8')
+    container.appendChild(style)
     await completeInitialReplay()
     sendMessage('Show supporting evidence')
 
     await waitFor(() => {
       expect(screen.getAllByText('Show supporting evidence').length).toBeGreaterThan(0)
     })
-    expect(screen.getByRole('button', { name: 'Chat view menu' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Chat view menu' })).not.toBeInTheDocument()
     expect(screen.queryByRole('navigation', { name: 'Transcript view' })).not.toBeInTheDocument()
+    const fade = container.querySelector('.cw-chat-top-fade')!
+    const fadeStyle = getComputedStyle(fade)
+    expect(fadeStyle.opacity).toBe('1')
+    expect(fadeStyle.height).toBe('16px')
+    expect(fadeStyle.pointerEvents).toBe('none')
+    expect(fadeStyle.backgroundImage).toContain('linear-gradient')
+    expect(fade.closest('[data-chat-workspace-toolbar]')).toBeNull()
+    expect(fade.parentElement).toContainElement(container.querySelector('[data-chat-scroll-container]') as HTMLElement)
+    const toggle = screen.getByRole('button', { name: 'Open side panel' })
+    fireEvent.click(toggle)
+    expect(container.querySelector('.cw-chat-top-fade')).toBe(fade)
+    expect(getComputedStyle(fade).opacity).toBe('1')
+    expect(screen.getByRole('complementary', { name: 'Sources' })).toBeInTheDocument()
+    expect(screen.getAllByText('Show supporting evidence').length).toBeGreaterThan(0)
+    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-white')
+    expect(screen.getByTestId('chat-main-surface')).toHaveClass('bg-white')
+    fireEvent.click(toggle)
+    expect(container.querySelector('.cw-chat-top-fade')).toBe(fade)
+    expect(getComputedStyle(fade).opacity).toBe('1')
+    expect(screen.queryByRole('complementary', { name: 'Sources' })).not.toBeInTheDocument()
+    expect(screen.getByTestId('chat-page-surface')).toHaveClass('bg-white')
   })
 
   it('docks a live pending question once and adds its compact timeline event after resolution', async () => {

@@ -1,12 +1,18 @@
+import type { SavedWorkbook } from '@/components/ledger-spreadsheet/ProposalSpreadsheet'
+import { proposalSheets } from '@/components/ledger-spreadsheet/model'
+import { flushLedgerEditor } from '@/components/ledger-spreadsheet/pendingEdits'
 import {
   Fragment,
   type ReactNode,
+  Suspense,
   createContext,
+  lazy,
   useContext,
   useEffect,
   useMemo,
   useState,
 } from 'react'
+import { toast } from 'sonner'
 
 import { useAccountsForType } from '@/components/transactions/api'
 import { buildCategoryTree } from '@/components/transactions/categoryUi'
@@ -241,6 +247,8 @@ export function useProposalGroupController({
         patch
       )
       cancelEdit()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save the edit.')
     } finally {
       setSavingEdit(false)
     }
@@ -267,13 +275,16 @@ export function useProposalGroupController({
     setPendingAction(approved ? 'approve' : 'reject')
     setDecisionMotionIntent(outcome)
     try {
-      await handler(messageId, proposalGroup.group_id, proposalGroup.version)
+      const version = approved
+        ? await flushLedgerEditor(proposalGroup.group_id, proposalGroup.version)
+        : proposalGroup.version
+      await handler(messageId, proposalGroup.group_id, version)
       if (isCompactDecisionGroup) {
         setCompactDecisionStage(outcome)
       }
     } catch (error) {
       setDecisionMotionIntent(null)
-      throw error
+      toast.error(error instanceof Error ? error.message : 'Could not complete this action.')
     } finally {
       setPendingAction(null)
     }
@@ -682,7 +693,54 @@ export function useProposalGroupController({
   }
 }
 
+const ProposalSpreadsheet = lazy(
+  () => import('@/components/ledger-spreadsheet/ProposalSpreadsheet')
+)
+
 export const ProposalGroupCard = (props: ProposalCardProps) => {
+  const [tableOpen, setTableOpen] = useState(false)
+  const [savedWorkbook, setSavedWorkbook] = useState<SavedWorkbook>()
+  const sheets = proposalSheets(props.proposalGroup)
+  const tableSupported =
+    sheets.reduce((count, sheet) => count + sheet.items.length, 0) ===
+      props.proposalGroup.items.length && sheets.length > 0
+  if (props.decisionOnly || !tableSupported) return <ProposalGroupCardContent {...props} />
+  return (
+    <>
+      {props.proposalGroup.items.length < 20 ? (
+        <ProposalGroupCardContent {...props} />
+      ) : (
+        <p className="text-sm">
+          {props.proposalGroup.items.length} ledger proposals ready to review.
+        </p>
+      )}
+      <button
+        type="button"
+        className="mt-2 text-sm text-muted-foreground underline-offset-4 hover:underline"
+        onClick={() => setTableOpen(true)}
+      >
+        Open table
+      </button>
+      {tableOpen && (
+        <Suspense
+          fallback={<output className="text-sm text-muted-foreground">Loading spreadsheet…</output>}
+        >
+          <ProposalSpreadsheet
+            {...props}
+            savedWorkbook={savedWorkbook}
+            onClose={(workbook) => {
+              setSavedWorkbook(workbook)
+              setTableOpen(false)
+            }}
+            confirmation={<ProposalGroupCardContent {...props} decisionOnly />}
+          />
+        </Suspense>
+      )}
+    </>
+  )
+}
+
+const ProposalGroupCardContent = (props: ProposalCardProps) => {
   const controller = useProposalGroupController(props)
   const prefersReducedMotion = useReducedMotion()
   const compactTransactionTable = Boolean(props.compactTransactionTable)

@@ -1,0 +1,214 @@
+.vestry-ledger-workbook {
+  font-family: var(--font-family-sans);
+  font-size: var(--vestry-type-detail-size);
+  line-height: var(--vestry-type-detail-line-height);
+  color: var(--vestry-text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.vestry-ledger-workbook .univer-font-sans {
+  font-family: var(--font-family-sans);
+}
+
+.vestry-ledger-workbook [data-u-comp="slide-tab-item"],
+.vestry-ledger-workbook [data-u-comp="slide-tab-item"] > div {
+  border-radius: 9999px;
+}
+
+/* Match Button's compact/icon-xs radius, including the split-button halves. */
+.vestry-ledger-workbook
+  [data-u-comp="headerbar"]
+  :is(button[data-u-command], .univer-toolbar-selector-root, .univer-toolbar-button-selector-root),
+.vestry-ledger-workbook [data-u-comp="ribbon-toolbar-more"] button,
+body:has(.vestry-ledger-workbook)
+  [data-slot="popover-content"][class*="univer-"]
+  :is(button[data-u-command], .univer-toolbar-selector-root, .univer-toolbar-button-selector-root),
+.vestry-ledger-workbook [data-u-comp="formula-bar"] span.univer-rounded:has(> svg.univerjs-icon) {
+  border-radius: min(var(--radius-md), 10px);
+}
+
+.vestry-ledger-workbook .univer-toolbar-button-selector-main,
+body:has(.vestry-ledger-workbook)
+  [data-slot="popover-content"][class*="univer-"]
+  .univer-toolbar-button-selector-main {
+  border-radius: min(var(--radius-md), 10px) 0 0 min(var(--radius-md), 10px);
+}
+
+.vestry-ledger-workbook .univer-toolbar-button-selector-trigger,
+body:has(.vestry-ledger-workbook)
+  [data-slot="popover-content"][class*="univer-"]
+  .univer-toolbar-button-selector-trigger {
+  border-radius: 0 min(var(--radius-md), 10px) min(var(--radius-md), 10px) 0;
+}
+
+/* Match ChatPage/StructuredStrategistRow.tsx's MessageFooterIconTooltip
+   (the answer's thumbs-up button), retaining Univer's positioning. */
+body:has(.vestry-ledger-workbook) [role="tooltip"][class*="univer-"] {
+  border: 1px solid rgb(228 228 231 / 80%);
+  border-radius: var(--radius-lg);
+  background: white;
+  color: #18181b;
+  padding: 6px 10px;
+  font-family: var(--font-family-sans);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1;
+  box-shadow: 0 6px 18px -10px rgb(0 0 0 / 24%), 0 1px 5px -3px rgb(0 0 0 / 16%);
+  filter: none;
+}
+
+body:has(.vestry-ledger-workbook) [role="tooltip"][class*="univer-"] > .univer-rotate-45 {
+  display: none;
+}
+
+/* Univer portals its specialized menus to body. Keep their native behavior,
+   with the same surface and density as vestry-selection-menu.tsx. */
+body:has(.vestry-ledger-workbook)
+  :is(
+    [data-slot="dropdown-menu-content"],
+    [data-slot="dropdown-menu-sub-content"],
+    [data-slot="popover-content"],
+    .univer-overscroll-contain.univer-min-w-52,
+    [data-u-context-menu-submenu] > .univer-overscroll-contain
+  )[class*="univer-"] {
+  border: 1px solid rgb(228 228 231 / 90%);
+  border-radius: 14px;
+  background: white;
+  padding: 4px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 5%), 0 14px 36px rgb(0 0 0 / 12%);
+  font-family: var(--font-family-sans);
+  font-size: 13px;
+  letter-spacing: -0.01em;
+}
+
+body:has(.vestry-ledger-workbook)
+  :is(
+    [data-slot="dropdown-menu-item"],
+    [data-slot="dropdown-menu-sub-trigger"],
+    [data-slot="dropdown-menu-radio-item"],
+    [data-slot="dropdown-menu-checkbox-item"]
+  )[class*="univer-"] {
+  min-height: 28px;
+  border-radius: 10px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+body:has(.vestry-ledger-workbook) [data-slot^="dropdown-menu-"][class*="univer-"] .univer-text-sm {
+  font-size: 13px;
+}
+
+/* Slot menus (number formats, colors) use Popover instead of DropdownMenu. */
+body:has(.vestry-ledger-workbook) [data-slot="popover-content"][class*="univer-"] .univer-text-sm {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+body:has(.vestry-ledger-workbook) [data-slot="popover-content"][class*="univer-"] .univer-p-1\.5 {
+  padding: 0;
+}
+
+body:has(.vestry-ledger-workbook)
+  [data-slot="popover-content"][class*="univer-"]
+  .univer-h-7.univer-rounded {
+  border-radius: 10px;
+}
+
+/* Native icon grids and nested border controls use anchors/buttons rather
+   than menu items. Match the toolbar's compact radius for both hover and selection. */
+body:has(.vestry-ledger-workbook)
+  [data-slot="popover-content"][class*="univer-"]
+  :is(a, button).univer-rounded {
+  border-radius: min(var(--radius-md), 10px);
+}
+
+body:has(.vestry-ledger-workbook)
+  [data-slot="popover-content"][class*="univer-"]
+  li.univer-cursor-pointer.univer-rounded {
+  border-radius: 10px;
+}
+
+/* DefinedNameOverlay's named ranges and manager tile have no native radius. */
+body:has(.vestry-ledger-workbook)
+  [data-slot="popover-content"][class*="univer-"]
+  .univer-z-\[1001\]
+  > .univer-w-\[300px\]
+  .univer-cursor-pointer {
+  border-radius: 10px;
+}
+
+/* Font options are a custom list inside a native menu item. Only the list
+   supplies the hit target; remove the second layer of padding/highlight. */
+body:has(.vestry-ledger-workbook)
+  [data-slot="dropdown-menu-content"][class*="univer-"]:has(ul button[style*="font-family"]) {
+  width: var(--radix-dropdown-menu-trigger-width);
+}
+
+body:has(.vestry-ledger-workbook)
+  [data-slot="dropdown-menu-content"][class*="univer-"]:has(ul button[style*="font-family"])
+  :is([data-slot="dropdown-menu-item"] > div, ul) {
+  width: 100%;
+}
+
+body:has(.vestry-ledger-workbook) [data-slot="dropdown-menu-item"][class*="univer-"]:has(ul) {
+  padding: 0;
+  background: transparent;
+}
+
+body:has(.vestry-ledger-workbook) [data-slot="dropdown-menu-content"][class*="univer-"] ul button {
+  height: 28px;
+  border-radius: 10px;
+  padding: 0 8px;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+/* ContextMenuPanel is shared by cells, row/column headers and cascading menus.
+   Unlike the toolbar menus, it does not use Radix data-slot attributes. */
+body:has(.vestry-ledger-workbook) .univer-popup:has(.univer-overscroll-contain.univer-min-w-52) {
+  box-shadow: none;
+  border-radius: 0;
+}
+
+body:has(.vestry-ledger-workbook) .univer-overscroll-contain.univer-min-w-52 > .univer-py-1,
+body:has(.vestry-ledger-workbook)
+  .univer-overscroll-contain.univer-min-w-52
+  .univer-grid-cols-3.univer-py-1 {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+/* Match the 4px gap after each separator without restoring extra top padding. */
+body:has(.vestry-ledger-workbook)
+  .univer-overscroll-contain.univer-min-w-52
+  > .univer-py-1.univer-border-b {
+  padding-bottom: 4px;
+}
+
+body:has(.vestry-ledger-workbook)
+  :is(.univer-overscroll-contain.univer-min-w-52, [data-u-context-menu-submenu])
+  :is(.univer-text-sm, input) {
+  font-size: 13px;
+  line-height: 20px;
+}
+
+body:has(.vestry-ledger-workbook)
+  :is(.univer-overscroll-contain.univer-min-w-52, [data-u-context-menu-submenu])
+  :is(button.univer-w-full, div[aria-disabled]) {
+  border-radius: 10px;
+}
+
+body:has(.vestry-ledger-workbook)
+  :is(.univer-overscroll-contain.univer-min-w-52, [data-u-context-menu-submenu])
+  button.univer-w-full:not(:disabled):hover {
+  background: rgb(244 244 245 / 90%);
+}
+
+body:has(.vestry-ledger-workbook)
+  :is(.univer-overscroll-contain.univer-min-w-52, [data-u-context-menu-submenu])
+  svg[class*="univerjs-icon-delete-"] {
+  color: var(--color-destructive);
+  --univer-primary-600: var(--color-destructive);
+}

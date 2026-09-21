@@ -46,7 +46,7 @@ export type ProposalCardProps = {
     itemId: string,
     version: number,
     patch: Record<string, unknown>
-  ) => Promise<void> | void
+  ) => Promise<ProposalGroupView | void> | void
   permission?: never
   onDecision?: never
 }

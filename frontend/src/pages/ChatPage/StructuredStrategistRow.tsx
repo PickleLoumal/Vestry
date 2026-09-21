@@ -1,3 +1,4 @@
+import type { ProposalCardProps } from '@/components/tool-permission/ToolPermissionCard/types'
 import { VestryLogo } from '@/components/brand/VestryLogo'
 import {
   ThumbDownFilledWithSlit,
@@ -92,13 +93,7 @@ export interface StructuredStrategistRowProps {
     itemId: string,
     version: number
   ) => Promise<void> | void
-  onEditProposalGroupItem?: (
-    messageId: number,
-    groupId: string,
-    itemId: string,
-    version: number,
-    patch: Record<string, unknown>
-  ) => Promise<void> | void
+  onEditProposalGroupItem?: ProposalCardProps['onEditProposalGroupItem']
   onToolPermissionDecision: (
     messageId: number,
     permission: NonNullable<ChatMessage['toolPermissions']>[number],
@@ -225,6 +220,11 @@ const WORK_ACTIVITY_COPY: Record<
   Exclude<WorkActivityItem['activityKey'], 'web_search'>,
   Record<WorkActivityItem['status'], string>
 > = {
+  context_compaction: {
+    started: 'Compacting context',
+    completed: 'Compacted context',
+    failed: 'Could not compact context',
+  },
   preparing: {
     started: 'Preparing your request',
     completed: 'Prepared your request',
@@ -297,7 +297,7 @@ const ThinkingSection = memo(function ThinkingSection({
   thinkingSteps: NonNullable<ChatMessage['thinkingSteps']>
   renderRunItem: (
     item: Exclude<RunTimelineItem, { kind: 'commentary' }>,
-    context: { isActive: boolean }
+    context: RunTimelineRenderContext
   ) => ReactElement | null
   runTimelineOverride?: NonNullable<ChatMessage['runTimeline']>
   messageScopeId?: string
@@ -923,7 +923,7 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
 }: StructuredStrategistRowProps) {
   const [postHocRecord, setPostHocRecord] = useState<PostHocVerificationRecord | null>(() =>
     msg.postHocVerification?.result.graphHash === msg.attribution?.graph_hash
-      ? msg.postHocVerification
+      ? (msg.postHocVerification ?? null)
       : null
   )
   const [verificationPending, setVerificationPending] = useState(false)
@@ -984,7 +984,9 @@ export const StructuredStrategistRow = memo(function StructuredStrategistRow({
   useEffect(() => {
     const graphHash = msg.attribution?.graph_hash
     setPostHocRecord(
-      msg.postHocVerification?.result.graphHash === graphHash ? msg.postHocVerification : null
+      msg.postHocVerification?.result.graphHash === graphHash
+        ? (msg.postHocVerification ?? null)
+        : null
     )
   }, [msg.attribution?.graph_hash, msg.postHocVerification])
 

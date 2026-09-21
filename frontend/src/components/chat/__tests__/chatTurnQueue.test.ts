@@ -188,7 +188,8 @@ describe('QueuedFollowUpsStore', () => {
 
     const next = await queue.deleteForTransport('thread', failed.clientUserMessageId)
 
-    expect(next?.clientUserMessageId).toBe('next')
+    expect(next?.removed.clientUserMessageId).toBe('failed')
+    expect(next?.next?.clientUserMessageId).toBe('next')
     expect(queue.snapshot('thread')).toEqual(
       expect.objectContaining({
         pausedReason: null,
@@ -200,6 +201,28 @@ describe('QueuedFollowUpsStore', () => {
         ],
       })
     )
+  })
+
+  it('keeps a queued turn when its staged attachments cannot be discarded', async () => {
+    const queue = await boundQueue()
+    const active = submission('active', 'already running')
+    queue.route('thread', active)
+    queue.observeTurnStarted('thread', 'turn-1', active.clientUserMessageId)
+    const queued = submission('queued', 'keep until discard succeeds')
+    queue.route('thread', queued)
+    const failure = new Error('discard failed')
+
+    await expect(
+      queue.deleteForTransport('thread', queued.clientUserMessageId, async () => {
+        throw failure
+      })
+    ).rejects.toBe(failure)
+
+    expect(queue.snapshot('thread').items).toEqual([
+      expect.objectContaining({
+        submission: expect.objectContaining({ clientUserMessageId: 'queued' }),
+      }),
+    ])
   })
 
   it('reorders exact messages without altering delivery or ids', async () => {

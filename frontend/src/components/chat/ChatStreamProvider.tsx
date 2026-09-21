@@ -27,6 +27,7 @@ import {
   ChatTranscriptStore,
 } from '@/pages/ChatPage/chatTranscriptStore'
 import { chatMentionPath } from '@/pages/ChatPage/mentions/types'
+import { discardChatAttachments } from '@/shared/api/chatAttachments'
 import {
   type ChatClientRequest,
   type ChatTurnWire,
@@ -350,6 +351,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
             requestId: frame.submission.clientUserMessageId,
             query: frame.submission.query,
             mentions: frame.submission.mentions,
+            images: frame.submission.images,
+            files: frame.submission.files,
           })
         } else if (frame.kind === 'local-steer') {
           store.stageLocalSteer(
@@ -358,6 +361,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
               requestId: frame.submission.clientUserMessageId,
               query: frame.submission.query,
               mentions: frame.submission.mentions,
+              images: frame.submission.images,
+              files: frame.submission.files,
             },
             frame.turnId
           )
@@ -674,6 +679,7 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
         query: submission.query,
         mentions: submission.mentions,
         images: submission.images,
+        files: submission.files,
       })
     },
     [store]
@@ -691,8 +697,26 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
       })),
       ...(submission.images ?? []).map((image) => ({
         type: 'image' as const,
-        url: image.url,
+        id: image.id,
+        name: image.name,
         detail: image.detail,
+        mediaType: image.mediaType,
+        sourceId: image.sourceId,
+        relativePath: image.relativePath,
+        sha256: image.sha256,
+        byteLength: image.byteLength,
+        contentHref: image.contentHref,
+      })),
+      ...(submission.files ?? []).map((file) => ({
+        type: 'file' as const,
+        id: file.id,
+        name: file.name,
+        mediaType: file.mediaType,
+        sourceId: file.sourceId,
+        relativePath: file.relativePath,
+        sha256: file.sha256,
+        byteLength: file.byteLength,
+        contentHref: file.contentHref,
       })),
     ],
     []
@@ -812,6 +836,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           requestId: route.submission.clientUserMessageId,
           query: route.submission.query,
           mentions: route.submission.mentions,
+          images: route.submission.images,
+          files: route.submission.files,
         },
         actualTurnId
       )
@@ -888,6 +914,8 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
           requestId: route.submission.clientUserMessageId,
           query: route.submission.query,
           mentions: route.submission.mentions,
+          images: route.submission.images,
+          files: route.submission.files,
         },
         route.turnId
       )
@@ -1033,8 +1061,17 @@ export function ChatStreamProvider({ children }: { children: ReactNode }) {
   const deleteQueuedTurnAsOwner = useCallback(
     async (sessionId: string, clientUserMessageId: string): Promise<void> => {
       await queueReadyRef.current
-      const next = await turnQueueRef.current.deleteForTransport(sessionId, clientUserMessageId)
-      if (next) await startClaimedSubmission(sessionId, next)
+      const deleted = await turnQueueRef.current.deleteForTransport(
+        sessionId,
+        clientUserMessageId,
+        (submission) =>
+          discardChatAttachments(sessionId, [
+            ...(submission.images ?? []),
+            ...(submission.files ?? []),
+          ])
+      )
+      if (!deleted) return
+      if (deleted.next) await startClaimedSubmission(sessionId, deleted.next)
     },
     [startClaimedSubmission]
   )

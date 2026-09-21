@@ -1,0 +1,179 @@
+.cw-command-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  padding-bottom: 4px;
+}
+
+.cw-terminal-block {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--color-border-heavy);
+  border-radius: 10px;
+  background: var(--color-token-text-code-block-background);
+  color: var(--color-token-foreground);
+  font-family: ui-monospace, "SFMono-Regular", "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.cw-terminal-command {
+  display: flex;
+  gap: 1ch;
+  padding: 8px 8px 0;
+  color: var(--color-token-description-foreground);
+  font-size: 13px;
+}
+
+.cw-terminal-command code,
+.cw-terminal-output code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.cw-terminal-prompt {
+  color: var(--color-token-text-tertiary);
+  user-select: none;
+}
+
+.cw-terminal-output {
+  display: flex;
+  min-height: 20px;
+  max-height: 144px;
+  flex-direction: column-reverse;
+  overflow-x: auto;
+  overflow-y: auto;
+  color: var(--color-token-description-foreground);
+  font-size: 13px;
+  font-weight: 500;
+  white-space: pre;
+}
+
+.cw-terminal-output > .cw-terminal-output-inner {
+  width: max-content;
+  min-width: 100%;
+  padding: 8px !important;
+}
+
+.cw-terminal-footer {
+  display: flex;
+  min-height: 25.5px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 2px 10px 4px;
+  color: var(--color-token-input-placeholder-foreground);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", sans-serif;
+  font-size: 13px;
+}
+
+.cw-terminal-footer-status {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cw-terminal-success-icon {
+  width: 12px !important;
+  height: 12px !important;
+  flex-basis: 12px !important;
+}
+
+.ansi-black-fg {
+  color: var(--color-token-terminal-ansi-black) !important;
+}
+.ansi-black-bg {
+  background-color: var(--color-token-terminal-ansi-black) !important;
+}
+.ansi-red-fg {
+  color: var(--color-token-terminal-ansi-red) !important;
+}
+.ansi-red-bg {
+  background-color: var(--color-token-terminal-ansi-red) !important;
+}
+.ansi-green-fg {
+  color: var(--color-token-terminal-ansi-green) !important;
+}
+.ansi-green-bg {
+  background-color: var(--color-token-terminal-ansi-green) !important;
+}
+.ansi-yellow-fg {
+  color: var(--color-token-terminal-ansi-yellow) !important;
+}
+.ansi-yellow-bg {
+  background-color: var(--color-token-terminal-ansi-yellow) !important;
+}
+.ansi-blue-fg {
+  color: var(--color-token-terminal-ansi-blue) !important;
+}
+.ansi-blue-bg {
+  background-color: var(--color-token-terminal-ansi-blue) !important;
+}
+.ansi-magenta-fg {
+  color: var(--color-token-terminal-ansi-magenta) !important;
+}
+.ansi-magenta-bg {
+  background-color: var(--color-token-terminal-ansi-magenta) !important;
+}
+.ansi-cyan-fg {
+  color: var(--color-token-terminal-ansi-cyan) !important;
+}
+.ansi-cyan-bg {
+  background-color: var(--color-token-terminal-ansi-cyan) !important;
+}
+.ansi-white-fg {
+  color: var(--color-token-terminal-ansi-white) !important;
+}
+.ansi-white-bg {
+  background-color: var(--color-token-terminal-ansi-white) !important;
+}
+.ansi-bright-black-fg {
+  color: var(--color-token-terminal-ansi-bright-black) !important;
+}
+.ansi-bright-black-bg {
+  background-color: var(--color-token-terminal-ansi-bright-black) !important;
+}
+.ansi-bright-red-fg {
+  color: var(--color-token-terminal-ansi-bright-red) !important;
+}
+.ansi-bright-red-bg {
+  background-color: var(--color-token-terminal-ansi-bright-red) !important;
+}
+.ansi-bright-green-fg {
+  color: var(--color-token-terminal-ansi-bright-green) !important;
+}
+.ansi-bright-green-bg {
+  background-color: var(--color-token-terminal-ansi-bright-green) !important;
+}
+.ansi-bright-yellow-fg {
+  color: var(--color-token-terminal-ansi-bright-yellow) !important;
+}
+.ansi-bright-yellow-bg {
+  background-color: var(--color-token-terminal-ansi-bright-yellow) !important;
+}
+.ansi-bright-blue-fg {
+  color: var(--color-token-terminal-ansi-bright-blue) !important;
+}
+.ansi-bright-blue-bg {
+  background-color: var(--color-token-terminal-ansi-bright-blue) !important;
+}
+.ansi-bright-magenta-fg {
+  color: var(--color-token-terminal-ansi-bright-magenta) !important;
+}
+.ansi-bright-magenta-bg {
+  background-color: var(--color-token-terminal-ansi-bright-magenta) !important;
+}
+.ansi-bright-cyan-fg {
+  color: var(--color-token-terminal-ansi-bright-cyan) !important;
+}
+.ansi-bright-cyan-bg {
+  background-color: var(--color-token-terminal-ansi-bright-cyan) !important;
+}
+.ansi-bright-white-fg {
+  color: var(--color-token-terminal-ansi-bright-white) !important;
+}
+.ansi-bright-white-bg {
+  background-color: var(--color-token-terminal-ansi-bright-white) !important;
+}

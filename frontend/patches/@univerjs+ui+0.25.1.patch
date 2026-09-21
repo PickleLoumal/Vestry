@@ -1,0 +1,184 @@
+diff --git a/node_modules/@univerjs/ui/lib/cjs/index.js b/node_modules/@univerjs/ui/lib/cjs/index.js
+index aa6473b..d469885 100644
+--- a/node_modules/@univerjs/ui/lib/cjs/index.js
++++ b/node_modules/@univerjs/ui/lib/cjs/index.js
+@@ -4312,8 +4312,8 @@ function UIQuickTileMenuGroup(props) {
+ const contentClassName = "univer-inline-flex univer-items-center univer-gap-2";
+ const menuViewportPadding = 8;
+ const submenuOverlapOffset = 2;
+-const submenuVisualGap = 20;
+-const CONTEXT_MENU_SUBMENU_CLOSE_DELAY = 500;
++const submenuVisualGap = 6;
++const CONTEXT_MENU_SUBMENU_CLOSE_DELAY = 150;
+ const CONTEXT_MENU_SUBMENU_PORTAL_ATTR = "data-u-context-menu-submenu";
+ function isNonSelectableLabel(label) {
+ 	return typeof label === "object" && (label === null || label === void 0 ? void 0 : label.selectable) === false;
+@@ -4380,7 +4380,13 @@ function ContextMenuPanel(props) {
+ 		})
+ 	});
+ }
++const ContextMenuActiveItem = (0, react.createContext)(null);
+ function ContextMenuMenu(props) {
++	const [activeMenuKey, setActiveMenuKey] = (0, react.useState)(null);
++	const activeItem = (0, react.useMemo)(() => ({ activeMenuKey, setActiveMenuKey }), [activeMenuKey]);
++	return (0, react_jsx_runtime.jsx)(ContextMenuActiveItem.Provider, { value: activeItem, children: (0, react_jsx_runtime.jsx)(ContextMenuMenuContent, props) });
++}
++function ContextMenuMenuContent(props) {
+ 	const { menuSchemas, menuSessionVersion, submenuPortalContainer, activeItemIds, hiddenItemIds, onOptionSelect, maxMenuHeight } = props;
+ 	const localeService = (0, _wendellhu_redi_react_bindings.useDependency)(_univerjs_core.LocaleService);
+ 	const hiddenGroupStates = useContextGroupHiddenStates$1(menuSchemas);
+@@ -4462,7 +4468,11 @@ function ContextMenuMenuItem(props) {
+ 	const selectorItem = menuItem;
+ 	const selectionsFromObservable = (0, _wendellhu_redi_react_bindings.useObservable)((0, rxjs.isObservable)(selectorItem.selections) ? selectorItem.selections : void 0);
+ 	const [inputValue, setInputValue] = (0, react.useState)(value);
+-	const [submenuVisible, setSubmenuVisible] = (0, react.useState)(false);
++	const { activeMenuKey, setActiveMenuKey } = (0, react.useContext)(ContextMenuActiveItem);
++	const submenuVisible = activeMenuKey === menuKey;
++	const setSubmenuVisible = (0, react.useCallback)((visible) => {
++		setActiveMenuKey((current) => visible ? menuKey : current === menuKey ? null : current);
++	}, [menuKey, setActiveMenuKey]);
+ 	const [submenuPosition, setSubmenuPosition] = (0, react.useState)({
+ 		left: 0,
+ 		top: 0
+@@ -4504,13 +4514,13 @@ function ContextMenuMenuItem(props) {
+ 		submenuCloseTimerRef.current = setTimeout(() => {
+ 			submenuCloseTimerRef.current = null;
+ 			setSubmenuVisible(false);
+-		}, 500);
+-	}, [clearSubmenuCloseTimer]);
++		}, CONTEXT_MENU_SUBMENU_CLOSE_DELAY);
++	}, [clearSubmenuCloseTimer, setSubmenuVisible]);
+ 	(0, react.useEffect)(() => {
+ 		setInputValue(value);
+ 	}, [value]);
+ 	(0, react.useEffect)(() => () => clearSubmenuCloseTimer(), [clearSubmenuCloseTimer]);
+-	(0, react.useEffect)(() => {
++	(0, react.useLayoutEffect)(() => {
+ 		if (!submenuVisible) {
+ 			setSubmenuPositionReady(false);
+ 			return;
+@@ -4533,11 +4543,10 @@ function ContextMenuMenuItem(props) {
+ 			});
+ 			setSubmenuPositionReady(true);
+ 		};
+-		const frameId = window.requestAnimationFrame(updateSubmenuPosition);
++		updateSubmenuPosition();
+ 		window.addEventListener("resize", updateSubmenuPosition);
+ 		window.addEventListener("scroll", updateSubmenuPosition, true);
+ 		return () => {
+-			window.cancelAnimationFrame(frameId);
+ 			window.removeEventListener("resize", updateSubmenuPosition);
+ 			window.removeEventListener("scroll", updateSubmenuPosition, true);
+ 		};
+@@ -4594,10 +4603,7 @@ function ContextMenuMenuItem(props) {
+ 		className: "univer-relative",
+ 		onMouseEnter: () => {
+ 			clearSubmenuCloseTimer();
+-			if (hasSubmenu && !disabled) {
+-				setSubmenuPositionReady(false);
+-				setSubmenuVisible(true);
+-			}
++			setActiveMenuKey(hasSubmenu && !disabled ? menuKey : null);
+ 		},
+ 		onMouseLeave: (event) => {
+ 			if (hasSubmenu) {
+@@ -4630,7 +4636,6 @@ function ContextMenuMenuItem(props) {
+ 						});
+ 						return;
+ 					}
+-					setSubmenuPositionReady(false);
+ 					setSubmenuVisible(true);
+ 					return;
+ 				}
+diff --git a/node_modules/@univerjs/ui/lib/es/index.js b/node_modules/@univerjs/ui/lib/es/index.js
+index 6c1e55d..1b26ce1 100644
+--- a/node_modules/@univerjs/ui/lib/es/index.js
++++ b/node_modules/@univerjs/ui/lib/es/index.js
+@@ -4282,8 +4282,8 @@ function UIQuickTileMenuGroup(props) {
+ const contentClassName = "univer-inline-flex univer-items-center univer-gap-2";
+ const menuViewportPadding = 8;
+ const submenuOverlapOffset = 2;
+-const submenuVisualGap = 20;
+-const CONTEXT_MENU_SUBMENU_CLOSE_DELAY = 500;
++const submenuVisualGap = 6;
++const CONTEXT_MENU_SUBMENU_CLOSE_DELAY = 150;
+ const CONTEXT_MENU_SUBMENU_PORTAL_ATTR = "data-u-context-menu-submenu";
+ function isNonSelectableLabel(label) {
+ 	return typeof label === "object" && (label === null || label === void 0 ? void 0 : label.selectable) === false;
+@@ -4350,7 +4350,13 @@ function ContextMenuPanel(props) {
+ 		})
+ 	});
+ }
++const ContextMenuActiveItem = createContext(null);
+ function ContextMenuMenu(props) {
++	const [activeMenuKey, setActiveMenuKey] = useState(null);
++	const activeItem = useMemo(() => ({ activeMenuKey, setActiveMenuKey }), [activeMenuKey]);
++	return jsx(ContextMenuActiveItem.Provider, { value: activeItem, children: jsx(ContextMenuMenuContent, props) });
++}
++function ContextMenuMenuContent(props) {
+ 	const { menuSchemas, menuSessionVersion, submenuPortalContainer, activeItemIds, hiddenItemIds, onOptionSelect, maxMenuHeight } = props;
+ 	const localeService = useDependency(LocaleService);
+ 	const hiddenGroupStates = useContextGroupHiddenStates$1(menuSchemas);
+@@ -4432,7 +4438,11 @@ function ContextMenuMenuItem(props) {
+ 	const selectorItem = menuItem;
+ 	const selectionsFromObservable = useObservable(isObservable(selectorItem.selections) ? selectorItem.selections : void 0);
+ 	const [inputValue, setInputValue] = useState(value);
+-	const [submenuVisible, setSubmenuVisible] = useState(false);
++	const { activeMenuKey, setActiveMenuKey } = useContext(ContextMenuActiveItem);
++	const submenuVisible = activeMenuKey === menuKey;
++	const setSubmenuVisible = useCallback((visible) => {
++		setActiveMenuKey((current) => visible ? menuKey : current === menuKey ? null : current);
++	}, [menuKey, setActiveMenuKey]);
+ 	const [submenuPosition, setSubmenuPosition] = useState({
+ 		left: 0,
+ 		top: 0
+@@ -4474,13 +4484,13 @@ function ContextMenuMenuItem(props) {
+ 		submenuCloseTimerRef.current = setTimeout(() => {
+ 			submenuCloseTimerRef.current = null;
+ 			setSubmenuVisible(false);
+-		}, 500);
+-	}, [clearSubmenuCloseTimer]);
++		}, CONTEXT_MENU_SUBMENU_CLOSE_DELAY);
++	}, [clearSubmenuCloseTimer, setSubmenuVisible]);
+ 	useEffect(() => {
+ 		setInputValue(value);
+ 	}, [value]);
+ 	useEffect(() => () => clearSubmenuCloseTimer(), [clearSubmenuCloseTimer]);
+-	useEffect(() => {
++	useLayoutEffect(() => {
+ 		if (!submenuVisible) {
+ 			setSubmenuPositionReady(false);
+ 			return;
+@@ -4503,11 +4513,10 @@ function ContextMenuMenuItem(props) {
+ 			});
+ 			setSubmenuPositionReady(true);
+ 		};
+-		const frameId = window.requestAnimationFrame(updateSubmenuPosition);
++		updateSubmenuPosition();
+ 		window.addEventListener("resize", updateSubmenuPosition);
+ 		window.addEventListener("scroll", updateSubmenuPosition, true);
+ 		return () => {
+-			window.cancelAnimationFrame(frameId);
+ 			window.removeEventListener("resize", updateSubmenuPosition);
+ 			window.removeEventListener("scroll", updateSubmenuPosition, true);
+ 		};
+@@ -4564,10 +4573,7 @@ function ContextMenuMenuItem(props) {
+ 		className: "univer-relative",
+ 		onMouseEnter: () => {
+ 			clearSubmenuCloseTimer();
+-			if (hasSubmenu && !disabled) {
+-				setSubmenuPositionReady(false);
+-				setSubmenuVisible(true);
+-			}
++			setActiveMenuKey(hasSubmenu && !disabled ? menuKey : null);
+ 		},
+ 		onMouseLeave: (event) => {
+ 			if (hasSubmenu) {
+@@ -4600,7 +4606,6 @@ function ContextMenuMenuItem(props) {
+ 						});
+ 						return;
+ 					}
+-					setSubmenuPositionReady(false);
+ 					setSubmenuVisible(true);
+ 					return;
+ 				}

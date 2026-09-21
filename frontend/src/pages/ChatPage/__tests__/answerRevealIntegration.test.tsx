@@ -1,7 +1,7 @@
-import type { AttributedAnswer, MaterializedToolEvidence } from '@/shared/api/attribution'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, render } from '@testing-library/react'
+import type { AttributedAnswer, MaterializedToolEvidence } from '@vestry/runtime-contracts'
 import { useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { StructuredStrategistRow } from '../StructuredStrategistRow'
@@ -88,7 +88,7 @@ const formattedAnswer = (): AttributedAnswer => ({
     digest: HASH,
   },
   attribution: {
-    schema_version: 2,
+    schema_version: 3,
     graph_id: 'formatted-graph',
     run_id: RUN_ID,
     session_id: SESSION_ID,

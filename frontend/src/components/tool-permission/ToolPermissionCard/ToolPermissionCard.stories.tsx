@@ -17,7 +17,7 @@ import type {
   AttributionGraphSnapshot,
   EvidenceItem,
   InlineNode,
-} from '@/shared/api/attribution'
+} from '@vestry/runtime-contracts'
 import type { ProposalGroupView } from '../proposals/types'
 import type { ToolPermissionState } from '../types'
 import { BUDGET_ALLOCATION_COLOR_PALETTES } from './budgetPlan/BudgetAllocationSankey'
@@ -662,7 +662,7 @@ const budgetPlanAnalysisDocument: AnswerDocument = {
 }
 
 const budgetPlanAnalysisAttribution: AttributionGraphSnapshot = {
-  schema_version: 2,
+  schema_version: 3,
   graph_id: 'budget-analysis-attribution-graph',
   run_id: BUDGET_ANALYSIS_RUN_ID,
   session_id: BUDGET_ANALYSIS_SESSION_ID,
@@ -807,7 +807,7 @@ function PermissionComposerPreview({
   isProcessing: boolean
 }) {
   const [input, setInput] = useState('')
-  const [model, setModel] = useState('glm-5.2')
+  const [model, setModel] = useState('glm-5.2-effort-high')
   const [permissionStage, setPermissionStage] = useState<
     'pending' | VestryDecisionOutcome | 'dismissed'
   >('pending')
@@ -906,7 +906,7 @@ function ProposalAuthorizationComposerPreview({
 }) {
   const [proposalGroup, setProposalGroup] = useState(buildGroup)
   const [input, setInput] = useState('')
-  const [model, setModel] = useState('glm-5.2')
+  const [model, setModel] = useState('glm-5.2-effort-high')
 
   const decide = async (approved: boolean) => {
     setProposalGroup((current) => ({
