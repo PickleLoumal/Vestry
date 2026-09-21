@@ -6,9 +6,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { VestrySelectionMenuShell } from '@/components/ui/vestry-selection-menu'
 import { cn } from '@/lib/utils'
 import type { BudgetPlanResponse } from '@/shared/api/budgetPlan'
+import type { QuantReport } from '@/shared/api/generated/model'
 import type { QuantOverviewMetricComparison } from '@/shared/api/generated/model/quantOverviewMetricComparison'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
-import type { QuantReport } from '@/shared/api/types'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import {
   Cash01Icon,
   MoneyReceive01Icon,
@@ -26,10 +27,7 @@ const KPI_RING_TICKS = 16
 const KPI_RING_TICK_INDICES = Array.from({ length: KPI_RING_TICKS }, (_, tick) => tick)
 const KPI_LOADING_CARD_KEYS = ['net-wealth', 'cash', 'income', 'expenses'] as const
 
-/** All KPI currency figures: always two decimal places (Quant display SSOT). */
-const KPI_MONEY_FMT = { minimumFractionDigits: 2, maximumFractionDigits: 2 } as const
-
-/** Matches `TransactionList` summary NumberFlow (en-HK + 2dp currency). */
+/** Matches `TransactionList` summary NumberFlow locale. */
 const TOOLBAR_NUMBER_LOCALES = 'en-HK'
 
 const TOOLBAR_MOM_FLAT_PERCENT_FORMAT: Format = {
@@ -55,12 +53,6 @@ const KPI_TICK_NEEDLE_HEIGHT = 14
 const KPI_TICK_SVG_HEIGHT = KPI_TICK_NEEDLE_HEIGHT
 const MONTHLY_DETAILS_CLOSE_DELAY_MS = 180
 
-function normalizeKpiMoneyValue(value: number, maximumFractionDigits: number): number {
-  if (Object.is(value, -0) || value === 0) return 0
-  const zeroDisplayThreshold = 0.5 / 10 ** maximumFractionDigits
-  return Math.abs(value) < zeroDisplayThreshold ? 0 : value
-}
-
 function ToolbarMoneyFlow({
   amount,
   currency,
@@ -70,19 +62,17 @@ function ToolbarMoneyFlow({
   currency: string
   className?: string
 }) {
-  const maxFD = KPI_MONEY_FMT.maximumFractionDigits
-  const normalized = normalizeKpiMoneyValue(amount, maxFD)
   return (
     <MoneyParts
-      amount={normalized}
+      amount={amount}
       currency={currency}
-      options={KPI_MONEY_FMT}
+      options={currencyMoneyOptions(currency)}
       className={cn('tabular-nums', className)}
     />
   )
 }
 
-/** Currency: two decimal places; optional hero line fades decimal + cents to 50% opacity. */
+/** Currency-native minor units; optional hero line fades the fractional part to 50% opacity. */
 function KpiCurrencyParts({
   amount,
   currency,
@@ -95,13 +85,11 @@ function KpiCurrencyParts({
   /** Only the large KPI headline uses split opacity; captions stay solid. */
   fadeFractional?: boolean
 }) {
-  const maxFD = KPI_MONEY_FMT.maximumFractionDigits
-  const normalized = normalizeKpiMoneyValue(amount, maxFD)
   return (
     <MoneyParts
-      amount={normalized}
+      amount={amount}
       currency={currency}
-      options={KPI_MONEY_FMT}
+      options={currencyMoneyOptions(currency)}
       animated
       className={cn(
         'tabular-nums',
@@ -651,7 +639,11 @@ function MonthlyPaceHoverDetails({
                 {amount == null ? (
                   '—'
                 ) : (
-                  <MoneyParts amount={amount} currency={line.currency} options={KPI_MONEY_FMT} />
+                  <MoneyParts
+                    amount={amount}
+                    currency={line.currency}
+                    options={currencyMoneyOptions(line.currency)}
+                  />
                 )}
               </span>
               <span className="w-11 text-right text-zinc-400 tabular-nums">
@@ -667,7 +659,7 @@ function MonthlyPaceHoverDetails({
             <MoneyParts
               amount={line.dailyBudget}
               currency={line.currency}
-              options={KPI_MONEY_FMT}
+              options={currencyMoneyOptions(line.currency)}
             />
           </span>
         </div>
@@ -770,10 +762,12 @@ function ToolbarDailyBudgetRing({
 
   const spentLabel =
     todaySpent != null && Number.isFinite(todaySpent)
-      ? moneyDisplayString(todaySpent, currency, KPI_MONEY_FMT)
+      ? moneyDisplayString(todaySpent, currency, currencyMoneyOptions(currency))
       : '—'
   const dailyLabel =
-    dailyBudgetAmount > 0 ? moneyDisplayString(dailyBudgetAmount, currency, KPI_MONEY_FMT) : '—'
+    dailyBudgetAmount > 0
+      ? moneyDisplayString(dailyBudgetAmount, currency, currencyMoneyOptions(currency))
+      : '—'
 
   const ariaLabel =
     dailyBudgetAmount > 0
@@ -946,11 +940,11 @@ export function OverviewKpiRow({
     return {
       currency: period?.reporting_currency ?? reportingCurrency ?? '',
       balance: period?.net_worth.current ?? null,
-      cash: period?.liquid_assets.current ?? null,
+      cash: period?.liquid_assets?.current ?? null,
       income: period?.income.current ?? null,
       expense: period?.expense.current ?? null,
       momBalance: period ? periodComparison(period.net_worth) : ({ mode: 'dash' } as const),
-      momCash: period ? periodComparison(period.liquid_assets) : ({ mode: 'dash' } as const),
+      momCash: period?.liquid_assets ? periodComparison(period.liquid_assets) : ({ mode: 'dash' } as const),
       momIncome: period ? periodComparison(period.income) : ({ mode: 'dash' } as const),
       momExpense: period ? periodComparison(period.expense, true) : ({ mode: 'dash' } as const),
       netWorthTrend: period?.positions.map((point) => point.net_worth) ?? [],

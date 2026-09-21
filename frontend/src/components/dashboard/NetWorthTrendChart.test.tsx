@@ -5,8 +5,8 @@ import {
   NET_WORTH_DOWN_COLOR,
   NET_WORTH_UP_COLOR,
   NetWorthTrendChart,
-  compareMonthlySnapshots,
-  filterSnapshotsByPeriod,
+  compareTrendChartPoints,
+  filterTrendPointsByPeriod,
 } from './NetWorthTrendChart'
 
 type MockProps = Record<string, unknown> & { children?: ReactNode }
@@ -64,11 +64,11 @@ vi.mock('@/components/charts/tooltip', () => ({
   },
 }))
 
-function snapshot(month: string, netWorth: number) {
+function snapshot(date: string, netWorth: number) {
   return {
-    month,
+    date,
     // biome-ignore lint/style/useNamingConvention: mirrors the generated MonthlySnapshot API field.
-    net_worth: netWorth,
+    value: netWorth,
   }
 }
 
@@ -196,9 +196,9 @@ describe('NetWorthTrendChart', () => {
       snapshot("Dec '25", 72000),
       snapshot("May '26", 81070),
       snapshot("Mar '26", 83800),
-    ].sort(compareMonthlySnapshots)
+    ].sort(compareTrendChartPoints)
 
-    expect(sorted.map((row) => row.month)).toEqual(["Dec '25", "Mar '26", "Apr '26", "May '26"])
+    expect(sorted.map((row) => row.date)).toEqual(["Dec '25", "Mar '26", "Apr '26", "May '26"])
   })
 
   it('uses daily data as-is with day axis labels when granularity is day', () => {
@@ -224,7 +224,7 @@ describe('NetWorthTrendChart', () => {
   })
 
   it('sorts before slicing when filtering snapshots by period', () => {
-    const filtered = filterSnapshotsByPeriod(
+    const filtered = filterTrendPointsByPeriod(
       [
         snapshot("May '26", 500),
         snapshot("Jan '26", 100),
@@ -235,6 +235,6 @@ describe('NetWorthTrendChart', () => {
       '3m'
     )
 
-    expect(filtered.map((row) => row.month)).toEqual(["Mar '26", "Apr '26", "May '26"])
+    expect(filtered.map((row) => row.date)).toEqual(["Mar '26", "Apr '26", "May '26"])
   })
 })

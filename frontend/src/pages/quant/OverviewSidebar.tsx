@@ -1,3 +1,4 @@
+import type { AccountOption } from '@/components/transactions/types'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import {
   SubscriptionPreviewDialog,
@@ -15,7 +16,6 @@ import { dateFromLocalDateKey, getLocalDateKey } from '@/hooks/useLocalDateKey'
 import { useProfileTimezone } from '@/hooks/useProfileTimezone'
 import { cn } from '@/lib/utils'
 import type {
-  AccountOption,
   SubscriptionOccurrenceResponse,
   SubscriptionResponse,
 } from '@/shared/api/generated/model'

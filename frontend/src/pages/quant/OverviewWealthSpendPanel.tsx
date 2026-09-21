@@ -7,6 +7,7 @@ import {
   NET_WORTH_DOWN_COLOR,
   NET_WORTH_UP_COLOR,
   NetWorthTrendChart,
+  type TrendChartPoint,
 } from '@/components/dashboard/NetWorthTrendChart'
 import { formatPeriodRangeLabel } from '@/components/transactions/PeriodSelector'
 import { useTransactionCategoryBreakdown } from '@/components/transactions/api'
@@ -15,10 +16,10 @@ import type { TransactionCategoryBreakdownItem } from '@/components/transactions
 import { MetricCard } from '@/components/ui/MetricCard'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
-import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapshot'
 import type { QuantOverviewMetricComparison } from '@/shared/api/generated/model/quantOverviewMetricComparison'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import type { ResilienceFloor } from '@/shared/api/generated/model/resilienceFloor'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import NumberFlow, { type Format } from '@number-flow/react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
@@ -35,11 +36,6 @@ const SPEND_DELTA_PERCENT_FORMAT: Format = {
   minimumFractionDigits: 0,
   signDisplay: 'never',
 }
-const MONEY_OPTIONS = {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-}
-
 type SpendOverviewCategory = {
   key: string
   categoryPath: string
@@ -162,7 +158,7 @@ function useSpendOverview({
 function comparisonForMetric(
   period: QuantOverviewPeriodResponse,
   metric: WealthTrendMetric
-): QuantOverviewMetricComparison {
+): QuantOverviewMetricComparison | null {
   if (metric === 'net_worth') return period.net_worth
   if (metric === 'cash') return period.liquid_assets
   return period[metric]
@@ -171,27 +167,25 @@ function comparisonForMetric(
 function trendSeries(
   period: QuantOverviewPeriodResponse | null | undefined,
   metric: WealthTrendMetric
-): MonthlySnapshot[] {
+): TrendChartPoint[] {
   if (!period) return []
   if (metric === 'net_worth') {
     return period.positions.map((point) => ({
-      month: point.date,
-      // biome-ignore lint/style/useNamingConvention: chart contract uses the generated field.
-      net_worth: point.net_worth,
+      date: point.date,
+      value: point.net_worth,
     }))
   }
   if (metric === 'cash') {
-    if (period.positions.some((point) => point.liquid_assets == null)) return []
-    return period.positions.map((point) => ({
-      month: point.date,
-      // biome-ignore lint/style/useNamingConvention: chart contract uses the generated field.
-      net_worth: point.liquid_assets as number,
-    }))
+    const points: TrendChartPoint[] = []
+    for (const point of period.positions) {
+      if (point.liquid_assets == null) return []
+      points.push({ date: point.date, value: point.liquid_assets })
+    }
+    return points
   }
   return period.flows.map((bucket) => ({
-    month: bucket.end_date,
-    // biome-ignore lint/style/useNamingConvention: chart contract uses the generated field.
-    net_worth: bucket[metric],
+    date: bucket.end_date,
+    value: bucket[metric],
   }))
 }
 
@@ -251,7 +245,7 @@ function CategoryBreakdown({
                       <MoneyParts
                         amount={row.amount}
                         currency={baseCurrency}
-                        options={MONEY_OPTIONS}
+                        options={currencyMoneyOptions(baseCurrency)}
                         animated
                       />
                     </p>
@@ -288,7 +282,7 @@ function WealthTrendHeader({
           <MoneyParts
             amount={comparison.current}
             currency={baseCurrency}
-            options={MONEY_OPTIONS}
+            options={currencyMoneyOptions(baseCurrency)}
             animated
           />
         ) : comparison ? (
@@ -308,7 +302,7 @@ function WealthTrendHeader({
           <MoneyParts
             amount={Math.abs(comparison.absolute_change)}
             currency={baseCurrency}
-            options={MONEY_OPTIONS}
+            options={currencyMoneyOptions(baseCurrency)}
             sign={changeIsUp ? '+' : '-'}
             animated
           />
@@ -395,10 +389,7 @@ function WealthTrendCard({
       ? `Safety Floor ${moneyDisplayString(
           safetyFloorValue,
           resilienceFloor?.currency ?? baseCurrency,
-          {
-            minimumFractionDigits: 0,
-            maximumFractionDigits: 0,
-          }
+          currencyMoneyOptions(resilienceFloor?.currency ?? baseCurrency)
         )}`
       : undefined
   const granularity =
@@ -481,7 +472,7 @@ function SpendingOverviewCard({
               <MoneyParts
                 amount={spend.total}
                 currency={baseCurrency}
-                options={MONEY_OPTIONS}
+                options={currencyMoneyOptions(baseCurrency)}
                 animated
               />
             )}

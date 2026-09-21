@@ -1,4 +1,4 @@
-import type { MonthlySnapshot } from '@/shared/api/generated/model/monthlySnapshot'
+import type { TrendChartPoint } from '@/components/dashboard/NetWorthTrendChart'
 import type { QuantOverviewMetricComparison } from '@/shared/api/generated/model/quantOverviewMetricComparison'
 import type { QuantOverviewPeriodResponse } from '@/shared/api/generated/model/quantOverviewPeriodResponse'
 import { render, screen, within } from '@testing-library/react'
@@ -171,7 +171,7 @@ describe('Overview period panels', () => {
       granularity: 'month',
     })
     expect(
-      (chartMock.props?.data as MonthlySnapshot[]).map((row) => [row.month, row.net_worth])
+      (chartMock.props?.data as TrendChartPoint[]).map((row) => [row.date, row.value])
     ).toEqual(period.positions.map((point) => [point.date, point.net_worth]))
   })
 
@@ -184,13 +184,13 @@ describe('Overview period panels', () => {
 
     await user.click(screen.getByRole('tab', { name: 'Expenses' }))
     expect(screen.getByLabelText('202,863.14 HKD')).toBeInTheDocument()
-    expect((chartMock.props?.data as MonthlySnapshot[]).map((row) => row.net_worth)).toEqual(
+    expect((chartMock.props?.data as TrendChartPoint[]).map((row) => row.value)).toEqual(
       period.flows.map((bucket) => bucket.expense)
     )
 
     await user.click(screen.getByRole('tab', { name: 'Income' }))
     expect(screen.getByLabelText('220,330.34 HKD')).toBeInTheDocument()
-    expect((chartMock.props?.data as MonthlySnapshot[]).map((row) => row.net_worth)).toEqual(
+    expect((chartMock.props?.data as TrendChartPoint[]).map((row) => row.value)).toEqual(
       period.flows.map((bucket) => bucket.income)
     )
   })
@@ -210,7 +210,7 @@ describe('Overview period panels', () => {
     expect(screen.getByText('Cash trend')).toBeInTheDocument()
     expect(screen.getByLabelText('102,269.60 HKD')).toBeInTheDocument()
     expect(screen.queryByRole('tablist', { name: 'Trend metric' })).not.toBeInTheDocument()
-    expect((chartMock.props?.data as MonthlySnapshot[]).map((row) => row.net_worth)).toEqual(
+    expect((chartMock.props?.data as TrendChartPoint[]).map((row) => row.value)).toEqual(
       period.positions.map((point) => point.liquid_assets)
     )
   })
