@@ -2,6 +2,10 @@
 
 from __future__ import annotations
 
+from functools import partial
+from vestry.ledger.repositories.account import LedgerAccountRepository
+from vestry.presentation.dependencies.providers import get_market_data_engine
+
 import asyncio
 import logging
 import uuid
@@ -211,4 +215,9 @@ class OnboardingService:
 
 
 def build_onboarding_service() -> OnboardingService:
-    return OnboardingService(repository=PostgresOnboardingRepository())
+    return OnboardingService(
+        repository=PostgresOnboardingRepository(),
+        applier=LedgerOnboardingApplier(account_repository_factory=partial(
+            LedgerAccountRepository, market_data_provider=get_market_data_engine()
+        )),
+    )

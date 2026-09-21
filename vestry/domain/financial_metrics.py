@@ -4,24 +4,84 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from enum import StrEnum
-from typing import Any
+from math import isfinite
+from statistics import fmean, median, stdev
+from typing import Annotated, Any
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    field_validator,
+    model_validator,
+)
 
 
 def _decimal(value: Decimal | int | float | str) -> Decimal:
-    result = value if isinstance(value, Decimal) else Decimal(str(value))
+    try:
+        result = value if isinstance(value, Decimal) else Decimal(str(value))
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError("financial metric inputs must be numeric") from exc
     if not result.is_finite():
         raise ValueError("financial metric inputs must be finite")
     return result
+
+
+def assert_finite_numbers(value: Any, *, path: str = "value") -> None:
+    """Reject non-finite numbers anywhere in a JSON-shaped financial payload."""
+
+    if value is None or isinstance(value, bool):
+        return
+    if isinstance(value, float) and not isfinite(value):
+        raise ValueError(f"{path} contains a non-finite number")
+    if isinstance(value, Decimal) and not value.is_finite():
+        raise ValueError(f"{path} contains a non-finite decimal")
+    if isinstance(value, dict):
+        for key, item in value.items():
+            assert_finite_numbers(item, path=f"{path}.{key}")
+    elif isinstance(value, (list, tuple)):
+        for index, item in enumerate(value):
+            assert_finite_numbers(item, path=f"{path}.{index}")
+
+
+def _non_negative_decimal(
+    name: str,
+    value: Decimal | int | float | str,
+) -> Decimal:
+    try:
+        result = _decimal(value)
+    except (ArithmeticError, ValueError) as exc:
+        raise ValueError(f"{name} must be a non-negative finite number") from exc
+    if result < 0:
+        raise ValueError(f"{name} must be a non-negative finite number")
+    return result
+
+
+def _json_decimal(value: Decimal | int | float | str) -> Decimal:
+    result = _decimal(value)
+    if not isfinite(float(result)):
+        raise ValueError("financial metric value must fit a finite JSON number")
+    return result
+
+
+class MetricAvailability(StrEnum):
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
 
 
 @dataclass(frozen=True, slots=True)
 class SavingsRate:
     """Savings rate represented explicitly as both ratio and percentage points."""
 
-    ratio: float | None
-    percent: float | None
+    state: MetricAvailability
+    ratio: Decimal | None
+    percent: Decimal | None
+    net: Decimal
+    income: Decimal
+    reason: str | None = None
 
     @classmethod
     def from_flows(
@@ -33,9 +93,22 @@ class SavingsRate:
         net_value = _decimal(net)
         income_value = _decimal(income)
         if income_value <= 0:
-            return cls(ratio=None, percent=None)
+            return cls(
+                state=MetricAvailability.UNAVAILABLE,
+                ratio=None,
+                percent=None,
+                net=net_value,
+                income=income_value,
+                reason="non_positive_income",
+            )
         ratio = net_value / income_value
-        return cls(ratio=float(ratio), percent=float(ratio * Decimal("100")))
+        return cls(
+            state=MetricAvailability.AVAILABLE,
+            ratio=ratio,
+            percent=ratio * Decimal("100"),
+            net=net_value,
+            income=income_value,
+        )
 
     def rounded(
         self, *, ratio_digits: int = 4, percent_digits: int = 2
@@ -52,24 +125,6 @@ class SavingsRate:
                 else None
             ),
         }
-
-
-class MetricAvailability(StrEnum):
-    AVAILABLE = "available"
-    UNAVAILABLE = "unavailable"
-
-
-def liquid_asset_total(
-    positions: Iterable[tuple[Decimal, bool]],
-) -> Decimal:
-    """Sum liquid positive assets using the persisted two-state classification."""
-    total = Decimal("0")
-    for amount, is_liquid in positions:
-        if amount <= 0:
-            continue
-        if is_liquid:
-            total += amount
-    return total
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,6 +181,22 @@ class LiquidityCoverage:
             average_monthly_expense=expenses,
         )
 
+    @classmethod
+    def unavailable(
+        cls,
+        *,
+        liquid_assets: Decimal | None,
+        average_monthly_expense: Decimal | None,
+        reason: str,
+    ) -> LiquidityCoverage:
+        return cls(
+            state=MetricAvailability.UNAVAILABLE,
+            months=None,
+            liquid_assets=liquid_assets,
+            average_monthly_expense=average_monthly_expense,
+            reason=reason,
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "state": self.state.value,
@@ -140,3 +211,140 @@ class LiquidityCoverage:
             ),
             "reason": self.reason,
         }
+
+
+_JsonDecimal = Annotated[
+    Decimal,
+    PlainSerializer(float, return_type=float, when_used="json"),
+]
+
+
+class RunwayState(StrEnum):
+    """Why a survival-runway month value is present or absent."""
+
+    FINITE = "finite"
+    NOT_DEPLETING = "not_depleting"
+    DEPLETED = "depleted"
+    UNAVAILABLE = "unavailable"
+
+
+class RunwayMetric(BaseModel):
+    """Canonical income-stable survival runway from one cash-flow baseline."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, allow_inf_nan=False)
+
+    months: _JsonDecimal | None = Field(
+        ...,
+        ge=0,
+        description="Finite depletion time; null when assets are not depleting.",
+    )
+    state: RunwayState
+    monthly_net_burn: _JsonDecimal | None = Field(..., ge=0)
+
+    @field_validator("months", "monthly_net_burn", mode="before")
+    @classmethod
+    def validate_decimal(
+        cls,
+        value: Decimal | int | float | str | None,
+    ) -> Decimal | None:
+        return _json_decimal(value) if value is not None else None
+
+    @model_validator(mode="after")
+    def validate_state(self) -> RunwayMetric:
+        if self.state is RunwayState.FINITE:
+            if self.months is None or self.months <= 0 or not self.monthly_net_burn:
+                raise ValueError("finite runway requires months and positive net burn")
+        elif self.state is RunwayState.DEPLETED:
+            if self.months != 0 or not self.monthly_net_burn:
+                raise ValueError(
+                    "depleted runway requires zero months and positive burn"
+                )
+        elif self.state is RunwayState.NOT_DEPLETING:
+            if self.months is not None or self.monthly_net_burn != 0:
+                raise ValueError(
+                    "non-depleting runway cannot contain months or net burn"
+                )
+        elif self.months is not None or self.monthly_net_burn is not None:
+            raise ValueError("unavailable runway cannot contain numeric values")
+        return self
+
+    @classmethod
+    def unavailable(cls) -> RunwayMetric:
+        return cls(
+            months=None,
+            state=RunwayState.UNAVAILABLE,
+            monthly_net_burn=None,
+        )
+
+
+def calculate_survival_runway(
+    *,
+    liquid_assets: Decimal | int | float | str,
+    average_monthly_income: Decimal | int | float | str,
+    average_monthly_expense: Decimal | int | float | str,
+) -> RunwayMetric:
+    """Calculate depletion time using average monthly net burn."""
+
+    assets = _non_negative_decimal("liquid_assets", liquid_assets)
+    income = _non_negative_decimal("average_monthly_income", average_monthly_income)
+    expense = _non_negative_decimal(
+        "average_monthly_expense",
+        average_monthly_expense,
+    )
+    monthly_net_burn = max(expense - income, Decimal("0"))
+    if monthly_net_burn == 0:
+        return RunwayMetric(
+            months=None,
+            state=RunwayState.NOT_DEPLETING,
+            monthly_net_burn=monthly_net_burn,
+        )
+
+    months = assets / monthly_net_burn
+    return RunwayMetric(
+        months=months,
+        state=RunwayState.DEPLETED if months == 0 else RunwayState.FINITE,
+        monthly_net_burn=monthly_net_burn,
+    )
+
+
+def calculate_burn_statistics(
+    burn_series: list[float],
+) -> dict[str, float]:
+    """Return canonical descriptive statistics for monthly net burn."""
+
+    if any(not isfinite(value) or value < 0 for value in burn_series):
+        raise ValueError("burn_series values must be non-negative finite numbers")
+    if not burn_series:
+        return {
+            "mean": 0.0,
+            "median": 0.0,
+            "std": 0.0,
+            "mad": 0.0,
+        }
+
+    mean = fmean(burn_series)
+    standard_deviation = stdev(burn_series) if len(burn_series) > 1 else 0.0
+    center = median(burn_series)
+    median_absolute_deviation = (
+        median(abs(value - center) for value in burn_series)
+        if len(burn_series) > 1
+        else 0.0
+    )
+    return {
+        "mean": mean,
+        "median": center,
+        "std": standard_deviation,
+        "mad": median_absolute_deviation,
+    }
+
+
+__all__ = [
+    "LiquidityCoverage",
+    "MetricAvailability",
+    "RunwayMetric",
+    "RunwayState",
+    "SavingsRate",
+    "assert_finite_numbers",
+    "calculate_burn_statistics",
+    "calculate_survival_runway",
+]

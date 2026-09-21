@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 import pytest
 from pydantic import ValidationError
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import BudgetModel, CategoryModel, LedgerModel
 from vestry.ledger.repositories.account import LedgerAccountRepository
 from vestry.ledger.repositories.budget import LedgerBudgetRepository
@@ -155,7 +156,9 @@ async def test_budget_plan_persists_exact_kwd_total_and_allocations(
     async def _session_scope():
         yield session
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _session_scope,
@@ -183,9 +186,7 @@ async def test_budget_plan_persists_exact_kwd_total_and_allocations(
             "month": "2026-08",
             "total_amount": 10.123,
             "currency": "kwd",
-            "allocations": [
-                {"category_id": str(category_id), "amount": 4.001}
-            ],
+            "allocations": [{"category_id": str(category_id), "amount": 4.001}],
             "tag_allocations": [{"tag": "Daily Expenses", "amount": 3.002}],
         }
     )

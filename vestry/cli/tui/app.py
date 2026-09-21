@@ -10,7 +10,7 @@ import shlex
 from dataclasses import dataclass
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, ClassVar
 
 from rich.panel import Panel
 from rich.table import Table
@@ -33,6 +33,7 @@ from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.market.engine import MarketDataEngine
 
 
 @dataclass(slots=True)
@@ -61,7 +62,7 @@ class VestryApp(App[None]):
 
     CSS = APP_CSS
     COMMANDS = App.COMMANDS | {VestryCommandProvider}
-    BINDINGS = [
+    BINDINGS: ClassVar[list[tuple[str, str, str]]] = [
         ("ctrl+p", "command_palette", "Palette"),
         ("ctrl+l", "clear_log", "Clear"),
         ("ctrl+c", "quit", "Quit"),
@@ -70,6 +71,7 @@ class VestryApp(App[None]):
     def __init__(self, *, initial_command: str | None = None) -> None:
         super().__init__()
         self._initial_command = initial_command.strip() if initial_command else None
+        self._market_data_provider = MarketDataEngine()
 
         self._active_ledger_id: str | None = None
         self._active_ledger_name: str = "All Ledgers"
@@ -113,7 +115,7 @@ class VestryApp(App[None]):
         event.input.value = ""
         if not line:
             return
-        self._write_line(f"[#71717a]›[/] {line}")
+        self._write_line(f"[#71717a]›[/] {line}")  # noqa: RUF001
         self.run_worker(self._handle_line(line), exclusive=True)
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
@@ -253,7 +255,10 @@ class VestryApp(App[None]):
             end_date = today
             title = "This Month"
 
-        repo = LedgerTransactionRepository(ledger_id=self._active_ledger_id)
+        repo = LedgerTransactionRepository(
+            ledger_id=self._active_ledger_id,
+            market_data_provider=self._market_data_provider,
+        )
         transactions = await repo.get_by_date_range(
             start_date=start_date, end_date=end_date
         )
@@ -269,11 +274,9 @@ class VestryApp(App[None]):
 
         net_color = "#22c55e" if summary.net >= 0 else "#ef4444"
         self._write_line(
-            (
-                f"[#71717a]EXPENSE[/] [#ef4444]{summary.expense:,.2f}[/]    "
-                f"[#71717a]INCOME[/] [#22c55e]{summary.income:,.2f}[/]    "
-                f"[#71717a]NET[/] [{net_color}]{summary.net:,.2f}[/]"
-            )
+            f"[#71717a]EXPENSE[/] [#ef4444]{summary.expense:,.2f}[/]    "
+            f"[#71717a]INCOME[/] [#22c55e]{summary.income:,.2f}[/]    "
+            f"[#71717a]NET[/] [{net_color}]{summary.net:,.2f}[/]"
         )
 
     async def _run_book_flow(self, text: str) -> None:
@@ -301,9 +304,16 @@ class VestryApp(App[None]):
             ledger_id=ledger_id, ledger_name=ledger_name, currency=ledger_currency
         )
 
-        repo = LedgerTransactionRepository(ledger_id=ledger_id)
-        defaults = await HabitService().get_defaults(text, ledger_id=ledger_id)
-        parsed = await TransactionParseService().parse(text)
+        repo = LedgerTransactionRepository(
+            ledger_id=ledger_id,
+            market_data_provider=self._market_data_provider,
+        )
+        defaults = await HabitService(
+            market_data_provider=self._market_data_provider
+        ).get_defaults(text, ledger_id=ledger_id)
+        parsed = await TransactionParseService(
+            market_data_provider=self._market_data_provider
+        ).parse(text)
 
         tx_type = str(parsed.get("type") or "expense")
         amount = _to_decimal(parsed.get("amount"))
@@ -341,8 +351,7 @@ class VestryApp(App[None]):
                 return
             category_id = str(category_matches[0]["id"])
             category_name = str(
-                category_matches[0].get("full_path")
-                or category_matches[0].get("name")
+                category_matches[0].get("full_path") or category_matches[0].get("name")
             )
 
         accounts = await repo.get_all_accounts()
@@ -410,7 +419,10 @@ class VestryApp(App[None]):
             payload["destination_account_id"] = pending.source_id
         else:
             payload["source_account_id"] = pending.source_id
-        created = await LedgerTransactionModule(pending.ledger_id).create(payload)
+        created = await LedgerTransactionModule(
+            pending.ledger_id,
+            market_data_provider=self._market_data_provider,
+        ).create(payload)
         self._pending_booking = None
 
         if not created.get("success") or created.get("transaction") is None:
@@ -418,14 +430,12 @@ class VestryApp(App[None]):
             return
 
         self._write_line(
-            (
-                f"[#22c55e]✓[/] {pending.description} "
-                f"{pending.currency} {pending.amount:,.2f}"
-                + (
-                    f" [#71717a][{pending.category_name}][/]"
-                    if pending.category_name
-                    else ""
-                )
+            f"[#22c55e]✓[/] {pending.description} "
+            f"{pending.currency} {pending.amount:,.2f}"
+            + (
+                f" [#71717a][{pending.category_name}][/]"
+                if pending.category_name
+                else ""
             )
         )
 

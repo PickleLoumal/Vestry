@@ -9,6 +9,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import delete, func, select
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.reconciliation import (
     AccountReconciliationService,
     ReconciliationIdempotencyConflictError,
@@ -171,6 +172,7 @@ async def test_concurrent_ledger_key_race_replays_or_conflicts_without_500() -> 
                 return await AccountReconciliationService(
                     ledger_id=str(ledger_id),
                     owner_user_id=owner_user_id,
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                 ).apply_target_balance(
                     account_id=account_id,
                     target_balance="0.00",

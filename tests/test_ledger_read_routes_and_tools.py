@@ -7,6 +7,11 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+)
 from vestry.agents.ledger.evidence import extract_accounts_read_evidence
 from vestry.application.services.ledger_transaction_query_contract import (
     make_ledger_transaction_query_scope,
@@ -122,7 +127,6 @@ def _merchant_spending_scope() -> dict[str, object]:
         "account_ids": [],
         "category_ids": [],
         "currencies": ["HKD"],
-        "small_charge_max_by_currency": {"HKD": "50"},
     }
     query_fingerprint = scope_fingerprint(identity)
     return scope_payload_with_fingerprint(
@@ -236,7 +240,7 @@ class _FakeReadService:
             "source_types": ["card_statement", "installment", "subscription"],
             "scope_fingerprint": scope["scope_fingerprint"],
             "query_scope": scope,
-            "summary": [],
+            "source_currency_totals": [],
             "availability": {
                 "state": "available",
                 "reason": None,
@@ -295,7 +299,9 @@ def test_ledger_routes_expose_singleton_read_update_contract_only() -> None:
 
 
 def test_account_read_endpoints_require_authentication(monkeypatch) -> None:
-    monkeypatch.setattr(accounts, "LedgerReadService", _FakeReadService)
+    monkeypatch.setattr(
+        accounts, "LedgerReadService", lambda **_kwargs: _FakeReadService()
+    )
     client = TestClient(_app(override_current_user=False))
 
     assert client.get("/accounts/read-summary").status_code == 401
@@ -319,7 +325,9 @@ def test_account_read_endpoints_construct_actor_scoped_read_service(
                 getattr(account_repo, "_owner_user_id", None)
             )
 
-    monkeypatch.setattr(accounts, "LedgerReadService", _CapturingReadService)
+    monkeypatch.setattr(
+        accounts, "LedgerReadService", lambda **kwargs: _CapturingReadService(**kwargs)
+    )
     client = TestClient(_app())
     headers = {"Authorization": "Bearer dev-token"}
 
@@ -342,10 +350,18 @@ def test_account_read_endpoints_construct_actor_scoped_read_service(
 
 
 def test_ledger_read_endpoints_return_response_models(monkeypatch) -> None:
-    monkeypatch.setattr(transactions, "LedgerReadService", _FakeReadService)
-    monkeypatch.setattr(accounts, "LedgerReadService", _FakeReadService)
-    monkeypatch.setattr(subscriptions, "LedgerReadService", _FakeReadService)
-    monkeypatch.setattr(ledgers, "LedgerReadService", _FakeReadService)
+    monkeypatch.setattr(
+        transactions, "LedgerReadService", lambda **_kwargs: _FakeReadService()
+    )
+    monkeypatch.setattr(
+        accounts, "LedgerReadService", lambda **_kwargs: _FakeReadService()
+    )
+    monkeypatch.setattr(
+        subscriptions, "LedgerReadService", lambda **_kwargs: _FakeReadService()
+    )
+    monkeypatch.setattr(
+        ledgers, "LedgerReadService", lambda **_kwargs: _FakeReadService()
+    )
     client = TestClient(_app())
     headers = {"Authorization": "Bearer dev-token"}
 
@@ -389,7 +405,9 @@ def test_upcoming_payments_route_scopes_ledger_owner(monkeypatch) -> None:
             captured_kwargs.append(kwargs)
             return await super().upcoming_payments(**kwargs)
 
-    monkeypatch.setattr(ledgers, "LedgerReadService", _CapturingReadService)
+    monkeypatch.setattr(
+        ledgers, "LedgerReadService", lambda **_kwargs: _CapturingReadService()
+    )
     monkeypatch.setattr(
         ledgers,
         "ledger_business_date",
@@ -423,7 +441,9 @@ def test_payment_occurrences_route_passes_date_window_and_as_of(monkeypatch) -> 
             captured_kwargs.append(kwargs)
             return await super().payment_occurrences(**kwargs)
 
-    monkeypatch.setattr(ledgers, "LedgerReadService", _CapturingReadService)
+    monkeypatch.setattr(
+        ledgers, "LedgerReadService", lambda **_kwargs: _CapturingReadService()
+    )
     client = TestClient(_app())
     headers = {"Authorization": "Bearer dev-token"}
 
@@ -461,11 +481,19 @@ def test_ledger_read_tools_register_as_read_only() -> None:
 
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=ProposalService(store=InMemoryProposalStore(), executors={}),
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=ProposalService(
+                store=InMemoryProposalStore(), executors={}
+            ),
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
     names = {
         "ledger_transactions_query",
@@ -571,6 +599,7 @@ async def test_payment_options_lists_finalized_debt_and_open_cycle_as_payable() 
         account_repo=_Accounts(),
         statement_repo=_Statements(),
         today_provider=lambda: date(2026, 6, 10),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     ).credit_card_payment_options(account_id="card-1")
 
     statements = result["cards"][0]["payable_statements"]
@@ -643,7 +672,7 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
     monkeypatch.setattr(
         ledger_read_handlers,
         "LedgerReadService",
-        _PaymentOptionsReadService,
+        lambda **_kwargs: _PaymentOptionsReadService(),
     )
     attribution_run = AttributionRun.open(
         run_id="run-card-payment-options",
@@ -652,9 +681,9 @@ async def test_payment_options_read_materializes_statement_and_funding_evidence(
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={
             "ledger_credit_card_payment_options_read": (
-                ledger_read_handlers.build_ledger_read_handlers()[
-                    "ledger_credit_card_payment_options_read"
-                ]
+                ledger_read_handlers.build_ledger_read_handlers(
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+                )["ledger_credit_card_payment_options_read"]
             )
         },
         tool_defs=_runtime_tool_defs("ledger_credit_card_payment_options_read"),
@@ -699,12 +728,12 @@ async def test_upcoming_tool_passes_source_filter_to_canonical_query(
     monkeypatch.setattr(
         ledger_read_handlers,
         "LedgerReadService",
-        _CapturingReadService,
+        lambda **_kwargs: _CapturingReadService(),
     )
 
-    await ledger_read_handlers.build_ledger_read_handlers()[
-        "ledger_upcoming_payments_read"
-    ](
+    await ledger_read_handlers.build_ledger_read_handlers(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )["ledger_upcoming_payments_read"](
         {
             "as_of": "2026-06-10",
             "horizon_days": 30,
@@ -759,12 +788,12 @@ async def test_transaction_query_replaces_unsafe_cross_currency_amount_sort(
     monkeypatch.setattr(
         ledger_read_handlers,
         "LedgerReadService",
-        _CapturingReadService,
+        lambda **_kwargs: _CapturingReadService(),
     )
 
-    output = await ledger_read_handlers.build_ledger_read_handlers()[
-        "ledger_transactions_query"
-    ](
+    output = await ledger_read_handlers.build_ledger_read_handlers(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )["ledger_transactions_query"](
         {
             "as_of": "2026-06-10",
             "start_date": "2026-04-01",
@@ -826,15 +855,15 @@ async def test_card_statement_read_materializes_forecast_evidence(monkeypatch) -
     monkeypatch.setattr(
         ledger_read_handlers,
         "LedgerReadService",
-        _FakeCardStatementReadService,
+        lambda **_kwargs: _FakeCardStatementReadService(),
     )
     attribution_run = AttributionRun.open(run_id="run-card", session_id="session")
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={
             "ledger_card_statement_read": (
-                ledger_read_handlers.build_ledger_read_handlers()[
-                    "ledger_card_statement_read"
-                ]
+                ledger_read_handlers.build_ledger_read_handlers(
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+                )["ledger_card_statement_read"]
             )
         },
         tool_defs=_runtime_tool_defs("ledger_card_statement_read"),
@@ -1011,7 +1040,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
                 "source_types": ["card_statement", "installment", "subscription"],
                 "scope_fingerprint": expected_scope["scope_fingerprint"],
                 "query_scope": expected_scope,
-                "summary": [
+                "source_currency_totals": [
                     {
                         "source_type": "subscription",
                         "currency": "CNY",
@@ -1029,7 +1058,7 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
     monkeypatch.setattr(
         ledger_read_handlers,
         "LedgerReadService",
-        _FakeUpcomingReadService,
+        lambda **_kwargs: _FakeUpcomingReadService(),
     )
     attribution_run = AttributionRun.open(
         run_id="run-upcoming",
@@ -1038,9 +1067,9 @@ async def test_upcoming_payments_preserve_source_identity_and_total_formula(
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={
             "ledger_upcoming_payments_read": (
-                ledger_read_handlers.build_ledger_read_handlers()[
-                    "ledger_upcoming_payments_read"
-                ]
+                ledger_read_handlers.build_ledger_read_handlers(
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+                )["ledger_upcoming_payments_read"]
             )
         },
         tool_defs=_runtime_tool_defs("ledger_upcoming_payments_read"),
@@ -1309,7 +1338,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
                 "source_types": ["card_statement", "installment", "subscription"],
                 "scope_fingerprint": scope["scope_fingerprint"],
                 "query_scope": scope,
-                "summary": [
+                "source_currency_totals": [
                     {
                         "source_type": "subscription",
                         "currency": "HKD",
@@ -1327,7 +1356,7 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
     monkeypatch.setattr(
         ledger_read_handlers,
         "LedgerReadService",
-        _FakeLedgerReadService,
+        lambda **_kwargs: _FakeLedgerReadService(),
     )
     attribution_run = AttributionRun.open(
         run_id="run-ledger",
@@ -1340,7 +1369,9 @@ async def test_all_ledger_read_tools_materialize_financial_evidence(
         "ledger_card_statement_read",
         "ledger_upcoming_payments_read",
     )
-    raw_handlers = ledger_read_handlers.build_ledger_read_handlers()
+    raw_handlers = ledger_read_handlers.build_ledger_read_handlers(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     handlers = build_runtime_tool_handlers(
         custom_tool_handlers={name: raw_handlers[name] for name in selected_names},
         tool_defs=_runtime_tool_defs(*selected_names),
@@ -1432,8 +1463,6 @@ async def test_merchant_spending_tool_pins_range_and_emits_evidence(
                 "first_transaction_date": "2026-05-10",
                 "last_transaction_date": "2026-06-01",
                 "is_repeated": True,
-                "is_small_repeated": True,
-                "reduction_rank": 1,
             }
             return {
                 "availability": "available",
@@ -1454,23 +1483,21 @@ async def test_merchant_spending_tool_pins_range_and_emits_evidence(
     monkeypatch.setattr(
         ledger_read_handlers,
         "LedgerReadService",
-        _MerchantReadService,
+        lambda **_kwargs: _MerchantReadService(),
     )
-    output = await ledger_read_handlers.build_ledger_read_handlers()[
-        "ledger_merchant_spending_summary"
-    ](
+    output = await ledger_read_handlers.build_ledger_read_handlers(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )["ledger_merchant_spending_summary"](
         {
             "as_of": "2026-06-10",
             "start_date": "2026-04-01",
             "currencies": ["HKD"],
-            "small_charge_max_by_currency": {"HKD": 50},
         }
     )
     output = _attach_evidence("ledger_merchant_spending_summary", output)
 
     assert captured["as_of"] == date(2026, 6, 10)
     assert captured["start_date"] == date(2026, 4, 1)
-    assert captured["small_charge_max_by_currency"] == {"HKD": Decimal("50")}
     assert captured["cursor"] is None
     assert captured["limit"] == 20
     assert output["tool_name"] == "ledger_merchant_spending_summary"

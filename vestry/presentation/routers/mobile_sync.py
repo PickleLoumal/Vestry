@@ -1,5 +1,7 @@
 """Mobile is a consumer of the canonical Ledger, not a second write engine."""
 
+from vestry.presentation.dependencies.providers import get_market_data_engine
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from vestry.application.services.mobile_reference import MobileReferenceService
@@ -16,7 +18,7 @@ async def reference_snapshot(
 ) -> dict:
     try:
         service = MobileReferenceService(
-            actor=current_user.actor, timezone=current_user.timezone
+            actor=current_user.actor, timezone=current_user.timezone, market_data_provider=get_market_data_engine()
         )
         snapshot = await service.snapshot(
             known_revision=known_revision if ledger_id else None

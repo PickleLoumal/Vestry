@@ -9,6 +9,7 @@ from vestry.application.services.installments import (
     InstallmentLifecycle,
 )
 from vestry.presentation.dependencies.auth import get_current_user
+from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.installments import (
     InstallmentCreateRequest,
     InstallmentListResponse,
@@ -24,7 +25,7 @@ router = APIRouter()
 
 
 def _lifecycle() -> InstallmentLifecycle:
-    return InstallmentLifecycle()
+    return InstallmentLifecycle(market_data_provider=get_market_data_engine())
 
 
 @router.get(

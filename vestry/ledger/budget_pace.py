@@ -9,6 +9,8 @@ from datetime import date, timedelta
 from decimal import ROUND_CEILING, Decimal
 from typing import Any
 
+from vestry.ledger.currencies import quantize_currency_amount
+
 BUDGET_PACE_TOLERANCE_PCT = Decimal("2")
 BUDGET_HISTORY_WINDOW_MONTHS = 6
 BUDGET_HISTORY_EXPECTED_SAMPLES = 3
@@ -66,6 +68,7 @@ class BudgetPaceCalculator:
         period_start: date,
         period_end: date,
         as_of_date: date,
+        currency: str,
         total_amount: Decimal,
         spent: Decimal,
         fixed_allowance: Decimal = Decimal("0"),
@@ -253,20 +256,22 @@ class BudgetPaceCalculator:
 
         return {
             "status": status,
-            "expected_amount": cls._money(expected_amount),
+            "expected_amount": cls._money(expected_amount, currency),
             "expected_pct": cls._pct(expected_pct),
             "actual_pct": cls._pct(actual_pct),
             "delta_pct": cls._pct(delta_pct),
-            "reserve_amount": cls._money(max(-pace_amount, Decimal("0"))),
-            "deficit_amount": cls._money(max(pace_amount, Decimal("0"))),
+            "reserve_amount": cls._money(max(-pace_amount, Decimal("0")), currency),
+            "deficit_amount": cls._money(max(pace_amount, Decimal("0")), currency),
             "expected_basis": expected_basis,
             "historical_blend_weight": round(historical_weight, 4),
             "projected_month_end_amount": (
-                round(float(projected_month_end_amount), 2)
+                cls._money(projected_month_end_amount, currency)
                 if projected_month_end_amount is not None
                 else None
             ),
-            "projected_remaining_spend": cls._money(projected_remaining_spend),
+            "projected_remaining_spend": cls._money(
+                projected_remaining_spend, currency
+            ),
             "headroom_ratio": (
                 round(float(headroom_ratio), 2) if headroom_ratio is not None else None
             ),
@@ -283,9 +288,21 @@ class BudgetPaceCalculator:
             "historical_required_sample_count": BUDGET_HISTORY_RISK_SAMPLES,
             "historical_effective_sample_count": round(effective_sample_count, 2),
             "historical_window_months": BUDGET_HISTORY_WINDOW_MONTHS,
-            "historical_projected_p25_amount": historical_p25,
-            "historical_projected_p50_amount": historical_p50,
-            "historical_projected_p75_amount": historical_p75,
+            "historical_projected_p25_amount": (
+                cls._money(historical_p25, currency)
+                if historical_p25 is not None
+                else None
+            ),
+            "historical_projected_p50_amount": (
+                cls._money(historical_p50, currency)
+                if historical_p50 is not None
+                else None
+            ),
+            "historical_projected_p75_amount": (
+                cls._money(historical_p75, currency)
+                if historical_p75 is not None
+                else None
+            ),
             "historical_eta_date": historical_eta_date,
             "historical_unavailable_reason": historical_unavailable_reason,
             "projection_method": projection_method,
@@ -396,9 +413,9 @@ class BudgetPaceCalculator:
             "risk_pct": round(decision_probability * 100, 2),
             "eta_date": eta_date,
             "eta_status": eta_status,
-            "p25": round(cls._weighted_quantile(projections, weights, 0.25), 2),
-            "p50": round(cls._weighted_quantile(projections, weights, 0.50), 2),
-            "p75": round(cls._weighted_quantile(projections, weights, 0.75), 2),
+            "p25": cls._weighted_quantile(projections, weights, 0.25),
+            "p50": cls._weighted_quantile(projections, weights, 0.50),
+            "p75": cls._weighted_quantile(projections, weights, 0.75),
         }
 
     @classmethod
@@ -639,8 +656,8 @@ class BudgetPaceCalculator:
         return "critical"
 
     @staticmethod
-    def _money(value: Decimal) -> float:
-        return round(float(value), 2)
+    def _money(value: Decimal | int | float | str, currency: str) -> float:
+        return float(quantize_currency_amount(Decimal(str(value)), currency))
 
     @staticmethod
     def _pct(value: Decimal) -> float:

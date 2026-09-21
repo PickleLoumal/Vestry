@@ -4,6 +4,7 @@ from decimal import Decimal
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.installments import (
     InstallmentCommand,
     InstallmentLifecycle,
@@ -41,13 +42,17 @@ def _user_contract_payload(**overrides):
 
 
 @pytest.mark.asyncio
-async def test_lifecycle_preserves_user_principal_total_through_preview_and_create(
-) -> None:
+async def test_lifecycle_preserves_user_principal_total_through_preview_and_create() -> (  # noqa: E501
+    None
+):
     command = InstallmentCommand.from_mapping(_user_contract_payload())
     preview = build_installment_preview(command)
     repository = _CapturingInstallmentRepository()
 
-    result = await InstallmentLifecycle(repository).create(command)
+    result = await InstallmentLifecycle(
+        repository=repository,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    ).create(command)
 
     assert preview["summary"]["repayment_total"] == 3013.6
     assert preview["summary"]["principal_total"] == 2963.8
@@ -64,8 +69,7 @@ async def test_lifecycle_preserves_user_principal_total_through_preview_and_crea
     assert repository.create_kwargs["input_amount"] == Decimal("2963.80")
 
 
-def test_statement_conversion_uses_same_create_contract_with_strict_principal(
-) -> None:
+def test_statement_conversion_uses_same_create_contract_with_strict_principal() -> None:
     command = InstallmentCommand.from_mapping(
         _user_contract_payload(
             origin="statement_conversion",

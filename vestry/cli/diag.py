@@ -11,6 +11,7 @@ from rich.table import Table
 from vestry.application.admin.diag import month_summary as load_month_summary
 from vestry.ledger.db import initialize_ledger_engine
 from vestry.ledger.integrity import audit_ledger_integrity
+from vestry.market.engine import MarketDataEngine
 
 app = typer.Typer(help="Diagnostic queries.")
 console = Console()
@@ -56,7 +57,11 @@ async def _ledger_integrity(
 
 
 async def _month_summary(year: int, month: int) -> None:
-    payload = await load_month_summary(year, month)
+    payload = await load_month_summary(
+        year,
+        month,
+        market_data_provider=MarketDataEngine(),
+    )
 
     by_type = Table(title=f"DB Transaction Summary: {year}-{month:02d}")
     by_type.add_column("Type", style="cyan")

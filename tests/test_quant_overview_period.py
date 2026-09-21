@@ -24,12 +24,21 @@ class _OverviewRepository:
         self.previous_income = previous_income
         self.previous_expense = previous_expense
 
-    async def get_net_worth(self, *, as_of: date) -> dict[str, object]:
-        value = self.positions[as_of]
+    async def get_position_series(
+        self, *, position_dates: tuple[date, ...]
+    ) -> dict[str, object]:
         return {
-            "net_worth": value,
             "reporting_currency": "HKD",
-            "financial_structure": {"liquid_assets": value + 1000},
+            "positions": {
+                as_of: {
+                    "net_worth": self.positions[as_of],
+                    "reporting_currency": "HKD",
+                    "financial_structure": {
+                        "liquid_assets": self.positions[as_of] + 1000
+                    },
+                }
+                for as_of in position_dates
+            },
         }
 
     async def get_cashflow_period(

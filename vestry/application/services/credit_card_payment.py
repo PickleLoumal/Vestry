@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from vestry.market.tools import MarketDataProvider
+
 import contextlib
 import hashlib
 import json
@@ -168,6 +170,17 @@ def validate_credit_card_payment_approval_snapshot(
 class CreditCardPaymentService(LedgerRepositoryBase):
     """Pay a statement by creating a real funding-account to card transfer."""
 
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
+
+
     async def pay_statement(
         self,
         *,
@@ -320,7 +333,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     await compute_account_balance_views(
                         session=session,
                         accounts=[funding],
-                        fx_rate_resolver=LedgerFxService(str(account.ledger_id)),
+                        fx_rate_resolver=LedgerFxService(ledger_id=str(account.ledger_id), market_data_provider=self._market_data_provider),
                     )
                 )[funding.id]
                 expected_balance = self._money(
@@ -411,7 +424,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     "Overpayment requires decision='overpay' or 'reconcile'"
                 )
 
-            transactions = LedgerTransactionModule(ledger_id=str(account.ledger_id))
+            transactions = LedgerTransactionModule(ledger_id=str(account.ledger_id), market_data_provider=self._market_data_provider)
             description = (
                 f"Payment for {account.name} statement "
                 f"{statement.closing_date.isoformat()}"
@@ -497,6 +510,7 @@ class CreditCardPaymentService(LedgerRepositoryBase):
                     f"credit-card-statement:{statement.id}:payment:{tx_id}"
                 )
                 await AccountReconciliationService(
+                    market_data_provider=self._market_data_provider,
                     ledger_id=str(account.ledger_id),
                     owner_user_id=self._owner_user_id,
                 ).apply_balance_correction(

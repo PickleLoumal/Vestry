@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
@@ -10,6 +12,7 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import inspect
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import SubscriptionModel
 from vestry.ledger.repositories.subscription import (
     InvalidSubscriptionMoneyError,
@@ -53,7 +56,7 @@ async def test_posting_a_charge_invalidates_the_pending_proposal_snapshot() -> N
         create=AsyncMock(return_value={"transaction": {"id": str(uuid4())}})
     )
     session = SimpleNamespace(add=Mock(), flush=AsyncMock())
-    result = await LedgerSubscriptionRepository()._post_occurrence(
+    result = await LedgerSubscriptionRepository(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)._post_occurrence(
         session=session,
         ledger_id=uuid4(),
         row=row,
@@ -101,7 +104,7 @@ class _AutoPostSession:
 
 @pytest.mark.asyncio
 async def test_subscription_serializer_refreshes_server_updated_timestamp() -> None:
-    updated_at = datetime(2026, 8, 10, tzinfo=timezone.utc)
+    updated_at = datetime(2026, 8, 10, tzinfo=UTC)
     row = SubscriptionModel(
         name="Linear",
         amount=Decimal("36"),
@@ -165,7 +168,9 @@ async def test_auto_post_reports_invalid_money_on_every_retry(monkeypatch) -> No
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerSubscriptionRepository()
+    repo = LedgerSubscriptionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.subscription.session_scope",
         _fake_session_scope,
@@ -198,7 +203,9 @@ async def test_auto_post_owns_the_default_business_date_seam(monkeypatch) -> Non
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerSubscriptionRepository()
+    repo = LedgerSubscriptionRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.subscription.session_scope",
         _fake_session_scope,

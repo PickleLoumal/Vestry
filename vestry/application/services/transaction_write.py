@@ -5,7 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
@@ -41,6 +41,7 @@ from vestry.ledger.repositories.fx import LedgerFxService, MissingFxRatesError
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
 from vestry.ledger.tag_query import normalize_transaction_tags_for_write
 from vestry.logging import get_logger
+from vestry.market.tools import MarketDataProvider
 
 logger = get_logger(__name__)
 
@@ -121,10 +122,16 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         self,
         ledger_id: str | None = None,
         *,
+        market_data_provider: MarketDataProvider,
         owner_user_id: str | None = None,
     ) -> None:
         super().__init__(ledger_id, owner_user_id=owner_user_id)
-        self._fx_service = LedgerFxService(ledger_id=ledger_id)
+        self._market_data_provider = market_data_provider
+        self._fx_service = LedgerFxService(
+            market_data_provider=market_data_provider,
+            ledger_id=ledger_id,
+            owner_user_id=owner_user_id,
+        )
 
     async def create(
         self,
@@ -431,7 +438,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
         )
 
         previous.status = "superseded"
-        previous.status_changed_at = datetime.now(timezone.utc)
+        previous.status_changed_at = datetime.now(UTC)
         previous.status_change_reason = "transaction_updated"
         # A partial unique index owns the single-current invariant. Flush the
         # predecessor transition before inserting its successor.
@@ -532,7 +539,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             raise RuntimeError("current transaction journal is missing")
         response = await self._build_response(session, current)
         journal.status = "voided"
-        journal.status_changed_at = datetime.now(timezone.utc)
+        journal.status_changed_at = datetime.now(UTC)
         journal.status_change_reason = "transaction_deleted"
         # Keep subscription occurrence bindings and source identities: deleting a
         # posted charge must not make the scheduler post that occurrence again.
@@ -844,7 +851,7 @@ class LedgerTransactionModule(LedgerRepositoryBase):
                 event_type=event_type,
                 source_ref=f"transaction:{transaction_id}",
                 payload=payload,
-                occurred_at=datetime.now(timezone.utc),
+                occurred_at=datetime.now(UTC),
             )
         )
         await session.flush()
@@ -1549,7 +1556,11 @@ class LedgerTransactionModule(LedgerRepositoryBase):
             )
         )
 
-        analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
+        analytics = LedgerAnalyticsRepository(
+            ledger_id=self._ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        )
         amounts_base = await analytics.convert_projection_amounts_to_base(
             [
                 (

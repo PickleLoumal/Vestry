@@ -47,6 +47,7 @@ from vestry.ledger.tag_query import (
     normalize_tags_for_api,
     normalize_transaction_tags_for_write,
 )
+from vestry.market.tools import MarketDataProvider
 
 logger = logging.getLogger(__name__)
 
@@ -54,14 +55,29 @@ logger = logging.getLogger(__name__)
 class LedgerInstallmentRepository(LedgerRepositoryBase):
     """CRUD operations for installment schedules."""
 
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
+
     def _get_transaction_module(self) -> LedgerTransactionModule:
         return LedgerTransactionModule(
             self._ledger_id,
+            market_data_provider=self._market_data_provider,
             owner_user_id=self._owner_user_id,
         )
 
     def _get_fx_service(self) -> LedgerFxService:
-        return LedgerFxService(self._ledger_id)
+        return LedgerFxService(
+            market_data_provider=self._market_data_provider,
+            ledger_id=self._ledger_id,
+            owner_user_id=self._owner_user_id,
+        )
 
     async def list(self, active_only: bool = False) -> list[dict[str, Any]]:
         async with session_scope() as session:

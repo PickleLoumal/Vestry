@@ -10,7 +10,6 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, timedelta
 from decimal import Decimal
-from statistics import median
 from typing import Any, Literal
 
 from sqlalchemy import and_, func, or_, select
@@ -22,8 +21,9 @@ from vestry.application.services.installment_policy import (
 from vestry.domain.financial_metrics import (
     LiquidityCoverage,
     MetricAvailability,
-    liquid_asset_total,
+    calculate_survival_runway,
 )
+from vestry.ledger.account_classification import is_liquid_asset
 from vestry.ledger.account_visibility import (
     account_lifetime_visible_as_of,
     user_or_active_goal_funding_account,
@@ -62,6 +62,7 @@ from vestry.ledger.services.account_balance import (
 )
 from vestry.ledger.services.installment_exposure import (
     load_active_installment_exposures,
+    load_installment_exposure_series,
 )
 from vestry.ledger.services.posted_flow import load_posted_flows
 from vestry.ledger.subscription_recurrence import project_occurrences
@@ -73,6 +74,7 @@ from vestry.ledger.tag_query import (
     extract_business_tag_from_stored,
     row_matches_business_tag_filter,
 )
+from vestry.market.tools import MarketDataProvider
 
 
 def _tags_match_untagged_filter(tags: list[str] | None) -> bool:
@@ -102,6 +104,15 @@ def _tags_match_any_filter(
         else row_matches_business_tag_filter(stored_tags, selected)
         for selected in selected_tags
     )
+
+
+def _quantized_money_float(
+    value: Decimal | int | float | str,
+    currency: str,
+) -> float:
+    """Publish reporting-currency money at that currency's ISO quantum."""
+
+    return float(quantize_currency_amount(Decimal(str(value)), currency))
 
 
 def _empty_account_activity_series(
@@ -174,10 +185,24 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     _CATEGORY_MATRIX_RUNWAY_WINDOW = 3
 
     def __init__(
-        self, ledger_id: str | None = None, *, owner_user_id: str | None = None
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
     ) -> None:
         super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
-        self._fx_service = LedgerFxService(ledger_id=ledger_id)
+        self._fx_service = LedgerFxService(
+            market_data_provider=market_data_provider,
+            ledger_id=ledger_id,
+            owner_user_id=owner_user_id,
+        )
+
+    @property
+    def owner_user_id(self) -> str | None:
+        """Return the actor identity captured by this repository."""
+
+        return self._owner_user_id
 
     @staticmethod
     def _clamped_month_date(year: int, month: int, day: int) -> date:
@@ -469,10 +494,10 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             mortgage_debt = Decimal("0")
             other_debt = Decimal("0")
             installment_commitments = Decimal("0")
-            asset_positions: list[tuple[Decimal, bool | None]] = []
+            liquid_assets = Decimal("0")
+            cash_assets = Decimal("0")
+            debt_classification_complete = True
             breakdown: list[dict[str, Any]] = []
-
-            mortgage_keywords = ("mortgage", "loan", "按揭", "房贷")
 
             for account in accounts:
                 if not account.include_in_net_worth:
@@ -488,7 +513,6 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     rate_cache=rate_cache,
                 )
                 account_type = (account.type or "").lower()
-                name_lower = account.name.lower()
                 asset_amount, liability_amount = _split_net_worth_balance(
                     account_type=account_type,
                     balance=balance,
@@ -503,19 +527,26 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         {
                             "account_id": str(account.id),
                             "name": breakdown_name,
-                            "value": float(asset_amount),
+                            "value": asset_amount,
                             "allocation": 0.0,
-                            "is_liquid": account.is_liquid,
                         }
                     )
-                    asset_positions.append((asset_amount, account.is_liquid))
+                    if account_type == "asset" and is_liquid_asset(
+                        account.liquidity_class
+                    ):
+                        liquid_assets += asset_amount
+                        if account.liquidity_class == "cash":
+                            cash_assets += asset_amount
 
                 if liability_amount > 0:
                     total_liabilities += liability_amount
-                    if account_type in {"liability", "credit_card"} and any(
-                        word in name_lower for word in mortgage_keywords
-                    ):
-                        mortgage_debt += liability_amount
+                    if account_type == "liability":
+                        if account.debt_class == "unclassified":
+                            debt_classification_complete = False
+                        elif account.debt_class == "mortgage":
+                            mortgage_debt += liability_amount
+                        else:
+                            other_debt += liability_amount
                     else:
                         other_debt += liability_amount
 
@@ -541,67 +572,245 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 other_debt += amount_base
                 installment_commitments += amount_base
 
+            published_total_assets = quantize_currency_amount(
+                total_assets, base_currency
+            )
+            published_total_liabilities = quantize_currency_amount(
+                total_liabilities, base_currency
+            )
+            published_net_worth = quantize_currency_amount(
+                total_assets - total_liabilities, base_currency
+            )
             if total_assets > 0:
                 for item in breakdown:
-                    item["allocation"] = float(
-                        Decimal(str(item["value"])) / total_assets
+                    exact_value = Decimal(str(item["value"]))
+                    item["allocation"] = float(exact_value / total_assets)
+                    item["value"] = _quantized_money_float(
+                        exact_value,
+                        base_currency,
                     )
             breakdown.sort(key=lambda x: x["value"], reverse=True)
 
-            net_worth = total_assets - total_liabilities
-            operational_net_worth = net_worth + mortgage_debt
-            liquid_assets = liquid_asset_total(asset_positions)
             liquidity_coverage = LiquidityCoverage.calculate(
                 liquid_assets=liquid_assets,
                 average_monthly_expense=avg_monthly_expense,
             )
-            debt_quality_score = (
-                float((mortgage_debt / total_liabilities) * Decimal("100"))
-                if total_liabilities > 0
-                else 100.0
-            )
-
-            diagnosis_tags = self._generate_diagnosis_tags(
-                net_worth=float(net_worth),
-                liquidity_coverage_months=(
-                    float(liquidity_coverage.months)
-                    if liquidity_coverage.state is MetricAvailability.AVAILABLE
-                    and liquidity_coverage.months is not None
-                    else None
-                ),
-                debt_quality_score=debt_quality_score,
-                mortgage_debt=float(mortgage_debt),
-                total_liabilities=float(total_liabilities),
-            )
+            liquidity_coverage_payload = liquidity_coverage.to_dict()
+            if not exact:
+                liquidity_coverage_payload["liquid_assets"] = (
+                    _quantized_money_float(liquid_assets, base_currency)
+                )
+                if liquidity_coverage.average_monthly_expense is not None:
+                    liquidity_coverage_payload["average_monthly_expense"] = (
+                        _quantized_money_float(
+                            liquidity_coverage.average_monthly_expense,
+                            base_currency,
+                        )
+                    )
 
             financial_structure = {
-                "operational_net_worth": (
-                    operational_net_worth if exact else float(operational_net_worth)
+                "liquidity_coverage": liquidity_coverage_payload,
+                "mortgage_debt": (
+                    None
+                    if not debt_classification_complete
+                    else (
+                        mortgage_debt
+                        if exact
+                        else _quantized_money_float(mortgage_debt, base_currency)
+                    )
                 ),
-                "liquidity_coverage": liquidity_coverage.to_dict(),
-                "debt_quality_score": debt_quality_score,
-                "mortgage_debt": mortgage_debt if exact else float(mortgage_debt),
-                "other_debt": other_debt if exact else float(other_debt),
+                "other_debt": (
+                    None
+                    if not debt_classification_complete
+                    else (
+                        other_debt
+                        if exact
+                        else _quantized_money_float(other_debt, base_currency)
+                    )
+                ),
                 "installment_commitments": (
-                    installment_commitments if exact else float(installment_commitments)
+                    installment_commitments
+                    if exact
+                    else _quantized_money_float(installment_commitments, base_currency)
                 ),
                 "liquid_assets": (
                     liquid_assets
-                    if exact or liquid_assets is None
-                    else float(liquid_assets)
+                    if exact
+                    else _quantized_money_float(liquid_assets, base_currency)
                 ),
-                "diagnosis_tags": diagnosis_tags,
+                "cash_assets": (
+                    cash_assets
+                    if exact
+                    else _quantized_money_float(cash_assets, base_currency)
+                ),
             }
 
             return {
-                "total_assets": total_assets if exact else float(total_assets),
-                "total_liabilities": (
-                    total_liabilities if exact else float(total_liabilities)
+                "total_assets": (
+                    total_assets if exact else float(published_total_assets)
                 ),
-                "net_worth": net_worth if exact else float(net_worth),
+                "total_liabilities": (
+                    total_liabilities if exact else float(published_total_liabilities)
+                ),
+                "net_worth": (
+                    total_assets - total_liabilities
+                    if exact
+                    else float(published_net_worth)
+                ),
                 "assets_breakdown": breakdown,
                 "financial_structure": financial_structure,
                 "reporting_currency": base_currency,
+            }
+
+    async def _load_position_series(
+        self,
+        *,
+        session,
+        ledger_id,
+        base_currency: str,
+        position_dates: Sequence[date],
+    ) -> dict[date, dict[str, Any]]:
+        """Load actual ledger positions for many dates from one posting basis."""
+
+        resolved_dates = tuple(sorted(set(position_dates)))
+        if not resolved_dates:
+            return {}
+
+        earliest = resolved_dates[0]
+        accounts = list(
+            (
+                await session.execute(
+                    select(AccountModel).where(
+                        AccountModel.ledger_id == ledger_id,
+                        or_(
+                            AccountModel.archived_at.is_(None),
+                            func.date(AccountModel.archived_at) > earliest,
+                        ),
+                        user_or_goal_funding_account_visible_as_of(earliest),
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        balance_series = await compute_account_balance_series(
+            session=session,
+            ledger_id=ledger_id,
+            accounts=accounts,
+            as_of_dates=resolved_dates,
+        )
+        exposure_series = await load_installment_exposure_series(
+            session=session,
+            ledger_id=ledger_id,
+            account_ids={account.id for account in accounts},
+            as_of_dates=resolved_dates,
+        )
+        rate_cache: dict[tuple[str, str, str], Decimal] = {}
+        positions: dict[date, dict[str, Any]] = {}
+        for position_date in resolved_dates:
+            total_assets = Decimal("0")
+            total_liabilities = Decimal("0")
+            liquid_assets = Decimal("0")
+            active_account_ids: set[Any] = set()
+            for account in accounts:
+                if not _net_worth_account_visible_as_of(
+                    account,
+                    as_of=position_date,
+                ):
+                    continue
+                if not account.include_in_net_worth:
+                    continue
+                active_account_ids.add(account.id)
+                raw_balance = balance_series[position_date].get(
+                    account.id,
+                    Decimal("0"),
+                )
+                balance = await self._convert_to_base(
+                    amount=raw_balance,
+                    currency=account.currency,
+                    base_currency=base_currency,
+                    as_of=position_date,
+                    session=session,
+                    ledger_id=ledger_id,
+                    rate_cache=rate_cache,
+                )
+                asset_amount, liability_amount = _split_net_worth_balance(
+                    account_type=account.type,
+                    balance=balance,
+                )
+                total_assets += asset_amount
+                total_liabilities += liability_amount
+                if (
+                    asset_amount > 0
+                    and account.type == "asset"
+                    and is_liquid_asset(account.liquidity_class)
+                ):
+                    liquid_assets += asset_amount
+            for exposure in exposure_series[position_date]:
+                if exposure.account_id not in active_account_ids:
+                    continue
+                total_liabilities += await self._convert_to_base(
+                    amount=exposure.contractual_remaining_amount,
+                    currency=exposure.currency,
+                    base_currency=base_currency,
+                    as_of=position_date,
+                    session=session,
+                    ledger_id=ledger_id,
+                    rate_cache=rate_cache,
+                )
+            positions[position_date] = {
+                "reporting_currency": base_currency,
+                "net_worth": total_assets - total_liabilities,
+                "financial_structure": {
+                    "liquid_assets": liquid_assets,
+                },
+            }
+        return positions
+
+    async def get_position_series(
+        self,
+        *,
+        position_dates: Sequence[date],
+    ) -> dict[str, Any]:
+        """Return actual historical net-worth and liquid-asset positions."""
+
+        async with session_scope() as session:
+            ledger_id = await self._analytics_ledger_id(session)
+            base_currency = await self._reporting_currency(session, ledger_id)
+            positions = await self._load_position_series(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=base_currency,
+                position_dates=position_dates,
+            )
+            published_positions = {
+                as_of: {
+                    "reporting_currency": base_currency,
+                    "net_worth": quantize_currency_amount(
+                        Decimal(str(position["net_worth"])), base_currency
+                    ),
+                    "financial_structure": {
+                        "liquid_assets": (
+                            quantize_currency_amount(
+                                Decimal(
+                                    str(
+                                        position["financial_structure"]["liquid_assets"]
+                                    )
+                                ),
+                                base_currency,
+                            )
+                            if position["financial_structure"]["liquid_assets"]
+                            is not None
+                            else None
+                        )
+                    },
+                }
+                for as_of, position in positions.items()
+            }
+            return {
+                "ledger_id": str(ledger_id),
+                "reporting_currency": base_currency,
+                "positions": published_positions,
             }
 
     async def get_goal_assessment_basis(
@@ -622,92 +831,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             base_currency = await self._reporting_currency(session, ledger_id)
-            positions: dict[date, dict[str, Any]] = {}
-            if resolved_dates:
-                earliest = resolved_dates[0]
-                accounts = (
-                    (
-                        await session.execute(
-                            select(AccountModel).where(
-                                AccountModel.ledger_id == ledger_id,
-                                or_(
-                                    AccountModel.archived_at.is_(None),
-                                    func.date(AccountModel.archived_at) > earliest,
-                                ),
-                                user_or_goal_funding_account_visible_as_of(earliest),
-                            )
-                        )
-                    )
-                    .scalars()
-                    .all()
-                )
-                balance_series = await compute_account_balance_series(
-                    session=session,
-                    ledger_id=ledger_id,
-                    accounts=list(accounts),
-                    as_of_dates=resolved_dates,
-                )
-                exposures = await load_active_installment_exposures(
-                    session=session,
-                    ledger_id=ledger_id,
-                    account_ids={account.id for account in accounts},
-                )
-                exposure_by_account: dict[Any, list[Any]] = defaultdict(list)
-                for exposure in exposures:
-                    exposure_by_account[exposure.account_id].append(exposure)
-                rate_cache: dict[tuple[str, str, str], Decimal] = {}
-                for position_date in resolved_dates:
-                    total_assets = Decimal("0")
-                    total_liabilities = Decimal("0")
-                    asset_positions: list[tuple[Decimal, bool | None]] = []
-                    active_account_ids: set[Any] = set()
-                    for account in accounts:
-                        if not _net_worth_account_visible_as_of(
-                            account,
-                            as_of=position_date,
-                        ):
-                            continue
-                        if not account.include_in_net_worth:
-                            continue
-                        active_account_ids.add(account.id)
-                        raw_balance = balance_series[position_date].get(
-                            account.id,
-                            Decimal("0"),
-                        )
-                        balance = await self._convert_to_base(
-                            amount=raw_balance,
-                            currency=account.currency,
-                            base_currency=base_currency,
-                            as_of=position_date,
-                            session=session,
-                            ledger_id=ledger_id,
-                            rate_cache=rate_cache,
-                        )
-                        asset_amount, liability_amount = _split_net_worth_balance(
-                            account_type=account.type,
-                            balance=balance,
-                        )
-                        total_assets += asset_amount
-                        total_liabilities += liability_amount
-                        asset_positions.append((asset_amount, account.is_liquid))
-                    for account_id in active_account_ids:
-                        for exposure in exposure_by_account.get(account_id, []):
-                            total_liabilities += await self._convert_to_base(
-                                amount=exposure.contractual_remaining_amount,
-                                currency=exposure.currency,
-                                base_currency=base_currency,
-                                as_of=position_date,
-                                session=session,
-                                ledger_id=ledger_id,
-                                rate_cache=rate_cache,
-                            )
-                    positions[position_date] = {
-                        "reporting_currency": base_currency,
-                        "net_worth": total_assets - total_liabilities,
-                        "financial_structure": {
-                            "liquid_assets": liquid_asset_total(asset_positions),
-                        },
-                    }
+            positions = await self._load_position_series(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=base_currency,
+                position_dates=resolved_dates,
+            )
 
             flow: dict[str, Any] | None = None
             if flow_buckets:
@@ -1008,11 +1137,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return {
             "currency": base_currency,
             "target_months": target_months,
-            "upcoming_deterministic_payments_30d": round(
-                float(upcoming_subscriptions),
-                2,
+            "upcoming_deterministic_payments_30d": _quantized_money_float(
+                upcoming_subscriptions,
+                base_currency,
             ),
-            "minimum_debt_service_30d": round(float(minimum_debt_service), 2),
+            "minimum_debt_service_30d": _quantized_money_float(
+                minimum_debt_service,
+                base_currency,
+            ),
             "horizon_days": (horizon - anchor).days,
             "as_of": anchor.isoformat(),
         }
@@ -1279,11 +1411,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 tag=tag,
             )
 
-        by_date_totals: dict[str, float] = defaultdict(float)
+        by_date_totals: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
         by_date_category: dict[str, dict[str, dict[str, Any]]] = defaultdict(dict)
         for row in flow_rows:
             d: date = row["transaction_date"]
-            amt = float(row["amount_base"])
+            amt = Decimal(str(row["amount_base"]))
             ds = d.isoformat()
             by_date_totals[ds] += amt
             if amt > 0:
@@ -1296,13 +1428,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 day_buckets = by_date_category[ds]
                 if bucket_key not in day_buckets:
                     day_buckets[bucket_key] = {
-                        "amount": 0.0,
+                        "amount": Decimal("0"),
                         "category_path": path,
                         "category_id": str(cid) if cid else None,
                         "icon_key": icon_key,
                     }
                 b = day_buckets[bucket_key]
-                b["amount"] = float(b["amount"]) + amt
+                b["amount"] = Decimal(str(b["amount"])) + amt
                 if b.get("icon_key") is None and icon_key:
                     b["icon_key"] = icon_key
 
@@ -1313,50 +1445,62 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             prior_d = self._calendar_aligned_prior_month_day(d)
             prior_ds = prior_d.isoformat()
             raw_buckets = list(by_date_category.get(ds, {}).values())
-            top_buckets = sorted(raw_buckets, key=lambda x: -float(x["amount"]))[:8]
+            top_buckets = sorted(raw_buckets, key=lambda x: x["amount"], reverse=True)[
+                :8
+            ]
             by_category = [
                 {
                     "category_path": str(b["category_path"]),
-                    "amount": round(float(b["amount"]), 2),
+                    "amount": _quantized_money_float(b["amount"], base_currency),
                     "category_id": b.get("category_id"),
                     "icon_key": b.get("icon_key"),
                 }
                 for b in top_buckets
-                if float(b["amount"]) > 1e-9
+                if b["amount"] > 0
             ]
             prior_raw = list(by_date_category.get(prior_ds, {}).values())
-            prior_top = sorted(prior_raw, key=lambda x: -float(x["amount"]))[:8]
+            prior_top = sorted(prior_raw, key=lambda x: x["amount"], reverse=True)[:8]
             prior_by_category = [
                 {
                     "category_path": str(b["category_path"]),
-                    "amount": round(float(b["amount"]), 2),
+                    "amount": _quantized_money_float(b["amount"], base_currency),
                     "category_id": b.get("category_id"),
                     "icon_key": b.get("icon_key"),
                 }
                 for b in prior_top
-                if float(b["amount"]) > 1e-9
+                if b["amount"] > 0
             ]
             days_out.append(
                 {
                     "date": ds,
-                    cur_field: round(by_date_totals.get(ds, 0.0), 2),
-                    prior_field: round(by_date_totals.get(prior_ds, 0.0), 2),
+                    cur_field: _quantized_money_float(
+                        by_date_totals.get(ds, Decimal("0")), base_currency
+                    ),
+                    prior_field: _quantized_money_float(
+                        by_date_totals.get(prior_ds, Decimal("0")), base_currency
+                    ),
                     "by_category": by_category,
                     "prior_by_category": prior_by_category,
                 }
             )
             d += timedelta(days=1)
 
-        daily_vals = [float(x[cur_field]) for x in days_out]
-        n_days = len(daily_vals)
-        daily_avg = round(sum(daily_vals) / float(n_days), 2) if n_days else 0.0
-        cur_total = round(sum(daily_vals), 2)
-        prior_mtd_sum = 0.0
+        n_days = len(days_out)
+        current_total = sum(
+            (by_date_totals.get(item["date"], Decimal("0")) for item in days_out),
+            Decimal("0"),
+        )
+        daily_avg = _quantized_money_float(
+            current_total / n_days if n_days else Decimal("0"),
+            base_currency,
+        )
+        cur_total = _quantized_money_float(current_total, base_currency)
+        prior_mtd_sum = Decimal("0")
         pd = start_prior
         while pd <= end_prior:
-            prior_mtd_sum += by_date_totals.get(pd.isoformat(), 0.0)
+            prior_mtd_sum += by_date_totals.get(pd.isoformat(), Decimal("0"))
             pd += timedelta(days=1)
-        prior_total = round(prior_mtd_sum, 2)
+        prior_total = _quantized_money_float(prior_mtd_sum, base_currency)
 
         if is_expense:
             return {
@@ -1438,11 +1582,11 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 tag=tag,
             )
 
-        cur_total = 0.0
-        prior_total = 0.0
+        cur_total = Decimal("0")
+        prior_total = Decimal("0")
         for row in flow_rows:
             d: date = row["transaction_date"]
-            amt = float(row["amount_base"])
+            amt = Decimal(str(row["amount_base"]))
             if start_current <= d <= today:
                 cur_total += amt
             if start_prior <= d <= end_prior:
@@ -1450,12 +1594,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         if tx_type == "expense":
             return {
-                "current_mtd_expense": round(cur_total, 2),
-                "prior_mtd_expense": round(prior_total, 2),
+                "current_mtd_expense": _quantized_money_float(cur_total, base_currency),
+                "prior_mtd_expense": _quantized_money_float(prior_total, base_currency),
             }
         return {
-            "current_mtd_income": round(cur_total, 2),
-            "prior_mtd_income": round(prior_total, 2),
+            "current_mtd_income": _quantized_money_float(cur_total, base_currency),
+            "prior_mtd_income": _quantized_money_float(prior_total, base_currency),
         }
 
     async def get_expense_mtd_vs_prior_mtd(
@@ -1555,36 +1699,38 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
             day_points: list[dict[str, Any]] = []
             cur = start_d
-            gross_list: list[float] = []
+            gross_list: list[Decimal] = []
             while cur <= end_d:
-                g = float(daily[cur]["gross"]) if cur in daily else 0.0
+                g = Decimal(str(daily[cur]["gross"])) if cur in daily else Decimal("0")
                 c = len(daily[cur]["ids"]) if cur in daily else 0
                 day_points.append(
                     {
                         "date": cur.isoformat(),
-                        "gross_flow_base": round(g, 2),
+                        "gross_flow_base": _quantized_money_float(g, base_currency),
                         "transaction_count": c,
                     }
                 )
                 gross_list.append(g)
                 cur += timedelta(days=1)
 
-            total = round(sum(gross_list), 2)
+            total = _quantized_money_float(sum(gross_list, Decimal("0")), base_currency)
             delta = 0.0
             if len(gross_list) >= 2:
-                delta = round(gross_list[-1] - gross_list[-2], 2)
+                delta = _quantized_money_float(
+                    gross_list[-1] - gross_list[-2], base_currency
+                )
 
             trend: float | None = None
             if len(gross_list) >= 4:
                 mid = len(gross_list) // 2
                 first = sum(gross_list[:mid])
                 second = sum(gross_list[mid:])
-                if first <= 1e-9 and second <= 1e-9:
+                if first <= 0 and second <= 0:
                     trend = None
-                elif first <= 1e-9:
+                elif first <= 0:
                     trend = 100.0 if second > 0 else None
                 else:
-                    trend = round(((second - first) / first) * 100, 2)
+                    trend = round(float(((second - first) / first) * 100), 2)
 
             return {
                 "reporting_currency": base_currency,
@@ -1695,6 +1841,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     async def get_expenses_by_period(
         self,
         period: str = "last_month",
+        as_of: date | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
         compare_to: str | None = None,
@@ -1712,6 +1859,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return await self._get_flow_by_period(
             tx_type="expense",
             period=period,
+            as_of=as_of,
             start_date=start_date,
             end_date=end_date,
             compare_to=compare_to,
@@ -1732,6 +1880,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     async def get_income_by_period(
         self,
         period: str = "last_month",
+        as_of: date | None = None,
         start_date: str | None = None,
         end_date: str | None = None,
         compare_to: str | None = None,
@@ -1749,6 +1898,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return await self._get_flow_by_period(
             tx_type="income",
             period=period,
+            as_of=as_of,
             start_date=start_date,
             end_date=end_date,
             compare_to=compare_to,
@@ -1766,27 +1916,31 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             list_key="sources",
         )
 
-    async def get_budget_category_diagnostics(
+    async def get_budget_category_history(
         self,
         months: int = 3,
         as_of: date | None = None,
     ) -> dict[str, Any]:
+        """Return complete-month category totals without analytical interpretation."""
+
         month_count = max(1, int(months or 3))
         period = f"last_{month_count}_complete_months"
         if as_of is None:
-            start_bound, end_bound, period_label = self._resolve_period_bounds(
+            start_bound, end_bound, _ = self._resolve_period_bounds(
                 period=period,
                 start_date=None,
                 end_date=None,
             )
+            snapshot_date = self._today()
         else:
             start_of_as_of_month = date(as_of.year, as_of.month, 1)
             end_bound = start_of_as_of_month - timedelta(days=1)
             start_bound = self._start_of_month(
                 self._shift_months(end_bound, month_count - 1)
             )
-            period_label = period
+            snapshot_date = as_of
         month_labels = self._month_labels(start_bound, end_bound)
+
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             currency = await self._reporting_currency(session, ledger_id)
@@ -1823,41 +1977,62 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         {
                             "category_id": category_id,
                             "category": str(category.name),
-                            "monthly_amounts": dict.fromkeys(month_labels, 0.0),
+                            "monthly_amounts": dict.fromkeys(
+                                month_labels, Decimal("0")
+                            ),
                         },
                     )
+
             for row in flow_rows:
-                tx_date = row.get("transaction_date")
-                if not isinstance(tx_date, date):
+                transaction_date = row.get("transaction_date")
+                if not isinstance(transaction_date, date):
                     continue
-                month_key = f"{tx_date.year}-{tx_date.month:02d}"
+                month_key = f"{transaction_date.year}-{transaction_date.month:02d}"
                 path = str(
                     row.get("category_path") or row.get("category") or "Uncategorized"
                 )
-                root = path.split(" / ", 1)[0].strip() or "Uncategorized"
+                root_name = path.split(" / ", 1)[0].strip() or "Uncategorized"
                 root_category_id = self._uuid_str(row.get("root_category_id"))
                 bucket = buckets.setdefault(
-                    root_category_id or f"name:{root}",
+                    root_category_id or f"name:{root_name}",
                     {
                         "category_id": root_category_id,
-                        "category": root,
-                        "monthly_amounts": dict.fromkeys(month_labels, 0.0),
+                        "category": root_name,
+                        "monthly_amounts": dict.fromkeys(month_labels, Decimal("0")),
                     },
                 )
-                bucket["monthly_amounts"][month_key] = float(
-                    bucket["monthly_amounts"].get(month_key, 0.0)
-                ) + float(row["amount_base"])
+                bucket["monthly_amounts"][month_key] = Decimal(
+                    str(bucket["monthly_amounts"].get(month_key, Decimal("0")))
+                ) + Decimal(str(row["amount_base"]))
 
             categories = [
-                self._budget_category_diagnostic_from_bucket(bucket, month_labels)
+                {
+                    "category_id": bucket.get("category_id"),
+                    "category": bucket["category"],
+                    "monthly_amounts": {
+                        label: _quantized_money_float(
+                            bucket["monthly_amounts"].get(label, Decimal("0")),
+                            currency,
+                        )
+                        for label in month_labels
+                    },
+                }
                 for bucket in buckets.values()
             ]
-            categories.sort(key=lambda row: float(row["average"]), reverse=True)
+            categories.sort(
+                key=lambda item: (
+                    str(item["category"]).casefold(),
+                    str(item.get("category_id") or ""),
+                )
+            )
             return {
-                "period": period_label,
+                "as_of": snapshot_date.isoformat(),
+                "start_date": start_bound.isoformat() if start_bound else None,
+                "end_date": end_bound.isoformat() if end_bound else None,
                 "months": month_labels,
                 "currency": currency,
                 "categories": categories,
+                "source_transaction_count": len(flow_rows),
             }
 
     async def get_category_month_matrix(
@@ -1870,8 +2045,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         carries both ``income`` and ``expense`` totals in reporting currency, and
         parent rows roll up the totals of their whole subtree. Two additional
         aligned series are returned: ``net_series`` (income - expense per month)
-        and ``cash_series`` (current liquid assets walked backwards by net flow,
-        mirroring ``monthly_snapshots`` in the quant report).
+        and ``cash_series`` (the actual liquid-asset ledger position at each
+        month endpoint).
         """
         months_safe = max(1, int(months or 12))
         today = self._today()
@@ -1879,21 +2054,32 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         calc_start_bound = self._start_of_month(self._shift_months(today, months_safe))
         month_labels = self._month_labels(start_bound, today)
         calc_month_labels = self._month_labels(calc_start_bound, today)
+        position_date_by_label = {
+            label: min(
+                today,
+                date(
+                    int(label[:4]),
+                    int(label[5:]),
+                    monthrange(int(label[:4]), int(label[5:]))[1],
+                ),
+            )
+            for label in month_labels
+        }
         previous_month_by_label = {
             label: calc_month_labels[i - 1]
             for i, label in enumerate(calc_month_labels)
             if i > 0
         }
 
-        # Liquid assets anchor for the Cash row (own session; cheap balance pass).
-        net_worth = await self.get_net_worth()
-        liquid_assets = (net_worth.get("financial_structure") or {}).get(
-            "liquid_assets"
-        )
-
         async with session_scope() as session:
             ledger_id = await self._analytics_ledger_id(session)
             currency = await self._reporting_currency(session, ledger_id)
+            position_series = await self._load_position_series(
+                session=session,
+                ledger_id=ledger_id,
+                base_currency=currency,
+                position_dates=tuple(position_date_by_label.values()),
+            )
 
             category_rows = (
                 (
@@ -1923,18 +2109,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         calc_label_set = set(calc_month_labels)
 
         # Per-category DIRECT amounts (not yet rolled up into parents).
-        direct: dict[str, dict[str, dict[str, float]]] = {}
+        direct: dict[str, dict[str, dict[str, Decimal]]] = {}
         meta: dict[str, dict[str, Any]] = {}
-        month_income: dict[str, float] = dict.fromkeys(month_labels, 0.0)
-        month_expense: dict[str, float] = dict.fromkeys(month_labels, 0.0)
-        calc_month_expense: dict[str, float] = dict.fromkeys(calc_month_labels, 0.0)
+        month_income: dict[str, Decimal] = dict.fromkeys(month_labels, Decimal("0"))
+        month_expense: dict[str, Decimal] = dict.fromkeys(month_labels, Decimal("0"))
+        calc_month_expense: dict[str, Decimal] = dict.fromkeys(
+            calc_month_labels, Decimal("0")
+        )
 
-        def _ensure_bucket(key: str) -> dict[str, dict[str, float]]:
+        def _ensure_bucket(key: str) -> dict[str, dict[str, Decimal]]:
             bucket = direct.get(key)
             if bucket is None:
                 bucket = {
-                    "income": dict.fromkeys(calc_month_labels, 0.0),
-                    "expense": dict.fromkeys(calc_month_labels, 0.0),
+                    "income": dict.fromkeys(calc_month_labels, Decimal("0")),
+                    "expense": dict.fromkeys(calc_month_labels, Decimal("0")),
                 }
                 direct[key] = bucket
             return bucket
@@ -1949,7 +2137,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             flow_type = row.get("type")
             if flow_type not in ("income", "expense"):
                 continue
-            amount = float(row.get("amount_base") or 0.0)
+            amount = Decimal(str(row.get("amount_base") or 0))
             category_id = row.get("category_id")
             if category_id is None:
                 key = f"uncat:{flow_type}"
@@ -1979,14 +2167,14 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
 
         # Roll DIRECT amounts up into every ancestor (self included) so each
         # level reflects its subtree total.
-        rolled: dict[str, dict[str, dict[str, float]]] = {}
+        rolled: dict[str, dict[str, dict[str, Decimal]]] = {}
 
-        def _roll_into(key: str, by_type: dict[str, dict[str, float]]) -> None:
+        def _roll_into(key: str, by_type: dict[str, dict[str, Decimal]]) -> None:
             target = rolled.get(key)
             if target is None:
                 target = {
-                    "income": dict.fromkeys(calc_month_labels, 0.0),
-                    "expense": dict.fromkeys(calc_month_labels, 0.0),
+                    "income": dict.fromkeys(calc_month_labels, Decimal("0")),
+                    "expense": dict.fromkeys(calc_month_labels, Decimal("0")),
                 }
                 rolled[key] = target
             for flow_type, monthly in by_type.items():
@@ -2028,30 +2216,37 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             if row_meta is None:
                 continue
             if not any(
-                totals["income"].get(label, 0.0) or totals["expense"].get(label, 0.0)
+                totals["income"].get(label, Decimal("0"))
+                or totals["expense"].get(label, Decimal("0"))
                 for label in month_labels
             ):
                 continue
             monthly_cells = []
             for label in month_labels:
-                expense_value = float(totals["expense"].get(label, 0.0))
+                expense_value = totals["expense"].get(label, Decimal("0"))
                 previous_label = previous_month_by_label.get(label)
                 previous_expense = (
-                    float(totals["expense"].get(previous_label, 0.0))
+                    totals["expense"].get(previous_label, Decimal("0"))
                     if previous_label is not None
-                    else 0.0
+                    else Decimal("0")
                 )
                 expense_delta = expense_value - previous_expense
                 expense_mom_pct = (
-                    round((expense_delta / previous_expense) * 100, 2)
+                    float(
+                        (expense_delta / previous_expense * Decimal("100")).quantize(
+                            Decimal("0.01")
+                        )
+                    )
                     if row_meta.get("type") == "expense" and previous_expense > 0
                     else None
                 )
                 monthly_cells.append(
                     {
                         "period": label,
-                        "income": round(totals["income"].get(label, 0.0), 2),
-                        "expense": round(expense_value, 2),
+                        "income": _quantized_money_float(
+                            totals["income"].get(label, Decimal("0")), currency
+                        ),
+                        "expense": _quantized_money_float(expense_value, currency),
                         "expense_mom_pct": expense_mom_pct,
                     }
                 )
@@ -2065,87 +2260,102 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         )
 
         net_series = [
-            round(month_income.get(label, 0.0) - month_expense.get(label, 0.0), 2)
+            _quantized_money_float(
+                month_income.get(label, Decimal("0"))
+                - month_expense.get(label, Decimal("0")),
+                currency,
+            )
             for label in month_labels
         ]
         expense_mom_pct_series: list[float | None] = []
         for label in month_labels:
-            expense_value = calc_month_expense.get(label, 0.0)
+            expense_value = calc_month_expense.get(label, Decimal("0"))
             previous_label = previous_month_by_label.get(label)
             previous_expense = (
-                calc_month_expense.get(previous_label, 0.0)
+                calc_month_expense.get(previous_label, Decimal("0"))
                 if previous_label is not None
-                else 0.0
+                else Decimal("0")
             )
             expense_mom_pct_series.append(
-                round(((expense_value - previous_expense) / previous_expense) * 100, 2)
+                float(
+                    (
+                        (expense_value - previous_expense)
+                        / previous_expense
+                        * Decimal("100")
+                    ).quantize(Decimal("0.01"))
+                )
                 if previous_expense > 0
                 else None
             )
-        cash_series_by_month: dict[str, float | None] = {}
-        running = liquid_assets
-        for label in reversed(month_labels):
-            cash_series_by_month[label] = (
-                round(running, 2) if running is not None else None
+        cash_series_by_month = {
+            label: _quantized_money_float(
+                position_series[position_date_by_label[label]]["financial_structure"][
+                    "liquid_assets"
+                ],
+                currency,
             )
-            if running is not None:
-                running -= month_income.get(label, 0.0) - month_expense.get(label, 0.0)
+            for label in month_labels
+        }
         cash_series = [cash_series_by_month[label] for label in month_labels]
 
-        stable_runway_series: list[float | None] = []
-        for i, label in enumerate(month_labels):
-            win_labels = month_labels[: i + 1]
-            active_labels = [
-                month
-                for month in win_labels
-                if month_income.get(month, 0.0) or month_expense.get(month, 0.0)
-            ]
-            n = len(active_labels) or 1
-            avg_net = (
-                sum(
-                    month_income.get(month, 0.0) - month_expense.get(month, 0.0)
-                    for month in active_labels
-                )
-                / n
-            )
-            stable_runway_series.append(
-                round(max(cash_series_by_month[label], 0.0) / abs(avg_net), 2)
-                if avg_net < 0 and cash_series_by_month[label] is not None
-                else None
-            )
-
-        # Trailing-window burn + runway, aligned to the deep-scan / KPI口径:
-        #   burn  = mean over the window of per-month max(expense - income, 0)
-        #           (floor each month at 0 first, THEN average — same as
-        #           ``calculate_burn_stats([max(-net, 0) ...])``).
-        #   gross runway = cash / trailing avg expense  (== liquidity_coverage_months)
-        #   net   runway = cash / trailing avg net burn (== survival_runway口径)
-        # Runway entries are ``None`` when there is no consumption (never depletes).
+        # Trailing-window burn and the two canonical coverage metrics. Burn is
+        # explicitly deficit-only; it is descriptive and is not a runway basis.
+        # Survival runway delegates to the same implementation as deep scan.
         window = self._CATEGORY_MATRIX_RUNWAY_WINDOW
         burn_series: list[float] = []
-        gross_runway_series: list[float | None] = []
-        net_runway_series: list[float | None] = []
+        zero_income_coverage_series: list[float | None] = []
+        survival_runway_series: list[float | None] = []
         for i, label in enumerate(month_labels):
             win_labels = month_labels[max(0, i - window + 1) : i + 1]
-            n = len(win_labels) or 1
-            avg_expense = sum(month_expense.get(m, 0.0) for m in win_labels) / n
-            avg_burn = (
+            n = Decimal(len(win_labels) or 1)
+            avg_income = (
                 sum(
-                    max(month_expense.get(m, 0.0) - month_income.get(m, 0.0), 0.0)
-                    for m in win_labels
+                    (month_income.get(m, Decimal("0")) for m in win_labels),
+                    Decimal("0"),
                 )
                 / n
             )
-            cash_i = cash_series_by_month[label]
-            burn_series.append(round(avg_burn, 2))
-            gross_runway_series.append(
-                round(max(cash_i, 0.0) / avg_expense, 2)
-                if avg_expense > 0 and cash_i is not None
+            avg_expense = (
+                sum(
+                    (month_expense.get(m, Decimal("0")) for m in win_labels),
+                    Decimal("0"),
+                )
+                / n
+            )
+            avg_burn = (
+                sum(
+                    (
+                        max(
+                            month_expense.get(m, Decimal("0"))
+                            - month_income.get(m, Decimal("0")),
+                            Decimal("0"),
+                        )
+                        for m in win_labels
+                    ),
+                    Decimal("0"),
+                )
+                / n
+            )
+            cash_i = max(Decimal(str(cash_series_by_month[label])), Decimal("0"))
+            burn_series.append(_quantized_money_float(avg_burn, currency))
+            coverage = LiquidityCoverage.calculate(
+                liquid_assets=cash_i,
+                average_monthly_expense=(avg_expense if avg_expense > 0 else None),
+            )
+            zero_income_coverage_series.append(
+                round(float(coverage.months), 2)
+                if coverage.state is MetricAvailability.AVAILABLE
+                and coverage.months is not None
                 else None
             )
-            net_runway_series.append(
-                round(max(cash_i, 0.0) / avg_burn, 2)
-                if avg_burn > 0 and cash_i is not None
+            survival = calculate_survival_runway(
+                liquid_assets=cash_i,
+                average_monthly_income=avg_income,
+                average_monthly_expense=avg_expense,
+            )
+            survival_runway_series.append(
+                float(round(survival.months, 2))
+                if survival.months is not None
                 else None
             )
 
@@ -2156,9 +2366,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             "net_series": net_series,
             "burn_series": burn_series,
             "expense_mom_pct_series": expense_mom_pct_series,
-            "gross_runway_series": gross_runway_series,
-            "net_runway_series": net_runway_series,
-            "stable_runway_series": stable_runway_series,
+            "zero_income_coverage_series": zero_income_coverage_series,
+            "survival_runway_series": survival_runway_series,
             "rows": rows,
         }
 
@@ -2318,15 +2527,21 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 ]
             entries = len({str(row["id"]) for row in flow_rows})
 
-            income = round(
-                sum(row["amount_base"] for row in flow_rows if row["type"] == "income"),
-                2,
-            )
-            expense = round(
-                sum(
-                    row["amount_base"] for row in flow_rows if row["type"] == "expense"
+            income_value = sum(
+                (
+                    Decimal(str(row["amount_base"]))
+                    for row in flow_rows
+                    if row["type"] == "income"
                 ),
-                2,
+                Decimal("0"),
+            )
+            expense_value = sum(
+                (
+                    Decimal(str(row["amount_base"]))
+                    for row in flow_rows
+                    if row["type"] == "expense"
+                ),
+                Decimal("0"),
             )
 
             dated_rows = [
@@ -2373,16 +2588,18 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             flow_buckets = [
                 {
                     "period": period,
-                    "income": round(float(totals["income"]), 2),
-                    "expense": round(float(totals["expense"]), 2),
+                    "income": _quantized_money_float(totals["income"], base_currency),
+                    "expense": _quantized_money_float(totals["expense"], base_currency),
                     "entries": len(totals["entries"]),
                 }
                 for period, totals in sorted(bucket_totals.items())
             ]
             return {
-                "income": income,
-                "expense": expense,
-                "balance": round(income - expense, 2),
+                "income": _quantized_money_float(income_value, base_currency),
+                "expense": _quantized_money_float(expense_value, base_currency),
+                "balance": _quantized_money_float(
+                    income_value - expense_value, base_currency
+                ),
                 "entries": int(entries or 0),
                 "currency": base_currency,
                 "flow_buckets": flow_buckets,
@@ -2430,7 +2647,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         or row.get("category")
                         or "Uncategorized",
                         "category_icon_key": row.get("category_icon_key"),
-                        "amount": 0.0,
+                        "amount": Decimal("0"),
                         "entries": 0,
                     },
                 )
@@ -2438,7 +2655,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "category_icon_key"
                 ):
                     bucket["category_icon_key"] = row["category_icon_key"]
-                bucket["amount"] = float(bucket["amount"]) + float(row["amount_base"])
+                bucket["amount"] = Decimal(str(bucket["amount"])) + Decimal(
+                    str(row["amount_base"])
+                )
                 bucket["entries"] = int(bucket["entries"]) + 1
 
             items = [
@@ -2448,12 +2667,12 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     "category_name": str(values["category_name"]),
                     "category_path": str(values["category_path"]),
                     "category_icon_key": values.get("category_icon_key"),
-                    "amount": round(float(values["amount"]), 2),
+                    "amount": _quantized_money_float(values["amount"], base_currency),
                     "entries": int(values["entries"]),
                 }
                 for _, values in sorted(
                     grouped.items(),
-                    key=lambda item: float(item[1]["amount"]),
+                    key=lambda item: item[1]["amount"],
                     reverse=True,
                 )
             ]
@@ -2468,6 +2687,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         *,
         tx_type: str,
         period: str,
+        as_of: date | None,
         start_date: str | None,
         end_date: str | None,
         compare_to: str | None,
@@ -2486,6 +2706,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
     ) -> dict[str, Any]:
         start_bound, end_bound, period_label = self._resolve_period_bounds(
             period=period,
+            as_of=as_of,
             start_date=start_date,
             end_date=end_date,
         )
@@ -2502,13 +2723,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 respect_ei_exclusion=True,
             )
 
-            filtered: list[tuple[dict[str, Any], float, str]] = []
+            filtered: list[tuple[dict[str, Any], Decimal, str]] = []
             include_set = {c.lower() for c in categories} if categories else None
             exclude_set = (
                 {c.lower() for c in exclude_categories} if exclude_categories else None
             )
             for row in flow_rows:
-                amount_value = float(row["amount_base"])
+                amount_value = Decimal(str(row["amount_base"]))
                 category_name = str(
                     row.get("category_path") or row["category"] or "Uncategorized"
                 )
@@ -2526,9 +2747,9 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     match_mode=category_match,
                 ):
                     continue
-                if min_amount is not None and amount_value < min_amount:
+                if min_amount is not None and amount_value < Decimal(str(min_amount)):
                     continue
-                if max_amount is not None and amount_value > max_amount:
+                if max_amount is not None and amount_value > Decimal(str(max_amount)):
                     continue
                 filtered.append((row, amount_value, category_name))
 
@@ -2542,7 +2763,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     else CategoryView.FULL_PATH.value
                 )
             )
-            grouped: dict[str, float] = defaultdict(float)
+            grouped: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
             category_records: dict[str, dict[str, Any]] = {}
             for row, amount_value, category_name in filtered:
                 if normalized_group_by == "category":
@@ -2592,16 +2813,20 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     )
                 grouped[key] += amount_value
 
-            total_value = sum(grouped.values())
+            total_value = sum(grouped.values(), Decimal("0"))
             sorted_items = self._sort_grouped_items(grouped=grouped, sort_by=sort_by)
 
             if group_by in {"day", "week", "month"}:
                 trend = [
                     {
                         "period": key,
-                        "amount": round(value, 2),
-                        "percentage": round(
-                            (value / total_value * 100) if total_value > 0 else 0.0, 2
+                        "amount": _quantized_money_float(value, currency),
+                        "percentage": float(
+                            (
+                                value / total_value * Decimal("100")
+                                if total_value > 0
+                                else Decimal("0")
+                            ).quantize(Decimal("0.01"))
                         ),
                     }
                     for key, value in sorted_items
@@ -2617,15 +2842,18 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     list_items.append(
                         {
                             **category_record,
-                            "amount": round(value, 2),
-                            "percentage": round(
-                                (value / total_value * 100) if total_value > 0 else 0.0,
-                                2,
+                            "amount": _quantized_money_float(value, currency),
+                            "percentage": float(
+                                (
+                                    value / total_value * Decimal("100")
+                                    if total_value > 0
+                                    else Decimal("0")
+                                ).quantize(Decimal("0.01"))
                             ),
                         }
                     )
 
-            published_total = Decimal(str(round(total_value, 2)))
+            published_total = quantize_currency_amount(total_value, currency)
             result: dict[str, Any] = {
                 "period": period_label,
                 "start_date": (
@@ -2659,7 +2887,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                     start_bound=start_bound,
                     end_bound=end_bound,
                 )
-                prev_total = 0.0
+                prev_total = Decimal("0")
                 if prev_start is not None or prev_end is not None:
                     prev_total = await self._sum_by_range(
                         session=session,
@@ -2671,7 +2899,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         exclude_categories=exclude_set,
                         category_match=category_match,
                     )
-                published_prev_total = Decimal(str(round(prev_total, 2)))
+                published_prev_total = quantize_currency_amount(prev_total, currency)
                 published_change_amount = published_total - published_prev_total
                 percentage_available = published_prev_total > 0
                 published_change_pct = (
@@ -2718,7 +2946,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                         "date": row["transaction_date"].isoformat(),
                         "description": row["description"],
                         "category": category_name,
-                        "amount": round(amount_value, 2),
+                        "amount": _quantized_money_float(amount_value, currency),
                         "currency": currency,
                     }
                     for row, amount_value, category_name in filtered[:100]
@@ -2737,7 +2965,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         categories: set[str] | None,
         exclude_categories: set[str] | None,
         category_match: str = "exact",
-    ) -> float:
+    ) -> Decimal:
         base_currency = await self._reporting_currency(session, ledger_id)
         flow_rows = await self.load_posted_flow_rows(
             session=session,
@@ -2748,7 +2976,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             tx_type=tx_type,
             respect_ei_exclusion=True,
         )
-        total = 0.0
+        total = Decimal("0")
         for row in flow_rows:
             cat = str(
                 row.get("category_path") or row["category"] or "Uncategorized"
@@ -2765,7 +2993,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 match_mode=category_match,
             ):
                 continue
-            total += float(row["amount_base"])
+            total += Decimal(str(row["amount_base"]))
         return total
 
     def _today(self) -> date:
@@ -2802,96 +3030,13 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
                 cursor = date(cursor.year, cursor.month + 1, 1)
         return labels
 
-    def _budget_category_diagnostic_from_bucket(
-        self,
-        bucket: dict[str, Any],
-        month_labels: list[str],
-    ) -> dict[str, Any]:
-        amounts = [
-            round(float(bucket["monthly_amounts"].get(label, 0.0)), 2)
-            for label in month_labels
-        ]
-        count = len(amounts) or 1
-        average = sum(amounts) / count
-        max_amount = max(amounts) if amounts else 0.0
-        active_months = sum(1 for amount in amounts if amount > 0)
-        zero_months = sum(1 for amount in amounts if amount == 0)
-        variance = sum((amount - average) ** 2 for amount in amounts) / count
-        std_dev = variance**0.5
-        p75_amount = self._percentile(amounts, 0.75)
-        p90_amount = self._percentile(amounts, 0.9)
-        p95_amount = self._percentile(amounts, 0.95)
-        anomaly_cutoff = average + (2 * std_dev)
-        positive_amounts = [amount for amount in amounts if amount > 0]
-        is_fixed_candidate = bool(
-            positive_amounts
-            and len(positive_amounts) == len(amounts)
-            and len(set(positive_amounts)) == 1
-        )
-        is_sparse = active_months <= 1
-        if is_fixed_candidate:
-            category_type = "fixed_candidate"
-            classification_basis = "same_amount_each_complete_month"
-            requires_user_confirmation = True
-        elif is_sparse:
-            category_type = "sparse_observed"
-            classification_basis = "one_or_fewer_active_months"
-            requires_user_confirmation = True
-        else:
-            category_type = "variable_observed"
-            classification_basis = "varies_across_complete_months"
-            requires_user_confirmation = False
-        return {
-            "category_id": bucket.get("category_id"),
-            "category": bucket["category"],
-            "category_type": category_type,
-            "classification_basis": classification_basis,
-            "requires_user_confirmation": requires_user_confirmation,
-            "monthly_amounts": {
-                label: round(float(bucket["monthly_amounts"].get(label, 0.0)), 2)
-                for label in month_labels
-            },
-            "average": round(average, 2),
-            "median": round(float(median(amounts)) if amounts else 0.0, 2),
-            "max": round(max_amount, 2),
-            "standard_deviation": round(std_dev, 2),
-            "variance": round(variance, 2),
-            "p75": round(p75_amount, 2),
-            "p90": round(p90_amount, 2),
-            "p95": round(p95_amount, 2),
-            "reserve_hint": round(max(0.0, p90_amount - p75_amount), 2),
-            "active_months": active_months,
-            "zero_months": zero_months,
-            "coefficient_of_variation": round(std_dev / average, 4)
-            if average > 0
-            else 0.0,
-            "anomaly_months": [
-                label
-                for label, amount in zip(month_labels, amounts, strict=False)
-                if amount > 0 and amount > anomaly_cutoff
-            ],
-            "sparse": is_sparse,
-        }
-
-    @staticmethod
-    def _percentile(values: list[float], pct: float) -> float:
-        if not values:
-            return 0.0
-        if len(values) == 1:
-            return values[0]
-        ordered = sorted(values)
-        rank = (len(ordered) - 1) * pct
-        lower = int(rank)
-        upper = min(lower + 1, len(ordered) - 1)
-        weight = rank - lower
-        return ordered[lower] * (1 - weight) + ordered[upper] * weight
-
     def _resolve_period_bounds(
         self,
         *,
         period: str,
         start_date: str | None,
         end_date: str | None,
+        as_of: date | None = None,
     ) -> tuple[date | None, date | None, str]:
         if start_date and end_date:
             return (
@@ -2904,7 +3049,7 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         if end_date:
             return None, date.fromisoformat(end_date), f"until_{end_date}"
 
-        today = self._today()
+        today = as_of or self._today()
         normalized = (period or "last_month").strip().lower()
         if normalized == "all_time":
             return None, None, "all_time"
@@ -3160,8 +3305,8 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
         return " / ".join(reversed(names))
 
     def _sort_grouped_items(
-        self, *, grouped: dict[str, float], sort_by: str
-    ) -> list[tuple[str, float]]:
+        self, *, grouped: dict[str, Decimal], sort_by: str
+    ) -> list[tuple[str, Decimal]]:
         mode = (sort_by or "amount").lower()
         if mode == "name":
             return sorted(grouped.items(), key=lambda item: item[0])
@@ -3202,47 +3347,3 @@ class LedgerAnalyticsRepository(LedgerRepositoryBase):
             # Handle Feb-29 and month-end edge cases.
             safe_day = min(value.day, 28)
             return date(target_year, value.month, safe_day)
-
-    def _generate_diagnosis_tags(
-        self,
-        *,
-        net_worth: float,
-        liquidity_coverage_months: float | None,
-        debt_quality_score: float,
-        mortgage_debt: float,
-        total_liabilities: float,
-    ) -> list[str]:
-        tags: list[str] = []
-        if liquidity_coverage_months is not None:
-            if liquidity_coverage_months >= 12:
-                tags.append("High_Liquidity")
-            elif liquidity_coverage_months >= 6:
-                tags.append("Adequate_Liquidity")
-            else:
-                tags.append("Low_Liquidity")
-
-        if total_liabilities <= 0:
-            tags.append("Debt_Free")
-        else:
-            mortgage_ratio = (
-                (mortgage_debt / total_liabilities) if total_liabilities > 0 else 0.0
-            )
-            if mortgage_ratio >= 0.8:
-                tags.append("Mortgage_Dominant")
-            elif mortgage_ratio >= 0.5:
-                tags.append("Mortgage_Heavy")
-            else:
-                tags.append("Mixed_Debt")
-
-            if debt_quality_score >= 85:
-                tags.append("Healthy_Leverage")
-            elif debt_quality_score >= 60:
-                tags.append("Moderate_Leverage")
-            else:
-                tags.append("Risky_Leverage")
-
-        if net_worth >= 0:
-            tags.append("Positive_Net_Worth")
-        else:
-            tags.append("Negative_Net_Worth")
-        return tags

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from vestry.market.tools import MarketDataProvider
+
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from datetime import date
@@ -100,14 +102,30 @@ def normalize_subscription_money(
 class LedgerSubscriptionRepository(LedgerRepositoryBase):
     """Own subscription metadata, revisioned schedules, and posting identity."""
 
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
+
+
     def _get_transaction_module(self) -> LedgerTransactionModule:
         return LedgerTransactionModule(
             self._ledger_id,
+            market_data_provider=self._market_data_provider,
             owner_user_id=self._owner_user_id,
         )
 
     def _get_fx_service(self) -> LedgerFxService:
-        return LedgerFxService(self._ledger_id)
+        return LedgerFxService(
+            market_data_provider=self._market_data_provider,
+            ledger_id=self._ledger_id,
+            owner_user_id=self._owner_user_id,
+        )
 
     async def list(
         self,
@@ -846,19 +864,10 @@ class LedgerSubscriptionRepository(LedgerRepositoryBase):
             as_of=as_of,
             pauses=pauses,
         )
-        applicable = [
-            item for item in revisions if item.effective_from != item.effective_until
-        ]
+        # The accepted replacement is the current plan, including before its
+        # first charge. Closed revisions only preserve historical bindings.
         current = next(
-            (
-                revision
-                for revision in applicable
-                if revision.effective_from <= as_of
-                and (
-                    revision.effective_until is None or as_of < revision.effective_until
-                )
-            ),
-            applicable[0],
+            revision for revision in revisions if revision.effective_until is None
         )
         return {
             "id": self._uuid_str(row.id) or "",

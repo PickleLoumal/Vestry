@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.ledger.models import CategoryModel
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.services.posted_flow import PostedFlow, classify_posted_flow
@@ -20,7 +21,9 @@ from vestry.ledger.services.posted_flow import PostedFlow, classify_posted_flow
 
 def test_repo_interface():
     """Verify LedgerAnalyticsRepository has expected methods."""
-    repo = LedgerAnalyticsRepository(ledger_id=None)
+    repo = LedgerAnalyticsRepository(
+        ledger_id=None, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     assert hasattr(repo, "get_net_worth")
     assert hasattr(repo, "get_monthly_cashflow")
     assert hasattr(repo, "get_category_breakdown")
@@ -60,7 +63,9 @@ def test_posted_flow_classifier_counts_only_transfer_fee_as_transfer_expense(
 async def test_net_worth_includes_only_active_goal_funding_system_accounts(
     monkeypatch,
 ) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     statements: list[str] = []
 
     class _Scalars:
@@ -108,6 +113,14 @@ async def test_net_worth_includes_only_active_goal_funding_system_accounts(
     result = await repo.get_net_worth()
 
     assert result["net_worth"] == 0
+    assert set(result["financial_structure"]) == {
+        "cash_assets",
+        "liquidity_coverage",
+        "mortgage_debt",
+        "other_debt",
+        "installment_commitments",
+        "liquid_assets",
+    }
     assert len(statements) == 1
     sql = statements[0]
     assert "accounts.is_system IS false" in sql
@@ -116,7 +129,9 @@ async def test_net_worth_includes_only_active_goal_funding_system_accounts(
 
 
 def test_resolve_last_complete_months_excludes_current_month() -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     start, end, label = repo._resolve_period_bounds(
         period="last_3_complete_months",
@@ -145,7 +160,9 @@ def test_resolve_parameterized_trailing_months_with_canonical_window(
     expected_start: date,
     expected_end: date,
 ) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(repo, "_today", lambda: date(2026, 7, 30))
 
     start, end, label = repo._resolve_period_bounds(
@@ -164,7 +181,9 @@ def test_resolve_parameterized_trailing_months_with_canonical_window(
 def test_resolve_period_rejects_tokens_outside_declared_grammar(
     period: str,
 ) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     with pytest.raises(ValueError, match="Unsupported period token"):
         repo._resolve_period_bounds(
@@ -185,7 +204,9 @@ def test_comparison_bounds_reject_incomplete_current_range(
     start_bound: date | None,
     end_bound: date | None,
 ) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     with pytest.raises(
         ValueError,
@@ -202,7 +223,9 @@ def test_comparison_bounds_reject_incomplete_current_range(
 async def test_flow_comparison_returns_exact_current_and_previous_bounds(
     monkeypatch,
 ) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     @asynccontextmanager
     async def _session_scope():
@@ -267,7 +290,9 @@ async def test_flow_comparison_returns_exact_current_and_previous_bounds(
 async def test_flow_comparison_marks_zero_baseline_percentage_unavailable(
     monkeypatch,
 ) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     @asynccontextmanager
     async def _session_scope():
@@ -317,15 +342,14 @@ async def test_flow_comparison_marks_zero_baseline_percentage_unavailable(
     assert result["comparison"]["change_amount"] == 10_000.0
     assert result["comparison"]["change_pct"] is None
     assert result["comparison"]["percentage_state"] == "unavailable"
-    assert (
-        result["comparison"]["percentage_unavailable_reason"]
-        == "zero_baseline"
-    )
+    assert result["comparison"]["percentage_unavailable_reason"] == "zero_baseline"
 
 
 @pytest.mark.asyncio
 async def test_income_by_period_preserves_flow_query_context(monkeypatch) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     expected = {
         "period": "2026-04-01_to_2026-06-30",
         "start_date": "2026-04-01",
@@ -361,7 +385,9 @@ async def test_income_by_period_preserves_flow_query_context(monkeypatch) -> Non
 @pytest.mark.parametrize("day_offset", [-14, 0, 14])
 @pytest.mark.asyncio
 async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     ledger_id = uuid4()
     projection_date = date.today() + timedelta(days=day_offset)
     repo._fx_service.get_rate = AsyncMock(return_value=Decimal("7.8"))
@@ -386,72 +412,100 @@ async def test_projection_fx_rate_date_policy(day_offset: int) -> None:
     )
 
 
-def test_budget_category_diagnostic_marks_repeated_amount_as_fixed_candidate() -> None:
-    repo = LedgerAnalyticsRepository()
-
-    diagnostic = repo._budget_category_diagnostic_from_bucket(
-        {
-            "category": "Any category",
-            "monthly_amounts": {
-                "2026-02": 5200.0,
-                "2026-03": 5200.0,
-                "2026-04": 5200.0,
-            },
-        },
-        ["2026-02", "2026-03", "2026-04"],
-    )
-
-    assert diagnostic["category_type"] == "fixed_candidate"
-    assert diagnostic["classification_basis"] == "same_amount_each_complete_month"
-    assert diagnostic["requires_user_confirmation"] is True
-    assert diagnostic["standard_deviation"] == 0.0
-    assert diagnostic["variance"] == 0.0
-    assert diagnostic["p75"] == 5200.0
-    assert diagnostic["p90"] == 5200.0
-    assert diagnostic["p95"] == 5200.0
-    assert diagnostic["reserve_hint"] == 0.0
-
-
-def test_budget_category_diagnostic_does_not_infer_type_from_name() -> None:
-    repo = LedgerAnalyticsRepository()
-
-    diagnostic = repo._budget_category_diagnostic_from_bucket(
-        {
-            "category": "住房",
-            "monthly_amounts": {
-                "2026-02": 5000.0,
-                "2026-03": 5200.0,
-                "2026-04": 5400.0,
-            },
-        },
-        ["2026-02", "2026-03", "2026-04"],
-    )
-
-    assert diagnostic["category_type"] == "variable_observed"
-    assert diagnostic["classification_basis"] == "varies_across_complete_months"
-    assert diagnostic["requires_user_confirmation"] is False
-    assert diagnostic["p75"] == 5300.0
-    assert diagnostic["p90"] == 5360.0
-    assert diagnostic["p95"] == 5380.0
-    assert diagnostic["reserve_hint"] == 60.0
-
-
 @pytest.mark.asyncio
 async def test_connect_initializes_engine():
     """Test connect() calls initialize_ledger_engine."""
-    repo = LedgerAnalyticsRepository()
-    with patch("vestry.ledger.repositories.analytics.initialize_ledger_engine", new_callable=AsyncMock) as mock_init:
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    with patch(
+        "vestry.ledger.repositories.analytics.initialize_ledger_engine",
+        new_callable=AsyncMock,
+    ) as mock_init:
         await repo.connect()
         mock_init.assert_awaited_once()
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("account_id", [None, "00000000-0000-0000-0000-000000000001"])
+async def test_daily_expense_output_preserves_kwd_reporting_quantum(monkeypatch):
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    anchor = date(2026, 2, 1)
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {
+                "transaction_date": anchor,
+                "amount_base": Decimal("1.2345"),
+                "category_path": "Food",
+                "category_id": "food",
+                "category_icon_key": None,
+            },
+            {
+                "transaction_date": date(2026, 1, 1),
+                "amount_base": Decimal("0.1115"),
+                "category_path": "Food",
+                "category_id": "food",
+                "category_icon_key": None,
+            },
+        ]
+    )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield object()
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
+    )
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="KWD"))
+    monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
+
+    result = await repo.get_expense_daily_windows_1m(
+        anchor_date=anchor,
+        range_start=anchor,
+    )
+
+    assert result["days"] == [
+        {
+            "date": "2026-02-01",
+            "expense": 1.235,
+            "prior_period_expense": 0.112,
+            "by_category": [
+                {
+                    "category_path": "Food",
+                    "amount": 1.235,
+                    "category_id": "food",
+                    "icon_key": None,
+                }
+            ],
+            "prior_by_category": [
+                {
+                    "category_path": "Food",
+                    "amount": 0.112,
+                    "category_id": "food",
+                    "icon_key": None,
+                }
+            ],
+        }
+    ]
+    assert result["daily_average_expense"] == 1.235
+    assert result["current_window_total_expense"] == 1.235
+    assert result["prior_window_total_expense"] == 0.112
+    assert isinstance(result["current_window_total_expense"], float)
+
+
+@pytest.mark.asyncio
 async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
     monkeypatch,
     account_id,
 ):
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     flow_rows_mock = AsyncMock(
         return_value=[
             {
@@ -481,8 +535,12 @@ async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
     async def _fake_session_scope():
         yield _DummySession()
 
-    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
-    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
+    )
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="USD"))
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
 
@@ -518,8 +576,61 @@ async def test_transaction_summary_uses_reporting_currency_and_posted_flows(
 
 
 @pytest.mark.asyncio
+async def test_transaction_summary_preserves_clf_reporting_quantum(monkeypatch):
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
+    flow_rows_mock = AsyncMock(
+        return_value=[
+            {
+                "id": "income-1",
+                "type": "income",
+                "amount_base": Decimal("1.23445"),
+                "transaction_date": date(2026, 2, 1),
+            },
+            {
+                "id": "expense-1",
+                "type": "expense",
+                "amount_base": Decimal("0.10000"),
+                "transaction_date": date(2026, 2, 1),
+            },
+        ]
+    )
+
+    @asynccontextmanager
+    async def _fake_session_scope():
+        yield object()
+
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
+    )
+    monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="CLF"))
+    monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
+
+    summary = await repo.get_transaction_summary()
+
+    assert summary["income"] == 1.2345
+    assert summary["expense"] == 0.1
+    assert summary["balance"] == 1.1345
+    assert summary["flow_buckets"] == [
+        {
+            "period": date(2026, 2, 1),
+            "income": 1.2345,
+            "expense": 0.1,
+            "entries": 2,
+        }
+    ]
+    assert isinstance(summary["balance"], float)
+
+
+@pytest.mark.asyncio
 async def test_transaction_summary_filters_by_category_id(monkeypatch):
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     flow_rows_mock = AsyncMock(
         return_value=[
             {
@@ -558,8 +669,12 @@ async def test_transaction_summary_filters_by_category_id(monkeypatch):
     async def _fake_session_scope():
         yield _DummySession()
 
-    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
-    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
+    )
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
     monkeypatch.setattr(
@@ -585,7 +700,9 @@ async def test_transaction_summary_filters_by_category_id(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatch):
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     flow_rows_mock = AsyncMock(
         return_value=[
             {
@@ -629,8 +746,12 @@ async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatc
     async def _fake_session_scope():
         yield _DummySession()
 
-    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
-    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
+    )
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
 
@@ -651,8 +772,12 @@ async def test_transaction_category_breakdown_uses_reporting_currency(monkeypatc
 
 
 @pytest.mark.asyncio
-async def test_transaction_category_breakdown_keeps_same_leaf_name_in_separate_buckets(monkeypatch):
-    repo = LedgerAnalyticsRepository()
+async def test_transaction_category_breakdown_keeps_same_leaf_name_in_separate_buckets(
+    monkeypatch,
+):
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     flow_rows_mock = AsyncMock(
         return_value=[
             {
@@ -686,8 +811,12 @@ async def test_transaction_category_breakdown_keeps_same_leaf_name_in_separate_b
     async def _fake_session_scope():
         yield _DummySession()
 
-    monkeypatch.setattr("vestry.ledger.repositories.analytics.session_scope", _fake_session_scope)
-    monkeypatch.setattr(repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1"))
+    monkeypatch.setattr(
+        "vestry.ledger.repositories.analytics.session_scope", _fake_session_scope
+    )
+    monkeypatch.setattr(
+        repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
+    )
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
 
@@ -704,7 +833,9 @@ async def test_transaction_category_breakdown_keeps_same_leaf_name_in_separate_b
 async def test_expenses_by_period_root_category_match_includes_descendants(
     monkeypatch,
 ):
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     flow_rows_mock = AsyncMock(
         return_value=[
             {
@@ -791,7 +922,9 @@ async def test_expenses_by_period_root_category_match_includes_descendants(
 
 @pytest.mark.asyncio
 async def test_posted_flow_rows_can_exclude_budget_and_ei_flagged_rows(monkeypatch):
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     ledger_id = uuid4()
 
     class _Result:
@@ -867,7 +1000,9 @@ async def test_posted_flow_rows_can_exclude_budget_and_ei_flagged_rows(monkeypat
 
 @pytest.mark.asyncio
 async def test_posted_flow_rows_use_the_canonical_category_identity(monkeypatch):
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     ledger_id = uuid4()
     category_id = uuid4()
     category = CategoryModel(
@@ -930,7 +1065,9 @@ async def test_posted_flow_rows_use_the_canonical_category_identity(monkeypatch)
 async def test_posted_flow_rows_count_transfer_fee_but_not_principal(
     monkeypatch,
 ) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     ledger_id = uuid4()
     fee_category_id = uuid4()
     transaction_id = uuid4()
@@ -1036,7 +1173,9 @@ async def test_posted_flow_rows_count_transfer_fee_but_not_principal(
 async def test_transfer_fee_respects_budget_exclusion_without_leaking_principal(
     monkeypatch,
 ) -> None:
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     ledger_id = uuid4()
 
     class _Result:
@@ -1091,7 +1230,9 @@ async def test_transfer_fee_respects_budget_exclusion_without_leaking_principal(
 
 @pytest.mark.asyncio
 async def test_category_month_matrix_rollup_and_series(monkeypatch):
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     income_parent = uuid4()
     income_child = uuid4()
@@ -1194,11 +1335,30 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch):
         repo, "_analytics_ledger_id", AsyncMock(return_value="ledger-1")
     )
     monkeypatch.setattr(repo, "_reporting_currency", AsyncMock(return_value="HKD"))
-    monkeypatch.setattr(repo, "load_posted_flow_rows", AsyncMock(return_value=flow_rows))
     monkeypatch.setattr(
         repo,
-        "get_net_worth",
-        AsyncMock(return_value={"financial_structure": {"liquid_assets": 10000.0}}),
+        "load_posted_flow_rows",
+        AsyncMock(return_value=flow_rows),
+    )
+
+    async def _position_series(*, position_dates, **_kwargs):
+        return {
+            as_of: {
+                "financial_structure": {
+                    "liquid_assets": (
+                        8000.0
+                        if f"{as_of.year}-{as_of.month:02d}" == last_key
+                        else 10000.0
+                    )
+                }
+            }
+            for as_of in position_dates
+        }
+
+    monkeypatch.setattr(
+        repo,
+        "_load_position_series",
+        AsyncMock(side_effect=_position_series),
     )
 
     result = await repo.get_category_month_matrix(months=3)
@@ -1229,9 +1389,7 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch):
 
     # Uncategorized expense gets its own row (no category id).
     uncat = [
-        r
-        for r in result["rows"]
-        if r["category_id"] is None and r["type"] == "expense"
+        r for r in result["rows"] if r["category_id"] is None and r["type"] == "expense"
     ]
     assert len(uncat) == 1
     uncat_cells = {cell["period"]: cell for cell in uncat[0]["monthly"]}
@@ -1242,29 +1400,30 @@ async def test_category_month_matrix_rollup_and_series(monkeypatch):
     assert net_by_month[this_key] == 750.0  # 1000 - (200 + 50)
     assert net_by_month[last_key] == 500.0
 
-    # cash_series walks current liquid assets backward by net flow.
+    # cash_series uses the actual position at each month endpoint.
     cash_by_month = dict(zip(result["months"], result["cash_series"], strict=True))
     assert cash_by_month[this_key] == 10000.0
-    assert cash_by_month[last_key] == 9250.0  # 10000 - 750
+    assert cash_by_month[last_key] == 8000.0
 
     # Trailing burn (window=3): every month is income-stable, so net burn is 0.
     assert result["burn_series"] == [0.0, 0.0, 0.0]
 
-    # Gross runway = cash / trailing avg expense. Only this month has spend
+    # Zero-income coverage = cash / trailing avg expense. Only this month has spend
     # (250 over a 3-month window => 83.33/mo): 10000 / 83.33 == 120.0 months.
     gross_by_month = dict(
-        zip(result["months"], result["gross_runway_series"], strict=True)
+        zip(result["months"], result["zero_income_coverage_series"], strict=True)
     )
     assert gross_by_month[this_key] == 120.0
     assert gross_by_month[last_key] is None  # no spend in that window
 
-    # Net runway is None everywhere: no month has positive net burn.
-    assert all(v is None for v in result["net_runway_series"])
+    assert all(v is None for v in result["survival_runway_series"])
 
 
 @pytest.mark.asyncio
 async def test_category_month_matrix_expense_mom_uses_backend_lookback(monkeypatch):
-    repo = LedgerAnalyticsRepository()
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     food_id = uuid4()
     stale_id = uuid4()
@@ -1346,8 +1505,13 @@ async def test_category_month_matrix_expense_mom_uses_backend_lookback(monkeypat
     monkeypatch.setattr(repo, "load_posted_flow_rows", flow_rows_mock)
     monkeypatch.setattr(
         repo,
-        "get_net_worth",
-        AsyncMock(return_value={"financial_structure": {"liquid_assets": 10000.0}}),
+        "_load_position_series",
+        AsyncMock(
+            side_effect=lambda *, position_dates, **_kwargs: {
+                as_of: {"financial_structure": {"liquid_assets": 10000.0}}
+                for as_of in position_dates
+            }
+        ),
     )
 
     result = await repo.get_category_month_matrix(months=1)
@@ -1355,7 +1519,7 @@ async def test_category_month_matrix_expense_mom_uses_backend_lookback(monkeypat
     assert result["months"] == [current_key]
     assert flow_rows_mock.await_args.kwargs["start_bound"] == previous_month
     assert result["expense_mom_pct_series"] == [20.0]
-    assert result["stable_runway_series"] == [83.33]
+    assert result["survival_runway_series"] == [83.33]
 
     rows_by_id = {row["category_id"]: row for row in result["rows"]}
     food_cell = rows_by_id[str(food_id)]["monthly"][0]

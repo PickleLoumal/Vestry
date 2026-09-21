@@ -1,5 +1,5 @@
 from contextlib import AbstractAsyncContextManager
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -9,6 +9,7 @@ import pytest
 from fastapi import HTTPException
 from sqlalchemy.exc import IntegrityError
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.reconciliation import (
     AccountReconciliationService,
     ReconciliationError,
@@ -80,13 +81,15 @@ def _reconciliation_row(
         status="posted",
         notes=notes,
         trigger_source=trigger_source,
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
 
 @pytest.mark.asyncio
 async def test_apply_target_balance_reuses_caller_transaction(monkeypatch) -> None:
-    service = AccountReconciliationService()
+    service = AccountReconciliationService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     session = object()
     expected = {"reconciliation": {"id": "rec-1"}, "idempotent_retry": False}
     apply_in_session = AsyncMock(return_value=expected)
@@ -124,7 +127,9 @@ async def test_reconciliation_uses_shared_account_write_lock(monkeypatch) -> Non
             self.statement = statement
             return account
 
-    service = AccountReconciliationService()
+    service = AccountReconciliationService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     session = _Session()
 
     loaded = await service._load_user_account(session, str(account.id), for_update=True)
@@ -144,7 +149,10 @@ async def test_target_balance_snapshot_uses_canonical_effective_balance(
     account = _account(currency="KWD")
     account.name = "Daily account"
     account.type = "asset"
-    service = AccountReconciliationService(owner_user_id="actor-1")
+    service = AccountReconciliationService(
+        owner_user_id="actor-1",
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
     monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
     monkeypatch.setattr(
         service,
@@ -173,7 +181,10 @@ async def test_reconciliation_rejects_changed_source_snapshot_before_write(
     account = _account(currency="HKD")
     account.name = "Daily account"
     account.type = "asset"
-    service = AccountReconciliationService(owner_user_id="actor-1")
+    service = AccountReconciliationService(
+        owner_user_id="actor-1",
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
     monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
     monkeypatch.setattr(
         service,
@@ -205,7 +216,9 @@ async def test_reconciliation_rejects_changed_source_snapshot_before_write(
 async def test_reconciliation_replays_only_a_canonical_matching_request(
     monkeypatch,
 ) -> None:
-    service = AccountReconciliationService()
+    service = AccountReconciliationService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     account = _account(currency="KWD")
     existing = _reconciliation_row(
         account,
@@ -254,7 +267,9 @@ async def test_reconciliation_rejects_same_key_with_different_payload(
     changed: str,
     value: str,
 ) -> None:
-    service = AccountReconciliationService()
+    service = AccountReconciliationService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     account = _account()
     request_account = account
     existing = _reconciliation_row(account)
@@ -295,7 +310,9 @@ async def test_reconciliation_rejects_same_key_with_different_payload(
 async def test_reconciliation_rejects_cross_intent_idempotency_replay(
     monkeypatch,
 ) -> None:
-    service = AccountReconciliationService()
+    service = AccountReconciliationService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     account = _account()
     existing = _reconciliation_row(account)
     monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
@@ -322,7 +339,9 @@ async def test_reconciliation_rejects_cross_intent_idempotency_replay(
 async def test_reconciliation_rejects_invalid_service_currency_precision(
     monkeypatch,
 ) -> None:
-    service = AccountReconciliationService()
+    service = AccountReconciliationService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     account = _account(currency="JPY")
     monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
 
@@ -343,7 +362,9 @@ async def test_reconciliation_rejects_invalid_service_currency_precision(
 async def test_reconciliation_unique_race_reloads_and_compares_the_winner(
     monkeypatch,
 ) -> None:
-    service = AccountReconciliationService()
+    service = AccountReconciliationService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     account = _account()
     winner = _reconciliation_row(account)
     monkeypatch.setattr(service, "_load_user_account", AsyncMock(return_value=account))
@@ -388,7 +409,9 @@ async def test_reconciliation_fails_closed_when_correction_misses_target(
 ) -> None:
     account = _account()
     account.type = "asset"
-    service = AccountReconciliationService()
+    service = AccountReconciliationService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     session = SimpleNamespace(add=lambda _row: None, flush=AsyncMock())
     transaction_module = SimpleNamespace(
         create=AsyncMock(

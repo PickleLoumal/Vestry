@@ -13,8 +13,10 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from vestry.application.services.ledger_read_contract import (
-    ledger_tool_model_output_schema,
-    validate_ledger_tool_result_model,
+    ledger_tool_materialized_output_schema,
+    ledger_tool_producer_output_schema,
+    validate_ledger_tool_materialized_result,
+    validate_ledger_tool_producer_result,
 )
 from vestry.attribution.scope import canonical_scope_payload, scope_fingerprint
 
@@ -424,8 +426,7 @@ class LedgerTransactionsQueryResponse(BaseModel):
         if self.query_scope.cursor_offset > self.matched_count:
             raise ValueError("transaction query cursor exceeds matched rows")
         expected_has_more = (
-            self.query_scope.cursor_offset + self.returned_count
-            < self.matched_count
+            self.query_scope.cursor_offset + self.returned_count < self.matched_count
         )
         if self.has_more != expected_has_more:
             raise ValueError("transaction query has_more mismatch")
@@ -506,15 +507,30 @@ def make_ledger_transaction_query_scope(
 def validate_ledger_transaction_query_result(payload: Any) -> dict[str, Any]:
     """Validate and JSON-normalize a transaction query tool result."""
 
-    return validate_ledger_tool_result_model(
+    return validate_ledger_tool_producer_result(
+        model=LedgerTransactionsQueryResponse,
+        payload=payload,
+    )
+
+
+def ledger_transaction_query_output_schema() -> dict[str, Any]:
+    return ledger_tool_producer_output_schema(
+        model=LedgerTransactionsQueryResponse,
+    )
+
+
+def validate_ledger_transaction_query_materialized_result(
+    payload: Any,
+) -> dict[str, Any]:
+    return validate_ledger_tool_materialized_result(
         model=LedgerTransactionsQueryResponse,
         tool_name="ledger_transactions_query",
         payload=payload,
     )
 
 
-def ledger_transaction_query_output_schema() -> dict[str, Any]:
-    return ledger_tool_model_output_schema(
+def ledger_transaction_query_materialized_output_schema() -> dict[str, Any]:
+    return ledger_tool_materialized_output_schema(
         model=LedgerTransactionsQueryResponse,
         tool_name="ledger_transactions_query",
     )
@@ -530,7 +546,9 @@ __all__ = [
     "LedgerTransactionsQueryResponse",
     "decode_ledger_transaction_cursor",
     "encode_ledger_transaction_cursor",
+    "ledger_transaction_query_materialized_output_schema",
     "ledger_transaction_query_output_schema",
     "make_ledger_transaction_query_scope",
+    "validate_ledger_transaction_query_materialized_result",
     "validate_ledger_transaction_query_result",
 ]

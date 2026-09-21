@@ -8,6 +8,7 @@ from uuid import uuid4
 import pytest
 from typer.testing import CliRunner
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.admin import reset_ledger
 from vestry.cli import reset_ledger as cli_reset_ledger
 from vestry.ledger import maintenance
@@ -135,7 +136,9 @@ def test_cli_reset_forwards_explicit_tenant_scope(monkeypatch, tmp_path) -> None
         apply: bool,
         owner_user_id: str,
         ledger_id: str,
+        market_data_provider: object,
     ):
+        assert market_data_provider is not None
         captured.update(
             {
                 "path": path,
@@ -221,6 +224,7 @@ async def test_reset_rejects_a_ledger_not_owned_by_the_explicit_user(
             apply=True,
             owner_user_id="owner-1",
             ledger_id=str(ledger_id),
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
 
 
@@ -253,4 +257,5 @@ async def test_reset_service_refuses_apply_when_emergency_switch_is_off(
             apply=True,
             owner_user_id="owner-1",
             ledger_id=str(uuid4()),
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )

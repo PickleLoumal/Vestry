@@ -12,9 +12,15 @@ from sqlalchemy import func, select
 from vestry.ledger.db import initialize_ledger_engine, session_scope
 from vestry.ledger.models import CurrentTransactionModel, LedgerModel
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
+from vestry.market.tools import MarketDataProvider
 
 
-async def month_summary(year: int, month: int) -> dict[str, Any]:
+async def month_summary(
+    year: int,
+    month: int,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> dict[str, Any]:
     """Return diagnostic aggregates for a year/month window."""
     await initialize_ledger_engine()
     start = date(year, month, 1)
@@ -113,7 +119,7 @@ async def month_summary(year: int, month: int) -> dict[str, Any]:
             for tx_type, currency, cnt, total in per_currency_rows
         ]
 
-    analytics = LedgerAnalyticsRepository()
+    analytics = LedgerAnalyticsRepository(market_data_provider=market_data_provider)
     quant_summary = await analytics.get_transaction_summary(
         start_date=start,
         end_date=end - timedelta(days=1),

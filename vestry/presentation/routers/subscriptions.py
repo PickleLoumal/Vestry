@@ -16,6 +16,7 @@ from vestry.application.services.subscription_icons import resolve_subscription_
 from vestry.ledger.repositories.subscription import StaleSubscriptionVersionError
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.ledger import SubscriptionRepositoryDep
+from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.ledger_reads import LedgerSubscriptionsReadResponse
 from vestry.presentation.schemas.subscriptions import (
     SubscriptionAppStoreLookupResponse,
@@ -83,7 +84,9 @@ async def read_subscriptions_summary(
     active_only: bool = Query(True),
     as_of: date = Query(...),
 ) -> LedgerSubscriptionsReadResponse:
-    payload = await LedgerReadService().subscriptions_summary(
+    payload = await LedgerReadService(
+        market_data_provider=get_market_data_engine()
+    ).subscriptions_summary(
         active_only=active_only,
         as_of=as_of,
     )

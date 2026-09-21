@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -10,6 +10,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.budget_plan import (
     AssumedBudgetPlanDefinitionError,
     BudgetPlanService,
@@ -28,7 +29,9 @@ from vestry.presentation.schemas.budgets import BudgetPlanResponse, BudgetUpsert
 
 
 def test_period_bounds_quarter_normalizes_case() -> None:
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     start, end = repo._period_bounds(period_type="quarter", period_value="2026-Q1")
     assert start == date(2026, 1, 1)
     assert end == date(2026, 3, 31)
@@ -43,6 +46,7 @@ def test_budget_period_pacing_reallocates_underspend_to_remaining_days() -> None
         period_end=date(2026, 1, 10),
         total_amount=Decimal("3000"),
         remaining=Decimal("2900"),
+        currency="HKD",
         as_of=date(2026, 1, 2),
     )
 
@@ -53,15 +57,29 @@ def test_budget_period_pacing_reallocates_underspend_to_remaining_days() -> None
     assert pacing["daily_budget_amount"] == 322.22
 
 
-def test_budget_amount_pacing_uses_decimal_rounding_before_float_transport() -> None:
+def test_budget_amount_pacing_uses_canonical_currency_rounding() -> None:
     pacing = LedgerBudgetRepository._budget_amount_pacing(
         total_amount=Decimal("1000"),
         remaining=Decimal("-999.97"),
+        currency="HKD",
         period_day_count=10,
         remaining_day_count=2,
     )
 
-    assert pacing["daily_budget_amount"] == -499.98
+    assert pacing["daily_budget_amount"] == -499.99
+
+
+def test_budget_amount_pacing_uses_four_decimal_currency_quantum() -> None:
+    pacing = LedgerBudgetRepository._budget_amount_pacing(
+        total_amount=Decimal("1.23456"),
+        remaining=Decimal("1.23456"),
+        currency="CLF",
+        period_day_count=2,
+        remaining_day_count=2,
+    )
+
+    assert pacing["period_daily_budget_amount"] == 0.6173
+    assert pacing["daily_budget_amount"] == 0.6173
 
 
 def test_budget_plan_response_exposes_dynamic_daily_pacing_fields() -> None:
@@ -169,7 +187,9 @@ async def test_unavailable_budget_plan_contains_no_financial_zero_facts() -> Non
                 "unavailable plan must not query spending or categories"
             )
 
-    payload = await LedgerBudgetRepository()._build_plan_payload(
+    payload = await LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )._build_plan_payload(
         session=_NoQuerySession(),
         ledger_id="ledger-test",
         month="2026-07",
@@ -217,7 +237,9 @@ async def test_assume_total_backfills_budget_and_returns_real_spending(
 
             return _Result()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     async def _spent_by_root(**_kwargs):
         return {"cat-food": Decimal("3500")}, Decimal("3500")
@@ -316,7 +338,7 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
         comparison_amount_base=Decimal("1000"),
         comparison_currency="HKD",
         comparison_policy="fixed_at_create",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
     class _HistorySession:
@@ -342,7 +364,9 @@ async def test_budget_history_reads_lightweight_points_in_one_session(
             return [january_total], "override", month
         return [], "empty", None
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -415,7 +439,9 @@ def test_budget_history_rejects_unaligned_or_oversized_ranges() -> None:
 @pytest.mark.asyncio
 async def test_save_plan_rejects_zero_before_opening_a_database_session() -> None:
     with pytest.raises(ValueError, match="must be positive"):
-        await LedgerBudgetRepository().save_plan(
+        await LedgerBudgetRepository(
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        ).save_plan(
             scope="this_month",
             month="2026-04",
             total_amount=Decimal("0"),
@@ -431,6 +457,7 @@ def test_budget_plan_pace_reports_reserve_deficit_and_on_pace() -> None:
         as_of_date=date(2026, 1, 6),
         period_day_count=10,
         elapsed_day_count=5,
+        currency="HKD",
         total_amount=Decimal("1000"),
         spent=Decimal("300"),
     )
@@ -448,6 +475,7 @@ def test_budget_plan_pace_reports_reserve_deficit_and_on_pace() -> None:
         as_of_date=date(2026, 1, 6),
         period_day_count=10,
         elapsed_day_count=5,
+        currency="HKD",
         total_amount=Decimal("1000"),
         spent=Decimal("700"),
     )
@@ -462,6 +490,7 @@ def test_budget_plan_pace_reports_reserve_deficit_and_on_pace() -> None:
         as_of_date=date(2026, 1, 6),
         period_day_count=10,
         elapsed_day_count=5,
+        currency="HKD",
         total_amount=Decimal("1000"),
         spent=Decimal("515"),
     )
@@ -477,6 +506,7 @@ def test_budget_plan_pace_front_loads_fixed_allocation() -> None:
         as_of_date=date(2026, 6, 2),
         period_day_count=30,
         elapsed_day_count=1,
+        currency="HKD",
         total_amount=Decimal("16500"),
         spent=Decimal("2929.20"),
         fixed_pace_amount=Decimal("6320"),
@@ -500,6 +530,7 @@ def test_budget_plan_pace_eta_does_not_repeat_front_loaded_fixed_allowance() -> 
         as_of_date=date(2026, 6, 2),
         period_day_count=30,
         elapsed_day_count=1,
+        currency="HKD",
         total_amount=Decimal("16500"),
         spent=Decimal("8757.03"),
         fixed_pace_amount=Decimal("6320"),
@@ -523,6 +554,7 @@ def test_budget_plan_pace_handles_eta_and_zero_budget() -> None:
         as_of_date=date(2026, 1, 1),
         period_day_count=31,
         elapsed_day_count=0,
+        currency="HKD",
         total_amount=Decimal("3100"),
         spent=Decimal("250"),
     )
@@ -536,6 +568,7 @@ def test_budget_plan_pace_handles_eta_and_zero_budget() -> None:
         as_of_date=date(2026, 1, 11),
         period_day_count=31,
         elapsed_day_count=10,
+        currency="HKD",
         total_amount=Decimal("3100"),
         spent=Decimal("2000"),
     )
@@ -549,6 +582,7 @@ def test_budget_plan_pace_handles_eta_and_zero_budget() -> None:
         as_of_date=date(2026, 1, 11),
         period_day_count=31,
         elapsed_day_count=10,
+        currency="HKD",
         total_amount=Decimal("0"),
         spent=Decimal("200"),
     )
@@ -579,7 +613,9 @@ async def test_budget_pace_history_builds_daily_fixed_and_variable_series(
         flow_rows_mock,
     )
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     history = await repo._budget_pace_history(
         session=object(),
         ledger_id=uuid4(),
@@ -615,7 +651,9 @@ async def test_plan_spending_caps_current_month_at_as_of_date(
     session.execute.return_value = SimpleNamespace(
         scalars=lambda: SimpleNamespace(all=lambda: [])
     )
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     await repo._plan_spending_by_root(
         session=session,
         ledger_id=uuid4(),
@@ -654,7 +692,9 @@ async def test_budget_upsert_rejects_non_reporting_comparison_currency(
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -688,7 +728,9 @@ async def test_budget_upsert_rejects_non_month_period_type(monkeypatch) -> None:
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -706,7 +748,9 @@ async def test_budget_upsert_rejects_non_month_period_type(monkeypatch) -> None:
 
 @pytest.mark.asyncio
 async def test_budget_upsert_rejects_invalid_month_value() -> None:
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     with pytest.raises(ValueError, match="month period_value"):
         await repo.upsert(
@@ -718,7 +762,9 @@ async def test_budget_upsert_rejects_invalid_month_value() -> None:
 
 
 def test_budget_repository_does_not_classify_fixed_categories_by_name() -> None:
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     assert not hasattr(repo, "_fixed_category_suggestions")
 
 
@@ -763,7 +809,9 @@ async def test_save_plan_from_month_removes_same_month_override_before_template_
     async def _fake_session_scope():
         yield session
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -861,7 +909,9 @@ async def test_budget_vs_spending_respects_budget_exclusion_flag(monkeypatch) ->
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -1129,7 +1179,9 @@ async def test_budget_upsert_matches_and_persists_scope_identity(monkeypatch) ->
     async def _fake_session_scope():
         yield _UpsertSession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -1200,7 +1252,9 @@ async def test_budget_upsert_rejects_invalid_category_scope(
     async def _fake_session_scope():
         yield _CategoryScopeSession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -1236,7 +1290,7 @@ async def test_budget_plan_reports_saved_comparison_amount_in_reporting_currency
         comparison_amount_base=Decimal("780"),
         comparison_currency="HKD",
         comparison_policy="fixed_at_create",
-        created_at=datetime.now(timezone.utc),
+        created_at=datetime.now(UTC),
     )
 
     class _Result:
@@ -1250,7 +1304,9 @@ async def test_budget_plan_reports_saved_comparison_amount_in_reporting_currency
         async def execute(self, _stmt):
             return _Result()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         repo,
         "_plan_spending_by_root",
@@ -1297,7 +1353,9 @@ async def test_category_budget_totals_include_unbudgeted_spending() -> None:
         async def execute(self, _stmt):
             return _Result()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     payload = await repo._budget_vs_spending_category_family(
         session=_CategorySession(),
         ledger_id=ledger_id,
@@ -1365,7 +1423,9 @@ async def test_combined_budget_view_attributes_leaf_spend_to_root_category() -> 
         async def execute(self, _stmt):
             return _CategoryRows()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     payload = await repo._budget_vs_spending_all_family(
         session=_CombinedSession(),
         ledger_id=ledger_id,
@@ -1438,7 +1498,7 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
                         comparison_amount_base=Decimal("100"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                     BudgetModel(
                         id=daily_budget_id,
@@ -1454,7 +1514,7 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
                         comparison_amount_base=Decimal("100"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                 ]
             )
@@ -1463,7 +1523,9 @@ async def test_budget_vs_spending_allocates_multi_tag_transaction_once_by_priori
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -1537,7 +1599,7 @@ async def test_budget_vs_spending_matches_exact_canonical_transaction_tags(
                         comparison_amount_base=Decimal("100"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                     BudgetModel(
                         id=daily_budget_id,
@@ -1553,7 +1615,7 @@ async def test_budget_vs_spending_matches_exact_canonical_transaction_tags(
                         comparison_amount_base=Decimal("100"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                 ]
             )
@@ -1562,7 +1624,9 @@ async def test_budget_vs_spending_matches_exact_canonical_transaction_tags(
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -1634,7 +1698,7 @@ async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
                         comparison_amount_base=Decimal("310"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                     BudgetModel(
                         id=uuid4(),
@@ -1650,7 +1714,7 @@ async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
                         comparison_amount_base=Decimal("560"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                 ]
             )
@@ -1659,7 +1723,9 @@ async def test_budget_vs_spending_derives_week_budget_from_overlapping_months(
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -1720,7 +1786,7 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
                         comparison_amount_base=Decimal("100"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     )
                 ]
             )
@@ -1729,7 +1795,9 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -1765,7 +1833,9 @@ async def test_budget_vs_spending_surfaces_unmatched_tag_spend_as_unbudgeted(
 
 @pytest.mark.asyncio
 async def test_tag_budget_comparison_totals_include_untagged_spend() -> None:
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     budget_id = str(uuid4())
 
     result = await repo._budget_vs_spending_tag_family(
@@ -1848,7 +1918,7 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
                         comparison_amount_base=Decimal("100"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                     BudgetModel(
                         id=uuid4(),
@@ -1864,7 +1934,7 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
                         comparison_amount_base=Decimal("250"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                 ]
             )
@@ -1873,7 +1943,9 @@ async def test_budget_vs_spending_derives_year_budget_from_monthly_budgets(
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -1933,7 +2005,7 @@ async def test_budget_vs_spending_derives_quarter_from_template_month(
                         comparison_amount_base=Decimal("1500"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                 ]
             )
@@ -1942,7 +2014,9 @@ async def test_budget_vs_spending_derives_quarter_from_template_month(
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -2005,7 +2079,7 @@ async def test_budget_vs_spending_derives_year_from_template_month(
                         comparison_amount_base=Decimal("1500"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                 ]
             )
@@ -2014,7 +2088,9 @@ async def test_budget_vs_spending_derives_year_from_template_month(
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -2076,7 +2152,7 @@ async def test_budget_vs_spending_derives_day_budget_from_month_budget(
                         comparison_amount_base=Decimal("280"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     )
                 ]
             )
@@ -2085,7 +2161,9 @@ async def test_budget_vs_spending_derives_day_budget_from_month_budget(
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,
@@ -2152,7 +2230,7 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
                         comparison_amount_base=Decimal("100"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                     BudgetModel(
                         id=uuid4(),
@@ -2168,7 +2246,7 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
                         comparison_amount_base=Decimal("200"),
                         comparison_currency="HKD",
                         comparison_policy="fixed_at_create",
-                        created_at=datetime.now(timezone.utc),
+                        created_at=datetime.now(UTC),
                     ),
                 ]
             )
@@ -2177,7 +2255,9 @@ async def test_budget_vs_spending_summary_totals_do_not_double_count_mixed_scope
     async def _fake_session_scope():
         yield _DummySession()
 
-    repo = LedgerBudgetRepository()
+    repo = LedgerBudgetRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     monkeypatch.setattr(
         "vestry.ledger.repositories.budget.session_scope",
         _fake_session_scope,

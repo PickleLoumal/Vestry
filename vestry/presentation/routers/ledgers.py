@@ -20,7 +20,11 @@ from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.ledger.repositories.ledger import LedgerRepository
 from vestry.ledger.tenancy import ledger_owner_scope
-from vestry.presentation.dependencies import CurrentUser, get_current_user
+from vestry.presentation.dependencies import (
+    CurrentUser,
+    get_current_user,
+    get_market_data_engine,
+)
 from vestry.presentation.fx_errors import missing_fx_http_exception
 from vestry.presentation.schemas.ledger_reads import (
     LedgerPaymentOccurrencesReadResponse,
@@ -57,14 +61,14 @@ async def read_upcoming_payments(
     current_user: CurrentUser = Depends(get_current_user),
     horizon_days: int = Query(7, ge=0, le=365),
     include_overdue: bool = Query(True),
-    source_types: list[
-        Literal["subscription", "installment", "card_statement"]
-    ]
+    source_types: list[Literal["subscription", "installment", "card_statement"]]
     | None = Query(None),
 ) -> LedgerUpcomingPaymentsReadResponse:
     as_of = ledger_business_date()
     with ledger_owner_scope(current_user.actor):
-        payload = await LedgerReadService().upcoming_payments(
+        payload = await LedgerReadService(
+            market_data_provider=get_market_data_engine()
+        ).upcoming_payments(
             as_of=as_of,
             horizon_days=horizon_days,
             include_overdue=include_overdue,
@@ -85,7 +89,9 @@ async def read_payment_occurrences(
 ) -> LedgerPaymentOccurrencesReadResponse:
     try:
         with ledger_owner_scope(current_user.actor):
-            payload = await LedgerReadService().payment_occurrences(
+            payload = await LedgerReadService(
+                market_data_provider=get_market_data_engine()
+            ).payment_occurrences(
                 start_date=start_date,
                 end_date=end_date,
                 as_of=as_of,
@@ -145,6 +151,7 @@ async def get_ledger_net_worth(
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(
         ledger_id=str(ledger_id),
+        market_data_provider=get_market_data_engine(),
         owner_user_id=current_user.actor,
     )
     try:
@@ -164,6 +171,7 @@ async def get_ledger_cashflow(
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(
         ledger_id=str(ledger_id),
+        market_data_provider=get_market_data_engine(),
         owner_user_id=current_user.actor,
     )
     window = CashFlowWindow.resolve(
@@ -191,6 +199,7 @@ async def get_ledger_category_breakdown(
 ) -> dict[str, Any]:
     repo = LedgerAnalyticsRepository(
         ledger_id=str(ledger_id),
+        market_data_provider=get_market_data_engine(),
         owner_user_id=current_user.actor,
     )
     try:

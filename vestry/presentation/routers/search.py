@@ -16,6 +16,7 @@ from vestry.presentation.dependencies import (
     get_current_user,
     get_memory_service,
 )
+from vestry.presentation.dependencies.providers import get_market_data_engine
 from vestry.presentation.schemas.search import GlobalSearchResponse
 
 logger = get_logger(__name__)
@@ -46,7 +47,10 @@ async def global_search(
         else None
     )
     service = GlobalSearchService(
-        ledger_repository=LedgerGlobalSearchRepository(),
+        ledger_repository=LedgerGlobalSearchRepository(
+            market_data_provider=get_market_data_engine(),
+            owner_user_id=current_user.actor,
+        ),
         memory_repository=memory_repository,
     )
     try:

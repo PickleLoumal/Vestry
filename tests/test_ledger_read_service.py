@@ -6,8 +6,11 @@ from typing import Any
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.ledger_read_contract import (
+    ledger_read_tool_materialized_output_schema,
     ledger_read_tool_output_schema,
+    validate_ledger_read_materialized_tool_result,
     validate_ledger_read_tool_result,
 )
 from vestry.application.services.ledger_reads import LedgerReadService
@@ -247,6 +250,7 @@ def _service(
         installment_repo=_InstallmentRepo(installments or []),
         statement_repo=_StatementRepo(statements_by_account or {}),
         today_provider=lambda: date(2026, 6, 10),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
 
@@ -274,6 +278,7 @@ async def test_recent_spending_defaults_to_this_week_and_expenses_only() -> None
         subscription_repo=_SubscriptionRepo([]),
         installment_repo=_InstallmentRepo([]),
         today_provider=lambda: date(2026, 6, 10),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     out = await svc.recent_spending()
@@ -298,7 +303,10 @@ async def test_recent_spending_defaults_to_this_week_and_expenses_only() -> None
 async def test_recent_spending_is_adapter_over_canonical_transaction_query() -> None:
     class _CanonicalService(LedgerReadService):
         def __init__(self) -> None:
-            super().__init__(today_provider=lambda: date(2026, 6, 10))
+            super().__init__(
+                today_provider=lambda: date(2026, 6, 10),
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
             self.query_calls: list[dict[str, Any]] = []
 
         async def query_transactions(self, **kwargs: Any) -> dict[str, Any]:
@@ -405,7 +413,7 @@ async def test_recent_spending_match_query_reuses_bookkeeping_matcher() -> None:
 
 
 @pytest.mark.asyncio
-async def test_merchant_spending_summary_ranks_and_finds_small_repeats() -> None:
+async def test_merchant_spending_summary_aggregates_and_ranks_by_spend() -> None:
     out = await _service(
         transactions=[
             _tx(
@@ -443,7 +451,6 @@ async def test_merchant_spending_summary_ranks_and_finds_small_repeats() -> None
         as_of=date(2026, 6, 10),
         start_date=date(2026, 4, 1),
         end_date=date(2026, 6, 10),
-        small_charge_max_by_currency={"HKD": Decimal("50")},
     )
 
     assert [item["merchant_key"] for item in out["merchants"]] == [
@@ -453,8 +460,8 @@ async def test_merchant_spending_summary_ranks_and_finds_small_repeats() -> None
     assert [item["rank"] for item in out["merchants"]] == [1, 2]
     assert out["merchants"][0]["total_amount"] == "176.00"
     assert out["merchants"][1]["total_amount"] == "50.00"
-    assert out["merchants"][0]["reduction_rank"] is None
-    assert out["merchants"][1]["reduction_rank"] == 1
+    assert out["merchants"][0]["is_repeated"] is True
+    assert out["merchants"][1]["is_repeated"] is True
     assert out["next_cursor"] is None
     assert out["query_scope"]["as_of"] == "2026-06-10"
     assert out["query_scope"]["start_date"] == "2026-04-01"
@@ -475,36 +482,26 @@ async def test_merchant_summary_cursor_pages_one_complete_ranked_sequence() -> N
     first = await service.merchant_spending_summary(
         as_of=date(2026, 6, 10),
         start_date=date(2026, 4, 1),
-        small_charge_max_by_currency={
-            "HKD": Decimal("20"),
-            "USD": Decimal("10"),
-        },
         limit=2,
     )
     second = await service.merchant_spending_summary(
         as_of=date(2026, 6, 10),
         start_date=date(2026, 4, 1),
-        small_charge_max_by_currency={
-            "HKD": Decimal("20"),
-            "USD": Decimal("10"),
-        },
         cursor=first["next_cursor"],
         limit=2,
     )
 
     assert [
-        (item["currency"], item["merchant_key"], item["reduction_rank"])
-        for item in first["merchants"]
+        (item["currency"], item["merchant_key"]) for item in first["merchants"]
     ] == [
-        ("HKD", "large hkd", None),
-        ("HKD", "small hkd", 1),
+        ("HKD", "large hkd"),
+        ("HKD", "small hkd"),
     ]
     assert [
-        (item["currency"], item["merchant_key"], item["reduction_rank"])
-        for item in second["merchants"]
+        (item["currency"], item["merchant_key"]) for item in second["merchants"]
     ] == [
-        ("USD", "large usd", None),
-        ("USD", "small usd", 1),
+        ("USD", "large usd"),
+        ("USD", "small usd"),
     ]
     assert first["next_cursor"]
     assert first["has_more"] is True
@@ -846,7 +843,7 @@ async def test_upcoming_payments_merges_installments_and_subscriptions() -> None
         "installment",
         "subscription",
     ]
-    assert out["summary"] == [
+    assert out["source_currency_totals"] == [
         {"source_type": "installment", "currency": "HKD", "amount": 1000.0, "count": 2},
         {"source_type": "subscription", "currency": "HKD", "amount": 56.0, "count": 2},
     ]
@@ -923,7 +920,7 @@ async def test_upcoming_installment_uses_contract_remainder_for_final_period() -
     ).upcoming_payments(as_of=date(2026, 6, 10), horizon_days=80, include_overdue=True)
 
     assert [item["amount"] for item in out["obligations"]] == [334.0, 334.0, 333.0]
-    assert out["summary"] == [
+    assert out["source_currency_totals"] == [
         {
             "source_type": "installment",
             "currency": "JPY",
@@ -958,7 +955,7 @@ async def test_upcoming_payments_rejects_incomplete_source_snapshots() -> None:
     ).upcoming_payments(as_of=date(2026, 6, 10))
 
     assert out["obligations"] == []
-    assert out["summary"] == []
+    assert out["source_currency_totals"] == []
     assert out["availability"]["state"] == "unavailable"
     assert {issue["source_id"] for issue in out["availability"]["issues"]} == {
         "sub-missing-amount",
@@ -1052,7 +1049,7 @@ async def test_upcoming_payments_excludes_suppressed_and_open_card_statements() 
     ).upcoming_payments(as_of=date(2026, 6, 10), horizon_days=40, include_overdue=True)
 
     assert out["obligations"] == []
-    assert out["summary"] == []
+    assert out["source_currency_totals"] == []
 
 
 @pytest.mark.asyncio
@@ -1330,15 +1327,15 @@ async def test_payment_occurrences_maps_installment_paid_sequence() -> None:
 @pytest.mark.parametrize(
     ("amount", "currency", "expected"),
     [
-        (Decimal("123"), "JPY", 123.0),
-        (Decimal("1.234"), "KWD", 1.234),
-        (Decimal("1.2345"), "CLF", 1.2345),
+        (Decimal("123"), "JPY", Decimal("123")),
+        (Decimal("1.234"), "KWD", Decimal("1.234")),
+        (Decimal("1.2345"), "CLF", Decimal("1.2345")),
     ],
 )
 def test_ledger_read_amounts_preserve_iso_minor_units(
     amount: Decimal,
     currency: str,
-    expected: float,
+    expected: Decimal,
 ) -> None:
     assert LedgerReadService._normalize_amount(amount, currency) == expected
 
@@ -1359,13 +1356,23 @@ def test_ledger_read_amounts_reject_excess_currency_precision() -> None:
         "ledger_upcoming_payments_read",
     ],
 )
-def test_every_ledger_read_advertises_a_closed_typed_output(tool_name: str) -> None:
-    schema = ledger_read_tool_output_schema(tool_name)
+def test_every_ledger_read_separates_producer_and_runtime_output(
+    tool_name: str,
+) -> None:
+    producer_schema = ledger_read_tool_output_schema(tool_name)
+    materialized_schema = ledger_read_tool_materialized_output_schema(tool_name)
 
-    assert schema["type"] == "object"
-    assert schema["additionalProperties"] is False
-    assert schema["properties"]["tool_name"]["const"] == tool_name
-    with pytest.raises(ValueError, match="undeclared fields"):
+    assert producer_schema["type"] == "object"
+    assert producer_schema["additionalProperties"] is False
+    assert "tool_name" not in producer_schema["properties"]
+    assert "evidence" not in producer_schema["properties"]
+    assert materialized_schema["type"] == "object"
+    assert materialized_schema["additionalProperties"] is False
+    assert materialized_schema["properties"]["tool_name"]["const"] == tool_name
+    assert {"evidence", "summary", "tool_name"}.issubset(
+        materialized_schema["required"]
+    )
+    with pytest.raises(ValueError, match="Extra inputs are not permitted"):
         validate_ledger_read_tool_result(tool_name, {"unexpected": True})
 
 
@@ -1459,3 +1466,32 @@ def test_credit_card_payment_options_contract_accepts_its_own_json_dump() -> Non
     statement = second["cards"][0]["payable_statements"][0]
     assert statement["cycle_state"] == "open"
     assert statement["obligation_state"] == "forecast"
+
+
+def test_ledger_materialized_contract_owns_evidence_summary_and_identity() -> None:
+    producer = {
+        "accounts": [],
+        "count": 0,
+        "credit_card_repayment_summaries": [],
+    }
+    materialized = validate_ledger_read_materialized_tool_result(
+        "ledger_accounts_read",
+        {
+            **producer,
+            "evidence": [],
+            "summary": "Ledger accounts",
+            "tool_name": "ledger_accounts_read",
+        },
+    )
+
+    assert materialized["tool_name"] == "ledger_accounts_read"
+    with pytest.raises(ValueError, match="ledger_accounts_read"):
+        validate_ledger_read_materialized_tool_result(
+            "ledger_accounts_read",
+            {
+                **producer,
+                "evidence": [],
+                "summary": "Ledger accounts",
+                "tool_name": "ledger_subscriptions_read",
+            },
+        )

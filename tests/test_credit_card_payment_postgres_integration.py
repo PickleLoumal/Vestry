@@ -8,6 +8,7 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import delete, func, select
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.credit_card_payment import CreditCardPaymentService
 from vestry.application.services.proposals import ProposalService
 from vestry.application.services.reconciliation import AccountReconciliationService
@@ -308,7 +309,10 @@ async def test_cross_currency_statement_payment_records_sent_and_received_money(
                 funding_id = str(funding.id)
                 statement_id = statement.id
 
-            await CreditCardPaymentService(owner_user_id=owner_user_id).pay_statement(
+            await CreditCardPaymentService(
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            ).pay_statement(
                 account_id=card_id,
                 statement_id=str(statement_id),
                 mode="custom",
@@ -415,7 +419,10 @@ async def test_statement_payment_posts_once_through_real_journal_on_retry() -> N
                 funding_id = str(funding.id)
                 statement_id = str(statement.id)
 
-            service = CreditCardPaymentService(owner_user_id=owner_user_id)
+            service = CreditCardPaymentService(
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
             first = await service.pay_statement(
                 account_id=card_id,
                 statement_id=statement_id,
@@ -473,21 +480,26 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
             ).ensure_primary_ledger()
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
-                card_id, funding_id, statement_id = (
-                    await _create_reconciliation_payment_case(
-                        db,
-                        ledger_id=ledger_id,
-                        closing_date=closing_date,
-                        currency="HKD",
-                        card_opening_balance=Decimal("-1000.00"),
-                        statement_balance=Decimal("1000.00"),
-                        installment_remaining=Decimal("200.00"),
-                    )
+                (
+                    card_id,
+                    funding_id,
+                    statement_id,
+                ) = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=closing_date,
+                    currency="HKD",
+                    card_opening_balance=Decimal("-1000.00"),
+                    statement_balance=Decimal("1000.00"),
+                    installment_remaining=Decimal("200.00"),
                 )
                 row = await db.get(CreditCardStatementModel, uuid.UUID(statement_id))
                 row.minimum_payment_due = Decimal("1000")
 
-            service = CreditCardPaymentService(owner_user_id=owner_user_id)
+            service = CreditCardPaymentService(
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
             first = await service.pay_statement(
                 account_id=card_id,
                 statement_id=statement_id,
@@ -508,10 +520,12 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
             )
 
             account = await LedgerAccountRepository(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).get_account_by_id(card_id)
             reconciliations = await AccountReconciliationService(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).list_reconciliations(account_id=card_id)
 
             assert first["transaction"]["id"] == retried["transaction"]["id"]
@@ -534,8 +548,9 @@ async def test_installment_card_correction_is_atomic_and_idempotent() -> None:
                 await _delete_test_ledger(ledger_id)
 
 
-async def test_payment_idempotency_rejects_a_different_reconciliation_decision(
-) -> None:
+async def test_payment_idempotency_rejects_a_different_reconciliation_decision() -> (
+    None
+):
     owner_user_id = f"card-payment-action-id-{uuid.uuid4().hex[:12]}"
     ledger_id = None
     with ledger_owner_scope(owner_user_id):
@@ -545,19 +560,24 @@ async def test_payment_idempotency_rejects_a_different_reconciliation_decision(
             ).ensure_primary_ledger()
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
-                card_id, funding_id, statement_id = (
-                    await _create_reconciliation_payment_case(
-                        db,
-                        ledger_id=ledger_id,
-                        closing_date=closing_date,
-                        currency="HKD",
-                        card_opening_balance=Decimal("-1000.00"),
-                        statement_balance=Decimal("1000.00"),
-                        installment_remaining=Decimal("200.00"),
-                    )
+                (
+                    card_id,
+                    funding_id,
+                    statement_id,
+                ) = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=closing_date,
+                    currency="HKD",
+                    card_opening_balance=Decimal("-1000.00"),
+                    statement_balance=Decimal("1000.00"),
+                    installment_remaining=Decimal("200.00"),
                 )
             key = f"card-payment-action-{uuid.uuid4()}"
-            service = CreditCardPaymentService(owner_user_id=owner_user_id)
+            service = CreditCardPaymentService(
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
             await service.pay_statement(
                 account_id=card_id,
                 statement_id=statement_id,
@@ -592,19 +612,22 @@ async def test_backdated_payment_and_correction_share_one_accounting_date() -> N
             ).ensure_primary_ledger()
             payment_date = date.today() - timedelta(days=3)
             async with session_scope() as db:
-                card_id, funding_id, statement_id = (
-                    await _create_reconciliation_payment_case(
-                        db,
-                        ledger_id=ledger_id,
-                        closing_date=payment_date,
-                        currency="HKD",
-                        card_opening_balance=Decimal("-1000.00"),
-                        statement_balance=Decimal("1000.00"),
-                        installment_remaining=Decimal("200.00"),
-                    )
+                (
+                    card_id,
+                    funding_id,
+                    statement_id,
+                ) = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=payment_date,
+                    currency="HKD",
+                    card_opening_balance=Decimal("-1000.00"),
+                    statement_balance=Decimal("1000.00"),
+                    installment_remaining=Decimal("200.00"),
                 )
             await CreditCardPaymentService(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).pay_statement(
                 account_id=card_id,
                 statement_id=statement_id,
@@ -644,16 +667,18 @@ async def test_payment_baseline_unions_date_owned_and_explicit_transactions() ->
             ).ensure_primary_ledger()
             closing_date = date.today() - timedelta(days=10)
             async with session_scope() as db:
-                card_id, funding_id, statement_id = (
-                    await _create_reconciliation_payment_case(
-                        db,
-                        ledger_id=ledger_id,
-                        closing_date=closing_date,
-                        currency="HKD",
-                        card_opening_balance=Decimal("-1000.00"),
-                        statement_balance=Decimal("1000.00"),
-                        installment_remaining=Decimal("0.00"),
-                    )
+                (
+                    card_id,
+                    funding_id,
+                    statement_id,
+                ) = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=closing_date,
+                    currency="HKD",
+                    card_opening_balance=Decimal("-1000.00"),
+                    statement_balance=Decimal("1000.00"),
+                    installment_remaining=Decimal("0.00"),
                 )
                 statement = await db.get(
                     CreditCardStatementModel, uuid.UUID(statement_id)
@@ -662,7 +687,8 @@ async def test_payment_baseline_unions_date_owned_and_explicit_transactions() ->
                 statement.cash_paid_amount = Decimal("300.00")
                 statement.paid_amount = Decimal("300.00")
                 explicit = await LedgerTransactionModule(
-                    ledger_id=str(ledger_id)
+                    ledger_id=str(ledger_id),
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                 ).create(
                     {
                         "type": "transfer",
@@ -690,7 +716,8 @@ async def test_payment_baseline_unions_date_owned_and_explicit_transactions() ->
                 )
 
             result = await CreditCardPaymentService(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).pay_statement(
                 account_id=card_id,
                 statement_id=statement_id,
@@ -714,16 +741,18 @@ async def test_consecutive_late_statement_payments_are_not_double_counted() -> N
                 owner_user_id=owner_user_id
             ).ensure_primary_ledger()
             async with session_scope() as db:
-                card_id, funding_id, statement_id = (
-                    await _create_reconciliation_payment_case(
-                        db,
-                        ledger_id=ledger_id,
-                        closing_date=date.today() - timedelta(days=20),
-                        currency="HKD",
-                        card_opening_balance=Decimal("-1000.00"),
-                        statement_balance=Decimal("1000.00"),
-                        installment_remaining=Decimal("0.00"),
-                    )
+                (
+                    card_id,
+                    funding_id,
+                    statement_id,
+                ) = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=date.today() - timedelta(days=20),
+                    currency="HKD",
+                    card_opening_balance=Decimal("-1000.00"),
+                    statement_balance=Decimal("1000.00"),
+                    installment_remaining=Decimal("0.00"),
                 )
                 statement = await db.get(
                     CreditCardStatementModel,
@@ -732,7 +761,10 @@ async def test_consecutive_late_statement_payments_are_not_double_counted() -> N
                 assert statement is not None
                 late_payment_date = statement.due_date + timedelta(days=1)
 
-            service = CreditCardPaymentService(owner_user_id=owner_user_id)
+            service = CreditCardPaymentService(
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
             first = await service.pay_statement(
                 account_id=card_id,
                 statement_id=statement_id,
@@ -778,20 +810,23 @@ async def test_kwd_overpayment_correction_preserves_installment_exposure() -> No
             ).ensure_primary_ledger()
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
-                card_id, funding_id, statement_id = (
-                    await _create_reconciliation_payment_case(
-                        db,
-                        ledger_id=ledger_id,
-                        closing_date=closing_date,
-                        currency="KWD",
-                        card_opening_balance=Decimal("-1.000"),
-                        statement_balance=Decimal("1.000"),
-                        installment_remaining=Decimal("0.200"),
-                    )
+                (
+                    card_id,
+                    funding_id,
+                    statement_id,
+                ) = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=closing_date,
+                    currency="KWD",
+                    card_opening_balance=Decimal("-1.000"),
+                    statement_balance=Decimal("1.000"),
+                    installment_remaining=Decimal("0.200"),
                 )
 
             result = await CreditCardPaymentService(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).pay_statement(
                 account_id=card_id,
                 statement_id=statement_id,
@@ -802,10 +837,12 @@ async def test_kwd_overpayment_correction_preserves_installment_exposure() -> No
                 idempotency_key=f"card-payment-correction-kwd-{uuid.uuid4()}",
             )
             account = await LedgerAccountRepository(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).get_account_by_id(card_id)
             reconciliations = await AccountReconciliationService(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).list_reconciliations(account_id=card_id)
 
             assert Decimal(str(result["statement"]["statement_balance"])) == Decimal(
@@ -814,12 +851,12 @@ async def test_kwd_overpayment_correction_preserves_installment_exposure() -> No
             assert account is not None
             assert Decimal(str(account["current_balance"])) == Decimal("-0.200")
             assert len(reconciliations) == 1
-            assert Decimal(
-                str(reconciliations[0]["balance_before"])
-            ) == Decimal("-0.077")
-            assert Decimal(
-                str(reconciliations[0]["difference_amount"])
-            ) == Decimal("-0.123")
+            assert Decimal(str(reconciliations[0]["balance_before"])) == Decimal(
+                "-0.077"
+            )
+            assert Decimal(str(reconciliations[0]["difference_amount"])) == Decimal(
+                "-0.123"
+            )
             assert Decimal(str(reconciliations[0]["balance_after"])) == Decimal(
                 "-0.200"
             )
@@ -849,21 +886,24 @@ async def test_statement_payment_rolls_back_when_correction_fails(
             ).ensure_primary_ledger()
             closing_date = date.today() - timedelta(days=1)
             async with session_scope() as db:
-                card_id, funding_id, statement_id = (
-                    await _create_reconciliation_payment_case(
-                        db,
-                        ledger_id=ledger_id,
-                        closing_date=closing_date,
-                        currency="HKD",
-                        card_opening_balance=Decimal("-1000.00"),
-                        statement_balance=Decimal("1000.00"),
-                        installment_remaining=Decimal("200.00"),
-                    )
+                (
+                    card_id,
+                    funding_id,
+                    statement_id,
+                ) = await _create_reconciliation_payment_case(
+                    db,
+                    ledger_id=ledger_id,
+                    closing_date=closing_date,
+                    currency="HKD",
+                    card_opening_balance=Decimal("-1000.00"),
+                    statement_balance=Decimal("1000.00"),
+                    installment_remaining=Decimal("200.00"),
                 )
 
             with pytest.raises(RuntimeError, match="forced reconciliation failure"):
                 await CreditCardPaymentService(
-                    owner_user_id=owner_user_id
+                    owner_user_id=owner_user_id,
+                    market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
                 ).pay_statement(
                     account_id=card_id,
                     statement_id=statement_id,
@@ -973,7 +1013,8 @@ async def test_kwd_custom_payment_persists_three_minor_units_and_remaining_due()
                 statement_id = statement.id
 
             result = await CreditCardPaymentService(
-                owner_user_id=owner_user_id
+                owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ).pay_statement(
                 account_id=card_id,
                 statement_id=str(statement_id),

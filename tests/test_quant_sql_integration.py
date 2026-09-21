@@ -1,20 +1,56 @@
-import asyncio
 from datetime import date
 from unittest.mock import ANY, AsyncMock
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.agents.quant.agent import QuantAgent
-from vestry.domain.health import DataHealthStatus
-from vestry.ledger.business_date import ledger_business_date
-from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
+from vestry.agents.quant.tools import quant_deep_scan_impl
 from vestry.ledger.repositories.fx import MissingFxRatesError
+
+
+def _quant_agent() -> QuantAgent:
+    return QuantAgent(market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER)
+
+
+def test_resilience_floor_uses_reporting_currency_minor_units() -> None:
+    floor = QuantAgent._resilience_floor(
+        inputs={
+            "currency": "KWD",
+            "target_months": 1.0,
+            "upcoming_deterministic_payments_30d": 0.001,
+            "minimum_debt_service_30d": 0.001,
+            "horizon_days": 30,
+            "as_of": "2026-07-31",
+        },
+        necessary_monthly_expense=1.234,
+        reporting_currency="KWD",
+    )
+
+    assert floor is not None
+    assert floor["necessary_monthly_expense"] == 1.234
+    assert floor["upcoming_deterministic_payments_30d"] == 0.001
+    assert floor["minimum_debt_service_30d"] == 0.001
+    assert floor["value"] == 1.236
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("window", [5, 3.0])
+async def test_quant_agent_rejects_unsupported_cash_flow_window(
+    window: object,
+) -> None:
+    with pytest.raises(ValueError, match="cash_flow_months must be one of 3, 6, 12"):
+        await _quant_agent().perform_deep_scan(  # type: ignore[arg-type]
+            cash_flow_months=window
+        )
 
 
 @pytest.fixture
 def mock_sql_repo():
     repo = AsyncMock()
     # Setup default returns
+    repo.owner_user_id = None
+    repo.resolved_ledger_id.return_value = "ledger-quant-test"
     repo.get_reporting_currency.return_value = "HKD"
     repo.get_net_worth.return_value = {
         "total_assets": 1000000.0,
@@ -35,11 +71,19 @@ def mock_sql_repo():
             "debt_quality_score": 100,
             "mortgage_debt": 0,
             "other_debt": 0,
+            "installment_commitments": 0,
             "diagnosis_tags": [],
         },
     }
     repo.get_monthly_cashflow.return_value = [
-        {"period": "2024-01", "income": 50000.0, "expense": 20000.0, "net": 30000.0}
+        {
+            "period": "2024-01",
+            "income": 50000.0,
+            "expense": 20000.0,
+            "net": 30000.0,
+            "is_partial": False,
+            "transaction_count": 1,
+        }
     ]
     repo.get_category_breakdown.return_value = []
     empty_exp_1m = {
@@ -65,21 +109,15 @@ def mock_sql_repo():
         "prior_mtd_income": 0.0,
     }
     repo.get_resilience_floor_inputs.return_value = {}
-    repo.get_transaction_duplicate_candidates.return_value = {
-        "transactions": [],
-        "scan": {"transactions_scanned": 0, "truncated": False},
-    }
-    repo._owner_user_id = None
     return repo
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_sql_mode(mock_sql_repo):
-    """Test the happy path where SQL repo returns data successfully."""
-    agent = QuantAgent()
+async def test_deep_scan_reads_the_canonical_ledger_repository(mock_sql_repo):
+    agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
 
-    report = await agent.perform_deep_scan(use_sql=True)
+    report = await agent.perform_deep_scan()
 
     # Verify SQL repo was called
     mock_sql_repo.get_net_worth.assert_called_once()
@@ -114,32 +152,30 @@ async def test_deep_scan_unknown_liquidity_retains_net_worth_and_flows(mock_sql_
         "debt_quality_score": 100,
         "mortgage_debt": 0,
         "other_debt": 0,
+            "installment_commitments": 0,
         "diagnosis_tags": [],
     }
-    agent = QuantAgent()
+    agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
-    report, health = await agent._deep_scan_with_health()
+    report = await agent.perform_deep_scan()
     assert report.metrics.net_worth.net_worth == 1000000
     assert report.metrics.cash_flow[0].income == 50000
     assert report.metrics.survival_runway.state.value == "unavailable"
-    assert report.metrics.shock_case.recovery_months is None
-    assert report.metrics.monte_carlo is None
-    assert health.status == DataHealthStatus.PARTIAL
-    assert "account_liquidity" in health.missing_data_types
+    structure = report.metrics.net_worth.financial_structure
+    assert structure.liquid_assets is None
+    assert structure.liquidity_coverage.liquid_assets is None
+    assert structure.liquidity_coverage.state.value == "unavailable"
 
 
 @pytest.mark.asyncio
 async def test_deep_scan_as_of_anchors_every_point_in_time_ledger_read(
     mock_sql_repo,
 ):
-    agent = QuantAgent()
+    agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
     analysis_date = date(2026, 7, 31)
 
-    report = await agent.perform_deep_scan(
-        use_sql=True,
-        as_of=analysis_date,
-    )
+    report = await agent.perform_deep_scan(as_of=analysis_date)
 
     primary_call = next(
         call
@@ -167,147 +203,107 @@ async def test_deep_scan_as_of_anchors_every_point_in_time_ledger_read(
 
 
 @pytest.mark.asyncio
-async def test_dashboard_deep_scan_returns_before_background_drawdown(
-    mock_sql_repo, monkeypatch
+async def test_deep_scan_derives_metrics_from_complete_month_ledger_flows(
+    mock_sql_repo,
 ):
-    agent = QuantAgent()
+    agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
-    mock_sql_repo.get_net_worth.return_value["assets_breakdown"] = [
+
+    primary = [
         {
-            "name": "Brokerage (SPY)",
-            "is_liquid": True,
-            "value": 500000.0,
-            "allocation": 0.5,
-        }
+            "period": "2026-05",
+            "income": 10_000.0,
+            "expense": 4_000.0,
+            "net": 6_000.0,
+            "is_partial": False,
+            "transaction_count": 2,
+        },
+        {
+            "period": "2026-06",
+            "income": 14_000.0,
+            "expense": 6_000.0,
+            "net": 8_000.0,
+            "is_partial": False,
+            "transaction_count": 3,
+        },
     ]
-    drawdown_started = asyncio.Event()
-
-    async def hanging_drawdown(**_kwargs):
-        drawdown_started.set()
-        await asyncio.Event().wait()
-
-    monkeypatch.setattr(
-        "vestry.agents.quant.agent.HISTORICAL_DRAWDOWN_TIMEOUT_SECONDS", 0.01
-    )
-    agent.risk_model_engine.analyze_historical_drawdown = AsyncMock(
-        side_effect=hanging_drawdown
-    )
-
-    report = await asyncio.wait_for(
-        agent.perform_deep_scan(
-            use_sql=True,
-            background_historical_drawdown=True,
-        ),
-        timeout=0.5,
-    )
-    await asyncio.wait_for(drawdown_started.wait(), timeout=0.1)
-    await asyncio.sleep(0.02)
-
-    assert report.metrics.historical_drawdown is not None
-    assert agent._historical_drawdown_tasks == {}
-
-
-@pytest.mark.asyncio
-async def test_deep_scan_sql_mode_reuses_shared_duplicate_detection(mock_sql_repo):
-    agent = QuantAgent()
-    agent.sql_repo = mock_sql_repo
-    booked_on = CashFlowWindow.resolve(
-        mode=CashFlowWindowMode.COMPLETE_MONTHS,
-        months=3,
-        as_of=ledger_business_date(),
-    ).end_date
-    mock_sql_repo.get_transaction_duplicate_candidates.return_value = {
-        "transactions": [
-            {
-                "transaction_id": "tx-1",
-                "account_id": "cash",
-                "booked_on": booked_on,
-                "amount": 36,
-                "currency": "HKD",
-                "description": "烘干衣服",
-                "external_id": None,
-                "fingerprint": None,
-                "transaction_type": "expense",
-            },
-            {
-                "transaction_id": "tx-2",
-                "account_id": "cash",
-                "booked_on": booked_on,
-                "amount": 36,
-                "currency": "HKD",
-                "description": "烘干衣服",
-                "external_id": None,
-                "fingerprint": None,
-                "transaction_type": "expense",
-            },
+    by_tag = {
+        "Fixed Expenses": [
+            {**primary[0], "expense": 400.0},
+            {**primary[1], "expense": 600.0},
         ],
-        "scan": {"transactions_scanned": 2, "truncated": False},
+        "Daily Expenses": [
+            {**primary[0], "expense": 100.0},
+            {**primary[1], "expense": 300.0},
+        ],
     }
 
-    report = await agent.perform_deep_scan(use_sql=True)
+    def monthly_cash_flow(*, window, tag):
+        del window
+        return primary if tag is None else by_tag[tag]
 
-    duplicates = report.metrics.anomalies.duplicate_review_groups
-    assert len(duplicates) == 1
-    assert duplicates[0].member_transaction_ids == ["tx-1", "tx-2"]
-    assert duplicates[0].strongest_match_kind == "exact_fingerprint"
-    assert duplicates[0].confidence_tier == "high"
-    assert report.meta["duplicate_scan"]["transactions_scanned"] == 2
-    assert report.meta["duplicate_scan"]["high_confidence_group_count"] == 1
+    mock_sql_repo.get_monthly_cashflow.side_effect = monthly_cash_flow
+    mock_sql_repo.get_resilience_floor_inputs.return_value = {
+        "currency": "HKD",
+        "target_months": 3.0,
+        "upcoming_deterministic_payments_30d": 50.0,
+        "minimum_debt_service_30d": 25.0,
+        "horizon_days": 30,
+        "as_of": "2026-07-31",
+    }
+
+    report = await agent.perform_deep_scan(as_of="2026-07-31")
+
+    assert report.metrics.avg_monthly_income == 12_000.0
+    assert report.metrics.avg_monthly_expense == 5_000.0
+    assert report.metrics.avg_monthly_net_flow == 7_000.0
+    assert report.metrics.resilience_floor is not None
+    assert report.metrics.resilience_floor.necessary_monthly_expense == 700.0
+    assert report.metrics.resilience_floor.value == 2_175.0
+    assert [
+        call.kwargs["tag"] for call in mock_sql_repo.get_monthly_cashflow.call_args_list
+    ] == [None, "Fixed Expenses", "Daily Expenses"]
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_sql_failure_raises(mock_sql_repo):
-    """On SQL failure the agent returns an error report (no API fallback)."""
-    agent = QuantAgent()
+async def test_deep_scan_propagates_canonical_ledger_failure(mock_sql_repo):
+    agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
 
-    mock_sql_repo.get_monthly_cashflow.side_effect = Exception("DB Connection Refused")
+    mock_sql_repo.get_monthly_cashflow.side_effect = RuntimeError(
+        "DB Connection Refused"
+    )
 
-    report = await agent.perform_deep_scan(use_sql=True)
+    with pytest.raises(RuntimeError, match="DB Connection Refused"):
+        await agent.perform_deep_scan()
 
-    assert report.metrics.survival_runway.status == "error"
-    assert "DB Connection Refused" in report.metrics.survival_runway.recommendation
     mock_sql_repo.get_monthly_cashflow.assert_called()
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_health_preserves_sql_failure_as_unavailable(mock_sql_repo):
-    agent = QuantAgent()
+async def test_deep_scan_tool_propagates_canonical_ledger_failure(mock_sql_repo):
+    agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
     mock_sql_repo.get_monthly_cashflow.side_effect = RuntimeError(
         "DB Connection Refused"
     )
 
-    report, health = await agent._deep_scan_with_health()
-
-    assert health.status is DataHealthStatus.UNAVAILABLE
-    assert health.failed_sources == ["ledger_sql"]
-    assert health.user_action_required == "check_connection"
-    assert health.error_details == {"error": "DB Connection Refused"}
-    assert report.metrics.survival_runway.status == "error"
-    assert report.meta["source_failure"] == {
-        "source": "ledger_sql",
-        "error": "DB Connection Refused",
-    }
+    with pytest.raises(RuntimeError, match="DB Connection Refused"):
+        await quant_deep_scan_impl(agent)
 
 
 @pytest.mark.asyncio
 async def test_deep_scan_keeps_core_metrics_when_resilience_floor_fx_is_missing(
     mock_sql_repo,
-    monkeypatch,
 ):
     """An optional resilience-floor failure must not blank the Overview report."""
-    agent = QuantAgent()
+    agent = _quant_agent()
     agent.sql_repo = mock_sql_repo
-    monkeypatch.setattr(
-        "vestry.onboarding.baseline_resolver.FinancialBaselineResolver.resolve",
-        AsyncMock(return_value=None),
-    )
     mock_sql_repo.get_resilience_floor_inputs.side_effect = MissingFxRatesError(
         [{"from": "USD", "to": "HKD"}]
     )
 
-    report = await agent.perform_deep_scan(use_sql=True)
+    report = await agent.perform_deep_scan()
 
     assert report.metrics.net_worth.net_worth == 1000000.0
     assert len(report.metrics.cash_flow) == 1

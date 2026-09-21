@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from fastapi import HTTPException
+from fastapi import HTTPException, status
 
 from vestry.ledger.repositories.fx import MissingFxRatesError
 
 
 def missing_fx_http_exception(exc: MissingFxRatesError) -> HTTPException:
     return HTTPException(
-        status_code=422,
+        status_code=status.HTTP_424_FAILED_DEPENDENCY,
         detail={
             "code": "missing_fx_rates",
             "missing_fx_rates": exc.missing_fx_rates,

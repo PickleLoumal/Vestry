@@ -1,14 +1,19 @@
 from __future__ import annotations
 
-import json
 import uuid
 from contextlib import asynccontextmanager
-from datetime import date, datetime, timezone
+from datetime import date, datetime
 from decimal import Decimal
+from functools import partial
 from types import SimpleNamespace
 
 import pytest
 
+from tests.support.analysis_runtime import (
+    CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+    CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+)
 from vestry.attribution.scope import scope_fingerprint
 
 
@@ -31,6 +36,9 @@ async def test_category_guard_accepts_parent_category(
         yield FakeSession()
 
     class FakeLedgerModule:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
         async def resolved_ledger_id(self) -> str:
             return str(ledger_id)
 
@@ -39,6 +47,7 @@ async def test_category_guard_accepts_parent_category(
 
     await ledger_tools._assert_category_exists(
         str(category_id),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         expected_type="expense",
     )
 
@@ -50,6 +59,7 @@ def _available_budget_plan_payload(*, month: str) -> dict[str, object]:
         "issues": [],
         "query_scope": {
             "ledger_id": "ledger-test",
+            "entity_scope": "ledger:ledger-test",
             "month": month,
             "as_of": "2026-05-15",
             "timezone": "Asia/Hong_Kong",
@@ -199,13 +209,29 @@ def _payment_options_result(
     }
 
 
+def _compile_test_tool_registry(proposal_service: object):
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
+
+    return compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
+    )
+
+
 def test_subscription_tools_register_search_and_change_contract() -> None:
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     tools, _handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     tool_names = {tool["name"] for tool in tools}
@@ -261,7 +287,8 @@ def test_credit_card_payment_proposal_contract_requires_authoritative_ids() -> N
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     tool = next(tool for tool in tools if tool["name"] == "propose_credit_card_payment")
@@ -290,7 +317,8 @@ def test_account_reconciliation_proposal_contract_uses_server_owned_snapshot() -
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     tool = next(
@@ -337,9 +365,14 @@ async def test_account_reconciliation_proposal_freezes_exact_server_snapshot(
         async def apply_target_balance(self, **_kwargs):
             raise AssertionError("proposal construction must not write")
 
-    monkeypatch.setattr(ledger_tools, "AccountReconciliationService", _Reconciliations)
+    monkeypatch.setattr(
+        ledger_tools,
+        "AccountReconciliationService",
+        lambda **kwargs: _Reconciliations(owner_user_id=kwargs.get("owner_user_id")),
+    )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["propose_account_reconciliation"](
@@ -417,8 +450,14 @@ async def test_account_reconciliation_approval_reuses_proposal_uow_and_actor(
 
     monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
     monkeypatch.setattr(ledger_tools, "InMemoryProposalStore", lambda: store)
-    monkeypatch.setattr(ledger_tools, "AccountReconciliationService", _Reconciliations)
-    service = ledger_tools.create_default_proposal_service()
+    monkeypatch.setattr(
+        ledger_tools,
+        "AccountReconciliationService",
+        lambda **kwargs: _Reconciliations(owner_user_id=kwargs.get("owner_user_id")),
+    )
+    service = ledger_tools.create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     payload = {
         "account_id": "account-1",
         "target_balance": "100.123",
@@ -479,9 +518,15 @@ async def test_credit_card_payment_proposal_freezes_idempotent_approval_payload(
         async def credit_card_payment_options(self, **_kwargs):
             return _payment_options_result()
 
-    monkeypatch.setattr(ledger_tools, "LedgerReadService", _Reads)
+    monkeypatch.setattr(
+        ledger_tools,
+        "LedgerReadService",
+        lambda **_kwargs: _Reads(),
+    )
     service = ProposalService(store=InMemoryProposalStore(), executors={})
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(service)
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     result = await handlers["propose_credit_card_payment"](
         {
@@ -527,9 +572,14 @@ async def test_credit_card_payment_proposal_requires_explicit_underpayment_polic
                 snapshot_fingerprint="b" * 64,
             )
 
-    monkeypatch.setattr(ledger_tools, "LedgerReadService", _Reads)
+    monkeypatch.setattr(
+        ledger_tools,
+        "LedgerReadService",
+        lambda **_kwargs: _Reads(),
+    )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     with pytest.raises(ValueError, match="Underpayment requires"):
@@ -565,8 +615,14 @@ async def test_credit_card_payment_executor_rechecks_finalized_and_preserves_key
             }
 
     monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
-    monkeypatch.setattr(ledger_tools, "CreditCardPaymentService", _Payments)
-    service = ledger_tools.create_default_proposal_service()
+    monkeypatch.setattr(
+        ledger_tools,
+        "CreditCardPaymentService",
+        lambda **_kwargs: _Payments(),
+    )
+    service = ledger_tools.create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     doc = await service.create_single_item_group(
         session_id="session-card-payment",
         actor="dev-token",
@@ -625,7 +681,8 @@ def test_propose_subscription_change_handlers_replace_legacy_create_tool() -> No
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     assert "subscription_search" in handlers
@@ -644,7 +701,8 @@ def test_goal_funds_proposal_tool_registers_contribution_and_release_contract() 
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     tool = next(tool for tool in tools if tool["name"] == "propose_goal_funds_transfer")
@@ -674,7 +732,8 @@ def test_transaction_proposal_tools_reject_undeclared_internal_fields() -> None:
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     tools, _handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     single = next(tool for tool in tools if tool["name"] == "propose_transaction")
@@ -696,7 +755,8 @@ async def test_transaction_proposals_cannot_impersonate_goal_workflow(
     from vestry.application.services.proposals_store import InMemoryProposalStore
 
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
     transaction = {
         "type": "transfer",
@@ -733,6 +793,7 @@ async def test_subscription_search_matches_source_url_case_insensitively(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
+            _ = as_of
             assert active_only is False
             return [
                 {
@@ -752,10 +813,11 @@ async def test_subscription_search_matches_source_url_case_insensitively(
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
-        FakeSubscriptionRepository,
+        lambda **_kwargs: FakeSubscriptionRepository(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["subscription_search"](
@@ -780,6 +842,7 @@ async def test_subscription_search_matches_source_url_fuzzily(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
+            _ = as_of
             assert active_only is False
             return [
                 {
@@ -799,10 +862,11 @@ async def test_subscription_search_matches_source_url_fuzzily(
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
-        FakeSubscriptionRepository,
+        lambda **_kwargs: FakeSubscriptionRepository(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["subscription_search"](
@@ -827,6 +891,7 @@ async def test_subscription_search_matches_name_fuzzily(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
+            _ = as_of
             assert active_only is False
             return [
                 {
@@ -846,10 +911,11 @@ async def test_subscription_search_matches_name_fuzzily(
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
-        FakeSubscriptionRepository,
+        lambda **_kwargs: FakeSubscriptionRepository(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["subscription_search"](
@@ -890,6 +956,7 @@ async def test_subscription_search_matches_cjk_names(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
+            _ = as_of
             assert active_only is False
             return [
                 {
@@ -909,10 +976,11 @@ async def test_subscription_search_matches_cjk_names(
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
-        FakeSubscriptionRepository,
+        lambda **_kwargs: FakeSubscriptionRepository(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["subscription_search"](
@@ -947,13 +1015,18 @@ async def test_subscription_change_update_rejects_empty_category_id(
             return []
 
     monkeypatch.setattr(
-        ledger_tools, "LedgerSubscriptionRepository", FakeSubscriptionRepo
+        ledger_tools,
+        "LedgerSubscriptionRepository",
+        lambda **_kwargs: FakeSubscriptionRepo(),
     )
     monkeypatch.setattr(
-        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+        ledger_tools,
+        "LedgerTransactionRepository",
+        lambda **_kwargs: FakeTransactionRepo(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     with pytest.raises(ledger_tools.ToolInputContractError) as rejected:
@@ -994,6 +1067,7 @@ async def test_subscription_search_rejects_short_weak_queries(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
+            _ = as_of
             assert active_only is False
             return [
                 {
@@ -1025,10 +1099,11 @@ async def test_subscription_search_rejects_short_weak_queries(
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
-        FakeSubscriptionRepository,
+        lambda **_kwargs: FakeSubscriptionRepository(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["subscription_search"](
@@ -1053,6 +1128,7 @@ async def test_subscription_search_matches_stronger_product_name_query(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
+            _ = as_of
             assert active_only is False
             return [
                 {
@@ -1072,10 +1148,11 @@ async def test_subscription_search_matches_stronger_product_name_query(
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
-        FakeSubscriptionRepository,
+        lambda **_kwargs: FakeSubscriptionRepository(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["subscription_search"](
@@ -1102,6 +1179,7 @@ async def test_subscription_search_can_include_paused_rows(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
+            _ = as_of
             calls.append(active_only)
             rows = [
                 {
@@ -1122,10 +1200,11 @@ async def test_subscription_search_can_include_paused_rows(
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
-        FakeSubscriptionRepository,
+        lambda **_kwargs: FakeSubscriptionRepository(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["subscription_search"](
@@ -1158,6 +1237,7 @@ async def test_subscription_search_default_includes_paused_rows(
         async def list(
             self, *, as_of: date, active_only: bool = True
         ) -> list[dict[str, object]]:
+            _ = as_of
             calls.append(active_only)
             return [
                 {
@@ -1177,10 +1257,11 @@ async def test_subscription_search_default_includes_paused_rows(
     monkeypatch.setattr(
         ledger_tools,
         "LedgerSubscriptionRepository",
-        FakeSubscriptionRepository,
+        lambda **_kwargs: FakeSubscriptionRepository(),
     )
     _tools, handlers = ledger_tools.create_ledger_proposal_tools(
-        ProposalService(store=InMemoryProposalStore(), executors={})
+        ProposalService(store=InMemoryProposalStore(), executors={}),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     result = await handlers["subscription_search"](
@@ -1231,12 +1312,16 @@ async def test_propose_subscription_change_create_uses_typed_schedule_contract(
             ]
 
     monkeypatch.setattr(
-        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+        ledger_tools,
+        "LedgerTransactionRepository",
+        lambda **_kwargs: FakeTransactionRepo(),
     )
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     service = ProposalService(store=InMemoryProposalStore(), executors={})
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(service)
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     result = await handlers["propose_subscription_change"](
         {
@@ -1279,7 +1364,8 @@ async def test_all_tools_register_proposal_transaction_flow(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     async def _tx(_payload: dict[str, object]) -> dict[str, object]:
         return {"transaction_id": "tx_123", "success": True}
@@ -1294,15 +1380,21 @@ async def test_all_tools_register_proposal_transaction_flow(
 
     async def _passthrough(
         args: dict[str, object],
+        **_kwargs: object,
     ) -> tuple[dict[str, object], list[dict[str, object]], list[dict[str, object]]]:
         return dict(args), [], []
 
     monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _passthrough)
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     tool_names = {
@@ -1311,19 +1403,18 @@ async def test_all_tools_register_proposal_transaction_flow(
         if tool.get("type") == "function"
     }
     assert {
-        "bookkeeping_suggest_defaults",
         "budget_get_plan",
         "propose_transactions",
         "propose_transaction",
-        "subscription_search",
     }.issubset(tool_names)
-    bookkeeping_suggest_tool = next(
-        tool
-        for tool in registry.provider_tools()
-        if tool.get("name") == "bookkeeping_suggest_defaults"
-    )
-    bookkeeping_parameters = bookkeeping_suggest_tool["parameters"]
-    assert bookkeeping_parameters["required"] == ["as_of", "query"]
+    assert {
+        "bookkeeping_suggest_defaults",
+        "subscription_search",
+    }.issubset(registry.handlers)
+    bookkeeping_tool_def = registry.get_tool_def("bookkeeping_suggest_defaults")
+    assert bookkeeping_tool_def is not None
+    bookkeeping_parameters = bookkeeping_tool_def.input_schema
+    assert tuple(bookkeeping_parameters["required"]) == ("as_of", "query")
     assert (
         "current session context"
         in bookkeeping_parameters["properties"]["as_of"]["description"]
@@ -1386,7 +1477,8 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     source_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     destination_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -1401,7 +1493,7 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
         },
     ]
 
-    async def _resolve(args):
+    async def _resolve(args, **_kwargs):
         return dict(args), accounts, []
 
     async def _noop(*_args, **_kwargs) -> None:
@@ -1413,9 +1505,14 @@ async def test_cross_currency_transfer_proposal_requires_actual_received_amount(
         store=InMemoryProposalStore(),
         executors={"create_transaction": lambda _payload: None},
     )
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     tool = next(
@@ -1487,12 +1584,11 @@ async def test_propose_transaction_converts_foreign_expense_to_account_currency(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
 
     source_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     accounts = [{"id": source_id, "name": "Visa Gold", "currency_code": "HKD"}]
 
-    async def _resolve(args):
+    async def _resolve(args, **_kwargs):
         return dict(args), accounts, []
 
     async def _noop(*_args, **_kwargs) -> None:
@@ -1506,13 +1602,12 @@ async def test_propose_transaction_converts_foreign_expense_to_account_currency(
 
     monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _resolve)
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
-    monkeypatch.setattr(ledger_tools, "LedgerFxService", _Fx)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=ProposalService(
+    monkeypatch.setattr(ledger_tools, "LedgerFxService", lambda **_kwargs: _Fx())
+    registry = _compile_test_tool_registry(
+        ProposalService(
             store=InMemoryProposalStore(),
             executors={"create_transaction": lambda _payload: None},
-        ),
+        )
     )
 
     result = await registry.handlers["propose_transaction"](
@@ -1551,12 +1646,11 @@ async def test_propose_transaction_keeps_user_posted_foreign_expense_amount(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
 
     source_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     accounts = [{"id": source_id, "name": "Visa Gold", "currency_code": "HKD"}]
 
-    async def _resolve(args):
+    async def _resolve(args, **_kwargs):
         return dict(args), accounts, []
 
     async def _noop(*_args, **_kwargs) -> None:
@@ -1568,13 +1662,12 @@ async def test_propose_transaction_keeps_user_posted_foreign_expense_amount(
 
     monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _resolve)
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
-    monkeypatch.setattr(ledger_tools, "LedgerFxService", _Fx)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=ProposalService(
+    monkeypatch.setattr(ledger_tools, "LedgerFxService", lambda **_kwargs: _Fx())
+    registry = _compile_test_tool_registry(
+        ProposalService(
             store=InMemoryProposalStore(),
             executors={"create_transaction": lambda _payload: None},
-        ),
+        )
     )
 
     result = await registry.handlers["propose_transaction"](
@@ -1606,12 +1699,11 @@ async def test_propose_transaction_asks_for_posted_amount_when_fx_missing(
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
     from vestry.ledger.repositories.fx import MissingFxRatesError
-    from vestry.orchestrator.tools import create_all_tools
 
     source_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     accounts = [{"id": source_id, "name": "Visa Gold", "currency_code": "HKD"}]
 
-    async def _resolve(args):
+    async def _resolve(args, **_kwargs):
         return dict(args), accounts, []
 
     async def _noop(*_args, **_kwargs) -> None:
@@ -1623,13 +1715,12 @@ async def test_propose_transaction_asks_for_posted_amount_when_fx_missing(
 
     monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _resolve)
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
-    monkeypatch.setattr(ledger_tools, "LedgerFxService", _Fx)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=ProposalService(
+    monkeypatch.setattr(ledger_tools, "LedgerFxService", lambda **_kwargs: _Fx())
+    registry = _compile_test_tool_registry(
+        ProposalService(
             store=InMemoryProposalStore(),
             executors={"create_transaction": lambda _payload: None},
-        ),
+        )
     )
 
     with pytest.raises(ValueError, match="Pass settled_amount in HKD"):
@@ -1654,20 +1745,31 @@ async def test_budget_get_plan_reads_effective_plan(
 ) -> None:
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
     from vestry.orchestrator.tools.handlers import budget as budget_handlers
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     class FakeBudgetRepo:
-        async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+        async def get_plan(
+            self, *, month: str, as_of_date=None, assume_total=None
+        ) -> dict[str, object]:
+            assert assume_total is None
             assert as_of_date == date(2026, 5, 15)
             assert month == "2026-05"
             return _available_budget_plan_payload(month=month)
 
-    monkeypatch.setattr(budget_handlers, "LedgerBudgetRepository", FakeBudgetRepo)
+    monkeypatch.setattr(
+        budget_handlers, "LedgerBudgetRepository", lambda **_kwargs: FakeBudgetRepo()
+    )
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     result = await registry.handlers["budget_get_plan"](
@@ -1685,7 +1787,8 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     class FakeBudgetRepo:
         async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
@@ -1755,7 +1858,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                         "amount": 6200.0,
                         "mean_amount": 6200.0,
                         "standard_deviation_amount": 800.0,
-                        "variance_amount": 640000.0,
                         "coefficient_of_variation": 0.129,
                         "p75_amount": 6600.0,
                         "p90_amount": 7200.0,
@@ -1768,7 +1870,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                         "amount": 9000.0,
                         "mean_amount": 9000.0,
                         "standard_deviation_amount": 0.0,
-                        "variance_amount": 0.0,
                         "coefficient_of_variation": 0.0,
                         "p75_amount": 9000.0,
                         "p90_amount": 9000.0,
@@ -1783,7 +1884,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                         "amount": 7600.0,
                         "mean_amount": 7600.0,
                         "standard_deviation_amount": 1200.0,
-                        "variance_amount": 1440000.0,
                         "coefficient_of_variation": 0.158,
                         "p75_amount": 8400.0,
                         "p90_amount": 9100.0,
@@ -1796,7 +1896,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
                         "amount": 9000.0,
                         "mean_amount": 9000.0,
                         "standard_deviation_amount": 0.0,
-                        "variance_amount": 0.0,
                         "coefficient_of_variation": 0.0,
                         "p75_amount": 9000.0,
                         "p90_amount": 9000.0,
@@ -1808,12 +1907,19 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
             }
 
     monkeypatch = pytest.MonkeyPatch()
-    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    monkeypatch.setattr(
+        ledger_tools, "LedgerBudgetRepository", lambda **_kwargs: FakeBudgetRepo()
+    )
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
     try:
-        registry = create_all_tools(
-            quant_agent=SimpleNamespace(),
-            proposal_service=proposal_service,
+        registry = compile_tool_execution_snapshot(
+            create_tool_registry(
+                quant_agent=SimpleNamespace(),
+                proposal_service=proposal_service,
+                analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+                web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            )
         )
 
         result = await registry.handlers["propose_budget_plan"](
@@ -1919,7 +2025,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
         "amount": 6200.0,
         "mean_amount": 6200.0,
         "standard_deviation_amount": 800.0,
-        "variance_amount": 640000.0,
         "coefficient_of_variation": 0.129,
         "p75_amount": 6600.0,
         "p90_amount": 7200.0,
@@ -1932,7 +2037,6 @@ async def test_propose_budget_plan_creates_independent_complete_scenarios() -> N
         "amount": 7600.0,
         "mean_amount": 7600.0,
         "standard_deviation_amount": 1200.0,
-        "variance_amount": 1440000.0,
         "coefficient_of_variation": 0.158,
         "p75_amount": 8400.0,
         "p90_amount": 9100.0,
@@ -1949,7 +2053,8 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     class FakeBudgetRepo:
         async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
@@ -1976,11 +2081,18 @@ async def test_propose_budget_plan_accepts_complete_replacement_snapshot(
                 ],
             }
 
-    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    monkeypatch.setattr(
+        ledger_tools, "LedgerBudgetRepository", lambda **_kwargs: FakeBudgetRepo()
+    )
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     result = await registry.handlers["propose_budget_plan"](
@@ -2034,12 +2146,14 @@ async def test_propose_budget_plan_can_create_the_first_plan(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     class FakeBudgetRepo:
         NO_EFFECTIVE_PLAN_REVISION = "no-effective-budget-plan"
 
         async def get_plan(self, *, month: str, as_of_date=None) -> dict[str, object]:
+            _ = as_of_date
             return {
                 "availability": "unavailable",
                 "source_revision": None,
@@ -2048,11 +2162,18 @@ async def test_propose_budget_plan_can_create_the_first_plan(
                 "source_type": "empty",
             }
 
-    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    monkeypatch.setattr(
+        ledger_tools, "LedgerBudgetRepository", lambda **_kwargs: FakeBudgetRepo()
+    )
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     result = await registry.handlers["propose_budget_plan"](
@@ -2083,7 +2204,7 @@ async def test_propose_budget_plan_can_create_the_first_plan(
 async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch() -> (
     None
 ):
-    from datetime import UTC, datetime
+    from datetime import UTC
 
     from vestry.agents.ledger.tools import _budget_plan_revision_content
     from vestry.application.services.proposal_models import ProposalRevision
@@ -2155,12 +2276,18 @@ async def test_budget_plan_revision_content_preserves_baseline_after_scope_patch
 async def test_propose_budget_plan_rejects_allocations_over_total() -> None:
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     with pytest.raises(ValueError, match="category allocations cannot exceed"):
@@ -2214,10 +2341,14 @@ async def test_budget_plan_executor_saves_snapshot_not_legacy_upsert(
         async def upsert(self, **_kwargs: object) -> dict[str, object]:
             raise AssertionError("legacy upsert must not be called")
 
-    monkeypatch.setattr(ledger_tools, "LedgerBudgetRepository", FakeBudgetRepo)
+    monkeypatch.setattr(
+        ledger_tools, "LedgerBudgetRepository", lambda **_kwargs: FakeBudgetRepo()
+    )
     monkeypatch.setattr(ledger_tools.settings, "proposal_store_backend", "memory")
 
-    service = ledger_tools.create_default_proposal_service()
+    service = ledger_tools.create_default_proposal_service(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     doc = await service.create_group(
         session_id="sess-1",
         actor="dev-token",
@@ -2230,6 +2361,8 @@ async def test_budget_plan_executor_saves_snapshot_not_legacy_upsert(
                 "payload": {
                     "scope": "from_month",
                     "month": "2026-05",
+                    "title": "Budget plan",
+                    "rationale": "",
                     "total_amount": 18000.0,
                     "currency": "HKD",
                     "_base_source_revision": "revision-1",
@@ -2273,7 +2406,8 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     async def _tx(_payload: dict[str, object]) -> dict[str, object]:
         return {"ok": True}
@@ -2288,15 +2422,21 @@ async def test_propose_transactions_batch_creates_one_group(monkeypatch) -> None
 
     async def _passthrough(
         args: dict[str, Any],
+        **_kwargs: object,
     ) -> tuple[dict[str, Any], list[dict[str, Any]], list[dict[str, Any]]]:
         return dict(args), [], []
 
     monkeypatch.setattr(ledger_tools, "_resolve_transaction_references", _passthrough)
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     result = await registry.handlers["propose_transactions"](
@@ -2335,7 +2475,8 @@ async def test_propose_installment_creates_single_item_group(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     category_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -2350,9 +2491,14 @@ async def test_propose_installment_creates_single_item_group(
 
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     result = await registry.handlers["propose_installment"](
@@ -2366,7 +2512,7 @@ async def test_propose_installment_creates_single_item_group(
             "start_date": "2026-04-15",
             "account_id": account_id,
             "category_id": category_id,
-            "tags": ["固定"],
+            "tags": ["Fixed Expenses"],
         },
         session_id="sess-1",
         actor="dev-token",
@@ -2394,7 +2540,8 @@ async def test_propose_installment_excludes_principal_when_source_transaction_ex
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     category_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -2408,9 +2555,14 @@ async def test_propose_installment_excludes_principal_when_source_transaction_ex
 
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     result = await registry.handlers["propose_installment"](
@@ -2464,13 +2616,17 @@ async def test_installment_normalizer_treats_start_date_as_first_due_anchor(
         "tags": ["Fixed Expenses"],
     }
 
-    normalized = await ledger_tools._normalize_installment_payload(payload)
+    normalized = await ledger_tools._normalize_installment_payload(
+        payload,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
 
     assert normalized["next_due_date"] == "2026-01-31"
 
     with pytest.raises(ValueError, match="derived from start_date"):
         await ledger_tools._normalize_installment_payload(
-            {**payload, "next_due_date": "2026-02-28"}
+            {**payload, "next_due_date": "2026-02-28"},
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
         )
 
 
@@ -2500,7 +2656,8 @@ async def test_installment_normalizer_preserves_principal_plus_period_fee_semant
             "account_id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee",
             "category_id": "bbbbbbbb-cccc-dddd-eeee-ffffffffffff",
             "tags": ["Fixed Expenses"],
-        }
+        },
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     assert normalized["amount_basis"] == "principal_total"
@@ -2521,7 +2678,8 @@ async def test_propose_installment_statement_conversion_uses_create_action(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
@@ -2535,9 +2693,14 @@ async def test_propose_installment_statement_conversion_uses_create_action(
 
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     result = await registry.handlers["propose_installment"](
@@ -2584,7 +2747,8 @@ async def test_propose_installment_resolves_account_and_category_labels(
     from vestry.agents.ledger import tools as ledger_tools
     from vestry.application.services.proposals import ProposalService
     from vestry.application.services.proposals_store import InMemoryProposalStore
-    from vestry.orchestrator.tools import create_all_tools
+    from vestry.orchestrator.tool_pool import compile_tool_execution_snapshot
+    from vestry.orchestrator.tools.registry import create_tool_registry
 
     account_id = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
     category_id = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
@@ -2610,10 +2774,16 @@ async def test_propose_installment_resolves_account_and_category_labels(
         store=InMemoryProposalStore(),
         executors={},
         revision_builders={
-            "create_installment": ledger_tools._installment_revision_content,
+            "create_installment": partial(
+                ledger_tools._installment_revision_content,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            ),
         },
         payload_normalizers={
-            "create_installment": ledger_tools._normalize_installment_payload,
+            "create_installment": partial(
+                ledger_tools._normalize_installment_payload,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            ),
         },
         editable_fields=ledger_tools.PROPOSAL_EDITABLE_FIELDS,
     )
@@ -2621,12 +2791,19 @@ async def test_propose_installment_resolves_account_and_category_labels(
     async def _noop(*_args, **_kwargs) -> None:
         return None
 
-    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _fake_repo)
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", lambda **_kwargs: _fake_repo()
+    )
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
-    registry = create_all_tools(
-        quant_agent=SimpleNamespace(),
-        proposal_service=proposal_service,
+    registry = compile_tool_execution_snapshot(
+        create_tool_registry(
+            quant_agent=SimpleNamespace(),
+            proposal_service=proposal_service,
+            analysis_workspace_service=CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR,
+            web_search_client=CONSTRUCTION_ONLY_WEB_SEARCH_CLIENT,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        )
     )
 
     result = await registry.handlers["propose_installment"](
@@ -2640,7 +2817,7 @@ async def test_propose_installment_resolves_account_and_category_labels(
             "start_date": "2026-04-08",
             "account_id": "花呗",
             "category_id": "购物 / 学习",
-            "tags": ["固定"],
+            "tags": ["Fixed Expenses"],
         },
         session_id="sess-1",
         actor="dev-token",
@@ -2694,7 +2871,9 @@ async def test_resolver_does_not_fill_empty_account_and_category_from_habit(
     def _fake_repo() -> FakeRepo:
         return FakeRepo()
 
-    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _fake_repo)
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", lambda **_kwargs: _fake_repo()
+    )
 
     resolved, _acc, _cat = await ledger_tools._resolve_transaction_references(
         {
@@ -2702,6 +2881,7 @@ async def test_resolver_does_not_fill_empty_account_and_category_from_habit(
             "amount": 50,
             "description": "coffee shop",
         },
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     assert "source_account_id" not in resolved
@@ -2729,7 +2909,9 @@ async def test_habit_does_not_override_ai_account_hint(
     def _fake_repo() -> FakeRepo:
         return FakeRepo()
 
-    monkeypatch.setattr(ledger_tools, "LedgerTransactionRepository", _fake_repo)
+    monkeypatch.setattr(
+        ledger_tools, "LedgerTransactionRepository", lambda **_kwargs: _fake_repo()
+    )
 
     resolved, _a, _c = await ledger_tools._resolve_transaction_references(
         {
@@ -2738,6 +2920,7 @@ async def test_habit_does_not_override_ai_account_hint(
             "description": "coffee",
             "source_account_id": "Citi",
         },
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
     )
 
     # Habit must not stomp AI hint; name resolution still uses original arguments.
@@ -2775,12 +2958,16 @@ async def test_propose_subscription_change_create_details_include_display_names(
         return None
 
     monkeypatch.setattr(
-        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+        ledger_tools,
+        "LedgerTransactionRepository",
+        lambda **_kwargs: FakeTransactionRepo(),
     )
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        proposal_service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     result = await handlers["propose_subscription_change"](
         {
@@ -2833,6 +3020,7 @@ async def test_propose_subscription_change_update_details_include_display_names(
         async def get_by_id(
             self, subscription_id: str, *, as_of: date
         ) -> dict[str, object] | None:
+            _ = as_of
             return {
                 "id": subscription_id,
                 "name": "Netflix",
@@ -2866,15 +3054,21 @@ async def test_propose_subscription_change_update_details_include_display_names(
         return None
 
     monkeypatch.setattr(
-        ledger_tools, "LedgerSubscriptionRepository", FakeSubscriptionRepo
+        ledger_tools,
+        "LedgerSubscriptionRepository",
+        lambda **_kwargs: FakeSubscriptionRepo(),
     )
     monkeypatch.setattr(
-        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+        ledger_tools,
+        "LedgerTransactionRepository",
+        lambda **_kwargs: FakeTransactionRepo(),
     )
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        proposal_service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     result = await handlers["propose_subscription_change"](
         {
@@ -2945,12 +3139,16 @@ async def test_propose_subscription_change_create_details_resolve_uuid_inputs(
         return None
 
     monkeypatch.setattr(
-        ledger_tools, "LedgerTransactionRepository", FakeTransactionRepo
+        ledger_tools,
+        "LedgerTransactionRepository",
+        lambda **_kwargs: FakeTransactionRepo(),
     )
     monkeypatch.setattr(ledger_tools, "_assert_account_exists", _noop)
     monkeypatch.setattr(ledger_tools, "_assert_category_exists", _noop)
     proposal_service = ProposalService(store=InMemoryProposalStore(), executors={})
-    _tools, handlers = ledger_tools.create_ledger_proposal_tools(proposal_service)
+    _tools, handlers = ledger_tools.create_ledger_proposal_tools(
+        proposal_service, market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     result = await handlers["propose_subscription_change"](
         {

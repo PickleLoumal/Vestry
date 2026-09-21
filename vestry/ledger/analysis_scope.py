@@ -54,7 +54,7 @@ class FinancialAnalysisScope:
     def fingerprint(self) -> str:
         return scope_fingerprint(
             self.metadata(include_fingerprint=False),
-            digest_length=24,
+
         )
 
     def metadata(self, *, include_fingerprint: bool = True) -> dict[str, object]:

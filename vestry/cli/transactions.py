@@ -20,12 +20,21 @@ from vestry.cli._runner import (
 )
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.transaction import LedgerTransactionRepository
+from vestry.market.engine import MarketDataEngine
+from vestry.market.tools import MarketDataProvider
 
 app = typer.Typer(help="Manage transactions.")
 
 
-def _repo(ledger_id: str | None) -> LedgerTransactionRepository:
-    return LedgerTransactionRepository(ledger_id=ledger_id)
+def _repo(
+    ledger_id: str | None,
+    *,
+    market_data_provider: MarketDataProvider,
+) -> LedgerTransactionRepository:
+    return LedgerTransactionRepository(
+        ledger_id=ledger_id,
+        market_data_provider=market_data_provider,
+    )
 
 
 def _map_request_type(tx_type: str) -> str:
@@ -43,20 +52,28 @@ def _map_request_type(tx_type: str) -> str:
 
 @app.command("list")
 def list_transactions(
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     page: int = typer.Option(1, "--page", min=1, help="Page number."),
     limit: int = typer.Option(50, "--limit", min=1, help="Records per page."),
-    start_date: date | None = typer.Option(None, "--start-date", click_type=DATE_TYPE, help="Start date (YYYY-MM-DD)."),
-    end_date: date | None = typer.Option(None, "--end-date", click_type=DATE_TYPE, help="End date (YYYY-MM-DD)."),
+    start_date: date | None = typer.Option(
+        None, "--start-date", click_type=DATE_TYPE, help="Start date (YYYY-MM-DD)."
+    ),
+    end_date: date | None = typer.Option(
+        None, "--end-date", click_type=DATE_TYPE, help="End date (YYYY-MM-DD)."
+    ),
 ) -> None:
     """List transactions with optional date filtering."""
     if (start_date is None) != (end_date is None):
         fail("Both --start-date and --end-date are required together.")
 
-    repo = _repo(ledger_id)
+    repo = _repo(ledger_id, market_data_provider=MarketDataEngine())
     try:
         if start_date is not None and end_date is not None:
-            items = run(repo.get_by_date_range(start_date=start_date, end_date=end_date))
+            items = run(
+                repo.get_by_date_range(start_date=start_date, end_date=end_date)
+            )
             total = len(items)
             start_idx = (page - 1) * limit
             paged_items = items[start_idx : start_idx + limit]
@@ -84,7 +101,9 @@ def create_transaction(
         ..., "--type", help="Transaction type: expense, income, transfer."
     ),
     amount: str = typer.Option(..., "--amount", help="Transaction amount."),
-    description: str = typer.Option(..., "--description", help="Transaction description."),
+    description: str = typer.Option(
+        ..., "--description", help="Transaction description."
+    ),
     source_account_id: str | None = typer.Option(
         None, "--source-account-id", help="Source account ID."
     ),
@@ -92,14 +111,17 @@ def create_transaction(
         None, "--destination-account-id", help="Destination account ID."
     ),
     transaction_date: date | None = typer.Option(
-        None, "--date", click_type=DATE_TYPE, help="Transaction date (YYYY-MM-DD). Defaults to today."
+        None,
+        "--date",
+        click_type=DATE_TYPE,
+        help="Transaction date (YYYY-MM-DD). Defaults to today.",
     ),
-    category_id: str | None = typer.Option(
-        None, "--category-id", help="Category ID."
-    ),
+    category_id: str | None = typer.Option(None, "--category-id", help="Category ID."),
     tag: list[str] | None = typer.Option(None, "--tag", help="Repeatable tag."),
     notes: str | None = typer.Option(None, "--notes", help="Optional notes."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
 ) -> None:
     """Create a transaction."""
     amount_decimal = parse_decimal(amount, field_name="amount") or Decimal("0")
@@ -109,16 +131,20 @@ def create_transaction(
     mapped_type = _map_request_type(transaction_type)
     if mapped_type == "transfer":
         if source_account_id is None or destination_account_id is None:
-            fail("Transfer requires both --source-account-id and --destination-account-id.")
+            fail(
+                "Transfer requires both --source-account-id and "
+                "--destination-account-id."
+            )
     elif source_account_id is None and destination_account_id is None:
-        fail(
-            "Provide at least one of --source-account-id or --destination-account-id."
-        )
+        fail("Provide at least one of --source-account-id or --destination-account-id.")
 
     try:
         tx_date = transaction_date or ledger_business_date()
         created = run(
-            LedgerTransactionModule(ledger_id).create(
+            LedgerTransactionModule(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).create(
                 {
                     "type": mapped_type,
                     "amount": amount_decimal,
@@ -163,8 +189,12 @@ def update_transaction(
     category_id: str | None = typer.Option(
         None, "--category-id", help="Updated category ID."
     ),
-    tag: list[str] | None = typer.Option(None, "--tag", help="Updated repeatable tags."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    tag: list[str] | None = typer.Option(
+        None, "--tag", help="Updated repeatable tags."
+    ),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
 ) -> None:
     """Update a transaction."""
     if (
@@ -207,7 +237,10 @@ def update_transaction(
         if tag is not None:
             payload["tags"] = tag
         updated = run(
-            LedgerTransactionModule(ledger_id).revise(transaction_id, payload)
+            LedgerTransactionModule(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).revise(transaction_id, payload)
         )
         if not updated.get("success") or updated.get("transaction") is None:
             fail("Transaction not found or update payload is invalid.")
@@ -221,7 +254,9 @@ def update_transaction(
 @app.command("delete")
 def delete_transaction(
     transaction_id: str = typer.Argument(..., help="Transaction ID."),
-    ledger_id: str | None = typer.Option(None, "--ledger-id", help="Optional ledger ID."),
+    ledger_id: str | None = typer.Option(
+        None, "--ledger-id", help="Optional ledger ID."
+    ),
     yes: bool = typer.Option(
         False, "--yes", help="Skip confirmation prompt for delete."
     ),
@@ -230,7 +265,12 @@ def delete_transaction(
     require_confirmation(yes=yes, action=f"Delete transaction {transaction_id}")
 
     try:
-        deleted = run(LedgerTransactionModule(ledger_id).void(transaction_id))
+        deleted = run(
+            LedgerTransactionModule(
+                ledger_id,
+                market_data_provider=MarketDataEngine(),
+            ).void(transaction_id)
+        )
         if not deleted:
             fail("Transaction not found.")
         echo_json({"success": True, "message": "Transaction deleted."})

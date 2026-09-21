@@ -1,109 +1,37 @@
 from __future__ import annotations
 
-import importlib.util
-from pathlib import Path
-from types import SimpleNamespace
+from datetime import date
 
 import pytest
 
-import vestry
-from vestry.agents.quant.models import (
-    BurnRate,
-    QuantMetrics,
-    QuantReport,
-    ShockCase,
-    SurvivalRunway,
-)
-from vestry.domain.health import DataHealthReport
+from vestry.agents.ledger.evidence import extract_budget_history_evidence
+from vestry.agents.quant.models import BurnRate, QuantMetrics, QuantReport
+from vestry.agents.quant.tools import quant_deep_scan_impl
+from vestry.application.services.budget_history import BudgetCategoryHistoryService
+from vestry.domain.financial_metrics import RunwayMetric, RunwayState
 from vestry.runtime.contracts import ToolResultEvent
-
-_root = Path(vestry.__file__).resolve().parent
-
-
-def _load_module(name: str, path: Path):
-    spec = importlib.util.spec_from_file_location(name, path)
-    if spec is None or spec.loader is None:
-        msg = f"cannot load {path}"
-        raise RuntimeError(msg)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    return mod
-
-
-_quant_tools_mod = _load_module(
-    "_test_vestry_agents_quant_tools",
-    _root / "agents" / "quant" / "tools.py",
-)
-quant_deep_scan_impl = _quant_tools_mod.quant_deep_scan_impl
-
-
-class _StubReport:
-    def __init__(self) -> None:
-        self.meta = {"transactions_analyzed": -1}
-
-    def model_dump(self) -> dict[str, object]:
-        return {
-            "metrics": {
-                "net_worth": {
-                    "financial_structure": {
-                        "liquidity_coverage": {
-                            "state": "available",
-                            "months": 3.9,
-                        },
-                    },
-                },
-                "survival_runway": {
-                    "months": 6.7,
-                    "status": "Warning",
-                    "recommendation": "Reduce burn",
-                }
-            },
-            "meta": dict(self.meta),
-        }
 
 
 class _StubAgent:
     def __init__(self) -> None:
-        self.directives = None
+        self.arguments: dict | None = None
 
-    async def execute_with_health(self, directives):
-        self.directives = directives
-        return SimpleNamespace(
-            report=_StubReport(),
-            health=DataHealthReport.healthy(),
-        )
-
-
-class _TupleReportAgent:
-    async def execute_with_health(self, directives):
-        del directives
-        report = QuantReport(
+    async def perform_deep_scan(self, **arguments):
+        self.arguments = arguments
+        return QuantReport(
             metrics=QuantMetrics(
                 burn_rate=BurnRate(
-                    mean=12000.0,
-                    median=11800.0,
+                    mean=12_000.0,
+                    median=11_800.0,
                     std=500.0,
                     mad=0.0,
-                    volatility="Low",
                 ),
-                survival_runway=SurvivalRunway(
+                survival_runway=RunwayMetric(
                     months=6.7,
-                    status="Warning",
-                    recommendation="Reduce burn",
+                    state=RunwayState.FINITE,
+                    monthly_net_burn=3_000.0,
                 ),
                 cash_flow=[],
-                shock_case=ShockCase(
-                    baseline_income=27800.0,
-                    baseline_expense=24000.0,
-                    baseline_net=3800.0,
-                    shock_income=22240.0,
-                    shock_expense=27600.0,
-                    shock_net=-5360.0,
-                    shock_burn=5360.0,
-                    income_drop_pct=0.2,
-                    expense_increase_pct=0.15,
-                    recovery_months=0,
-                ),
                 top_expenses=[
                     {
                         "category_id": "expense-food",
@@ -129,42 +57,41 @@ class _TupleReportAgent:
             ),
             meta={"transactions_analyzed": 12},
         )
-        return SimpleNamespace(report=report, health=DataHealthReport.healthy())
 
 
 @pytest.mark.asyncio
-async def test_quant_deep_scan_impl_emits_meta_for_fact_context() -> None:
+async def test_quant_deep_scan_impl_emits_canonical_metric_summary_and_scope() -> None:
     agent = _StubAgent()
 
-    result = await quant_deep_scan_impl(agent=agent, cash_flow_months=6)
-
-    assert result["report"]["meta"]["query_type"] == "deep_scan"
-    assert result["report"]["meta"]["cash_flow_months"] == 6
-    assert result["summary"]["net_burn_runway_months"] == 6.7
-    assert result["summary"]["zero_income_emergency_coverage_months"] == 3.9
-
-
-@pytest.mark.asyncio
-async def test_quant_deep_scan_impl_passes_as_of_into_execution_directives() -> None:
-    agent = _StubAgent()
-
-    await quant_deep_scan_impl(
+    result = await quant_deep_scan_impl(
         agent=agent,
         cash_flow_months=6,
         as_of="2026-07-31",
     )
 
-    assert agent.directives.as_of.isoformat() == "2026-07-31"
+    assert agent.arguments == {
+        "cash_flow_months": 6,
+        "as_of": "2026-07-31",
+    }
+    assert result["report"]["meta"]["query_type"] == "deep_scan"
+    assert result["report"]["meta"]["cash_flow_months"] == 6
+    assert result["metric_summary"]["net_burn_runway_months"] == 6.7
+    assert result["metric_summary"]["net_burn_runway_state"] == "finite"
+    assert result["metric_summary"]["monthly_net_burn"] == 3_000.0
 
 
 @pytest.mark.asyncio
-async def test_quant_deep_scan_impl_returns_json_safe_report_for_tool_events() -> None:
-    agent = _TupleReportAgent()
+async def test_quant_deep_scan_rejects_unsupported_cash_flow_window() -> None:
+    with pytest.raises(ValueError, match="cash_flow_months must be one of 3, 6, 12"):
+        await quant_deep_scan_impl(agent=_StubAgent(), cash_flow_months=5)
 
-    result = await quant_deep_scan_impl(agent=agent, cash_flow_months=3)
 
-    assert result["report"]["metrics"]["income_summary"][0]["amount"] == 27_800.0
-    assert result["report"]["metrics"]["top_expenses"][0]["amount"] == 8_500.0
+@pytest.mark.asyncio
+async def test_quant_deep_scan_impl_returns_json_safe_tool_event_payload() -> None:
+    result = await quant_deep_scan_impl(
+        agent=_StubAgent(),
+        cash_flow_months=3,
+    )
 
     event = ToolResultEvent(
         run_id="run_quant_json",
@@ -179,34 +106,64 @@ async def test_quant_deep_scan_impl_returns_json_safe_report_for_tool_events() -
 
 
 @pytest.mark.asyncio
-async def test_deep_scan_producer_summary_satisfies_strict_tool_contract() -> None:
-    from vestry.orchestrator.tools.handlers.financial import (
-        contractualize_financial_tool_result,
-        resolve_financial_tool_context,
-    )
-
-    class _Repo:
-        async def resolved_ledger_id(self) -> str:
-            return "ledger-quant-summary"
-
-        async def get_reporting_currency(self) -> str:
-            return "HKD"
+async def test_quant_deep_scan_marks_missing_floor_inputs_partial() -> None:
+    class _PartialAgent(_StubAgent):
+        async def perform_deep_scan(self, **arguments):
+            report = await super().perform_deep_scan(**arguments)
+            report.meta["source_issues"] = ["resilience_floor_inputs"]
+            return report
 
     result = await quant_deep_scan_impl(
-        agent=_TupleReportAgent(),
+        agent=_PartialAgent(),
         cash_flow_months=3,
-    )
-    contract_agent = SimpleNamespace(sql_repo=_Repo())
-    context = await resolve_financial_tool_context(
-        contract_agent,
-        as_of="2026-08-14",
-    )
-    contracted = contractualize_financial_tool_result(
-        tool_name="quant_deep_scan",
-        arguments={"cash_flow_months": 3},
-        result=result,
-        context=context,
+        as_of="2026-07-31",
     )
 
-    assert contracted["summary"]["avg_burn"] == 12_000.0
-    assert contracted["summary"]["volatility"] == "Low"
+    assert result["health"]["status"] == "partial"
+    assert result["health"]["failed_sources"] == ["resilience_floor_inputs"]
+    assert result["health"]["missing_data_types"] == ["resilience_floor"]
+
+
+@pytest.mark.asyncio
+async def test_budget_history_read_preserves_raw_complete_month_snapshot() -> None:
+    history = {
+        "as_of": "2026-08-20",
+        "start_date": "2026-05-01",
+        "end_date": "2026-07-31",
+        "months": ["2026-05", "2026-06", "2026-07"],
+        "currency": "HKD",
+        "categories": [
+            {
+                "category_id": "expense-food",
+                "category": "餐饮",
+                "monthly_amounts": {
+                    "2026-05": 100.0,
+                    "2026-06": 150.0,
+                    "2026-07": 125.0,
+                },
+            }
+        ],
+        "source_transaction_count": 3,
+    }
+
+    class _BudgetRepo:
+        async def get_budget_category_history(self, *, months, as_of):
+            assert months == 3
+            assert as_of.isoformat() == "2026-08-20"
+            return history
+
+    result = await BudgetCategoryHistoryService(_BudgetRepo()).read(
+        months=3,
+        as_of=date(2026, 8, 20),
+    )
+
+    assert result["budget_history"] == history
+    category = result["budget_history"]["categories"][0]
+    assert set(category) == {"category_id", "category", "monthly_amounts"}
+
+    observations = extract_budget_history_evidence(result)
+    assert [item.locator for item in observations] == [
+        "budget_history.categories.0.monthly_amounts.2026-05",
+        "budget_history.categories.0.monthly_amounts.2026-06",
+        "budget_history.categories.0.monthly_amounts.2026-07",
+    ]

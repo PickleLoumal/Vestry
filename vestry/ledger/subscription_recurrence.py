@@ -82,40 +82,34 @@ def project_occurrences(
     )
     if end < start:
         return ()
-    ordered = _validated_revisions(revisions)
+    # Replaced rules retain posted identities, but must never generate another
+    # payable date, even when the replacement's first charge is in the future.
+    revision = _current_revision(revisions)
     occurrences: list[SubscriptionOccurrence] = []
-    for revision in ordered:
-        revision_start = max(start, revision.effective_from)
-        revision_end = min(
-            end,
-            (revision.effective_until - timedelta(days=1))
-            if revision.effective_until is not None
-            else end,
-        )
-        if revision_end < revision_start:
-            continue
-        current = next_occurrence_on_or_after(
-            revision.frequency, revision_start, anchor_date=revision.subscription_date
-        )
-        while current <= revision_end:
-            if not _is_paused(current, pauses):
-                occurrences.append(
-                    SubscriptionOccurrence(
-                        occurrence_key=occurrence_key(
-                            subscription_id,
-                            revision.revision_id,
-                            current,
-                        ),
-                        schedule_revision_id=revision.revision_id,
-                        due_date=current,
-                    )
+    current = next_occurrence_on_or_after(
+        revision.frequency,
+        max(start, revision.effective_from),
+        anchor_date=revision.subscription_date,
+    )
+    while current <= end:
+        if not _is_paused(current, pauses):
+            occurrences.append(
+                SubscriptionOccurrence(
+                    occurrence_key=occurrence_key(
+                        subscription_id,
+                        revision.revision_id,
+                        current,
+                    ),
+                    schedule_revision_id=revision.revision_id,
+                    due_date=current,
                 )
-            current = advance_occurrence(
-                revision.frequency,
-                current,
-                anchor_date=revision.subscription_date,
             )
-    return tuple(sorted(occurrences, key=lambda item: item.due_date))
+        current = advance_occurrence(
+            revision.frequency,
+            current,
+            anchor_date=revision.subscription_date,
+        )
+    return tuple(occurrences)
 
 
 def project_schedule(
@@ -126,11 +120,11 @@ def project_schedule(
     as_of: date,
     pauses: Sequence[SubscriptionPauseInterval] = (),
 ) -> SubscriptionScheduleProjection:
-    ordered = _validated_revisions(revisions)
-    start = ordered[0].effective_from
+    current = _current_revision(revisions)
+    start = current.effective_from
     through_today = project_occurrences(
         subscription_id=subscription_id,
-        revisions=ordered,
+        revisions=(current,),
         start=start,
         end=as_of,
         pauses=pauses,
@@ -151,7 +145,7 @@ def project_schedule(
     horizon = date(as_of.year + 8, 12, 31)
     future = project_occurrences(
         subscription_id=subscription_id,
-        revisions=ordered,
+        revisions=(current,),
         start=cursor,
         end=horizon,
         pauses=pauses,
@@ -206,31 +200,13 @@ def _calendar_date(anchor_date: date, year: int, month: int) -> date:
     return date(year, month, day)
 
 
-def _validated_revisions(
+def _current_revision(
     revisions: Sequence[SubscriptionScheduleRevision],
-) -> tuple[SubscriptionScheduleRevision, ...]:
-    if not revisions:
-        raise ValueError("subscription requires at least one schedule revision")
-    # Empty windows retain old posted identities but generate no new charges.
-    ordered = tuple(
-        sorted(
-            (item for item in revisions if item.effective_until != item.effective_from),
-            key=lambda item: item.effective_from,
-        )
-    )
-    open_revisions = 0
-    for index, revision in enumerate(ordered):
-        if revision.effective_until is None:
-            open_revisions += 1
-            if index != len(ordered) - 1:
-                raise ValueError("only the latest schedule revision may be open")
-        elif revision.effective_until < revision.effective_from:
-            raise ValueError("schedule revision effective window is reversed")
-        if index > 0 and ordered[index - 1].effective_until != revision.effective_from:
-            raise ValueError("schedule revisions must form one continuous timeline")
-    if open_revisions != 1:
+) -> SubscriptionScheduleRevision:
+    current = [item for item in revisions if item.effective_until is None]
+    if len(current) != 1:
         raise ValueError("subscription requires exactly one open schedule revision")
-    return ordered
+    return current[0]
 
 
 def _is_paused(

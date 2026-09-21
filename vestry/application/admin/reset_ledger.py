@@ -24,6 +24,7 @@ from vestry.ledger.models import (
     CategoryModel,
     LedgerModel,
 )
+from vestry.market.tools import MarketDataProvider
 
 # Target balances from Cookie screenshot (2026-02-13)
 TARGET_BALANCES: dict[str, tuple[Decimal, str, str]] = {
@@ -287,6 +288,7 @@ async def reset_from_cookie_csv(
     apply: bool,
     owner_user_id: str,
     ledger_id: str,
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, Any]:
     """
     Reset ledger from Cookie CSV.
@@ -370,6 +372,8 @@ async def reset_from_cookie_csv(
                 ledger_id=ledger_uuid,
                 name=name,
                 type=atype,
+                liquidity_class="unclassified" if atype == "asset" else None,
+                debt_class="unclassified" if atype == "liability" else None,
                 currency=ccy,
                 opening_balance=opening_balances[name],
                 opening_balance_as_of=date(2026, 1, 1),
@@ -397,6 +401,7 @@ async def reset_from_cookie_csv(
 
         transaction_module = LedgerTransactionModule(
             ledger_id=str(ledger_uuid),
+            market_data_provider=market_data_provider,
             owner_user_id=owner,
         )
 

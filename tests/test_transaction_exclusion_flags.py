@@ -9,15 +9,18 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from vestry.application.services.recurring_journal import (
+    build_installment_charge_payload,
+)
 from vestry.application.services.transaction_write import LedgerTransactionModule
-from vestry.application.services.recurring_journal import build_installment_charge_payload
 from vestry.ledger.models import CurrentTransactionModel
 
 
 def _load_migration_module():
-    migration_path = (
-        Path(__file__).resolve().parents[1]
-        / "alembic/versions/20260320_0006_add_transaction_and_installment_exclusion_flags.py"
+    migration_path = Path(__file__).resolve().parents[1] / (
+        "alembic/versions/"
+        "20260320_0006_add_transaction_and_installment_exclusion_flags.py"
     )
     spec = importlib.util.spec_from_file_location(
         "migration_20260320_0006_add_transaction_and_installment_exclusion_flags",
@@ -43,9 +46,13 @@ class _Inspector:
     def __init__(self, *, columns: dict[str, set[str]]) -> None:
         self._columns = columns
 
-    def get_columns(self, table_name: str, schema: str | None = None) -> list[dict[str, str]]:
+    def get_columns(
+        self, table_name: str, schema: str | None = None
+    ) -> list[dict[str, str]]:
         del schema
-        return [{"name": column} for column in sorted(self._columns.get(table_name, set()))]
+        return [
+            {"name": column} for column in sorted(self._columns.get(table_name, set()))
+        ]
 
 
 class _DummySession:
@@ -55,7 +62,9 @@ class _DummySession:
 
 @pytest.mark.asyncio
 async def test_transaction_module_preserves_revision_exclusion_flags() -> None:
-    service = LedgerTransactionModule()
+    service = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
     transaction_id = uuid4()
     tx_row = CurrentTransactionModel(
         id=transaction_id,

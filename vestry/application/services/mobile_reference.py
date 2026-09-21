@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from vestry.market.tools import MarketDataProvider
+
 from sqlalchemy import select
 
 from vestry.ledger.currencies import currency_minor_units, supported_currency_codes
@@ -15,7 +17,8 @@ from vestry.ledger.tag_query import CANONICAL_LEDGER_TAGS, normalize_tags_for_ap
 
 
 class MobileReferenceService:
-    def __init__(self, *, actor: str, timezone: str) -> None:
+    def __init__(self, *, actor: str, timezone: str, market_data_provider: MarketDataProvider) -> None:
+        self._market_data_provider = market_data_provider
         self.actor = actor
         self.timezone = timezone
 
@@ -26,7 +29,7 @@ class MobileReferenceService:
         ledger = ledgers[0]
         ledger_id = ledger["id"]
         revisions = LedgerRevisionService()
-        accounts = LedgerAccountRepository(ledger_id, owner_user_id=self.actor)
+        accounts = LedgerAccountRepository(ledger_id, owner_user_id=self.actor, market_data_provider=self._market_data_provider)
         categories = LedgerCategoryRepository(ledger_id, owner_user_id=self.actor)
         # Existing commit-ordered frontier covers all referenced tables. Only
         # publish a complete projection if no write committed between reads.

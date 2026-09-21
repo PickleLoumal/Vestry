@@ -26,6 +26,7 @@ from vestry.ledger.repositories.base import LedgerRepositoryBase
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.services.account_balance_view import compute_account_balance_views
 from vestry.ledger.services.account_write_lock import lock_ledger_accounts_for_write
+from vestry.market.tools import MarketDataProvider
 
 RECONCILIATION_CONTRA = "reconciliation_contra"
 INSTALLMENT_ADJUSTMENT_CONTRA = "installment_adjustment_contra"
@@ -143,6 +144,7 @@ async def ensure_linked_system_account(
         ledger_id=user_account.ledger_id,
         name=label,
         type="asset",
+        liquidity_class="unclassified",
         currency=user_account.currency,
         opening_balance=Decimal("0"),
         include_in_net_worth=False,
@@ -183,6 +185,16 @@ async def ensure_installment_adjustment_contra_account(
 
 
 class AccountReconciliationService(LedgerRepositoryBase):
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
+
     async def _load_user_account(
         self,
         session,
@@ -285,7 +297,11 @@ class AccountReconciliationService(LedgerRepositoryBase):
         balance_views = await compute_account_balance_views(
             session=session,
             accounts=[account],
-            fx_rate_resolver=LedgerFxService(str(account.ledger_id)),
+            fx_rate_resolver=LedgerFxService(
+                market_data_provider=self._market_data_provider,
+                ledger_id=str(account.ledger_id),
+                owner_user_id=self._owner_user_id,
+            ),
         )
         return balance_views[account.id].current_balance
 
@@ -610,8 +626,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
         self,
         row: AccountReconciliationModel,
         *,
-        canonical: _CanonicalTargetBalanceRequest
-        | _CanonicalBalanceCorrectionRequest,
+        canonical: _CanonicalTargetBalanceRequest | _CanonicalBalanceCorrectionRequest,
     ) -> dict[str, Any]:
         _payload, fingerprint = self._canonical_request_identity(canonical)
         if row.request_fingerprint != fingerprint:
@@ -628,8 +643,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
         *,
         session,
         account: AccountModel,
-        canonical: _CanonicalTargetBalanceRequest
-        | _CanonicalBalanceCorrectionRequest,
+        canonical: _CanonicalTargetBalanceRequest | _CanonicalBalanceCorrectionRequest,
     ) -> dict[str, Any]:
         metadata = canonical.metadata
         duplicate = await self._load_idempotent_reconciliation(
@@ -679,8 +693,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
         *,
         session,
         account: AccountModel,
-        canonical: _CanonicalTargetBalanceRequest
-        | _CanonicalBalanceCorrectionRequest,
+        canonical: _CanonicalTargetBalanceRequest | _CanonicalBalanceCorrectionRequest,
     ) -> _ResolvedReconciliation:
         metadata = canonical.metadata
         current_effective = await self._effective_current_balance(
@@ -694,13 +707,9 @@ class AccountReconciliationService(LedgerRepositoryBase):
                     current_balance=format(current_effective, "f"),
                 )
                 if current_source_revision != canonical.expected_source_revision:
-                    raise ReconciliationError(
-                        "Account reconciliation snapshot changed"
-                    )
+                    raise ReconciliationError("Account reconciliation snapshot changed")
             if current_effective != canonical.expected_current_balance:
-                raise ReconciliationStaleBalanceError(
-                    current_balance=current_effective
-                )
+                raise ReconciliationStaleBalanceError(current_balance=current_effective)
             target_balance = canonical.target_balance
             difference_amount = quantize_currency_amount(
                 target_balance - current_effective,
@@ -728,8 +737,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
 
     @staticmethod
     def _canonical_request_identity(
-        canonical: _CanonicalTargetBalanceRequest
-        | _CanonicalBalanceCorrectionRequest,
+        canonical: _CanonicalTargetBalanceRequest | _CanonicalBalanceCorrectionRequest,
     ) -> tuple[dict[str, object], str]:
         metadata = canonical.metadata
         payload: dict[str, object] = {
@@ -808,7 +816,11 @@ class AccountReconciliationService(LedgerRepositoryBase):
         else:
             source_id, dest_id = str(account.id), str(contra.id)
 
-        transactions = LedgerTransactionModule(ledger_id=str(account.ledger_id))
+        transactions = LedgerTransactionModule(
+            ledger_id=str(account.ledger_id),
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        )
         transaction_date = metadata.transaction_date.isoformat()
         payload = {
             "type": "transfer",
@@ -824,8 +836,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             "exclude_from_ei": True,
             "tags": [],
             "idempotency_key": (
-                "reconciliation:"
-                + hashlib.sha256(key.encode("utf-8")).hexdigest()
+                "reconciliation:" + hashlib.sha256(key.encode("utf-8")).hexdigest()
             ),
         }
         result = await transactions.create(
@@ -834,9 +845,7 @@ class AccountReconciliationService(LedgerRepositoryBase):
             ledger_id=account.ledger_id,
         )
         if not result.get("success"):
-            raise ReconciliationError(
-                str(result.get("message") or "Correction failed")
-            )
+            raise ReconciliationError(str(result.get("message") or "Correction failed"))
 
         tx_uuid = self._coerce_uuid(result["transaction"]["id"])
         after_effective = await self._effective_current_balance(

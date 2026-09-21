@@ -139,7 +139,7 @@ def obligation_scope_fingerprint(metadata: dict[str, Any]) -> str:
         sort_keys=True,
         separators=(",", ":"),
     )
-    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()[:24]
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True, slots=True)

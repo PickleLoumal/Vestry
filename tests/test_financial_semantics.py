@@ -4,15 +4,16 @@ from datetime import date
 from decimal import Decimal
 
 import pytest
+from pydantic import ValidationError
 
-from vestry.domain.entities.cash_flow import CashFlowItem
-from vestry.domain.financial_metrics import SavingsRate
-from vestry.ledger.cashflow_windows import (
-    CalendarMonthComparisonWindow,
-    CalendarMonthPeriodState,
-    CashFlowWindow,
-    CashFlowWindowMode,
+from vestry.domain.financial_metrics import (
+    RunwayMetric,
+    RunwayState,
+    SavingsRate,
+    calculate_burn_statistics,
+    calculate_survival_runway,
 )
+from vestry.ledger.cashflow_windows import CashFlowWindow, CashFlowWindowMode
 from vestry.ledger.transaction_duplicates import (
     ExistingTransaction,
     detect_duplicate_review_groups,
@@ -58,27 +59,127 @@ def test_calendar_month_comparison_rejects_out_of_contract_trailing_count() -> N
 
 
 def test_savings_rate_exposes_ratio_and_percentage_points() -> None:
-    rate = SavingsRate.from_flows(net=2_500.0, income=10_000.0)
+    rate = SavingsRate.from_flows(net=Decimal("176"), income=Decimal("1000"))
 
-    assert rate.ratio == 0.25
-    assert rate.percent == 25.0
+    assert rate.ratio == Decimal("0.176")
+    assert rate.percent == Decimal("17.600")
 
 
-@pytest.mark.parametrize("income", [Decimal("1e-1000"), Decimal("1e1000")])
-def test_cash_flow_savings_rate_preserves_finite_decimal_range(
-    income: Decimal,
-) -> None:
-    item = CashFlowItem(
-        period="2026-07",
-        income=income,
-        expense=income / Decimal("2"),
+def test_survival_runway_uses_average_net_burn() -> None:
+    result = calculate_survival_runway(
+        liquid_assets=Decimal("12000"),
+        average_monthly_income=Decimal("4000"),
+        average_monthly_expense=Decimal("5000"),
     )
 
-    assert item.savings_rate_ratio == 0.5
-    assert item.savings_rate_percent == 50.0
+    assert result.months == Decimal("12")
+    assert result.state is RunwayState.FINITE
+    assert result.monthly_net_burn == Decimal("1000")
 
 
-def test_existing_duplicate_detection_returns_one_non_overlapping_review_group() -> None:
+def test_survival_runway_distinguishes_non_depleting_and_depleted_states() -> None:
+    non_depleting = calculate_survival_runway(
+        liquid_assets=Decimal("12000"),
+        average_monthly_income=Decimal("5000"),
+        average_monthly_expense=Decimal("4000"),
+    )
+    depleted = calculate_survival_runway(
+        liquid_assets=Decimal("0"),
+        average_monthly_income=Decimal("0"),
+        average_monthly_expense=Decimal("1000"),
+    )
+
+    assert non_depleting.months is None
+    assert non_depleting.state is RunwayState.NOT_DEPLETING
+    assert non_depleting.monthly_net_burn == Decimal("0")
+    assert depleted.months == Decimal("0")
+    assert depleted.state is RunwayState.DEPLETED
+
+
+def test_survival_runway_serializes_as_finite_json_numbers() -> None:
+    metric = RunwayMetric(
+        months=Decimal("8.5"),
+        state=RunwayState.FINITE,
+        monthly_net_burn=Decimal("1000"),
+    )
+
+    assert metric.model_dump(mode="json") == {
+        "months": 8.5,
+        "state": "finite",
+        "monthly_net_burn": 1000.0,
+    }
+
+    with pytest.raises(ValidationError, match="finite JSON number"):
+        RunwayMetric(
+            months=Decimal("1e10000"),
+            state=RunwayState.FINITE,
+            monthly_net_burn=Decimal("1"),
+        )
+
+
+def test_survival_runway_rejects_numeric_non_depleting_state() -> None:
+    with pytest.raises(ValidationError, match="non-depleting"):
+        RunwayMetric(
+            months=Decimal("12"),
+            state=RunwayState.NOT_DEPLETING,
+            monthly_net_burn=Decimal("0"),
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("liquid_assets", -1.0),
+        ("average_monthly_income", float("inf")),
+        ("average_monthly_expense", float("nan")),
+    ],
+)
+def test_survival_runway_rejects_invalid_inputs(field: str, value: float) -> None:
+    arguments = {
+        "liquid_assets": 1_000.0,
+        "average_monthly_income": 500.0,
+        "average_monthly_expense": 600.0,
+    }
+    arguments[field] = value
+
+    with pytest.raises(ValueError, match=field):
+        calculate_survival_runway(**arguments)
+
+
+def test_burn_statistics_describe_monthly_net_burn() -> None:
+    assert calculate_burn_statistics([0.0, 1_000.0, 2_000.0]) == {
+        "mean": 1_000.0,
+        "median": 1_000.0,
+        "std": 1_000.0,
+        "mad": 1_000.0,
+    }
+
+
+def test_burn_statistics_preserve_precision_until_currency_publication() -> None:
+    statistics = calculate_burn_statistics([1.234, 1.235, 1.236])
+
+    assert statistics["mean"] == pytest.approx(1.235)
+    assert statistics["median"] == pytest.approx(1.235)
+    assert statistics["std"] == pytest.approx(0.001)
+    assert statistics["mad"] == pytest.approx(0.001)
+
+
+def test_burn_statistics_report_empty_snapshot() -> None:
+    assert calculate_burn_statistics([]) == {
+        "mean": 0.0,
+        "median": 0.0,
+        "std": 0.0,
+        "mad": 0.0,
+    }
+
+
+@pytest.mark.parametrize("value", [-1.0, float("inf"), float("nan")])
+def test_burn_statistics_reject_invalid_observations(value: float) -> None:
+    with pytest.raises(ValueError, match="non-negative finite"):
+        calculate_burn_statistics([value])
+
+
+def test_duplicate_detection_returns_one_non_overlapping_review_group() -> None:
     transactions = (
         ExistingTransaction(
             transaction_id="tx-1",

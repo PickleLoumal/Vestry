@@ -11,6 +11,7 @@ from vestry.application.services.bookkeeping_defaults import (
 )
 from vestry.ledger.business_date import ledger_business_date
 from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.market.tools import MarketDataProvider
 
 
 @dataclass(slots=True)
@@ -27,6 +28,9 @@ class HabitDefaults:
 class HabitService:
     """Adapt canonical bookkeeping suggestions for legacy-free CLI presentation."""
 
+    def __init__(self, *, market_data_provider: MarketDataProvider) -> None:
+        self._market_data_provider = market_data_provider
+
     async def get_defaults(
         self,
         description: str,
@@ -36,7 +40,9 @@ class HabitService:
         tags: list[str] | None = None,
         as_of: date | None = None,
     ) -> HabitDefaults:
-        result = await BookkeepingDefaultsService().suggest(
+        result = await BookkeepingDefaultsService(
+            market_data_provider=self._market_data_provider
+        ).suggest(
             query=description,
             amount=amount,
             tags=tags,

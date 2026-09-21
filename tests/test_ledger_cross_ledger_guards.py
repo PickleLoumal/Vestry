@@ -5,6 +5,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.ledger.models import (
     AccountModel,
@@ -53,7 +54,9 @@ async def test_transaction_account_lookup_is_scoped_to_current_ledger() -> None:
     ledger_id = uuid4()
     foreign_account_id = uuid4()
     session = _ExecuteSession()
-    service = LedgerTransactionModule()
+    service = LedgerTransactionModule(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     with pytest.raises(ValueError, match="Account not found"):
         await service._load_account_rows(
@@ -83,7 +86,9 @@ async def test_subscription_rejects_foreign_ledger_account_id() -> None:
     )
 
     with pytest.raises(ValueError, match="Account not found in ledger"):
-        await LedgerSubscriptionRepository()._resolve_account_id_for_ledger(
+        await LedgerSubscriptionRepository(
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )._resolve_account_id_for_ledger(
             session=session,
             ledger_id=ledger_id,
             account_id=str(account_id),
@@ -113,7 +118,9 @@ async def test_installment_rejects_foreign_related_object_ids() -> None:
             ): SimpleNamespace(id=transaction_id, ledger_id=foreign_ledger_id),
         }
     )
-    repo = LedgerInstallmentRepository()
+    repo = LedgerInstallmentRepository(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+    )
 
     with pytest.raises(ValueError, match="Account not found in ledger"):
         await repo._resolve_account_id_for_ledger(

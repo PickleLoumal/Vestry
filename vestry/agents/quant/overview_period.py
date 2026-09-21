@@ -71,7 +71,7 @@ class OverviewPeriodSeries:
     positions: tuple[OverviewPositionPoint, ...]
     flows: tuple[OverviewFlowBucket, ...]
     net_worth: OverviewMetricComparison
-    liquid_assets: OverviewMetricComparison
+    liquid_assets: OverviewMetricComparison | None
     income: OverviewMetricComparison
     expense: OverviewMetricComparison
 
@@ -183,9 +183,9 @@ class QuantOverviewPeriodReader:
         position_dates, position_granularity = _position_dates(start_date, end_date)
         flow_ranges = _flow_ranges(start_date, end_date, position_granularity)
 
-        position_tasks = [
-            self._repository.get_net_worth(as_of=as_of) for as_of in position_dates
-        ]
+        position_task = self._repository.get_position_series(
+            position_dates=position_dates
+        )
         current_flow_task = self._repository.get_cashflow_period(
             start_date=start_date,
             end_date=end_date,
@@ -196,18 +196,14 @@ class QuantOverviewPeriodReader:
             end_date=previous_end,
             buckets=((previous_start, previous_end),),
         )
-        results = await asyncio.gather(
-            *position_tasks,
+        position_basis, current_flow, previous_flow = await asyncio.gather(
+            position_task,
             current_flow_task,
             previous_flow_task,
         )
 
-        raw_positions = results[: len(position_tasks)]
-        current_flow = results[-2]
-        previous_flow = results[-1]
-        currencies = {
-            str(position["reporting_currency"]) for position in raw_positions
-        } | {
+        raw_positions = [position_basis["positions"][as_of] for as_of in position_dates]
+        currencies = {str(position_basis["reporting_currency"])} | {
             str(current_flow["reporting_currency"]),
             str(previous_flow["reporting_currency"]),
         }
@@ -221,8 +217,15 @@ class QuantOverviewPeriodReader:
             OverviewPositionPoint(
                 date=as_of,
                 net_worth=float(position["net_worth"]),
-                liquid_assets=(position.get("financial_structure") or {}).get(
-                    "liquid_assets"
+                liquid_assets=(
+                    float(liquid_assets)
+                    if (
+                        liquid_assets := (
+                            position.get("financial_structure") or {}
+                        ).get("liquid_assets")
+                    )
+                    is not None
+                    else None
                 ),
             )
             for as_of, position in zip(position_dates, raw_positions, strict=True)
@@ -260,10 +263,15 @@ class QuantOverviewPeriodReader:
                 baseline=first_position.net_worth,
                 basis="range_start",
             ),
-            liquid_assets=_comparison(
-                current=last_position.liquid_assets,
-                baseline=first_position.liquid_assets,
-                basis="range_start",
+            liquid_assets=(
+                _comparison(
+                    current=last_position.liquid_assets,
+                    baseline=first_position.liquid_assets,
+                    basis="range_start",
+                )
+                if last_position.liquid_assets is not None
+                and first_position.liquid_assets is not None
+                else None
             ),
             income=_comparison(
                 current=float(current_flow["income"]),

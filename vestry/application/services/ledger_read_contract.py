@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from decimal import Decimal, InvalidOperation
+from functools import cache
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -10,11 +11,13 @@ from pydantic import (
     BeforeValidator,
     ConfigDict,
     Field,
+    create_model,
     field_validator,
     model_validator,
 )
 
 from vestry.attribution.scope import scope_fingerprint as compute_scope_fingerprint
+from vestry.domain.financial_metrics import assert_finite_numbers
 from vestry.presentation.schemas.accounts import CardNetwork, normalize_card_last4
 
 
@@ -124,7 +127,6 @@ class LedgerMerchantSpendingQueryScope(BaseModel):
     account_ids: list[str]
     category_ids: list[str]
     currencies: list[str]
-    small_charge_max_by_currency: dict[str, str]
     cursor_after_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
     cursor_after_rank: int | None = Field(default=None, ge=1)
     cursor_after_merchant_key: str | None = None
@@ -180,8 +182,6 @@ class LedgerMerchantSpendingItem(BaseModel):
     first_transaction_date: str
     last_transaction_date: str
     is_repeated: bool
-    is_small_repeated: bool
-    reduction_rank: int | None = Field(default=None, ge=1)
 
 
 class LedgerMerchantCurrencyTotal(BaseModel):
@@ -249,7 +249,6 @@ class LedgerAccountReadItem(BaseModel):
     opening_balance_as_of: str | None = None
     account_role: str | None = None
     include_net_worth: bool
-    is_liquid: bool
     is_system: bool = False
     system_purpose: Literal["goal_funding"] | None = None
     managed_by_goal_id: str | None = None
@@ -659,7 +658,7 @@ class LedgerUpcomingPaymentsReadResponse(BaseModel):
     source_types: list[Literal["installment", "subscription", "card_statement"]]
     scope_fingerprint: str
     query_scope: LedgerObligationQueryScope
-    summary: list[LedgerUpcomingPaymentSummary]
+    source_currency_totals: list[LedgerUpcomingPaymentSummary]
 
     @model_validator(mode="after")
     def validate_scope_identity(self) -> LedgerUpcomingPaymentsReadResponse:
@@ -719,62 +718,74 @@ _LEDGER_READ_TOOL_MODELS: dict[str, type[BaseModel]] = {
 }
 
 
-def validate_ledger_tool_result_model(
+def validate_ledger_tool_producer_result(
+    *,
+    model: type[BaseModel],
+    payload: Any,
+) -> dict[str, Any]:
+    """Validate the factual result returned directly by a Ledger producer."""
+
+    if not isinstance(payload, dict):
+        raise TypeError("Ledger read tool output must be an object")
+    assert_finite_numbers(payload, path="result")
+    return model.model_validate(payload).model_dump(mode="json")
+
+
+def ledger_tool_producer_output_schema(
+    *,
+    model: type[BaseModel],
+) -> dict[str, Any]:
+    """Return the closed schema owned by a Ledger producer."""
+
+    return model.model_json_schema()
+
+
+@cache
+def _ledger_materialized_result_model(
+    model: type[BaseModel],
+    tool_name: str,
+) -> type[BaseModel]:
+    """Build the exact runtime-owned envelope for one Ledger producer model."""
+
+    fields: dict[str, Any] = {
+        "evidence": (list[dict[str, Any]], ...),
+        "tool_name": (Literal[tool_name], ...),
+    }
+    if "summary" not in model.model_fields:
+        fields["summary"] = (str, Field(min_length=1))
+    return create_model(
+        f"{model.__name__}Materialized",
+        __base__=model,
+        **fields,
+    )
+
+
+def ledger_tool_materialized_output_schema(
+    *,
+    model: type[BaseModel],
+    tool_name: str,
+) -> dict[str, Any]:
+    """Return the closed post-evidence contract for one Ledger tool."""
+
+    return _ledger_materialized_result_model(model, tool_name).model_json_schema()
+
+
+def validate_ledger_tool_materialized_result(
     *,
     model: type[BaseModel],
     tool_name: str,
     payload: Any,
 ) -> dict[str, Any]:
-    """Validate a factual Ledger result plus its runtime-owned metadata."""
+    """Validate the runtime-owned evidence envelope for one Ledger result."""
 
     if not isinstance(payload, dict):
-        raise TypeError("Ledger read tool output must be an object")
-    metadata_fields = {"evidence", "tool_name"}
-    if "summary" not in model.model_fields:
-        metadata_fields.add("summary")
-    unknown = set(payload) - set(model.model_fields) - metadata_fields
-    if unknown:
-        raise ValueError(
-            "Ledger read tool output contains undeclared fields: "
-            + ", ".join(sorted(unknown))
-        )
-    core = {key: payload[key] for key in model.model_fields if key in payload}
-    validated = model.model_validate(core).model_dump(mode="json")
-    tool_identity = payload.get("tool_name")
-    if tool_identity is not None and tool_identity != tool_name:
-        raise ValueError("Ledger read tool output identity mismatch")
-    evidence = payload.get("evidence")
-    if evidence is not None and not isinstance(evidence, list):
-        raise TypeError("Ledger read tool evidence must be an array")
-    summary = payload.get("summary")
-    if (
-        "summary" not in model.model_fields
-        and summary is not None
-        and not isinstance(summary, str)
-    ):
-        raise TypeError("Ledger read tool summary must be a string")
-    return {
-        **validated,
-        **{key: payload[key] for key in metadata_fields if key in payload},
-    }
-
-
-def ledger_tool_model_output_schema(
-    *,
-    model: type[BaseModel],
-    tool_name: str,
-) -> dict[str, Any]:
-    """Return one closed schema including runtime-owned evidence metadata."""
-
-    schema = model.model_json_schema()
-    properties = dict(schema.get("properties") or {})
-    properties["evidence"] = {"type": "array", "items": {"type": "object"}}
-    properties["tool_name"] = {"type": "string", "const": tool_name}
-    if "summary" not in model.model_fields:
-        properties["summary"] = {"type": "string"}
-    schema["properties"] = properties
-    schema["additionalProperties"] = False
-    return schema
+        raise TypeError("Materialized Ledger read tool output must be an object")
+    assert_finite_numbers(payload, path="result")
+    return (
+        _ledger_materialized_result_model(model, tool_name)
+        .model_validate(payload)
+        .model_dump(mode="json")
+    )
 
 
 def validate_ledger_read_tool_result(
@@ -786,9 +797,8 @@ def validate_ledger_read_tool_result(
     model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
     if model is None:
         raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
-    return validate_ledger_tool_result_model(
+    return validate_ledger_tool_producer_result(
         model=model,
-        tool_name=tool_name,
         payload=payload,
     )
 
@@ -799,4 +809,29 @@ def ledger_read_tool_output_schema(tool_name: str) -> dict[str, Any]:
     model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
     if model is None:
         raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
-    return ledger_tool_model_output_schema(model=model, tool_name=tool_name)
+    return ledger_tool_producer_output_schema(model=model)
+
+
+def validate_ledger_read_materialized_tool_result(
+    tool_name: str,
+    payload: Any,
+) -> dict[str, Any]:
+    """Validate a factual Ledger read after runtime evidence materialization."""
+
+    model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
+    if model is None:
+        raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
+    return validate_ledger_tool_materialized_result(
+        model=model,
+        tool_name=tool_name,
+        payload=payload,
+    )
+
+
+def ledger_read_tool_materialized_output_schema(tool_name: str) -> dict[str, Any]:
+    """Return the exact post-evidence schema for a Ledger read ToolDef."""
+
+    model = _LEDGER_READ_TOOL_MODELS.get(tool_name)
+    if model is None:
+        raise ValueError(f"unsupported Ledger read tool contract: {tool_name}")
+    return ledger_tool_materialized_output_schema(model=model, tool_name=tool_name)

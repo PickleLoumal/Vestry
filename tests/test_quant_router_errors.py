@@ -13,6 +13,7 @@ from vestry.agents.quant.overview_period import (
     OverviewPositionPoint,
 )
 from vestry.domain.financial_metrics import MetricAvailability
+from vestry.ledger.repositories.fx import MissingFxRatesError
 from vestry.presentation.dependencies import CurrentUser, get_current_user
 from vestry.presentation.dependencies.providers import get_quant_agent
 from vestry.presentation.routers import quant
@@ -50,14 +51,30 @@ def test_deepscan_does_not_expose_internal_exception_details() -> None:
     assert secret not in response.text
 
 
+def test_deepscan_maps_missing_fx_rates_to_the_canonical_http_error() -> None:
+    class _MissingFxAgent:
+        async def perform_deep_scan(self, **_kwargs: object) -> None:
+            raise MissingFxRatesError([{"from": "USD", "to": "HKD"}])
+
+    response = TestClient(_quant_app(_MissingFxAgent())).post("/quant/deepscan")
+
+    assert response.status_code == 424
+    assert response.json() == {
+        "detail": {
+            "code": "missing_fx_rates",
+            "missing_fx_rates": [{"from": "USD", "to": "HKD"}],
+        }
+    }
+
+
 def test_category_matrix_does_not_expose_internal_exception_details(
     monkeypatch,
 ) -> None:
     secret = "relation private_ledger_entries does not exist"
 
     class _FailingRepository:
-        def __init__(self, *, owner_user_id: str) -> None:
-            self.owner_user_id = owner_user_id
+        def __init__(self, *, owner_user_id: str, market_data_provider: object) -> None:
+            del owner_user_id, market_data_provider
 
         async def get_category_month_matrix(self, **_kwargs: object) -> None:
             raise RuntimeError(secret)

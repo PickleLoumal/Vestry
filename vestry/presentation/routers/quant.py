@@ -27,6 +27,7 @@ from vestry.logging import get_logger
 from vestry.presentation.dependencies import (
     CurrentUser,
     get_current_user,
+    get_market_data_engine,
     get_quant_agent,
 )
 from vestry.presentation.fx_errors import missing_fx_http_exception
@@ -54,14 +55,21 @@ async def quant_position(
     ),
 ) -> QuantPositionResponse:
     """Return stock KPIs at an explicit date boundary for period-aware dashboards."""
-    repo = LedgerAnalyticsRepository(owner_user_id=current_user.actor)
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=get_market_data_engine(),
+        owner_user_id=current_user.actor,
+    )
     try:
         position = await repo.get_net_worth(as_of=as_of)
         structure = position.get("financial_structure") or {}
         return QuantPositionResponse(
             as_of=as_of,
             net_worth=float(position["net_worth"]),
-            liquid_assets=structure.get("liquid_assets"),
+            liquid_assets=(
+                float(structure["liquid_assets"])
+                if structure.get("liquid_assets") is not None
+                else None
+            ),
             reporting_currency=str(position["reporting_currency"]),
         )
     except MissingFxRatesError as exc:
@@ -91,7 +99,10 @@ async def quant_overview_period(
 ) -> QuantOverviewPeriodResponse:
     """Return the canonical position, flow, and comparison read for Overview."""
     reader = QuantOverviewPeriodReader(
-        LedgerAnalyticsRepository(owner_user_id=current_user.actor)
+        LedgerAnalyticsRepository(
+            market_data_provider=get_market_data_engine(),
+            owner_user_id=current_user.actor,
+        )
     )
     try:
         result = await reader.read(start_date=start_date, end_date=end_date)
@@ -150,14 +161,11 @@ async def quant_deepscan(
 
     Args:
         agent: QuantAgent injected via DI (singleton).
-        body: Deep scan parameters (cash_flow_months, shock percentages, etc.).
+        body: Canonical snapshot parameters.
 
     Returns:
         QuantReport: Strongly-typed Quant analysis results.
 
-    Note:
-        limit/max_pages in request are preserved for backward compatibility
-        but not used - SQL fast path doesn't require pagination.
     """
     try:
         with ledger_owner_scope(current_user.actor):
@@ -165,15 +173,11 @@ async def quant_deepscan(
             # FastAPI handles serialization via response_model
             return await agent.perform_deep_scan(
                 cash_flow_months=body.cash_flow_months,
-                shock_income_drop_pct=body.shock_income_drop_pct,
-                shock_expense_increase_pct=body.shock_expense_increase_pct,
-                fx_rates=body.fx_rates,
                 account_id=body.account_id,
                 account_activity_days=body.account_activity_days,
                 tag=body.tag,
                 overview_anchor_date=body.overview_anchor_date,
                 overview_range_start=body.overview_range_start,
-                background_historical_drawdown=True,
             )
 
     except MissingFxRatesError as exc:
@@ -206,7 +210,10 @@ async def quant_category_matrix(
     rollups), plus aligned ``cash_series`` and ``net_series`` for the summary
     rows. Powers the Mercury-style ledger matrix on the Accounts page.
     """
-    repo = LedgerAnalyticsRepository(owner_user_id=current_user.actor)
+    repo = LedgerAnalyticsRepository(
+        market_data_provider=get_market_data_engine(),
+        owner_user_id=current_user.actor,
+    )
     try:
         result = await repo.get_category_month_matrix(months=months, tag=tag)
         return CategoryMatrixResponse.model_validate(result)

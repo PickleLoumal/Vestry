@@ -39,6 +39,7 @@ from vestry.ledger.transaction_query import (
     select_transaction_query_page,
     validate_selected_transaction_snapshot,
 )
+from vestry.market.tools import MarketDataProvider
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,16 @@ class MerchantExpenseRow:
 
 class LedgerTransactionRepository(LedgerRepositoryBase):
     """Transaction CRUD + list operations."""
+
+    def __init__(
+        self,
+        ledger_id: str | None = None,
+        *,
+        market_data_provider: MarketDataProvider,
+        owner_user_id: str | None = None,
+    ) -> None:
+        super().__init__(ledger_id=ledger_id, owner_user_id=owner_user_id)
+        self._market_data_provider = market_data_provider
 
     async def list_business_tag_counts(self) -> dict[str, Any]:
         """Distinct 长标签 with row counts (system/import tags ignored)."""
@@ -173,14 +184,10 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             )
             if as_of is not None:
                 stmt = stmt.where(CurrentTransactionModel.date <= as_of)
-            stmt = (
-                stmt
-                .order_by(
-                    CurrentTransactionModel.date.desc(),
-                    CurrentTransactionModel.created_at.desc(),
-                )
-                .limit(total_limit)
-            )
+            stmt = stmt.order_by(
+                CurrentTransactionModel.date.desc(),
+                CurrentTransactionModel.created_at.desc(),
+            ).limit(total_limit)
             rows = (await session.execute(stmt)).scalars().all()
             return await self._map_many(session, rows)
 
@@ -366,13 +373,17 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
             selected_ids = [value for value in selected_ids if value is not None]
             if selected_ids:
                 models = (
-                    await session.execute(
-                        select(CurrentTransactionModel).where(
-                            CurrentTransactionModel.ledger_id == ledger_id,
-                            CurrentTransactionModel.id.in_(selected_ids),
+                    (
+                        await session.execute(
+                            select(CurrentTransactionModel).where(
+                                CurrentTransactionModel.ledger_id == ledger_id,
+                                CurrentTransactionModel.id.in_(selected_ids),
+                            )
                         )
                     )
-                ).scalars().all()
+                    .scalars()
+                    .all()
+                )
                 model_by_id = {str(row.id): row for row in models}
                 ordered_models = [
                     model_by_id[record_key]
@@ -381,8 +392,7 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
                 ]
                 if len(ordered_models) != len(selection.selected_record_keys):
                     raise ValueError(
-                        "transaction query source snapshot changed; "
-                        "restart pagination"
+                        "transaction query source snapshot changed; restart pagination"
                     )
                 mapped_rows = await self._map_many(session, ordered_models)
                 validate_selected_transaction_snapshot(
@@ -617,7 +627,11 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         tag_operator: Literal["any", "not"] = "any",
         category_operator: Literal["any", "not"] = "any",
     ) -> dict[str, float | int]:
-        analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
+        analytics = LedgerAnalyticsRepository(
+            ledger_id=self._ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        )
         return await analytics.get_transaction_summary(
             start_date=start_date,
             end_date=end_date,
@@ -635,7 +649,11 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
         end_date: date | None = None,
         tag: str | None = None,
     ) -> list[dict[str, float | int | str]]:
-        analytics = LedgerAnalyticsRepository(ledger_id=self._ledger_id)
+        analytics = LedgerAnalyticsRepository(
+            ledger_id=self._ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        )
         result = await analytics.get_transaction_category_breakdown(
             start_date=start_date,
             end_date=end_date,
@@ -646,11 +664,19 @@ class LedgerTransactionRepository(LedgerRepositoryBase):
     async def get_accounts_for_type(
         self, transaction_type: str
     ) -> dict[str, list[dict[str, Any]]]:
-        repo = LedgerAccountRepository(ledger_id=self._ledger_id)
+        repo = LedgerAccountRepository(
+            ledger_id=self._ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        )
         return await repo.get_accounts_for_type(transaction_type)
 
     async def get_all_accounts(self) -> list[dict[str, Any]]:
-        repo = LedgerAccountRepository(ledger_id=self._ledger_id)
+        repo = LedgerAccountRepository(
+            ledger_id=self._ledger_id,
+            market_data_provider=self._market_data_provider,
+            owner_user_id=self._owner_user_id,
+        )
         return await repo.get_all_accounts()
 
     async def get_categories(self) -> list[dict[str, Any]]:
