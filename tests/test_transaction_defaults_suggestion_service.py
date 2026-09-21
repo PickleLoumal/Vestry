@@ -1,153 +1,47 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import time
 from datetime import date
 from decimal import Decimal
-from types import SimpleNamespace
-from typing import Any
-from unittest.mock import ANY
+from unittest.mock import AsyncMock
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.services.transaction_defaults_suggestion import (
     TransactionDefaultsSuggestionService,
 )
-from vestry.ledger.business_date import business_date_scope
-from vestry.runtime.model_routing import (
-    ModelSlot,
-    SlotOverride,
-    UserModelPreferences,
-    preferences_scope,
-)
+from vestry.domain.entities.transaction import Transaction, TransactionType
+from vestry.infrastructure.clients.typesafe import Evaluation, TypeSafeError
 
 
-def _fallback() -> dict[str, Any]:
-    return {
-        "summary": "Ledger habit: coffee usually used Cash.",
-        "confidence": "medium",
-        "top_account_confidence": "medium",
-        "top_category_confidence": "medium",
-        "match_count": 3,
-        "match_basis": "text_similarity",
-        "top_account": {
-            "id": "acc-cash",
-            "name": "Cash",
-            "count": 2,
-            "score": 0.82,
-        },
-        "top_category": {
-            "id": "cat-coffee",
-            "name": "Coffee",
-            "path": "Dining / Coffee",
-            "count": 2,
-            "score": 0.84,
-        },
-        "top_accounts": [
-            {
-                "id": "acc-cash",
-                "name": "Cash",
-                "count": 2,
-                "score": 0.82,
-            }
-        ],
-        "top_categories": [
-            {
-                "id": "cat-coffee",
-                "name": "Coffee",
-                "path": "Dining / Coffee",
-                "count": 2,
-                "score": 0.84,
-            }
-        ],
-        "suggested_tags": ["Daily Expenses"],
-        "suggested_title": None,
-        "title_confidence": "none",
-        "recent_matches": [],
-        "matched_transaction_ids": ["transaction-1", "transaction-2", "transaction-3"],
-        "description_signal": "Client coffee",
-        "match_strategy": "text_similarity",
-        "overall_score": 0.84,
-        "top_account_score": 0.82,
-        "top_category_score": 0.84,
-        "matched_terms": ["coffee"],
-        "candidate_source": "recent_rows",
-        "tag_confidence": "medium",
-        "ledger_id": "ledger-1",
-        "as_of": "2026-08-08",
-        "scope_fingerprint": "a" * 64,
-        "source_revision": "b" * 64,
+def transaction(**changes):
+    values = {
+        "id": "t1",
+        "amount": Decimal("35"),
+        "currency": "HKD",
+        "transaction_type": TransactionType.EXPENSE,
+        "date": date(2026, 9, 19),
+        "description": "Morning coffee",
+        "journal_entry_id": "j1",
+        "entry_kind": "expense",
+        "category_id": "coffee",
+        "source_account_id": "cash",
+        "destination_account_id": None,
     }
+    return Transaction(**(values | changes))
 
 
-def _uncertain_fallback() -> dict[str, Any]:
-    fallback = _fallback()
-    fallback["confidence"] = "low"
-    fallback["top_account_confidence"] = "low"
-    fallback["top_category_confidence"] = "low"
-    fallback["tag_confidence"] = "low"
-    return fallback
-
-
-def _empty_fallback() -> dict[str, Any]:
-    result = _uncertain_fallback()
-    result.update(
-        match_count=0,
-        matched_transaction_ids=[],
-        matched_terms=[],
-        match_basis="none",
-        match_strategy="none",
-        overall_score=None,
-        top_account=None,
-        top_category=None,
-        top_accounts=[],
-        top_categories=[],
-        suggested_tags=[],
-        top_account_confidence="none",
-        top_category_confidence="none",
-        tag_confidence="none",
-        confidence="none",
-        top_account_score=None,
-        top_category_score=None,
-    )
-    return result
-
-
-class _DeterministicDefaults:
-    def __init__(self, result: dict[str, Any] | None = None) -> None:
-        self.result = result or _fallback()
-        self.calls: list[dict[str, Any]] = []
-
-    async def suggest(self, **kwargs: Any) -> dict[str, Any]:
-        self.calls.append(kwargs)
-        return self.result
-
-
-class _CanonicalRepository:
-    async def get_all(self, **_kwargs: Any) -> list[Any]:
-        return []
-
-    async def get_all_accounts(self) -> list[dict[str, Any]]:
-        return [
-            {
-                "id": "acc-cash",
-                "name": "Cash",
-                "type": "asset",
-                "currency_code": "HKD",
-            },
-            {
-                "id": "acc-business",
-                "name": "Business Card",
-                "type": "liability",
-                "currency_code": "HKD",
-            },
+class Repository:
+    def __init__(self, history=None):
+        self.history = [transaction()] if history is None else history
+        self.accounts = [
+            {"id": "cash", "name": "Cash"},
+            {"id": "card", "name": "HSBC Card"},
         ]
-
-    async def get_categories(self) -> list[dict[str, Any]]:
-        return [
+        self.categories = [
             {
-                "id": "cat-coffee",
+                "id": "coffee",
                 "name": "Coffee",
                 "full_path": "Dining / Coffee",
                 "type": "expense",
@@ -155,371 +49,262 @@ class _CanonicalRepository:
                 "is_budgetable": True,
             },
             {
-                "id": "cat-client",
-                "name": "Client entertainment",
-                "full_path": "Work / Client entertainment",
+                "id": "client",
+                "name": "Client meals",
+                "full_path": "Work / Client meals",
                 "type": "expense",
                 "is_leaf": True,
                 "is_budgetable": True,
             },
+            {"id": "parent", "name": "Dining", "type": "expense", "is_leaf": False},
             {
-                "id": "cat-parent",
-                "name": "Work",
-                "full_path": "Work",
+                "id": "internal",
+                "name": "Adjustment",
                 "type": "expense",
-                "is_leaf": False,
-                "is_budgetable": True,
+                "is_leaf": True,
+                "is_budgetable": False,
             },
+            {"id": "salary", "name": "Salary", "type": "income", "is_leaf": True},
         ]
 
+    async def resolved_ledger_id(self):
+        return "ledger-1"
 
-class _FakeLLM:
-    enabled = True
+    async def get_all(self, **kwargs):
+        assert kwargs["limit"] == 1000
+        return self.history
 
-    def __init__(self, response: dict[str, Any]) -> None:
-        self.response = response
-        self.calls: list[dict[str, Any]] = []
+    async def get_accounts_for_type(self, _type):
+        return {"source_accounts": self.accounts, "destination_accounts": self.accounts}
 
-    async def chat(self, **kwargs: Any) -> str:
+    async def get_categories(self):
+        return self.categories
+
+
+class Client:
+    def __init__(self, **choices):
+        self.choices = {
+            "category": "coffee",
+            "explicit_account": "unstated",
+            "tag": "Daily Expenses",
+            "history": "none",
+        } | choices
+        self.calls = []
+
+    async def evaluate(self, **kwargs):
         self.calls.append(kwargs)
-        return json.dumps(self.response)
-
-    async def close(self) -> None:
-        return None
-
-
-@pytest.mark.asyncio
-async def test_model_selects_only_canonical_candidates_with_binding_mode() -> None:
-    deterministic = _DeterministicDefaults(_empty_fallback())
-    llm = _FakeLLM(
-        {
-            "account_id": "acc-business",
-            "category_id": "cat-parent",
-            "tags": ["Daily Expenses"],
-            "account_confidence": "high",
-            "category_confidence": "high",
-            "tag_confidence": "medium",
-            "reason": "Client coffee is most consistent with a business expense.",
-        }
-    )
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=deterministic,
-        llm=llm,
-        repository=_CanonicalRepository(),
-    )
-
-    with business_date_scope(date(2026, 8, 8)):
-        result = await service.suggest(
-            query="Client coffee",
-            amount=Decimal("48.00"),
-            transaction_type="expense",
+        return Evaluation.model_validate(
+            {
+                "model": kwargs["model"],
+                "usage": {"input_tokens": 300, "output_tokens": 30},
+                "answers": {
+                    name: {
+                        "type": "choice",
+                        "choice": self.choices[name],
+                        "confidence": 0.9,
+                        "probabilities": {
+                            key: 1.0 if key == self.choices[name] else 0.0
+                            for key in question.criteria
+                        },
+                    }
+                    for name, question in kwargs["questions"].items()
+                },
+            }
         )
 
-    assert deterministic.calls == [
-        {
-            "query": "Client coffee",
-            "amount": Decimal("48.00"),
-            "transaction_type": "expense",
-            "as_of": date(2026, 8, 8),
-        }
-    ]
-    assert result["top_account"] == {
-        "id": "acc-business",
-        "name": "Business Card",
-        "count": 0,
-        "score": None,
-    }
-    assert result["top_category"] == {
-        "id": "cat-parent",
-        "name": "Work",
-        "path": "Work",
-        "count": 0,
-        "score": None,
-    }
-    assert result["top_account_confidence"] == "high"
-    assert result["top_category_confidence"] == "high"
-    assert result["suggested_tags"] == ["Daily Expenses"]
-    assert result["match_basis"] == "llm_rerank"
-    assert result["candidate_source"] == "model_canonical"
-    assert llm.calls == [
-        {
-            "messages": ANY,
-            "max_tokens": 4096,
-            "temperature": 0.0,
-            "json_mode": True,
-            "model": "Qwen3.6-27B",
-            "provider_options": {"thinking": False},
-        }
-    ]
-    prompt = llm.calls[0]["messages"]
-    assert "cat-parent" in json.dumps(prompt)
-    assert "acc-business" in json.dumps(prompt)
-    assert "cat-client" in json.dumps(prompt)
+
+def service(repo=None, client=None, **kwargs):
+    return TransactionDefaultsSuggestionService(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        repository=repo or Repository(),
+        client=client or Client(),
+        **kwargs,
+    )
 
 
 @pytest.mark.asyncio
-async def test_model_discards_invented_ids_and_tags() -> None:
-    fallback = _empty_fallback()
-    llm = _FakeLLM(
-        {
-            "account_id": "invented-account",
-            "category_id": "invented-category",
-            "tags": ["invented-tag"],
-            "account_confidence": "high",
-            "category_confidence": "high",
-            "tag_confidence": "high",
-            "reason": "Invented values should never escape validation.",
-        }
+async def test_independent_jev_choices_and_code_owned_habit():
+    client = Client(category="client")
+    result = await service(client=client).suggest(
+        query="客户午餐", amount=None, transaction_type="expense"
     )
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(fallback),
-        llm=llm,
-        repository=_CanonicalRepository(),
-    )
-
-    result = await service.suggest(
-        query="Client coffee",
-        amount=Decimal("48.00"),
-        transaction_type="expense",
-    )
-
-    assert result == fallback
-
-
-@pytest.mark.asyncio
-async def test_stream_publishes_only_ai_choices_before_fallback() -> None:
-    release = asyncio.Event()
-    category_ready = asyncio.Event()
-    updates: list[dict[str, Any]] = []
-
-    class _StreamingLLM(_FakeLLM):
-        async def chat_stream(self, **_kwargs: Any):
-            yield '{"category_id":"cat-coffee","category_confidence":"high",'
-            category_ready.set()
-            await release.wait()
-            yield '"tags":["Daily Expenses"]}'
-
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(_empty_fallback()),
-        llm=_StreamingLLM({}),
-        repository=_CanonicalRepository(),
-    )
-    task = asyncio.create_task(
-        service.suggest(
-            query="coffee",
-            transaction_type="expense",
-            on_update=updates.append,
-        )
-    )
-    try:
-        await asyncio.wait_for(category_ready.wait(), timeout=1)
-        assert not task.done()
-        assert all(update["top_account"] is None for update in updates)
-        assert updates[-1]["top_category"]["id"] == "cat-coffee"
-        release.set()
-        result = await task
-        assert result["suggested_tags"] == ["Daily Expenses"]
-        assert result["top_account"] is not None
-    finally:
-        release.set()
-        await task
-
-
-@pytest.mark.asyncio
-async def test_missing_account_uses_category_habit_before_global_frequency() -> None:
-    from vestry.domain.entities.transaction import TransactionType
-
-    class _HistoryRepository(_CanonicalRepository):
-        async def get_all(self, **_kwargs: Any) -> list[Any]:
-            return [
-                SimpleNamespace(
-                    transaction_type=TransactionType.EXPENSE,
-                    source_account_id="acc-cash",
-                    category_id="cat-client",
-                )
-                for _ in range(10)
-            ] + [
-                SimpleNamespace(
-                    transaction_type=TransactionType.EXPENSE,
-                    source_account_id="acc-business",
-                    category_id="cat-coffee",
-                )
-            ]
-
-    llm = _FakeLLM({"category_id": "cat-coffee", "category_confidence": "high"})
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(_empty_fallback()),
-        llm=llm,
-        repository=_HistoryRepository(),
-    )
-    result = await service.suggest(query="coffee", transaction_type="expense")
-    assert result["top_account"]["id"] == "acc-business"
-    assert result["top_account"]["count"] == 0
+    assert result["top_category"]["id"] == "client"
+    assert result["top_account"]["id"] == "cash"
+    assert result["top_account"]["score"] is None
     assert result["top_account_confidence"] == "low"
-    assert result["top_category"]["id"] == "cat-coffee"
-    payload = json.loads(llm.calls[0]["messages"][1]["content"])
-    assert payload["canonical_accounts"][0]["usage_count"] == 10
+    assert result["match_count"] == 0
+    assert result["suggested_tags"] == ["Daily Expenses"]
+    assert result["match_strategy"] == "jev_choice"
+    assert len(result["source_revision"]) == 64
+    assert len(client.calls) == 1
+    call = client.calls[0]
+    assert call["model"] == "jev-1.13.0"
+    assert set(call["questions"]) == {"category", "explicit_account", "tag", "history"}
+    assert set(call["questions"]["category"].criteria) == {"coffee", "client", "none"}
+    assert "usage" not in str(call["state"])
 
 
 @pytest.mark.asyncio
-async def test_model_result_after_three_seconds_is_not_discarded() -> None:
-    class _DelayedLLM(_FakeLLM):
-        async def chat(self, **kwargs: Any) -> str:
-            await asyncio.sleep(3.05)
-            return await super().chat(**kwargs)
-
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(_empty_fallback()),
-        llm=_DelayedLLM({"category_id": "cat-coffee", "category_confidence": "low"}),
-        repository=_CanonicalRepository(),
+@pytest.mark.parametrize(
+    "choice,expected", [("card", "card"), ("ambiguous", None), ("unavailable", None)]
+)
+async def test_explicit_account_and_abstentions_override_habits(choice, expected):
+    result = await service(client=Client(explicit_account=choice)).suggest(
+        query="coffee", transaction_type="expense"
     )
-    result = await service.suggest(query="coffee", transaction_type="expense")
-    assert result["top_category"]["id"] == "cat-coffee"
-    assert result["top_category_confidence"] == "low"
+    assert (result["top_account"]["id"] if result["top_account"] else None) == expected
 
 
 @pytest.mark.asyncio
-async def test_model_enrichment_timeout_surfaces_failure_for_retry() -> None:
-    fallback = _empty_fallback()
-
-    class _SlowLLM(_FakeLLM):
-        async def chat(self, **_kwargs: Any) -> str:
-            await asyncio.sleep(0.25)
-            return "not-json"
-
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(fallback),
-        llm=_SlowLLM({}),
-        repository=_CanonicalRepository(),
-        model_timeout_seconds=0.02,
+async def test_category_specific_habits_win_over_global_habits():
+    repo = Repository(
+        [
+            transaction(id=f"t{i}", category_id="client", source_account_id="card")
+            for i in range(10)
+        ]
+        + [transaction()]
     )
-
-    started_at = time.perf_counter()
-    with pytest.raises(TimeoutError, match="Please retry"):
-        await service.suggest(
-            query="A new merchant",
-            amount=Decimal("48.00"),
-            transaction_type="expense",
-        )
-    elapsed = time.perf_counter() - started_at
-
-    assert elapsed < 0.1
+    result = await service(repo=repo).suggest(query="咖啡", transaction_type="expense")
+    assert result["top_account"]["id"] == "cash"
 
 
 @pytest.mark.asyncio
-async def test_model_enrichment_uses_latency_bound_actor_mode() -> None:
-    llm = _FakeLLM(
-        {
-            "account_id": None,
-            "category_id": None,
-            "tags": [],
-            "suggested_title": "New merchant",
-            "title_confidence": "medium",
-        }
+async def test_no_history_does_not_invent_an_account_or_title():
+    client = Client()
+    result = await service(repo=Repository([]), client=client).suggest(
+        query="咖啡", transaction_type="expense"
     )
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(_empty_fallback()),
-        llm=llm,
-        repository=_CanonicalRepository(),
-    )
-    prefs = UserModelPreferences(
-        overrides={
-            ModelSlot.TRANSACTION_DEFAULTS: SlotOverride(
-                provider="deepseek",
-                model="deepseek-v4-flash-vision-exp",
-                mode="deepseek-v4-flash-vision-effort-high",
+    assert result["top_account"] is None
+    assert result["suggested_title"] is None
+    assert "history" not in client.calls[0]["questions"]
+    assert result["top_category"]["id"] == "coffee"
+
+
+@pytest.mark.asyncio
+async def test_income_uses_receiving_account_and_never_expense_tags():
+    repo = Repository(
+        [
+            transaction(
+                transaction_type=TransactionType.INCOME,
+                category_id="salary",
+                source_account_id="card",
+                destination_account_id="cash",
             )
-        }
+        ]
     )
-
-    with preferences_scope(prefs):
-        await service.suggest(
-            query="A new merchant",
-            amount=Decimal("48.00"),
-            transaction_type="expense",
-        )
-
-    assert llm.calls[0]["provider_options"] == {
-        "thinking": True,
-        "reasoning_effort": "low",
-    }
-
-
-@pytest.mark.asyncio
-async def test_missing_model_configuration_returns_deterministic_fallback() -> None:
-    fallback = _fallback()
-
-    class _DisabledLLM(_FakeLLM):
-        enabled = False
-
-        async def chat(self, **_kwargs: Any) -> str:
-            raise AssertionError("disabled model must not be called")
-
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(fallback),
-        llm=_DisabledLLM({}),
-        repository=_CanonicalRepository(),
+    client = Client(category="salary")
+    result = await service(repo=repo, client=client).suggest(
+        query="salary", transaction_type="income"
     )
-
-    result = await service.suggest(
-        query="Client coffee",
-        amount=Decimal("48.00"),
-        transaction_type="expense",
-    )
-
-    assert result == fallback
-
-
-@pytest.mark.asyncio
-async def test_backend_markers_are_removed_even_when_model_is_disabled() -> None:
-    fallback = _fallback()
-    fallback["suggested_tags"] = ["subscription", "credit-card-payment"]
-    fallback["tag_confidence"] = "high"
-
-    class _DisabledLLM(_FakeLLM):
-        enabled = False
-
-        async def chat(self, **_kwargs: Any) -> str:
-            raise AssertionError("disabled model must not be called")
-
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(fallback),
-        llm=_DisabledLLM({}),
-        repository=_CanonicalRepository(),
-    )
-
-    result = await service.suggest(
-        query="Linear subscription",
-        amount=Decimal("80"),
-        transaction_type="expense",
-    )
-
+    assert result["top_account"]["id"] == "cash"
     assert result["suggested_tags"] == []
-    assert result["tag_confidence"] == "none"
+    assert "tag" not in client.calls[0]["questions"]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("response", ["not-json", "[]"])
-async def test_model_invalid_response_degrades_to_deterministic_fallback(
-    response: str,
-) -> None:
-    fallback = _empty_fallback()
-
-    class _InvalidLLM(_FakeLLM):
-        async def chat(self, **kwargs: Any) -> str:
-            self.calls.append(kwargs)
-            return response
-
-    service = TransactionDefaultsSuggestionService(
-        deterministic_service=_DeterministicDefaults(fallback),
-        llm=_InvalidLLM({}),
-        repository=_CanonicalRepository(),
+@pytest.mark.parametrize(
+    "category,title,match_count", [("coffee", "Morning coffee", 1), ("client", None, 0)]
+)
+async def test_title_is_copied_only_from_compatible_jev_selected_history(
+    category, title, match_count
+):
+    result = await service(client=Client(category=category, history="h0")).suggest(
+        query="咖啡", transaction_type="expense"
     )
+    assert result["suggested_title"] == title
+    assert result["match_count"] == match_count
 
-    result = await service.suggest(
-        query="Client coffee",
-        amount=Decimal("48.00"),
-        transaction_type="expense",
+
+@pytest.mark.asyncio
+async def test_empty_candidates_and_transfer_do_not_call_provider():
+    repo = Repository([])
+    repo.categories = []
+    repo.accounts = []
+    client = Client()
+    for type_ in ("income", "transfer"):
+        result = await service(repo=repo, client=client).suggest(
+            query="something", transaction_type=type_
+        )
+        assert result["confidence"] == "none"
+    assert client.calls == []
+
+
+@pytest.mark.asyncio
+async def test_unknown_category_and_tag_stay_empty():
+    result = await service(
+        client=Client(category="none", tag="none", explicit_account="ambiguous")
+    ).suggest(query="something", transaction_type="expense")
+    assert result["top_category"] is None
+    assert result["suggested_tags"] == []
+    assert result["confidence"] == "none"
+
+
+@pytest.mark.asyncio
+async def test_catalog_overflow_is_not_silently_truncated():
+    repo = Repository([])
+    repo.accounts = [{"id": str(i), "name": str(i)} for i in range(253)]
+    client = Client()
+    with pytest.raises(TypeSafeError, match="Too many"):
+        await service(repo=repo, client=client).suggest(
+            query="coffee", transaction_type="expense"
+        )
+    assert not client.calls
+
+
+@pytest.mark.asyncio
+async def test_provider_failure_is_not_replaced_by_rule_matches():
+    client = Client()
+    client.evaluate = AsyncMock(side_effect=TypeSafeError("provider unavailable"))
+    with pytest.raises(TypeSafeError, match="unavailable"):
+        await service(client=client).suggest(query="coffee", transaction_type="expense")
+
+
+@pytest.mark.asyncio
+async def test_timeout_and_cancellation_stop_the_request():
+    entered = asyncio.Event()
+    cancelled = asyncio.Event()
+
+    async def evaluate(**_kwargs):
+        entered.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            cancelled.set()
+
+    client = Client()
+    client.evaluate = evaluate
+    with pytest.raises(TypeSafeError, match="timed out"):
+        await service(client=client, model_timeout_seconds=0.01).suggest(
+            query="coffee", transaction_type="expense"
+        )
+    assert cancelled.is_set()
+    entered.clear()
+    cancelled.clear()
+    task = asyncio.create_task(
+        service(client=client).suggest(query="coffee", transaction_type="expense")
     )
+    await entered.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert cancelled.is_set()
 
-    assert result == fallback
+
+@pytest.mark.asyncio
+async def test_uncertain_unstated_account_does_not_trigger_habit():
+    client = Client()
+    evaluate = client.evaluate
+
+    async def uncertain(**kwargs):
+        result = await evaluate(**kwargs)
+        answer = result.answers["explicit_account"]
+        answer.probabilities.update(unstated=0.53, unavailable=0.46, card=0.01)
+        answer.confidence = 0.42
+        return result
+
+    client.evaluate = uncertain
+    result = await service(client=client).suggest(
+        query="用没登记的XYZ银行买咖啡", transaction_type="expense"
+    )
+    assert result["top_account"] is None
+    assert result["top_category"]["id"] == "coffee"

@@ -41,6 +41,8 @@ class Probe:
 
 
 def _probe(provider: str) -> Probe:
+    if provider == "typesafe":
+        return Probe("https://api.typesafe.ai/v1/models")
     if provider == "glm":
         return Probe(
             f"{settings.glm_base_url.rstrip('/')}/chat/completions",
@@ -130,8 +132,8 @@ def _valid_response(provider: str, payload: Any) -> bool:
     if not isinstance(payload, dict) or "error" in payload:
         return False
     if provider not in {"glm", "voyage"}:
-        rows = payload.get("models" if provider == "gemini" else "data")
-        key = "name" if provider == "gemini" else "id"
+        rows = payload.get("models" if provider in {"gemini", "typesafe"} else "data")
+        key = "name" if provider in {"gemini", "typesafe"} else "id"
         return (
             isinstance(rows, list)
             and bool(rows)

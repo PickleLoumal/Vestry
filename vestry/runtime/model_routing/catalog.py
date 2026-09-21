@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Literal
 
-ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen"]
+ProviderId = Literal["xai", "gemini", "glm", "deepseek", "qwen", "typesafe"]
 
 _DEEPSEEK_FLASH_MODEL = "deepseek-v4-flash-vision-exp"
 
@@ -91,6 +91,7 @@ DEFAULT_VISION_MODE = f"{_DEEPSEEK_FLASH_MODEL}-effort-low"
 # Curated product options. Keep this list intentional — not every upstream
 # model id belongs in the settings UI.
 MODEL_OPTIONS: tuple[ModelOption, ...] = (
+    ModelOption("typesafe", "jev-1.13.0", "TypeSafe Jev 1.13"),
     ModelOption("xai", "grok-4.3-latest", "Grok 4.3"),
     ModelOption("xai", "grok-4-1-fast-reasoning", "Grok 4.1 Fast Reasoning"),
     ModelOption("xai", "grok-4.5", "Grok 4.5"),
@@ -219,10 +220,9 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             description=(
                 "Suggests account, category, and tags while you edit a transaction."
             ),
-            default_provider="qwen",
-            default_model="Qwen3.6-27B",
-            allowed_keys=_SETTINGS_MODEL_KEYS,
-            default_mode="qwen3.6-27b",
+            default_provider="typesafe",
+            default_model="jev-1.13.0",
+            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
         ),
         SlotDefinition(
             slot=ModelSlot.CSV_IMPORT,

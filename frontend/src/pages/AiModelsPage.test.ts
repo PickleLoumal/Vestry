@@ -38,3 +38,76 @@ describe('AI model preference contracts', () => {
     ).toThrow('missing a matching runtime mode')
   })
 })
+
+it('shows Quick suggestions as Jev and saves its native binding with no chat mode', async () => {
+  const { render, screen, fireEvent, waitFor } = await import('@testing-library/react')
+  const { createElement } = await import('react')
+  const { MemoryRouter } = await import('react-router')
+  const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query')
+  const { AiModelsPage } = await import('./AiModelsPage')
+  const slots = [
+    {
+      slot: 'transaction_defaults',
+      provider: 'typesafe',
+      model: 'jev-1.13.0',
+      mode: null,
+      enabled: true,
+      has_enable_flag: false,
+      title: 'Quick suggestions',
+      description: 'Suggest defaults',
+      group: 'Transactions',
+      allowed_keys: ['typesafe:jev-1.13.0'],
+      source: 'catalog',
+    },
+    {
+      slot: 'csv_import',
+      provider: 'glm',
+      model: 'glm-4.7-flash',
+      mode: 'glm-4.7-flash',
+      enabled: true,
+      has_enable_flag: true,
+      title: 'CSV import',
+      description: 'Import rows',
+      group: 'Imports',
+      allowed_keys: ['glm:glm-4.7-flash'],
+      source: 'catalog',
+    },
+  ]
+  customFetch.mockResolvedValue({ version: 1, slots })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const view = render(
+    createElement(
+      QueryClientProvider,
+      { client },
+      createElement(MemoryRouter, null, createElement(AiModelsPage))
+    )
+  )
+  expect(await screen.findByText('TypeSafe Jev 1.13')).toBeInTheDocument()
+  expect(screen.queryByLabelText('Model for Quick suggestions')).not.toBeInTheDocument()
+  fireEvent.click(screen.getByRole('switch', { name: 'Enable CSV import' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+  await waitFor(() =>
+    expect(customFetch).toHaveBeenCalledWith('/agents/model-preferences', {
+      method: 'PUT',
+      body: {
+        slots: [
+          {
+            slot: 'transaction_defaults',
+            provider: 'typesafe',
+            model: 'jev-1.13.0',
+            mode: null,
+            enabled: null,
+          },
+          {
+            slot: 'csv_import',
+            provider: 'glm',
+            model: 'glm-4.7-flash',
+            mode: 'glm-4.7-flash',
+            enabled: false,
+          },
+        ],
+      },
+    })
+  )
+  view.unmount()
+})

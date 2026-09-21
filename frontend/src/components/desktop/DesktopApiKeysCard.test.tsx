@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import userEvent from '@testing-library/user-event'
 
@@ -33,6 +33,22 @@ describe('DesktopApiKeysCard', () => {
     }))
   })
 
+  it('verifies and saves Jev as an actor-owned TypeSafe key', async () => {
+    const user = userEvent.setup()
+    api.put.mockResolvedValue({ configured: { typesafe: true } })
+    render(<DesktopApiKeysCard />)
+    const field = screen.getByLabelText('TypeSafe API key (Jev)')
+    await user.type(field, 'fake-typesafe-key')
+    fireEvent.submit(field.closest('form')!)
+    await waitFor(() =>
+      expect(api.put).toHaveBeenCalledWith('/provider-credentials/typesafe', {
+        apiKey: 'fake-typesafe-key',
+      })
+    )
+    await waitFor(() => expect(field).toHaveValue(''))
+    expect(field).toHaveAttribute('type', 'password')
+  })
+
   it('keeps failed keys editable and retries only unsaved keys before continuing', async () => {
     const user = userEvent.setup()
     const onContinue = vi.fn()
@@ -45,10 +61,15 @@ describe('DesktopApiKeysCard', () => {
     await user.type(screen.getByLabelText('GLM API key'), 'fake-glm-key')
     await user.type(screen.getByLabelText('DeepSeek API key'), 'fake-deepseek-key')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining('API key verification failed'),
-      expect.objectContaining({ description: expect.stringContaining('This key could not be saved'), position: 'top-center' })
-    ))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('API key verification failed'),
+        expect.objectContaining({
+          description: expect.stringContaining('This key could not be saved'),
+          position: 'top-center',
+        })
+      )
+    )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByLabelText('DeepSeek API key')).toHaveAccessibleDescription(
       'This key could not be saved. Try again.'
@@ -110,10 +131,15 @@ describe('DesktopApiKeysCard', () => {
         detail: { code: 'invalid_key', retryable: false },
       })
     )
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining('API key verification failed'),
-      expect.objectContaining({ description: expect.stringContaining('This API key was not accepted'), position: 'top-center' })
-    ))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('API key verification failed'),
+        expect.objectContaining({
+          description: expect.stringContaining('This API key was not accepted'),
+          position: 'top-center',
+        })
+      )
+    )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.queryByText('unsafe upstream key echo')).not.toBeInTheDocument()
     expect(input).toHaveValue('fake-replacement-key')
@@ -133,10 +159,15 @@ describe('DesktopApiKeysCard', () => {
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={vi.fn()} />)
     await user.type(screen.getByLabelText('Voyage API key'), 'fake-voyage-key')
     await user.click(screen.getByRole('button', { name: 'Continue' }))
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
-      expect.stringContaining('API key verification failed'),
-      expect.objectContaining({ description: expect.stringContaining('Verification timed out'), position: 'top-center' })
-    ))
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        expect.stringContaining('API key verification failed'),
+        expect.objectContaining({
+          description: expect.stringContaining('Verification timed out'),
+          position: 'top-center',
+        })
+      )
+    )
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Voyage API key')).toHaveValue('fake-voyage-key')
   })
@@ -144,7 +175,12 @@ describe('DesktopApiKeysCard', () => {
   it('verifies on blur and Continue awaits the same request without sending the key twice', async () => {
     const user = userEvent.setup()
     let resolveVerification!: (value: unknown) => void
-    api.put.mockImplementationOnce(() => new Promise((resolve) => { resolveVerification = resolve }))
+    api.put.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveVerification = resolve
+        })
+    )
     const onContinue = vi.fn()
     render(<DesktopApiKeysCard appearance="onboarding" onContinue={onContinue} />)
     await user.type(screen.getByLabelText('GLM API key'), 'fake-key')
@@ -193,6 +229,7 @@ describe('DesktopApiKeysCard', () => {
     expect(screen.getByLabelText('DeepSeek API key')).toBeInTheDocument()
     expect(screen.getByLabelText('Voyage API key')).toBeInTheDocument()
     expect(screen.getByLabelText('Qwen API key')).toBeInTheDocument()
+    expect(screen.getByLabelText('TypeSafe API key (Jev)')).toBeInTheDocument()
     expect(screen.queryByLabelText('Z.ai API key')).not.toBeInTheDocument()
     await waitFor(() => {
       expect(field).toHaveAttribute('placeholder', '••••••••')

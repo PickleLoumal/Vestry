@@ -16,7 +16,7 @@ BookkeepingMatchStrategy = Literal[
     "amount_only_fallback",
     "amount_only",
     "category_profile",
-    "llm_rerank",
+    "jev_choice",
 ]
 BookkeepingCandidateSource = Literal[
     "none",
@@ -104,9 +104,7 @@ class BookkeepingDefaultsResult(BaseModel):
     @model_validator(mode="after")
     def validate_provenance_frontier(self) -> BookkeepingDefaultsResult:
         date.fromisoformat(self.as_of)
-        if len(set(self.matched_transaction_ids)) != len(
-            self.matched_transaction_ids
-        ):
+        if len(set(self.matched_transaction_ids)) != len(self.matched_transaction_ids):
             raise ValueError(
                 "bookkeeping match frontier contains duplicate transactions"
             )
@@ -138,6 +136,13 @@ class BookkeepingDefaultsResult(BaseModel):
         return self
 
 
+class BookkeepingDefaultsMaterializedResult(BookkeepingDefaultsResult):
+    """Runtime-owned evidence envelope for a validated bookkeeping result."""
+
+    evidence: list[dict[str, Any]]
+    tool_name: Literal["bookkeeping_suggest_defaults"]
+
+
 def validate_bookkeeping_defaults_result(payload: Any) -> dict[str, Any]:
     return BookkeepingDefaultsResult.model_validate(payload).model_dump(mode="json")
 
@@ -146,11 +151,26 @@ def bookkeeping_defaults_output_schema() -> dict[str, Any]:
     return BookkeepingDefaultsResult.model_json_schema()
 
 
+def validate_bookkeeping_defaults_materialized_result(
+    payload: Any,
+) -> dict[str, Any]:
+    return BookkeepingDefaultsMaterializedResult.model_validate(payload).model_dump(
+        mode="json"
+    )
+
+
+def bookkeeping_defaults_materialized_output_schema() -> dict[str, Any]:
+    return BookkeepingDefaultsMaterializedResult.model_json_schema()
+
+
 __all__ = [
     "BookkeepingCandidateSource",
     "BookkeepingConfidence",
+    "BookkeepingDefaultsMaterializedResult",
     "BookkeepingDefaultsResult",
     "BookkeepingMatchStrategy",
+    "bookkeeping_defaults_materialized_output_schema",
     "bookkeeping_defaults_output_schema",
+    "validate_bookkeeping_defaults_materialized_result",
     "validate_bookkeeping_defaults_result",
 ]

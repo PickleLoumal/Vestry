@@ -16,6 +16,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 /** Write-only BYOK management for locally executed AI providers. */
 
 const KEY_FIELDS = [
+  { name: 'typesafe', label: 'TypeSafe API key (Jev)' },
   {
     name: 'xai',
     label: 'xAI API key',
@@ -178,12 +179,15 @@ export function DesktopApiKeysCard({
         const description = credentialErrorMessage(error)
         setFieldErrors((current) => ({ ...current, [provider]: description }))
         if (onboarding) {
-          toast.error(`${KEY_FIELDS.find((field) => field.name === provider)?.label} verification failed`, {
-            id: `api-key-error-${provider}`,
-            description,
-            position: 'top-center',
-            classNames: { icon: 'self-start !mt-0.5 !text-red-500' },
-          })
+          toast.error(
+            `${KEY_FIELDS.find((field) => field.name === provider)?.label} verification failed`,
+            {
+              id: `api-key-error-${provider}`,
+              description,
+              position: 'top-center',
+              classNames: { icon: 'self-start !mt-0.5 !text-red-500' },
+            }
+          )
         }
         return false
       } finally {
@@ -348,7 +352,9 @@ export function DesktopApiKeysCard({
                 <motion.p
                   id={`desktop-key-error-${field.name}`}
                   role={onboarding ? undefined : 'alert'}
-                  className={onboarding ? 'sr-only' : 'flex items-start gap-1.5 text-xs text-destructive'}
+                  className={
+                    onboarding ? 'sr-only' : 'flex items-start gap-1.5 text-xs text-destructive'
+                  }
                   initial={reduceMotion ? false : { opacity: 0, y: -4 }}
                   animate={{ opacity: 1, y: 0 }}
                 >

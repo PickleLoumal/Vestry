@@ -221,3 +221,34 @@ async def test_invalid_header_values_never_reach_network(monkeypatch, key):
     install_transport(monkeypatch, handler)
     with pytest.raises(cv.CredentialVerificationError, match="invalid_key_format"):
         await cv.verify_provider_credential("glm", key, owner_user_id=OWNER)
+
+
+@pytest.mark.asyncio
+async def test_typesafe_uses_authenticated_native_models_probe(
+    monkeypatch, usage_records
+):
+    requests = []
+
+    def handler(request):
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "models": [
+                    {
+                        "name": "jev-latest",
+                        "description": "Jev",
+                        "release_date": "2026-09-01",
+                    }
+                ]
+            },
+        )
+
+    install_transport(monkeypatch, handler)
+    await cv.verify_provider_credential("typesafe", "fake-key", owner_user_id=OWNER)
+    assert len(requests) == 1
+    assert requests[0].method == "GET"
+    assert str(requests[0].url) == "https://api.typesafe.ai/v1/models"
+    assert requests[0].headers["authorization"] == "Bearer fake-key"
+    for recorder in usage_records:
+        recorder.assert_not_called()
