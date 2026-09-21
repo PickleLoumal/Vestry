@@ -51,6 +51,10 @@ import {
 } from '@/lib/postHocVerificationAnimation'
 import { postHocVerifiableNumericEvidenceIds } from '@/lib/postHocVerificationCoverage'
 import { cn } from '@/lib/utils'
+import { ArtifactIntegrityError, customFetchBlob } from '@/shared/api/fetcher'
+import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
+import type { ArtifactPayload } from '@/shared/api/streaming'
+import { currencyMoneyOptions } from '@/shared/currencyMoney'
 import {
   type AnswerBlock,
   type AnswerDocument,
@@ -62,10 +66,7 @@ import {
   type MaterializedToolEvidence,
   ProtocolViolation,
   parseAttributedAnswer,
-} from '@/shared/api/attribution'
-import type { PostHocVerificationResult } from '@/shared/api/posthocVerification'
-import type { ArtifactPayload } from '@/shared/api/streaming'
-import { currencyMoneyOptions } from '@/shared/currencyMoney'
+} from '@vestry/runtime-contracts'
 import { answerPresentation } from './answerPresentation'
 import { EVIDENCE_DETAIL_PILL_CLASS } from './evidenceDetailStyles'
 
@@ -670,7 +671,7 @@ const evidenceDetailKind = (
   const entityKind = entityEvidenceDetailKind(item)
   if (entityKind) return entityKind
   if (item.source === 'user') return 'quote'
-  if (item.source === 'web' || item.source === 'scout' || metadataString(item, 'url') !== null) {
+  if (item.source === 'web' || item.source === 'market' || metadataString(item, 'url') !== null) {
     return 'external'
   }
   if (item.kind === 'quote' && textSpanForEvidence(item, context)) return 'quote'
@@ -687,6 +688,7 @@ const evidenceDetailKind = (
 
 const AccountEvidenceDetails = ({ item }: { item: EvidenceItem }) => {
   const account = accountIdentityFromEvidence(item, item.label)
+  if (!account) throw new ProtocolViolation('Account evidence is missing its identity')
   const accountType = metadataString(item, 'account_type')
   const lastActivity = metadataString(item, 'last_activity_date')
   const currency = item.quantity?.currency ?? metadataString(item, 'currency')
@@ -1548,7 +1550,7 @@ const EvidenceInspector = ({
           )
         })}
       </div>
-      {selectedDetailEvidence ? (
+      {selectedDetail ? (
         <VestrySelectionMenuCascade
           side="right"
           style={{ top: 0 }}
@@ -1556,14 +1558,14 @@ const EvidenceInspector = ({
           className="w-[300px] px-3 pb-1 pt-1"
           aria-label={`${
             EVIDENCE_DETAIL_TYPE_LABEL[
-              evidenceDetailKind(selectedDetailEvidence, context) ?? 'quote'
+              evidenceDetailKind(selectedDetail.evidence, context) ?? 'quote'
             ] ?? 'Evidence'
           } details for ${
-            metadataString(selectedDetailEvidence, 'transaction_description') ??
-            evidenceDisplayLabel(selectedDetailEvidence)
+            metadataString(selectedDetail.evidence, 'transaction_description') ??
+            evidenceDisplayLabel(selectedDetail.evidence)
           }`}
         >
-          <EvidenceDetails item={selectedDetailEvidence} context={context} />
+          <EvidenceDetails item={selectedDetail.evidence} context={context} />
         </VestrySelectionMenuCascade>
       ) : null}
     </section>
@@ -1687,7 +1689,7 @@ export const LiveEvidenceInline = memo(function LiveEvidenceInline({
       title="Evidence for this statement"
       allowInitialOpen={false}
     >
-      <sup className="ml-1 mr-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-zinc-100 p-0 text-[10px] font-medium leading-none tabular-nums text-zinc-500 transition-[background-color,color] duration-150 ease-out hover:bg-zinc-900 hover:text-white">
+      <sup className="ml-0 mr-[3px] inline-flex h-4 shrink-0 cursor-pointer items-center justify-center p-0 text-[10px] font-bold leading-none tabular-nums text-[#0047AB]">
         {evidence.length}
       </sup>
     </EvidencePopover>
@@ -2037,7 +2039,7 @@ const canonicalBlockVisibleText = (
 }
 
 const canonicalCitationEvidenceIds = (
-  attribution: AttributionGraphSnapshot,
+  attribution: Pick<AttributionGraphSnapshot, 'edges'>,
   group: AttributionGraphSnapshot['citation_groups'][number]
 ): string[] =>
   Array.from(
@@ -2537,7 +2539,7 @@ const renderInline = (inline: InlineNode, context: RenderContext, path: string):
       title="Evidence for this sentence"
       allowInitialOpen={false}
     >
-      <sup className="ml-1 mr-0.5 inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-full bg-zinc-100 p-0 text-[10px] font-medium leading-none tabular-nums text-zinc-500 transition-[background-color,color] duration-150 ease-out hover:bg-zinc-900 hover:text-white">
+      <sup className="ml-0 mr-[3px] inline-flex h-4 shrink-0 cursor-pointer items-center justify-center p-0 text-[10px] font-bold leading-none tabular-nums text-[#0047AB]">
         {evidence.length === 1 ? '1' : evidence.length}
       </sup>
     </EvidencePopover>
@@ -2552,47 +2554,79 @@ const InlineSequence = ({
   <>{inlines.map((inline, index) => renderInline(inline, context, `${path}.inline.${index}`))}</>
 )
 
-const JsonArtifact = ({ artifact }: { artifact: ArtifactPayload }) => (
+const JsonArtifact = ({ data }: { data: unknown }) => (
   <pre className="my-5 max-h-[32rem] overflow-auto rounded-xl border border-zinc-200 bg-zinc-950 p-4 font-mono text-[11px] leading-5 text-zinc-100">
-    {JSON.stringify(artifact.data, null, 2)}
+    {JSON.stringify(data, null, 2)}
   </pre>
 )
 
-const Artifact = ({ artifact }: { artifact: ArtifactPayload }) => {
-  if (
-    artifact.kind === 'table' &&
-    artifact.data &&
-    typeof artifact.data === 'object' &&
-    !Array.isArray(artifact.data)
-  ) {
-    const data = artifact.data as Record<string, unknown>
-    const columns = Array.isArray(data.columns)
-      ? data.columns.filter(
-          (column): column is Record<string, unknown> =>
-            !!column && typeof column === 'object' && !Array.isArray(column)
-        )
-      : []
-    const rows = Array.isArray(data.rows)
-      ? data.rows.filter(
-          (row): row is Record<string, unknown> =>
-            !!row && typeof row === 'object' && !Array.isArray(row)
-        )
-      : []
+const ArtifactCaption = ({ artifact }: { artifact: ArtifactPayload }) => (
+  <figcaption className="border-b border-zinc-200 px-4 py-3 text-[12px] font-medium text-zinc-800">
+    {artifact.name}
+  </figcaption>
+)
+
+type ArtifactTableColumn = { key: string; label: string; index: number }
+type ArtifactTableRow = unknown[] | Record<string, unknown>
+
+const artifactTable = (
+  data: unknown
+): { columns: ArtifactTableColumn[]; rows: ArtifactTableRow[] } | null => {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null
+  const table = data as Record<string, unknown>
+  if (!Array.isArray(table.rows)) return null
+  const rows = table.rows.filter(
+    (row): row is ArtifactTableRow => Array.isArray(row) || (!!row && typeof row === 'object')
+  )
+  const declaredColumns = Array.isArray(table.columns) ? table.columns : []
+  let columns = declaredColumns.flatMap((column, index): ArtifactTableColumn[] => {
+    if (typeof column === 'string' || typeof column === 'number') {
+      return [{ key: String(column), label: String(column), index }]
+    }
+    if (!column || typeof column !== 'object' || Array.isArray(column)) return []
+    const descriptor = column as Record<string, unknown>
+    const key = descriptor.key
+    if (typeof key !== 'string' && typeof key !== 'number') return []
+    return [{ key: String(key), label: String(descriptor.label ?? key), index }]
+  })
+  const firstRow = rows[0]
+  if (columns.length === 0 && Array.isArray(firstRow)) {
+    columns = firstRow.map((_, index) => ({
+      key: String(index),
+      label: `Column ${index + 1}`,
+      index,
+    }))
+  } else if (columns.length === 0 && firstRow && !Array.isArray(firstRow)) {
+    columns = Object.keys(firstRow).map((key, index) => ({ key, label: key, index }))
+  }
+  return columns.length > 0 ? { columns, rows } : null
+}
+
+const artifactTableCell = (row: ArtifactTableRow, column: ArtifactTableColumn): string => {
+  const value = Array.isArray(row) ? row[column.index] : row[column.key]
+  if (value === null || value === undefined) return '—'
+  if (typeof value === 'object') return JSON.stringify(value)
+  return String(value)
+}
+
+const InlineArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
+  if (artifact.content.kind !== 'inline') {
+    throw new ProtocolViolation(`Artifact "${artifact.artifact_id}" is not inline`)
+  }
+  const data = artifact.content.data
+  const table = artifact.kind === 'table' ? artifactTable(data) : null
+  if (table) {
     return (
       <figure className="my-6 overflow-hidden rounded-xl border border-zinc-200 bg-white">
-        {artifact.title ? (
-          <figcaption className="border-b border-zinc-200 px-4 py-3 text-[12px] font-medium text-zinc-800">
-            {artifact.title}
-          </figcaption>
-        ) : null}
+        <ArtifactCaption artifact={artifact} />
         <div className="overflow-x-auto">
           <table className="w-full min-w-[36rem] border-collapse text-left">
             <thead className="bg-zinc-50">
               <tr>
-                {columns.map((column) => (
+                {table.columns.map((column) => (
                   <th
                     key={String(column.key)}
-                    className="border-b border-zinc-200 px-4 py-2.5 text-[10px] font-medium uppercase tracking-[0.08em] text-zinc-500"
+                    className="border-b border-zinc-200 px-4 py-2.5 text-[11px] font-medium text-zinc-500"
                   >
                     {String(column.label ?? column.key)}
                   </th>
@@ -2600,14 +2634,14 @@ const Artifact = ({ artifact }: { artifact: ArtifactPayload }) => {
               </tr>
             </thead>
             <tbody>
-              {rows.map((row, index) => (
+              {table.rows.map((row, index) => (
                 <tr
-                  key={String(row.id ?? index)}
+                  key={`${JSON.stringify(row)}:${index}`}
                   className="border-b border-zinc-100 last:border-0"
                 >
-                  {columns.map((column) => (
-                    <td key={String(column.key)} className="px-4 py-3 text-[12px] text-zinc-800">
-                      {String(row[String(column.key)] ?? '—')}
+                  {table.columns.map((column) => (
+                    <td key={column.key} className="px-4 py-3 text-[12px] text-zinc-800">
+                      {artifactTableCell(row, column)}
                     </td>
                   ))}
                 </tr>
@@ -2618,21 +2652,160 @@ const Artifact = ({ artifact }: { artifact: ArtifactPayload }) => {
       </figure>
     )
   }
-  if (typeof artifact.data === 'string') {
+  if (
+    (artifact.kind === 'image' || artifact.kind === 'chart') &&
+    artifact.mime.startsWith('image/') &&
+    typeof data === 'string'
+  ) {
+    return (
+      <figure className="my-6 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+        <ArtifactCaption artifact={artifact} />
+        <img
+          src={data}
+          alt={artifact.name}
+          className="h-auto max-h-[40rem] w-full object-contain"
+        />
+      </figure>
+    )
+  }
+  if (typeof data === 'string') {
     return (
       <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
-        {artifact.title ? (
-          <figcaption className="mb-2 text-[11px] font-medium text-zinc-500">
-            {artifact.title}
-          </figcaption>
-        ) : null}
+        <figcaption className="mb-2 text-[11px] font-medium text-zinc-500">
+          {artifact.name}
+        </figcaption>
         <pre className="whitespace-pre-wrap font-[inherit] text-[13px] leading-6 text-zinc-800">
-          {artifact.data}
+          {data}
         </pre>
       </figure>
     )
   }
-  return <JsonArtifact artifact={artifact} />
+  return <JsonArtifact data={data} />
+}
+
+type StoredArtifactResource =
+  | { status: 'loading' }
+  | { status: 'ready'; url: string | null; text: string | null }
+  | { status: 'integrity-error' }
+  | { status: 'error' }
+
+const storedArtifactNeedsText = (kind: ArtifactPayload['kind'], mime: string): boolean =>
+  mime === 'application/json' ||
+  mime.startsWith('text/') ||
+  ['json', 'markdown', 'text', 'formula', 'timeseries'].includes(kind)
+
+const StoredArtifact = ({ artifact, href }: { artifact: ArtifactPayload; href: string }) => {
+  const [resource, setResource] = useState<StoredArtifactResource>({ status: 'loading' })
+  const { kind, mime } = artifact
+
+  useEffect(() => {
+    const controller = new AbortController()
+    let objectUrl: string | null = null
+    setResource({ status: 'loading' })
+
+    void customFetchBlob(
+      href,
+      { sha256: artifact.sha256, byteLength: artifact.byte_length },
+      { method: 'GET', headers: { Accept: artifact.mime } },
+      controller.signal
+    )
+      .then(async (blob) => {
+        const text = storedArtifactNeedsText(kind, mime) ? await blob.text() : null
+        if (controller.signal.aborted) return
+        objectUrl = URL.createObjectURL(blob)
+        setResource({ status: 'ready', url: objectUrl, text })
+      })
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted) {
+          setResource({
+            status: error instanceof ArtifactIntegrityError ? 'integrity-error' : 'error',
+          })
+        }
+      })
+
+    return () => {
+      controller.abort()
+      if (objectUrl !== null) URL.revokeObjectURL(objectUrl)
+    }
+  }, [href, kind, mime, artifact.sha256, artifact.byte_length])
+
+  if (resource.status === 'loading') {
+    return (
+      <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
+        <figcaption className="text-[11px] font-medium text-zinc-500">{artifact.name}</figcaption>
+        <p className="mt-2 text-[13px] text-zinc-500">Loading artifact…</p>
+      </figure>
+    )
+  }
+  if (resource.status === 'error') {
+    return (
+      <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
+        <figcaption className="text-[11px] font-medium text-zinc-500">{artifact.name}</figcaption>
+        <p className="mt-2 text-[13px] text-zinc-600">Artifact unavailable.</p>
+      </figure>
+    )
+  }
+  if (resource.status === 'integrity-error') {
+    return (
+      <figure className="my-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+        <figcaption className="text-[11px] font-medium text-red-700">{artifact.name}</figcaption>
+        <p className="mt-2 text-[13px] text-red-700">Artifact integrity check failed.</p>
+      </figure>
+    )
+  }
+  if (
+    (artifact.kind === 'image' || artifact.kind === 'chart') &&
+    artifact.mime.startsWith('image/')
+  ) {
+    return (
+      <figure className="my-6 overflow-hidden rounded-xl border border-zinc-200 bg-white">
+        <ArtifactCaption artifact={artifact} />
+        <img
+          src={resource.url ?? undefined}
+          alt={artifact.name}
+          className="h-auto max-h-[40rem] w-full object-contain"
+        />
+      </figure>
+    )
+  }
+  if (resource.text !== null) {
+    return (
+      <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
+        <figcaption className="mb-2 text-[11px] font-medium text-zinc-500">
+          {artifact.name}
+        </figcaption>
+        <pre className="max-h-[32rem] overflow-auto whitespace-pre-wrap font-mono text-[11px] leading-5 text-zinc-800">
+          {resource.text}
+        </pre>
+        <a
+          href={resource.url ?? undefined}
+          download={artifact.name}
+          className="mt-3 inline-flex text-[13px] font-medium text-zinc-800 underline decoration-zinc-300 underline-offset-2 transition-colors hover:decoration-zinc-700 focus-visible:decoration-zinc-900"
+        >
+          Download file
+        </a>
+      </figure>
+    )
+  }
+  return (
+    <figure className="my-5 rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3">
+      <figcaption className="text-[11px] font-medium text-zinc-500">{artifact.name}</figcaption>
+      <a
+        href={resource.url ?? undefined}
+        download={artifact.name}
+        className="mt-2 inline-flex text-[13px] font-medium text-zinc-800 underline decoration-zinc-300 underline-offset-2 transition-colors hover:decoration-zinc-700 focus-visible:decoration-zinc-900"
+      >
+        Download file
+      </a>
+    </figure>
+  )
+}
+
+const Artifact = ({ artifact }: { artifact: ArtifactPayload }) => {
+  if (artifact.content.kind === 'stored') {
+    return <StoredArtifact artifact={artifact} href={artifact.content.href} />
+  }
+  return <InlineArtifact artifact={artifact} />
 }
 
 type RenderBlockSource =
@@ -2655,7 +2828,7 @@ const renderBlock = (
   path: string
 ): ReactNode => {
   const block = source.block
-  if (block.type === 'paragraph') {
+  if (source.block.type === 'paragraph') {
     const contents =
       source.kind === 'preview' ? (
         <PreviewInlineSequence
@@ -2676,7 +2849,8 @@ const renderBlock = (
       </p>
     )
   }
-  if (block.type === 'heading') {
+  if (source.block.type === 'heading') {
+    const headingLevel = source.block.level
     const contents =
       source.kind === 'preview' ? (
         <PreviewInlineSequence
@@ -2691,19 +2865,19 @@ const renderBlock = (
           path={path}
         />
       )
-    if (block.level === 1)
+    if (headingLevel === 1)
       return (
         <h1 key={path} data-answer-structural-path={path} className={answerPresentation.heading1}>
           {contents}
         </h1>
       )
-    if (block.level === 2)
+    if (headingLevel === 2)
       return (
         <h2 key={path} data-answer-structural-path={path} className={answerPresentation.heading2}>
           {contents}
         </h2>
       )
-    if (block.level === 3)
+    if (headingLevel === 3)
       return (
         <h3 key={path} data-answer-structural-path={path} className={answerPresentation.heading3}>
           {contents}
@@ -2861,7 +3035,7 @@ const renderBlock = (
   if (source.kind === 'canonical' && source.block.type === 'artifact_ref') {
     const context = canonicalContext(environment)
     const artifact = context.artifactsById.get(source.block.artifact_id)
-    if (!artifact) throw new ProtocolViolation(`Unknown artifact "${block.artifact_id}"`)
+    if (!artifact) throw new ProtocolViolation(`Unknown artifact "${source.block.artifact_id}"`)
     return (
       <section key={path} data-answer-artifact={source.block.artifact_id}>
         {context.renderArtifactRef?.(artifact) ?? <Artifact artifact={artifact} />}

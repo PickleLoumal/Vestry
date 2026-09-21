@@ -171,7 +171,7 @@ const chatSpecimens: Specimen[] = [
     name: 'Evidence citation marker',
     source: 'AttributedAnswerRenderer',
     className:
-      'inline-flex size-4 items-center justify-center rounded-full bg-zinc-100 text-[10px] font-medium leading-none tabular-nums text-zinc-500',
+      'ml-0 mr-[3px] inline-flex h-4 items-center justify-center text-[10px] font-bold leading-none tabular-nums text-[#0047AB]',
     sample: '3',
   },
   {
