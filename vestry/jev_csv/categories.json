@@ -1,0 +1,74 @@
+{
+  "Housing & utilities": {
+    "type": "expense",
+    "leaf": false
+  },
+  "Housing & utilities > Rent": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Housing & utilities > Utilities": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Food": {
+    "type": "expense",
+    "leaf": false
+  },
+  "Food > Groceries": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Food > Dining out": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Transport": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Health & wellbeing": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Lifestyle": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Other": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Income sources": {
+    "type": "income",
+    "leaf": false
+  },
+  "Income sources > Salary & wages": {
+    "type": "income",
+    "leaf": true
+  },
+  "Income sources > Other income": {
+    "type": "income",
+    "leaf": true
+  },
+  "Education & development": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Household & care": {
+    "type": "expense",
+    "leaf": false
+  },
+  "Household & care > Childcare": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Household & care > Pet care": {
+    "type": "expense",
+    "leaf": true
+  },
+  "Bank & financial fees": {
+    "type": "expense",
+    "leaf": true
+  }
+}
