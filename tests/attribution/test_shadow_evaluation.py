@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from vestry.attribution.identity import source_record_id, evidence_content_fingerprint, formula_record_id
 from decimal import Decimal
 
 import pytest
@@ -43,7 +44,9 @@ def _graph() -> AttributionGraphSnapshot:
         title="Ledger snapshot",
         source_revision="rev-1",
         content_hash=_sha("source"),
+        metadata={"origin_run_id": "run-1"},
     )
+    source = source.model_copy(update={"source_id": source_record_id(source=source)})
     evidence = []
     evidence_spans = []
     for ordinal in range(1, 7):
@@ -197,8 +200,11 @@ def _graph() -> AttributionGraphSnapshot:
         output_evidence_id="e5",
         input_evidence_ids=("e1", "e2"),
         expression="e1 + e2",
-        evaluator_version="1",
+        evaluator_version="decimal-expression-v1",
     )
+    evidence = [item.model_copy(update={"fingerprint": evidence_content_fingerprint(item)}) for item in evidence]
+    formula = formula.model_copy(update={"formula_id": formula_record_id(formula)})
+    edges = tuple(edge.model_copy(update={"formula_id": formula.formula_id}) if edge.formula_id else edge for edge in edges)
     return AttributionGraphSnapshot.create(
         graph_id="graph-1",
         run_id="run-1",
@@ -240,7 +246,7 @@ def _references(graph: AttributionGraphSnapshot) -> EvaluationReferenceSet:
         evidence_spans=(
             EvidenceSpanReference(
                 evidence_id="e1",
-                source_id="source-1",
+                source_id=graph.sources[0].source_id,
                 source_revision="rev-1",
                 locator="$.facts[1]",
             ),

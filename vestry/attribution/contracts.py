@@ -3,14 +3,26 @@
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_DOWN, ROUND_HALF_EVEN, ROUND_HALF_UP, Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_serializer, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_serializer,
+    model_validator,
+)
+
+from vestry.attribution.identity import (
+    evidence_content_fingerprint,
+    formula_record_id,
+    source_record_id,
+)
+from vestry.canonical_json import canonical_json_hash
 
 ATTRIBUTION_MODEL_CONFIG = ConfigDict(
     strict=True,
@@ -38,7 +50,7 @@ QuantityDimension = Literal[
     "scalar",
     "shares",
 ]
-EvidenceSource = Literal["quant", "calc", "scout", "ledger", "web", "user"]
+EvidenceSource = Literal["quant", "calc", "market", "ledger", "web", "user"]
 EvidenceKind = Literal["fact", "quote", "observation", "calculation"]
 EvidenceAuthorityClass = Literal[
     "current_run_live",
@@ -224,15 +236,10 @@ class EvidenceDerivationInput(AttributionModel):
         return self
 
 
-class EvidenceDerivationDraft(AttributionModel):
-    """A calculation recipe whose inputs use locators or turn-local aliases.
+class DecimalExpressionDerivationDraft(AttributionModel):
+    """A Decimal recipe whose inputs use locators or turn-local aliases."""
 
-    References are resolved atomically by :class:`AttributionRun` into immutable
-    evidence IDs. A draft that cannot be resolved uniquely is rejected rather
-    than downgraded into apparently verified calculation evidence. Aliases are
-    accepted only at this ingestion boundary and never persisted in formulas.
-    """
-
+    kind: Literal["decimal_expression"] = "decimal_expression"
     expression: str = Field(min_length=1)
     evaluator_version: Literal["decimal-expression-v1"] = "decimal-expression-v1"
     inputs: tuple[EvidenceDerivationInput, ...] = Field(min_length=1)
@@ -240,14 +247,25 @@ class EvidenceDerivationDraft(AttributionModel):
     rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
 
 
-class FormulaRecord(AttributionModel):
+EvidenceDerivationDraft = DecimalExpressionDerivationDraft
+
+
+class _FormulaRecordBase(AttributionModel):
     formula_id: str = Field(min_length=1)
     output_evidence_id: str = Field(min_length=1)
+    input_evidence_ids: tuple[str, ...]
+
+
+class DecimalExpressionFormulaRecord(_FormulaRecordBase):
+    kind: Literal["decimal_expression"] = "decimal_expression"
     input_evidence_ids: tuple[str, ...] = Field(min_length=1)
     expression: str = Field(min_length=1)
-    evaluator_version: str = Field(min_length=1)
+    evaluator_version: Literal["decimal-expression-v1"] = "decimal-expression-v1"
     precision: int = Field(default=28, ge=1)
     rounding_mode: str = Field(default="ROUND_HALF_EVEN", min_length=1)
+
+
+FormulaRecord = DecimalExpressionFormulaRecord
 
 
 class EvidenceDraft(AttributionModel):
@@ -276,10 +294,10 @@ class EvidenceDraft(AttributionModel):
             literal=self.literal,
         )
         if self.kind == "calculation":
-            if self.quantity is None:
-                raise ValueError("calculation evidence requires a canonical quantity")
             if self.derivation is None:
                 raise ValueError("calculation evidence requires a derivation")
+            if self.quantity is None:
+                raise ValueError("calculation evidence requires a canonical quantity")
         elif self.derivation is not None:
             raise ValueError("derivation is only valid for calculation evidence")
         _validate_quantity_presentations(
@@ -444,6 +462,30 @@ EvidenceSpan = Annotated[
 ]
 
 
+def _validate_persisted_record_identities(
+    *,
+    sources: tuple[SourceRecord, ...],
+    evidence: tuple[EvidenceItem, ...],
+    formulas: tuple[FormulaRecord, ...],
+) -> None:
+    for source in sources:
+        expected_source_id = source_record_id(source=source)
+        if source.source_id != expected_source_id:
+            raise ValueError(
+                f"Source {source.source_id} does not match its persisted identity"
+            )
+    for item in evidence:
+        if item.fingerprint != evidence_content_fingerprint(item):
+            raise ValueError(
+                f"Evidence {item.evidence_id} does not match its content fingerprint"
+            )
+    for formula in formulas:
+        if formula.formula_id != formula_record_id(formula):
+            raise ValueError(
+                f"Formula {formula.formula_id} does not match its persisted identity"
+            )
+
+
 class AttributionRunSnapshot(AttributionModel):
     run_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
@@ -455,6 +497,11 @@ class AttributionRunSnapshot(AttributionModel):
 
     @model_validator(mode="after")
     def validate_closed_snapshot(self) -> AttributionRunSnapshot:
+        _validate_persisted_record_identities(
+            sources=self.sources,
+            evidence=self.evidence,
+            formulas=self.formulas,
+        )
         source_ids = _unique_ids(self.sources, "source_id", "source")
         evidence_ids = _unique_ids(self.evidence, "evidence_id", "evidence")
         span_ids = _unique_ids(self.evidence_spans, "span_id", "evidence span")
@@ -687,25 +734,17 @@ AnswerBlock = Annotated[
 
 
 def _hash_payload(payload: object) -> str:
-    encoded = json.dumps(
-        payload,
-        ensure_ascii=False,
-        separators=(",", ":"),
-        sort_keys=True,
-    ).encode("utf-8")
-    return hashlib.sha256(encoded).hexdigest()
+    return canonical_json_hash(payload)
 
 
 def _stable_attribution_graph_hash_payload(
     payload: dict[str, Any],
 ) -> dict[str, Any]:
-    """Keep additive default-only evidence fields hash-transparent.
+    """Project the one canonical v3 graph-hash payload.
 
-    Attribution schema v2 snapshots predate semantic keys, source authority,
-    display transforms, and quantity semantic roles. Those fields add no
-    meaning while left at their defaults, so omitting them preserves the
-    original v2 hash contract. Once populated, they remain part of the
-    authenticated graph. The live wire still serializes the defaults.
+    Default-only evidence fields carry no semantic state and are omitted by the
+    v3 hash contract. Once populated, they remain authenticated. The live wire
+    still serializes every default for a complete transport shape.
     """
 
     stable = dict(payload)
@@ -738,19 +777,6 @@ def _stable_attribution_graph_hash_payload(
 
     stable["evidence"] = evidence
     return stable
-
-
-def attribution_graph_payload_hashes(
-    payload: dict[str, Any],
-) -> frozenset[str]:
-    """Return every schema-compatible hash for one canonical graph payload."""
-
-    return frozenset(
-        (
-            canonical_attribution_graph_hash(payload),
-            _hash_payload(payload),
-        )
-    )
 
 
 def canonical_attribution_graph_hash(payload: dict[str, Any]) -> str:
@@ -959,7 +985,7 @@ class AttributionMetric(AttributionModel):
 
 
 class AttributionGraphSnapshot(AttributionModel):
-    schema_version: Literal[2] = 2
+    schema_version: Literal[3] = 3
     graph_id: str = Field(min_length=1)
     run_id: str = Field(min_length=1)
     session_id: str = Field(min_length=1)
@@ -981,7 +1007,7 @@ class AttributionGraphSnapshot(AttributionModel):
 
     @classmethod
     def create(cls, **values: Any) -> AttributionGraphSnapshot:
-        payload = {"schema_version": 2, **values}
+        payload = {"schema_version": 3, **values}
         canonical = cls.model_construct(
             **payload,
             graph_hash="0" * 64,
@@ -1009,8 +1035,14 @@ class AttributionGraphSnapshot(AttributionModel):
     @model_validator(mode="after")
     def validate_graph(self) -> AttributionGraphSnapshot:
         payload = self.model_dump(mode="json", exclude={"graph_hash"})
-        if self.graph_hash not in attribution_graph_payload_hashes(payload):
+        if self.graph_hash != canonical_attribution_graph_hash(payload):
             raise ValueError("AttributionGraphSnapshot hash mismatch")
+
+        _validate_persisted_record_identities(
+            sources=self.sources,
+            evidence=self.evidence,
+            formulas=self.formulas,
+        )
 
         source_ids = _unique_ids(self.sources, "source_id", "source")
         evidence_ids = _unique_ids(self.evidence, "evidence_id", "evidence")
@@ -1408,17 +1440,13 @@ class EvidenceIdentity:
         if ordinal < 0:
             raise ValueError("ordinal must be non-negative")
 
-        canonical = json.dumps(
+        fingerprint = canonical_json_hash(
             {
                 "call_id": call_id,
                 "ordinal": ordinal,
                 "run_id": run_id,
-            },
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
+            }
         )
-        fingerprint = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
         safe_run_id = _ID_SAFE_RE.sub("-", run_id.strip()).strip("-")
         if not safe_run_id:
             raise ValueError("run_id must contain an identifier character")
@@ -1451,6 +1479,8 @@ __all__ = [
     "ClaimEvidenceEdge",
     "ClaimStatus",
     "CodeBlock",
+    "DecimalExpressionDerivationDraft",
+    "DecimalExpressionFormulaRecord",
     "DocPoint",
     "EvidenceBinding",
     "EvidenceDerivationDraft",
@@ -1489,6 +1519,5 @@ __all__ = [
     "TextInline",
     "TextMark",
     "ThematicBreakBlock",
-    "attribution_graph_payload_hashes",
     "canonical_attribution_graph_hash",
 ]

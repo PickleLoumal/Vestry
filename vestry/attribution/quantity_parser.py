@@ -72,9 +72,16 @@ _CJK_CALENDAR_TOKEN_RE = re.compile(
     r")(?!\d)",
     re.IGNORECASE,
 )
+_CLOCK = r"(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?"
+_CLOCK_TOKEN_RE = re.compile(
+    rf"(?<![\d:])(?:\d{{4}}-\d{{2}}-\d{{2}}[ T]{_CLOCK}"
+    rf"|{_CLOCK}\s*(?:至|到|[-\u2013\u2014])\s*{_CLOCK})(?![\d:])"
+)
 _CARD_LAST4_TOKEN_RE = re.compile(
     r"(?:尾号|末四位|last\s*4|ending(?:\s+in)?|[•·*]{2,})"
-    r"\s*[:\uFF1A#-]?\s*\d{4}(?!\d)",
+    r"\s*[:\uFF1A#-]?\s*\d{4}(?!\d)"
+    r"|(?:银行卡|储蓄卡|信用卡|(?:debit|credit)\s+card)"
+    r"\s*[\uFF08(]\s*\d{4}\s*[\uFF09)]",
     re.IGNORECASE,
 )
 _UNIT_ALIASES = {
@@ -169,6 +176,7 @@ def parse_visible_quantities(text: str) -> tuple[ParsedVisibleQuantity, ...]:
         for pattern in (
             _CALENDAR_TOKEN_RE,
             _CJK_CALENDAR_TOKEN_RE,
+            _CLOCK_TOKEN_RE,
             _CARD_LAST4_TOKEN_RE,
         )
         for match in pattern.finditer(text)

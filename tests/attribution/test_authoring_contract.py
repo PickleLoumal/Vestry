@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
-from vestry.attribution import AttributionRun
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.authoring import EvidenceAuthoringResolver
 from vestry.attribution.contracts import CanonicalQuantity, EvidenceDraft
 from vestry.runtime.loop.evidence_catalog import format_evidence_catalog

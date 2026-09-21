@@ -10,7 +10,7 @@ from typing import Any, TypeAlias
 from vestry.attribution.contracts import CanonicalQuantity
 from vestry.attribution.quantity_parser import normalize_visible_unit
 
-QuantitySignature: TypeAlias = tuple[
+type QuantitySignature = tuple[
     str,
     str,
     str | None,

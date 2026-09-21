@@ -9,8 +9,6 @@ from __future__ import annotations
 
 import ast
 import decimal
-import hashlib
-import json
 import re
 from collections import defaultdict
 from collections.abc import Iterable
@@ -27,6 +25,7 @@ from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
     AttributionIssue,
     BlockquoteBlock,
+    DecimalExpressionFormulaRecord,
     EvidenceItem,
     EvidenceValueInline,
     FormulaRecord,
@@ -42,7 +41,7 @@ from vestry.attribution.contracts import (
     TableBlock,
     TerminalCitationInline,
     TextInline,
-    attribution_graph_payload_hashes,
+    canonical_attribution_graph_hash,
 )
 from vestry.attribution.formula_semantics import (
     infer_formula_quantity_signature,
@@ -53,6 +52,7 @@ from vestry.attribution.quantity_parser import (
     normalize_visible_unit as _normalize_unit,
 )
 from vestry.attribution.quantity_parser import parse_visible_quantities
+from vestry.canonical_json import canonical_json_hash
 
 _VARIABLE_RE = re.compile(r"^x(?P<ordinal>[0-9]+)$")
 # CanonicalQuantity stores percentages with canonical_unit "percent"; visible
@@ -269,14 +269,7 @@ def _unique_index(items, attribute, code, issues):
 
 
 def _canonical_hash(payload: object) -> str:
-    return hashlib.sha256(
-        json.dumps(
-            payload,
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")
-    ).hexdigest()
+    return canonical_json_hash(payload)
 
 
 def _validate_payload_hashes(document, attribution, issues) -> None:
@@ -287,7 +280,7 @@ def _validate_payload_hashes(document, attribution, issues) -> None:
             "Document digest does not match its canonical payload.",
         )
     graph_payload = attribution.model_dump(mode="json", exclude={"graph_hash"})
-    if attribution.graph_hash not in attribution_graph_payload_hashes(graph_payload):
+    if attribution.graph_hash != canonical_attribution_graph_hash(graph_payload):
         issues.add(
             "ATTRIBUTION_HASH_MISMATCH",
             "Attribution graph hash does not match its canonical payload.",
@@ -1200,13 +1193,20 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
                 evidence_id=formula.output_evidence_id,
             )
             continue
+        if output.quantity is None:
+            issues.add(
+                "FORMULA_NON_NUMERIC_EVIDENCE",
+                (f"Formula {formula.formula_id} requires a canonical output quantity."),
+                evidence_id=formula.output_evidence_id,
+            )
+            continue
         quantities = [item.quantity for item in inputs if item is not None]
-        if output.quantity is None or any(item is None for item in quantities):
+        if any(item is None for item in quantities):
             issues.add(
                 "FORMULA_NON_NUMERIC_EVIDENCE",
                 (
                     f"Formula {formula.formula_id} requires canonical quantities "
-                    "for every node."
+                    "for every Decimal input."
                 ),
                 evidence_id=formula.output_evidence_id,
             )
@@ -1322,7 +1322,7 @@ def _validate_formulas(*, formulas, evidence, edges, issues):
 
 
 def _evaluate_formula(
-    formula: FormulaRecord,
+    formula: DecimalExpressionFormulaRecord,
     values: tuple[Decimal, ...],
 ) -> tuple[Decimal, set[int], bool]:
     try:

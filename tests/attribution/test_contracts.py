@@ -7,7 +7,8 @@ from decimal import Decimal
 import pytest
 from pydantic import ValidationError
 
-from vestry.attribution import AnswerAttributor, AttributionRun
+from vestry.attribution.compiler import AnswerAttributor
+from vestry.attribution.run import AttributionRun
 from vestry.attribution.anchors import value_anchor
 from vestry.attribution.contracts import (
     AttributionGraphSnapshot,
@@ -323,7 +324,7 @@ def test_replayed_policy_threshold_remains_scope_neutral_in_new_formula() -> Non
     assert snapshot.formulas[-1].output_evidence_id == output.evidence_id
 
 
-def test_graph_hash_accepts_legacy_defaults_but_authenticates_new_semantics() -> None:
+def test_graph_hash_rejects_legacy_defaults_and_authenticates_new_semantics() -> None:
     run = AttributionRun.open(run_id="run-legacy", session_id="session-legacy")
     handle = run.ingest_tool_result(
         call_id="call-legacy",
@@ -346,11 +347,8 @@ def test_graph_hash_accepts_legacy_defaults_but_authenticates_new_semantics() ->
         {key: value for key, value in legacy.items() if key != "graph_hash"}
     )
 
-    restored = AttributionGraphSnapshot.model_validate_json(
-        json.dumps(legacy, ensure_ascii=False)
-    )
-
-    assert restored.graph_hash == legacy["graph_hash"]
+    with pytest.raises(ValidationError, match="hash mismatch"):
+        AttributionGraphSnapshot.model_validate_json(json.dumps(legacy))
 
     legacy["evidence"][0]["source_authority"] = "historical_profile"
     with pytest.raises(ValidationError, match="hash mismatch"):
