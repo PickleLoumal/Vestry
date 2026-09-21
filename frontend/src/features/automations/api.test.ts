@@ -114,7 +114,9 @@ describe('automation run evidence normalization', () => {
           source_authority: 'current_run_derivation',
           derivation: {
             expression: 'income - expenses',
-            evaluator_version: 'vestry-expr-v1',
+            evaluator_version: 'decimal-expression-v1',
+          precision: 28,
+          rounding_mode: 'ROUND_HALF_EVEN',
             inputs: [{ locator: 'cashflow.income' }, { alias: 'e_1234567890abcdef1234' }],
           },
         })
@@ -135,7 +137,9 @@ describe('automation run evidence normalization', () => {
         source_authority: 'current_run_derivation',
         derivation: {
           expression: 'income - expenses',
-          evaluator_version: 'vestry-expr-v1',
+          evaluator_version: 'decimal-expression-v1',
+          precision: 28,
+          rounding_mode: 'ROUND_HALF_EVEN',
           inputs: [{ locator: 'cashflow.income' }, { alias: 'e_1234567890abcdef1234' }],
         },
       }),
@@ -239,7 +243,9 @@ describe('automation run evidence normalization', () => {
           locator: 'cashflow.monthly_surplus',
           derivation: {
             expression: 'income - expenses',
-            evaluator_version: 'vestry-expr-v1',
+            evaluator_version: 'decimal-expression-v1',
+          precision: 28,
+          rounding_mode: 'ROUND_HALF_EVEN',
             ...derivationFields,
           },
         })

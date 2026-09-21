@@ -20,8 +20,11 @@ class TestBroadcastChannel extends EventTarget {
   private static readonly channels = new Map<string, Set<TestBroadcastChannel>>()
   onmessage: ((event: MessageEvent) => void) | null = null
 
-  constructor(private readonly name: string) {
+  private readonly name: string
+
+  constructor(name: string) {
     super()
+    this.name = name
     const channels = TestBroadcastChannel.channels.get(name) ?? new Set()
     channels.add(this)
     TestBroadcastChannel.channels.set(name, channels)
@@ -114,6 +117,17 @@ if (typeof globalThis.ResizeObserver === 'undefined') {
     disconnect(): void {}
   }
   globalThis.ResizeObserver = ResizeObserverStub as unknown as typeof ResizeObserver
+}
+
+// Scroll-strip edge sentinels use the browser's IntersectionObserver.
+// Individual geometry tests install a controllable observer instead.
+if (typeof globalThis.IntersectionObserver === 'undefined') {
+  class IntersectionObserverStub {
+    observe(): void {}
+    unobserve(): void {}
+    disconnect(): void {}
+  }
+  globalThis.IntersectionObserver = IntersectionObserverStub as unknown as typeof IntersectionObserver
 }
 
 if (!globalThis.crypto) {

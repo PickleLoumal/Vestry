@@ -4090,16 +4090,6 @@
         "operationId": "suggest_transaction_defaults_transactions_suggest_defaults_post",
         "parameters": [
           {
-            "name": "stream",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "boolean",
-              "default": false,
-              "title": "Stream"
-            }
-          },
-          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -8178,18 +8168,21 @@
             "in": "query",
             "required": false,
             "schema": {
-              "type": "array",
-              "items": {
-                "$ref": "#/components/schemas/GoalLifecycleState"
-              },
-              "description": "Lifecycle states to include; defaults to active and paused monitoring Goals.",
-              "default": [
-                "active",
-                "paused"
+              "anyOf": [
+                {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/GoalLifecycleState"
+                  }
+                },
+                {
+                  "type": "null"
+                }
               ],
+              "description": "Lifecycle states to include. When omitted, the portfolio includes active and paused monitoring Goals.",
               "title": "Lifecycle States"
             },
-            "description": "Lifecycle states to include; defaults to active and paused monitoring Goals."
+            "description": "Lifecycle states to include. When omitted, the portfolio includes active and paused monitoring Goals."
           },
           {
             "name": "authorization",
@@ -11100,7 +11093,7 @@
           "Quant"
         ],
         "summary": "Quant Deepscan",
-        "description": "Run Quant deep scan analysis directly.\n\nThis endpoint bypasses the full agent pipeline and returns\nraw Quant metrics for faster dashboard rendering.\n\nArgs:\n    agent: QuantAgent injected via DI (singleton).\n    body: Deep scan parameters (cash_flow_months, shock percentages, etc.).\n\nReturns:\n    QuantReport: Strongly-typed Quant analysis results.\n\nNote:\n    limit/max_pages in request are preserved for backward compatibility\n    but not used - SQL fast path doesn't require pagination.",
+        "description": "Run Quant deep scan analysis directly.\n\nThis endpoint bypasses the full agent pipeline and returns\nraw Quant metrics for faster dashboard rendering.\n\nArgs:\n    agent: QuantAgent injected via DI (singleton).\n    body: Canonical snapshot parameters.\n\nReturns:\n    QuantReport: Strongly-typed Quant analysis results.",
         "operationId": "quant_deepscan_quant_deepscan_post",
         "parameters": [
           {
@@ -11342,6 +11335,168 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/attachments": {
+      "post": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Upload Chat Attachment",
+        "description": "Stage one immutable file until a turn that references it is admitted.",
+        "operationId": "upload_chat_attachment_agents_sessions__session_id__attachments_post",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/Body_upload_chat_attachment_agents_sessions__session_id__attachments_post"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatAttachmentReferenceModel"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/attachments/{attachment_id}": {
+      "delete": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Discard Chat Attachment",
+        "description": "Discard a staged attachment that has not entered canonical history.",
+        "operationId": "discard_chat_attachment_agents_sessions__session_id__attachments__attachment_id__delete",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "attachment_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Attachment Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -12599,7 +12754,7 @@
           "Agents"
         ],
         "summary": "Delete Session",
-        "description": "Delete all stored messages and metadata for a session.",
+        "description": "Stop session analysis, delete the Chat, then remove its workspaces.",
         "operationId": "delete_session_agents_sessions__session_id__delete",
         "parameters": [
           {
@@ -12744,6 +12899,101 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/sessions/{session_id}/analysis-artifacts/{workspace_id}/{execution_id}/{artifact_id}": {
+      "get": {
+        "tags": [
+          "Agents"
+        ],
+        "summary": "Get Analysis Artifact",
+        "description": "Stream one immutable analysis artifact from an owner-scoped session.",
+        "operationId": "get_analysis_artifact_agents_sessions__session_id__analysis_artifacts__workspace_id___execution_id___artifact_id__get",
+        "parameters": [
+          {
+            "name": "session_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Session Id"
+            }
+          },
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Workspace Id"
+            }
+          },
+          {
+            "name": "execution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Execution Id"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Artifact Id"
+            }
+          },
+          {
+            "name": "authorization",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "name": "vestry_session",
+            "in": "cookie",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Vestry Session"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -13024,7 +13274,7 @@
           "Agents"
         ],
         "summary": "Get Skills Catalog",
-        "description": "List built-in skills with effective enablement for this actor.",
+        "description": "List the built-in runtime skill catalog.",
         "operationId": "get_skills_catalog_agents_skills_catalog_get",
         "parameters": [
           {
@@ -13151,144 +13401,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SkillSourceFileResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/agents/skills/preferences": {
-      "get": {
-        "tags": [
-          "Agents"
-        ],
-        "summary": "Get Skills Preferences",
-        "operationId": "get_skills_preferences_agents_skills_preferences_get",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserSkillPreferencesResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "Agents"
-        ],
-        "summary": "Put Skills Preferences",
-        "operationId": "put_skills_preferences_agents_skills_preferences_put",
-        "parameters": [
-          {
-            "name": "authorization",
-            "in": "header",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "name": "vestry_session",
-            "in": "cookie",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Vestry Session"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UserSkillPreferencesUpdate"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/UserSkillPreferencesResponse"
                 }
               }
             }
@@ -17851,6 +17963,14 @@
             }
           },
           {
+            "name": "request",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/CsvImportRecurringReviewRequest"
+            }
+          },
+          {
             "name": "authorization",
             "in": "header",
             "required": false,
@@ -17883,35 +18003,6 @@
             }
           }
         ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/CsvImportSubscriptionRecurringReviewRequest"
-                  },
-                  {
-                    "$ref": "#/components/schemas/CsvImportInstallmentRecurringReviewRequest"
-                  },
-                  {
-                    "$ref": "#/components/schemas/CsvImportNotRecurringReviewRequest"
-                  }
-                ],
-                "discriminator": {
-                  "propertyName": "classification",
-                  "mapping": {
-                    "subscription": "#/components/schemas/CsvImportSubscriptionRecurringReviewRequest",
-                    "installment": "#/components/schemas/CsvImportInstallmentRecurringReviewRequest",
-                    "not_recurring": "#/components/schemas/CsvImportNotRecurringReviewRequest"
-                  }
-                },
-                "title": "Request"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -18771,7 +18862,7 @@
             "type": "integer",
             "minimum": 0.0,
             "title": "Transaction Count",
-            "description": "Distinct journal entries or legacy transactions counted that day"
+            "description": "Distinct source transactions counted that day"
           }
         },
         "type": "object",
@@ -18781,7 +18872,7 @@
           "transaction_count"
         ],
         "title": "AccountActivityDayPoint",
-        "description": "One calendar day of gross flow through a single ledger account (reporting currency)."
+        "description": "One calendar day of account gross flow in reporting currency."
       },
       "AccountActivitySeries": {
         "properties": {
@@ -18829,7 +18920,7 @@
           "today_vs_yesterday_delta"
         ],
         "title": "AccountActivitySeries",
-        "description": "Daily activity series for account detail; computed in LedgerAnalyticsRepository / Quant SQL path."
+        "description": "Ledger-computed daily activity series for one account."
       },
       "AccountArchiveResponse": {
         "properties": {
@@ -18946,6 +19037,40 @@
             "description": "Account type",
             "default": "asset"
           },
+          "liquidity_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "marketable",
+                  "restricted",
+                  "illiquid",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity Class"
+          },
+          "debt_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mortgage",
+                  "other",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt Class"
+          },
           "currency_code": {
             "type": "string",
             "maxLength": 3,
@@ -18980,12 +19105,6 @@
           "include_net_worth": {
             "type": "boolean",
             "title": "Include Net Worth",
-            "default": true
-          },
-          "is_liquid": {
-            "type": "boolean",
-            "title": "Is Liquid",
-            "description": "Whether positive funds are available for spending",
             "default": true
           },
           "notes": {
@@ -19328,6 +19447,40 @@
             "title": "Type",
             "description": "Primary account type (asset, liability, or credit_card)"
           },
+          "liquidity_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "marketable",
+                  "restricted",
+                  "illiquid",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity Class"
+          },
+          "debt_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mortgage",
+                  "other",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt Class"
+          },
           "currency_code": {
             "type": "string",
             "title": "Currency Code",
@@ -19403,11 +19556,6 @@
             "type": "boolean",
             "title": "Include Net Worth",
             "description": "Include in net worth"
-          },
-          "is_liquid": {
-            "type": "boolean",
-            "title": "Is Liquid",
-            "description": "Whether positive funds are available for spending"
           },
           "is_system": {
             "type": "boolean",
@@ -19533,7 +19681,6 @@
           "currency_code",
           "current_balance",
           "include_net_worth",
-          "is_liquid",
           "card_network"
         ],
         "title": "AccountResponse",
@@ -19582,6 +19729,40 @@
             "title": "Account Type",
             "description": "Primary account type (asset, liability, or credit_card)"
           },
+          "liquidity_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "marketable",
+                  "restricted",
+                  "illiquid",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liquidity Class"
+          },
+          "debt_class": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "mortgage",
+                  "other",
+                  "unclassified"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Debt Class"
+          },
           "opening_balance": {
             "anyOf": [
               {
@@ -19609,12 +19790,6 @@
             ],
             "title": "Include Net Worth",
             "description": "Whether to include this account in net worth calculation"
-          },
-          "is_liquid": {
-            "type": "boolean",
-            "title": "Is Liquid",
-            "description": "Whether positive funds are available for spending",
-            "default": true
           },
           "notes": {
             "anyOf": [
@@ -20364,30 +20539,6 @@
         "title": "AllAccountsResponse",
         "description": "Response with all accounts."
       },
-      "AnomalyReport": {
-        "properties": {
-          "monthly_expense_spikes": {
-            "items": {
-              "$ref": "#/components/schemas/ExpenseSpike"
-            },
-            "type": "array",
-            "title": "Monthly Expense Spikes"
-          },
-          "duplicate_review_groups": {
-            "items": {
-              "$ref": "#/components/schemas/DuplicateReviewGroup"
-            },
-            "type": "array",
-            "title": "Duplicate Review Groups"
-          }
-        },
-        "type": "object",
-        "required": [
-          "monthly_expense_spikes",
-          "duplicate_review_groups"
-        ],
-        "title": "AnomalyReport"
-      },
       "AssetBreakdownItem": {
         "properties": {
           "account_id": {
@@ -20400,10 +20551,6 @@
               }
             ],
             "title": "Account Id"
-          },
-          "is_liquid": {
-            "type": "boolean",
-            "title": "Is Liquid"
           },
           "name": {
             "type": "string",
@@ -20420,7 +20567,6 @@
         },
         "type": "object",
         "required": [
-          "is_liquid",
           "name",
           "value",
           "allocation"
@@ -21795,6 +21941,21 @@
           "ledger_id"
         ],
         "title": "Body_admin_reset_run_admin_reset_run_post"
+      },
+      "Body_upload_chat_attachment_agents_sessions__session_id__attachments_post": {
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "title": "File",
+            "description": "Chat workspace file"
+          }
+        },
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "title": "Body_upload_chat_attachment_agents_sessions__session_id__attachments_post"
       },
       "Body_upload_csv_imports_csv_post": {
         "properties": {
@@ -23480,21 +23641,15 @@
           "mad": {
             "type": "number",
             "title": "Mad",
-            "description": "Median Absolute Deviation - robust outlier metric",
-            "default": 0.0
-          },
-          "volatility": {
-            "type": "string",
-            "title": "Volatility",
-            "description": "Volatility level: Low, High, Unknown",
-            "default": "Unknown"
+            "description": "Median Absolute Deviation - robust outlier metric"
           }
         },
         "type": "object",
         "required": [
           "mean",
           "median",
-          "std"
+          "std",
+          "mad"
         ],
         "title": "BurnRate",
         "description": "Monthly burn rate statistics."
@@ -23740,15 +23895,13 @@
           "is_partial": {
             "type": "boolean",
             "title": "Is Partial",
-            "description": "True when the calendar month is incomplete at the analysis as-of date",
-            "default": false
+            "description": "True when the calendar month is incomplete at the analysis as-of date"
           },
           "transaction_count": {
             "type": "integer",
             "minimum": 0.0,
             "title": "Transaction Count",
-            "description": "Posted income/expense transaction count in this period",
-            "default": 0
+            "description": "Posted income/expense transaction count in this period"
           }
         },
         "type": "object",
@@ -23756,7 +23909,9 @@
           "period",
           "income",
           "expense",
-          "net"
+          "net",
+          "is_partial",
+          "transaction_count"
         ],
         "title": "CashFlowItem",
         "description": "Single month cash flow entry."
@@ -23995,7 +24150,7 @@
             },
             "type": "array",
             "title": "Cash Series",
-            "description": "Approx. liquid cash at each month-end, aligned to months[]"
+            "description": "Actual liquid assets at each month endpoint, aligned to months[]"
           },
           "net_series": {
             "items": {
@@ -24028,7 +24183,7 @@
             "title": "Expense Mom Pct Series",
             "description": "Month-over-month total expense change percentage, aligned to months[]; None when the prior month has no comparable expense"
           },
-          "gross_runway_series": {
+          "zero_income_coverage_series": {
             "items": {
               "anyOf": [
                 {
@@ -24040,10 +24195,10 @@
               ]
             },
             "type": "array",
-            "title": "Gross Runway Series",
-            "description": "Months of cash / trailing avg expense (liquidity coverage). None when there is no spend (never depletes). Aligned to months[]"
+            "title": "Zero Income Coverage Series",
+            "description": "Months of cash coverage if income stops, using trailing average expense. None without a positive expense basis. Aligned to months[]"
           },
-          "net_runway_series": {
+          "survival_runway_series": {
             "items": {
               "anyOf": [
                 {
@@ -24055,23 +24210,8 @@
               ]
             },
             "type": "array",
-            "title": "Net Runway Series",
-            "description": "Months of cash / trailing avg net burn (survival-runway basis). None when net burn is zero (surplus). Aligned to months[]"
-          },
-          "stable_runway_series": {
-            "items": {
-              "anyOf": [
-                {
-                  "type": "number"
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "type": "array",
-            "title": "Stable Runway Series",
-            "description": "Months of cash / average net burn after income offsets expenses. None when average net flow is non-negative. Aligned to months[]"
+            "title": "Survival Runway Series",
+            "description": "Canonical income-stable runway using trailing average income and expense. None when average net flow is non-negative. Aligned to months[]"
           },
           "rows": {
             "items": {
@@ -24546,6 +24686,71 @@
         ],
         "title": "CategoryView",
         "description": "Supported category aggregation grains."
+      },
+      "ChatAttachmentReferenceModel": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "maxLength": 96,
+            "minLength": 1,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "mediaType": {
+            "type": "string",
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Mediatype"
+          },
+          "sourceId": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Sourceid"
+          },
+          "relativePath": {
+            "type": "string",
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Relativepath"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$",
+            "title": "Sha256"
+          },
+          "byteLength": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Bytelength"
+          },
+          "contentHref": {
+            "type": "string",
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Contenthref"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "mediaType",
+          "sourceId",
+          "relativePath",
+          "sha256",
+          "byteLength",
+          "contentHref"
+        ],
+        "title": "ChatAttachmentReferenceModel",
+        "description": "An immutable file installed in the authenticated Chat data workspace."
       },
       "ClaimEvaluation": {
         "properties": {
@@ -26634,34 +26839,14 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_type",
-                "frequency",
-                "amount_basis",
-                "amount",
-                "fee_basis",
-                "fee_amount",
-                "installments_total",
-                "installments_paid"
-              ]
+              "$ref": "#/components/schemas/InstallmentRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
           },
           "required_fields": {
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_type",
-                "frequency",
-                "amount_basis",
-                "amount",
-                "fee_basis",
-                "fee_amount",
-                "installments_total",
-                "installments_paid"
-              ]
+              "$ref": "#/components/schemas/InstallmentRecurringReviewField"
             },
             "type": "array",
             "title": "Required Fields"
@@ -26707,17 +26892,7 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_type",
-                "frequency",
-                "amount_basis",
-                "amount",
-                "fee_basis",
-                "fee_amount",
-                "installments_total",
-                "installments_paid"
-              ]
+              "$ref": "#/components/schemas/InstallmentRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
@@ -26919,16 +27094,14 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "const": "recurring_type"
+              "$ref": "#/components/schemas/NotRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
           },
           "required_fields": {
             "items": {
-              "type": "string",
-              "const": "recurring_type"
+              "$ref": "#/components/schemas/NotRecurringReviewField"
             },
             "type": "array",
             "title": "Required Fields"
@@ -26974,8 +27147,7 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "const": "recurring_type"
+              "$ref": "#/components/schemas/NotRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
@@ -27140,6 +27312,27 @@
             "installment": "#/components/schemas/CsvImportInstallmentRecurringCandidateResponse",
             "not_recurring": "#/components/schemas/CsvImportNotRecurringCandidateResponse",
             "subscription": "#/components/schemas/CsvImportSubscriptionRecurringCandidateResponse"
+          }
+        }
+      },
+      "CsvImportRecurringReviewRequest": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CsvImportSubscriptionRecurringReviewRequest"
+          },
+          {
+            "$ref": "#/components/schemas/CsvImportInstallmentRecurringReviewRequest"
+          },
+          {
+            "$ref": "#/components/schemas/CsvImportNotRecurringReviewRequest"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "classification",
+          "mapping": {
+            "installment": "#/components/schemas/CsvImportInstallmentRecurringReviewRequest",
+            "not_recurring": "#/components/schemas/CsvImportNotRecurringReviewRequest",
+            "subscription": "#/components/schemas/CsvImportSubscriptionRecurringReviewRequest"
           }
         }
       },
@@ -27394,53 +27587,10 @@
           "code": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "incomplete_schema_plan",
-                  "invalid_date",
-                  "invalid_amount",
-                  "invalid_currency",
-                  "unresolved_account",
-                  "unresolved_account_currency",
-                  "unapproved_account",
-                  "currency_confirmation_required",
-                  "unsupported_currency",
-                  "neutral_transaction",
-                  "unknown_transaction_direction",
-                  "excluded_source_direction",
-                  "semantic_analysis_unresolved",
-                  "semantic_confirmation_required",
-                  "missing_category",
-                  "category_type_mismatch",
-                  "unapproved_counter_account",
-                  "same_transfer_account",
-                  "withdrawal_account_unresolved",
-                  "same_currency_transfer_amount_mismatch",
-                  "cross_currency_transfer_missing_settlement",
-                  "missing_historical_fx_rate",
-                  "settled_currency_mismatch",
-                  "invalid_settled_amount",
-                  "invalid_settled_currency",
-                  "invalid_executed_fx_rate",
-                  "settlement_confirmation_required",
-                  "possible_duplicate",
-                  "amount_precision",
-                  "ledger_rejected"
-                ]
+                "$ref": "#/components/schemas/CsvReviewIssueCode"
               },
               {
-                "type": "string",
-                "enum": [
-                  "recurring_type",
-                  "recurring_schedule",
-                  "recurring_frequency",
-                  "recurring_amount_basis",
-                  "recurring_amount",
-                  "recurring_fee_basis",
-                  "recurring_fee_amount",
-                  "recurring_installments_total",
-                  "recurring_installments_paid"
-                ]
+                "$ref": "#/components/schemas/CsvRecurringReviewSignalCode"
               },
               {
                 "type": "string",
@@ -27535,34 +27685,10 @@
           "code": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "missing_date",
-                  "missing_amount",
-                  "missing_currency",
-                  "unresolved_account",
-                  "invalid_transaction_type",
-                  "unresolved_destination_account",
-                  "same_transfer_account",
-                  "missing_category",
-                  "category_type_mismatch",
-                  "fx_settlement",
-                  "ledger_rejected"
-                ]
+                "$ref": "#/components/schemas/CsvReadinessBlockerCode"
               },
               {
-                "type": "string",
-                "enum": [
-                  "recurring_type",
-                  "recurring_schedule",
-                  "recurring_frequency",
-                  "recurring_amount_basis",
-                  "recurring_amount",
-                  "recurring_fee_basis",
-                  "recurring_fee_amount",
-                  "recurring_installments_total",
-                  "recurring_installments_paid"
-                ]
+                "$ref": "#/components/schemas/CsvRecurringReviewSignalCode"
               }
             ],
             "title": "Code"
@@ -28499,22 +28625,14 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_type",
-                "schedule"
-              ]
+              "$ref": "#/components/schemas/SubscriptionRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
           },
           "required_fields": {
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_type",
-                "schedule"
-              ]
+              "$ref": "#/components/schemas/SubscriptionRecurringReviewField"
             },
             "type": "array",
             "title": "Required Fields"
@@ -28560,11 +28678,7 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_type",
-                "schedule"
-              ]
+              "$ref": "#/components/schemas/SubscriptionRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
@@ -28595,6 +28709,114 @@
           "version"
         ],
         "title": "CsvImportVersionRequest"
+      },
+      "CsvReadinessBlockerCode": {
+        "type": "string",
+        "enum": [
+          "missing_date",
+          "missing_amount",
+          "missing_currency",
+          "unresolved_account",
+          "invalid_transaction_type",
+          "unresolved_destination_account",
+          "same_transfer_account",
+          "missing_category",
+          "category_type_mismatch",
+          "fx_settlement",
+          "ledger_rejected"
+        ]
+      },
+      "CsvRecurringReviewSignalCode": {
+        "type": "string",
+        "enum": [
+          "recurring_type",
+          "recurring_schedule",
+          "recurring_frequency",
+          "recurring_amount_basis",
+          "recurring_amount",
+          "recurring_fee_basis",
+          "recurring_fee_amount",
+          "recurring_installments_total",
+          "recurring_installments_paid"
+        ]
+      },
+      "CsvReviewAction": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/ClassifyRowAction"
+          },
+          {
+            "$ref": "#/components/schemas/SetDispositionAction"
+          },
+          {
+            "$ref": "#/components/schemas/SetCurrencyAction"
+          },
+          {
+            "$ref": "#/components/schemas/SetSettlementAction"
+          },
+          {
+            "$ref": "#/components/schemas/DecideDuplicateAction"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewRecurringActionValue"
+          },
+          {
+            "$ref": "#/components/schemas/UpdateMappingAction"
+          },
+          {
+            "$ref": "#/components/schemas/ConfirmEntitiesAction"
+          }
+        ]
+      },
+      "CsvReviewCapabilityValue": {
+        "type": "string",
+        "enum": [
+          "mapping_parser",
+          "source_account_currency",
+          "type_semantic",
+          "category",
+          "transfer_relationship",
+          "fx_settlement",
+          "duplicate",
+          "recurring",
+          "ledger_precision",
+          "unsupported_review_capability"
+        ]
+      },
+      "CsvReviewIssueCode": {
+        "type": "string",
+        "enum": [
+          "incomplete_schema_plan",
+          "invalid_date",
+          "invalid_amount",
+          "invalid_currency",
+          "unresolved_account",
+          "unresolved_account_currency",
+          "unapproved_account",
+          "currency_confirmation_required",
+          "unsupported_currency",
+          "neutral_transaction",
+          "unknown_transaction_direction",
+          "excluded_source_direction",
+          "semantic_analysis_unresolved",
+          "semantic_confirmation_required",
+          "missing_category",
+          "category_type_mismatch",
+          "unapproved_counter_account",
+          "same_transfer_account",
+          "withdrawal_account_unresolved",
+          "same_currency_transfer_amount_mismatch",
+          "cross_currency_transfer_missing_settlement",
+          "missing_historical_fx_rate",
+          "settled_currency_mismatch",
+          "invalid_settled_amount",
+          "invalid_settled_currency",
+          "invalid_executed_fx_rate",
+          "settlement_confirmation_required",
+          "possible_duplicate",
+          "amount_precision",
+          "ledger_rejected"
+        ]
       },
       "CsvReviewResolutionBatchAcceptRequest": {
         "properties": {
@@ -28804,20 +29026,7 @@
             "title": "Row Id"
           },
           "capability_id": {
-            "type": "string",
-            "enum": [
-              "mapping_parser",
-              "source_account_currency",
-              "type_semantic",
-              "category",
-              "transfer_relationship",
-              "fx_settlement",
-              "duplicate",
-              "recurring",
-              "ledger_precision",
-              "unsupported_review_capability"
-            ],
-            "title": "Capability Id"
+            "$ref": "#/components/schemas/CsvReviewCapabilityValue"
           },
           "scope": {
             "$ref": "#/components/schemas/ReviewScope"
@@ -28825,52 +29034,12 @@
           "action": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/ClassifyRowAction"
-              },
-              {
-                "$ref": "#/components/schemas/SetDispositionAction"
-              },
-              {
-                "$ref": "#/components/schemas/SetCurrencyAction"
-              },
-              {
-                "$ref": "#/components/schemas/SetSettlementAction"
-              },
-              {
-                "$ref": "#/components/schemas/DecideDuplicateAction"
-              },
-              {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReviewSubscriptionRecurringAction"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ReviewInstallmentRecurringAction"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ReviewNotRecurringAction"
-                  }
-                ],
-                "discriminator": {
-                  "propertyName": "classification",
-                  "mapping": {
-                    "installment": "#/components/schemas/ReviewInstallmentRecurringAction",
-                    "not_recurring": "#/components/schemas/ReviewNotRecurringAction",
-                    "subscription": "#/components/schemas/ReviewSubscriptionRecurringAction"
-                  }
-                }
-              },
-              {
-                "$ref": "#/components/schemas/UpdateMappingAction"
-              },
-              {
-                "$ref": "#/components/schemas/ConfirmEntitiesAction"
+                "$ref": "#/components/schemas/CsvReviewAction"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Action"
+            ]
           },
           "required_input": {
             "anyOf": [
@@ -30063,95 +30232,6 @@
         "title": "DreamProfileWriteRequest",
         "description": "Replace the current-user Dream profile Markdown document."
       },
-      "DuplicateReviewGroup": {
-        "properties": {
-          "group_id": {
-            "type": "string",
-            "title": "Group Id"
-          },
-          "canonical_transaction_id": {
-            "type": "string",
-            "title": "Canonical Transaction Id"
-          },
-          "member_transaction_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Member Transaction Ids"
-          },
-          "strongest_match_kind": {
-            "type": "string",
-            "enum": [
-              "exact_external_id",
-              "exact_fingerprint",
-              "fuzzy"
-            ],
-            "title": "Strongest Match Kind"
-          },
-          "confidence_tier": {
-            "type": "string",
-            "enum": [
-              "high",
-              "review_only"
-            ],
-            "title": "Confidence Tier"
-          },
-          "confidence": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Confidence"
-          },
-          "disposition": {
-            "type": "string",
-            "enum": [
-              "manual_review",
-              "suppressed_recurring_pattern"
-            ],
-            "title": "Disposition"
-          },
-          "representative_date": {
-            "type": "string",
-            "title": "Representative Date"
-          },
-          "representative_description": {
-            "type": "string",
-            "title": "Representative Description"
-          },
-          "representative_amount": {
-            "type": "number",
-            "title": "Representative Amount"
-          },
-          "currency": {
-            "type": "string",
-            "title": "Currency"
-          },
-          "evidence_codes": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Evidence Codes"
-          }
-        },
-        "type": "object",
-        "required": [
-          "group_id",
-          "canonical_transaction_id",
-          "member_transaction_ids",
-          "strongest_match_kind",
-          "confidence_tier",
-          "confidence",
-          "disposition",
-          "representative_date",
-          "representative_description",
-          "representative_amount",
-          "currency",
-          "evidence_codes"
-        ],
-        "title": "DuplicateReviewGroup"
-      },
       "EditCuratedRequest": {
         "properties": {
           "new_title": {
@@ -30228,30 +30308,7 @@
             "title": "Source Value"
           },
           "entity": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/AccountReference"
-              },
-              {
-                "$ref": "#/components/schemas/PendingAccountReference"
-              },
-              {
-                "$ref": "#/components/schemas/CategoryReference"
-              },
-              {
-                "$ref": "#/components/schemas/PendingCategoryReference"
-              }
-            ],
-            "title": "Entity",
-            "discriminator": {
-              "propertyName": "reference_kind",
-              "mapping": {
-                "existing_account": "#/components/schemas/AccountReference",
-                "existing_category": "#/components/schemas/CategoryReference",
-                "pending_account": "#/components/schemas/PendingAccountReference",
-                "pending_category": "#/components/schemas/PendingCategoryReference"
-              }
-            }
+            "$ref": "#/components/schemas/EntityReference"
           }
         },
         "additionalProperties": false,
@@ -30263,6 +30320,31 @@
           "entity"
         ],
         "title": "EntityAssignment"
+      },
+      "EntityReference": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/AccountReference"
+          },
+          {
+            "$ref": "#/components/schemas/PendingAccountReference"
+          },
+          {
+            "$ref": "#/components/schemas/CategoryReference"
+          },
+          {
+            "$ref": "#/components/schemas/PendingCategoryReference"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "reference_kind",
+          "mapping": {
+            "existing_account": "#/components/schemas/AccountReference",
+            "existing_category": "#/components/schemas/CategoryReference",
+            "pending_account": "#/components/schemas/PendingAccountReference",
+            "pending_category": "#/components/schemas/PendingCategoryReference"
+          }
+        }
       },
       "EvaluationFailure": {
         "properties": {
@@ -30437,7 +30519,7 @@
             "enum": [
               "quant",
               "calc",
-              "scout",
+              "market",
               "ledger",
               "web",
               "user"
@@ -30626,7 +30708,7 @@
             "enum": [
               "quant",
               "calc",
-              "scout",
+              "market",
               "ledger",
               "web",
               "user"
@@ -31031,14 +31113,14 @@
         },
         "type": "object",
         "title": "ExpenseChartAverages",
-        "description": "Pre-computed mean expense for each overview chart tab (from Quant cash-flow / daily rollup)."
+        "description": "Pre-computed mean expense for each overview chart tab."
       },
       "ExpenseMtdMonthComparison": {
         "properties": {
           "current_mtd_expense": {
             "type": "number",
             "title": "Current Mtd Expense",
-            "description": "Sum of expenses from month-start through today (reporting currency)",
+            "description": "Sum of expenses from month-start through today in reporting currency",
             "default": 0.0
           },
           "prior_mtd_expense": {
@@ -31050,7 +31132,7 @@
         },
         "type": "object",
         "title": "ExpenseMtdMonthComparison",
-        "description": "Current calendar month-to-date expense vs same day-range in the previous month."
+        "description": "Current month-to-date expense versus the prior month's same day range."
       },
       "ExpenseOverviewDayCategory": {
         "properties": {
@@ -31170,30 +31252,7 @@
         },
         "type": "object",
         "title": "ExpenseOverviewOneMonth",
-        "description": "Daily expense series for the overview 1M tab; computed in LedgerAnalyticsRepository."
-      },
-      "ExpenseSpike": {
-        "properties": {
-          "period": {
-            "type": "string",
-            "title": "Period"
-          },
-          "expense": {
-            "type": "number",
-            "title": "Expense"
-          },
-          "zscore": {
-            "type": "number",
-            "title": "Zscore"
-          }
-        },
-        "type": "object",
-        "required": [
-          "period",
-          "expense",
-          "zscore"
-        ],
-        "title": "ExpenseSpike"
+        "description": "Daily expense series for the overview 1M tab."
       },
       "FeedbackContext": {
         "properties": {
@@ -32458,23 +32517,29 @@
       },
       "FinancialStructure": {
         "properties": {
-          "operational_net_worth": {
-            "type": "number",
-            "title": "Operational Net Worth"
-          },
           "liquidity_coverage": {
             "$ref": "#/components/schemas/LiquidityCoverageMetric"
           },
-          "debt_quality_score": {
-            "type": "number",
-            "title": "Debt Quality Score"
-          },
           "mortgage_debt": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Mortgage Debt"
           },
           "other_debt": {
-            "type": "number",
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Other Debt"
           },
           "installment_commitments": {
@@ -32494,24 +32559,14 @@
               }
             ],
             "title": "Liquid Assets"
-          },
-          "diagnosis_tags": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Diagnosis Tags"
           }
         },
         "type": "object",
         "required": [
-          "operational_net_worth",
           "liquidity_coverage",
-          "debt_quality_score",
           "mortgage_debt",
           "other_debt",
-          "liquid_assets",
-          "diagnosis_tags"
+          "liquid_assets"
         ],
         "title": "FinancialStructure",
         "description": "Financial structure analysis from ledger-derived metrics."
@@ -33850,6 +33905,7 @@
             "type": "string",
             "enum": [
               "as_of_position",
+              "current_month_actual",
               "current_month_run_rate"
             ],
             "title": "Partial Period Policy"
@@ -36020,6 +36076,7 @@
         "enum": [
           "as_of_position",
           "closed_period_actual",
+          "current_period_actual",
           "current_period_run_rate"
         ],
         "title": "GoalObservationValueKind"
@@ -36614,205 +36671,6 @@
         "type": "object",
         "title": "HTTPValidationError"
       },
-      "HistoricalDrawdownAnalysis": {
-        "properties": {
-          "scenario_id": {
-            "type": "string",
-            "title": "Scenario Id",
-            "description": "Scenario identifier (for example, 2020_covid or 2008_gfc)"
-          },
-          "scenario_start_date": {
-            "type": "string",
-            "title": "Scenario Start Date",
-            "description": "Crisis start date (ISO format)"
-          },
-          "scenario_end_date": {
-            "type": "string",
-            "title": "Scenario End Date",
-            "description": "Crisis end date (ISO format)"
-          },
-          "scenario_duration_months": {
-            "type": "integer",
-            "minimum": 0.0,
-            "title": "Scenario Duration Months",
-            "description": "Duration of crisis in months"
-          },
-          "current_net_worth": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Current Net Worth",
-            "description": "Current net worth"
-          },
-          "current_liquid_assets": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Current Liquid Assets",
-            "description": "Current liquid assets"
-          },
-          "portfolio_holdings": {
-            "additionalProperties": {
-              "type": "number"
-            },
-            "type": "object",
-            "title": "Portfolio Holdings",
-            "description": "Portfolio holdings (ticker -> weight, 0-1)"
-          },
-          "portfolio_value_at_peak": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Portfolio Value At Peak",
-            "description": "Portfolio value at pre-crisis peak"
-          },
-          "portfolio_value_at_trough": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Portfolio Value At Trough",
-            "description": "Portfolio value at crisis bottom"
-          },
-          "peak_to_trough_loss_pct": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Peak To Trough Loss Pct",
-            "description": "Peak-to-trough loss ratio (0.35 = 35%)"
-          },
-          "peak_to_trough_loss_amount": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Peak To Trough Loss Amount",
-            "description": "Peak-to-trough loss in absolute amount"
-          },
-          "worst_month_return_pct": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": -1.0,
-            "title": "Worst Month Return Pct",
-            "description": "Worst month return ratio (for example, -0.20)"
-          },
-          "worst_month_loss_amount": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Worst Month Loss Amount",
-            "description": "Worst month loss in absolute amount"
-          },
-          "liquid_assets_at_trough": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Liquid Assets At Trough",
-            "description": "Remaining liquid assets at crisis bottom"
-          },
-          "liquidity_evaporated_amount": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Liquidity Evaporated Amount",
-            "description": "Liquidity evaporated in absolute amount"
-          },
-          "liquidity_evaporated_pct": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Liquidity Evaporated Pct",
-            "description": "Liquidity evaporated ratio"
-          },
-          "months_to_recover": {
-            "anyOf": [
-              {
-                "type": "integer",
-                "minimum": 0.0
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Months To Recover",
-            "description": "Months to recover to pre-crisis level (None if not recovered)"
-          },
-          "recovered": {
-            "type": "boolean",
-            "title": "Recovered",
-            "description": "Whether portfolio recovered to its pre-crisis level",
-            "default": false
-          },
-          "max_drawdown": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Max Drawdown",
-            "description": "Maximum drawdown ratio from Riskfolio"
-          },
-          "volatility_annualized": {
-            "type": "number",
-            "minimum": 0.0,
-            "title": "Volatility Annualized",
-            "description": "Annualized volatility ratio during crisis"
-          },
-          "cvar_95": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Cvar 95",
-            "description": "95% Conditional Value at Risk"
-          },
-          "var_95": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Var 95",
-            "description": "95% VaR (Value at Risk)"
-          },
-          "calculation_method": {
-            "type": "string",
-            "enum": [
-              "historical_returns",
-              "benchmark_estimate",
-              "no_position"
-            ],
-            "title": "Calculation Method",
-            "description": "Whether the result used observed returns or a bounded estimate"
-          },
-          "source_issues": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Source Issues",
-            "description": "Stable source limitations affecting result availability"
-          }
-        },
-        "type": "object",
-        "required": [
-          "scenario_id",
-          "scenario_start_date",
-          "scenario_end_date",
-          "scenario_duration_months",
-          "current_net_worth",
-          "current_liquid_assets",
-          "portfolio_value_at_peak",
-          "portfolio_value_at_trough",
-          "peak_to_trough_loss_pct",
-          "peak_to_trough_loss_amount",
-          "worst_month_return_pct",
-          "worst_month_loss_amount",
-          "liquid_assets_at_trough",
-          "liquidity_evaporated_amount",
-          "liquidity_evaporated_pct",
-          "max_drawdown",
-          "volatility_annualized",
-          "calculation_method"
-        ],
-        "title": "HistoricalDrawdownAnalysis",
-        "description": "Historical drawdown analysis with explicit source methodology.\n\nThe engine owns numerical scenario results. Interpretation and user-facing\nadvice remain responsibilities of downstream presentation layers."
-      },
       "ImportCookieResponse": {
         "properties": {
           "path": {
@@ -37224,6 +37082,14 @@
         ],
         "title": "InstallmentFeeBasis",
         "description": "Meaning of the one authoritative fee amount."
+      },
+      "InstallmentFrequency": {
+        "type": "string",
+        "enum": [
+          "weekly",
+          "monthly",
+          "yearly"
+        ]
       },
       "InstallmentListResponse": {
         "properties": {
@@ -37753,75 +37619,52 @@
           "frequency": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "weekly",
-                  "monthly",
-                  "yearly"
-                ]
+                "$ref": "#/components/schemas/InstallmentFrequency"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Frequency"
+            ]
           },
           "amount_basis": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "repayment_total",
-                  "repayment_per_period",
-                  "principal_total",
-                  "principal_per_period"
-                ]
+                "$ref": "#/components/schemas/RecurringAmountBasis"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Amount Basis"
+            ]
           },
           "amount": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^\\d+(?:\\.\\d+)?$"
+                "$ref": "#/components/schemas/PositiveDecimalString"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Amount"
+            ]
           },
           "fee_basis": {
             "anyOf": [
               {
-                "type": "string",
-                "enum": [
-                  "none",
-                  "total",
-                  "per_period"
-                ]
+                "$ref": "#/components/schemas/RecurringFeeBasis"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Fee Basis"
+            ]
           },
           "fee_amount": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^\\d+(?:\\.\\d+)?$"
+                "$ref": "#/components/schemas/PositiveDecimalString"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Fee Amount"
+            ]
           },
           "installments_total": {
             "anyOf": [
@@ -37863,6 +37706,19 @@
         "additionalProperties": false,
         "type": "object",
         "title": "InstallmentRecurringReviewDetails"
+      },
+      "InstallmentRecurringReviewField": {
+        "type": "string",
+        "enum": [
+          "recurring_type",
+          "frequency",
+          "amount_basis",
+          "amount",
+          "fee_basis",
+          "fee_amount",
+          "installments_total",
+          "installments_paid"
+        ]
       },
       "InstallmentResponse": {
         "properties": {
@@ -38685,10 +38541,6 @@
             "type": "boolean",
             "title": "Include Net Worth"
           },
-          "is_liquid": {
-            "type": "boolean",
-            "title": "Is Liquid"
-          },
           "is_system": {
             "type": "boolean",
             "title": "Is System",
@@ -38771,8 +38623,7 @@
           "type",
           "currency_code",
           "current_balance",
-          "include_net_worth",
-          "is_liquid"
+          "include_net_worth"
         ],
         "title": "LedgerAccountReadItem"
       },
@@ -41113,12 +40964,12 @@
           "query_scope": {
             "$ref": "#/components/schemas/LedgerObligationQueryScope"
           },
-          "summary": {
+          "source_currency_totals": {
             "items": {
               "$ref": "#/components/schemas/LedgerUpcomingPaymentSummary"
             },
             "type": "array",
-            "title": "Summary"
+            "title": "Source Currency Totals"
           }
         },
         "additionalProperties": false,
@@ -41135,7 +40986,7 @@
           "source_types",
           "scope_fingerprint",
           "query_scope",
-          "summary"
+          "source_currency_totals"
         ],
         "title": "LedgerUpcomingPaymentsReadResponse"
       },
@@ -41432,7 +41283,8 @@
               "gemini",
               "glm",
               "deepseek",
-              "qwen"
+              "qwen",
+              "typesafe"
             ],
             "title": "Provider"
           },
@@ -41521,7 +41373,8 @@
               "gemini",
               "glm",
               "deepseek",
-              "qwen"
+              "qwen",
+              "typesafe"
             ],
             "title": "Provider"
           },
@@ -41597,7 +41450,8 @@
               "gemini",
               "glm",
               "deepseek",
-              "qwen"
+              "qwen",
+              "typesafe"
             ],
             "title": "Provider"
           },
@@ -41636,61 +41490,6 @@
         ],
         "title": "ModelSlotUpdateSchema"
       },
-      "MonteCarloResult": {
-        "properties": {
-          "iterations": {
-            "type": "integer",
-            "title": "Iterations"
-          },
-          "confidence_interval_95": {
-            "items": {},
-            "type": "array",
-            "title": "Confidence Interval 95"
-          },
-          "median_outcome": {
-            "type": "number",
-            "title": "Median Outcome"
-          },
-          "success_rate": {
-            "type": "number",
-            "title": "Success Rate"
-          },
-          "simulated_paths": {
-            "items": {},
-            "type": "array",
-            "title": "Simulated Paths"
-          }
-        },
-        "type": "object",
-        "required": [
-          "iterations",
-          "confidence_interval_95",
-          "median_outcome",
-          "success_rate",
-          "simulated_paths"
-        ],
-        "title": "MonteCarloResult",
-        "description": "Monte Carlo simulation results with numpy-safe serialization."
-      },
-      "MonthlySnapshot": {
-        "properties": {
-          "month": {
-            "type": "string",
-            "title": "Month"
-          },
-          "net_worth": {
-            "type": "number",
-            "title": "Net Worth"
-          }
-        },
-        "type": "object",
-        "required": [
-          "month",
-          "net_worth"
-        ],
-        "title": "MonthlySnapshot",
-        "description": "Monthly net worth snapshot for trend visualization."
-      },
       "NetWorth": {
         "properties": {
           "total_assets": {
@@ -41708,17 +41507,6 @@
           "reporting_currency": {
             "type": "string",
             "title": "Reporting Currency"
-          },
-          "mom_change": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mom Change"
           },
           "assets_breakdown": {
             "items": {
@@ -41753,6 +41541,10 @@
         "additionalProperties": false,
         "type": "object",
         "title": "NotRecurringReviewDetails"
+      },
+      "NotRecurringReviewField": {
+        "type": "string",
+        "const": "recurring_type"
       },
       "OnboardingCompleteRequest": {
         "properties": {
@@ -41929,7 +41721,7 @@
         "title": "OnboardingStatus"
       },
       "OnboardingStep": {
-        "description": "Recoverable screens in the production onboarding flow.",
+        "type": "string",
         "enum": [
           "profile-setup",
           "api-keys",
@@ -41942,7 +41734,7 @@
           "review"
         ],
         "title": "OnboardingStep",
-        "type": "string"
+        "description": "Recoverable screens in the production onboarding flow."
       },
       "ParseAccount": {
         "properties": {
@@ -42159,6 +41951,10 @@
           "transaction_type"
         ],
         "title": "PendingCategoryReference"
+      },
+      "PositiveDecimalString": {
+        "type": "string",
+        "pattern": "^\\d+(?:\\.\\d+)?$"
       },
       "PostHocCitationVerification": {
         "properties": {
@@ -43314,60 +43110,16 @@
       },
       "QuantDeepScanRequest": {
         "properties": {
-          "limit": {
-            "type": "integer",
-            "maximum": 1000.0,
-            "minimum": 1.0,
-            "title": "Limit",
-            "description": "Number of transactions per page to fetch",
-            "default": 500
-          },
-          "max_pages": {
-            "type": "integer",
-            "maximum": 50.0,
-            "minimum": 1.0,
-            "title": "Max Pages",
-            "description": "Maximum number of pages to fetch",
-            "default": 10
-          },
           "cash_flow_months": {
             "type": "integer",
-            "maximum": 60.0,
-            "minimum": 1.0,
-            "title": "Cash Flow Months",
-            "description": "Number of months to analyze for cash flow",
-            "default": 3
-          },
-          "shock_income_drop_pct": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Shock Income Drop Pct",
-            "description": "Income drop percentage for stress test (0-1)",
-            "default": 0.2
-          },
-          "shock_expense_increase_pct": {
-            "type": "number",
-            "maximum": 1.0,
-            "minimum": 0.0,
-            "title": "Shock Expense Increase Pct",
-            "description": "Expense increase percentage for stress test (0-1)",
-            "default": 0.15
-          },
-          "fx_rates": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "number"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              3,
+              6,
+              12
             ],
-            "title": "Fx Rates",
-            "description": "Custom FX rates (currency -> HKD rate)"
+            "title": "Cash Flow Months",
+            "description": "Complete cash-flow look-back: 3, 6, or 12 months.",
+            "default": 3
           },
           "account_id": {
             "anyOf": [
@@ -43379,14 +43131,14 @@
               }
             ],
             "title": "Account Id",
-            "description": "When set, response metrics include account_activity (daily gross in reporting currency)."
+            "description": "Optional account whose daily activity should be included."
           },
           "account_activity_days": {
             "type": "integer",
             "maximum": 365.0,
             "minimum": 7.0,
             "title": "Account Activity Days",
-            "description": "Calendar days of daily account_activity when account_id is set",
+            "description": "Calendar days of activity to include for account_id.",
             "default": 30
           },
           "tag": {
@@ -43399,7 +43151,7 @@
               }
             ],
             "title": "Tag",
-            "description": "Optional exact canonical business tag filter; omit for all activity."
+            "description": "Optional exact canonical business-tag filter."
           },
           "overview_anchor_date": {
             "anyOf": [
@@ -43411,7 +43163,7 @@
               }
             ],
             "title": "Overview Anchor Date",
-            "description": "ISO YYYY-MM-DD end date for 1M overview daily windows. Defaults to today when omitted."
+            "description": "ISO date anchoring daily overview windows."
           },
           "overview_range_start": {
             "anyOf": [
@@ -43423,12 +43175,12 @@
               }
             ],
             "title": "Overview Range Start",
-            "description": "ISO YYYY-MM-DD start date for overview daily windows. When set with overview_anchor_date, days span [overview_range_start, overview_anchor_date] instead of the anchor's full calendar month (powers Overview 30d / custom ranges)."
+            "description": "Optional ISO start date for a custom overview range."
           }
         },
         "type": "object",
         "title": "QuantDeepScanRequest",
-        "description": "Request parameters for Quant deep scan."
+        "description": "Scope for the canonical Quant metrics snapshot."
       },
       "QuantMetrics": {
         "properties": {
@@ -43436,7 +43188,7 @@
             "$ref": "#/components/schemas/BurnRate"
           },
           "survival_runway": {
-            "$ref": "#/components/schemas/SurvivalRunway"
+            "$ref": "#/components/schemas/RunwayMetric"
           },
           "cash_flow": {
             "items": {
@@ -43444,9 +43196,6 @@
             },
             "type": "array",
             "title": "Cash Flow"
-          },
-          "shock_case": {
-            "$ref": "#/components/schemas/ShockCase"
           },
           "top_expenses": {
             "items": {
@@ -43471,58 +43220,6 @@
                 "type": "null"
               }
             ]
-          },
-          "rebalancing": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RebalancingResult"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "monte_carlo": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/MonteCarloResult"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "anomalies": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AnomalyReport"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "historical_drawdown": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/HistoricalDrawdownAnalysis"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "liquid_assets_breakdown": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Liquid Assets Breakdown"
           },
           "avg_monthly_income": {
             "anyOf": [
@@ -43577,7 +43274,7 @@
               }
             ],
             "title": "Savings Rate Ratio",
-            "description": "Savings divided by income as a ratio (0.2 means 20%)"
+            "description": "Savings divided by income as a ratio (0.2 means 20%)."
           },
           "savings_rate_percent": {
             "anyOf": [
@@ -43589,21 +43286,7 @@
               }
             ],
             "title": "Savings Rate Percent",
-            "description": "Savings divided by income in percentage points (20.0 means 20%)"
-          },
-          "monthly_snapshots": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/MonthlySnapshot"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Monthly Snapshots"
+            "description": "Savings divided by income in percentage points (20 means 20%)."
           },
           "account_activity": {
             "anyOf": [
@@ -43671,12 +43354,11 @@
           "burn_rate",
           "survival_runway",
           "cash_flow",
-          "shock_case",
           "top_expenses",
           "income_summary"
         ],
         "title": "QuantMetrics",
-        "description": "Aggregated Quant metrics for deep scan."
+        "description": "Canonical financial metrics returned by the deep-scan read."
       },
       "QuantOverviewFlowBucket": {
         "properties": {
@@ -43861,7 +43543,14 @@
             "$ref": "#/components/schemas/QuantOverviewMetricComparison"
           },
           "liquid_assets": {
-            "$ref": "#/components/schemas/QuantOverviewMetricComparison"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuantOverviewMetricComparison"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "income": {
             "$ref": "#/components/schemas/QuantOverviewMetricComparison"
@@ -44115,65 +43804,6 @@
         "title": "QuantitySemanticKey",
         "description": "Producer-owned semantic identity, independent from source provenance."
       },
-      "RebalancingResult": {
-        "properties": {
-          "targets": {
-            "items": {
-              "$ref": "#/components/schemas/RebalancingTarget"
-            },
-            "type": "array",
-            "title": "Targets"
-          },
-          "total_rebalance_amount": {
-            "type": "number",
-            "title": "Total Rebalance Amount"
-          }
-        },
-        "type": "object",
-        "required": [
-          "targets",
-          "total_rebalance_amount"
-        ],
-        "title": "RebalancingResult"
-      },
-      "RebalancingTarget": {
-        "properties": {
-          "asset_class": {
-            "type": "string",
-            "title": "Asset Class"
-          },
-          "current_allocation": {
-            "type": "number",
-            "title": "Current Allocation"
-          },
-          "target_allocation": {
-            "type": "number",
-            "title": "Target Allocation"
-          },
-          "drift": {
-            "type": "number",
-            "title": "Drift"
-          },
-          "action": {
-            "type": "string",
-            "title": "Action"
-          },
-          "amount": {
-            "type": "number",
-            "title": "Amount"
-          }
-        },
-        "type": "object",
-        "required": [
-          "asset_class",
-          "current_allocation",
-          "target_allocation",
-          "drift",
-          "action",
-          "amount"
-        ],
-        "title": "RebalancingTarget"
-      },
       "ReconciledStatementRow": {
         "properties": {
           "id": {
@@ -44426,6 +44056,23 @@
           "created_at"
         ],
         "title": "ReconciliationRecordResponse"
+      },
+      "RecurringAmountBasis": {
+        "type": "string",
+        "enum": [
+          "repayment_total",
+          "repayment_per_period",
+          "principal_total",
+          "principal_per_period"
+        ]
+      },
+      "RecurringFeeBasis": {
+        "type": "string",
+        "enum": [
+          "none",
+          "total",
+          "per_period"
+        ]
       },
       "RequiredDeliverableClause": {
         "properties": {
@@ -44778,7 +44425,7 @@
           "method"
         ],
         "title": "ResilienceFloor",
-        "description": "Liquidity stress floor derived from necessary expenses and known near-term obligations."
+        "description": "Liquidity floor derived from necessary expenses and known obligations."
       },
       "ReviewBasis": {
         "properties": {
@@ -44819,17 +44466,7 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_type",
-                "frequency",
-                "amount_basis",
-                "amount",
-                "fee_basis",
-                "fee_amount",
-                "installments_total",
-                "installments_paid"
-              ]
+              "$ref": "#/components/schemas/InstallmentRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
@@ -44868,8 +44505,7 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "const": "recurring_type"
+              "$ref": "#/components/schemas/NotRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
@@ -44888,6 +44524,27 @@
           "details"
         ],
         "title": "ReviewNotRecurringAction"
+      },
+      "ReviewRecurringActionValue": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ReviewSubscriptionRecurringAction"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewInstallmentRecurringAction"
+          },
+          {
+            "$ref": "#/components/schemas/ReviewNotRecurringAction"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "classification",
+          "mapping": {
+            "installment": "#/components/schemas/ReviewInstallmentRecurringAction",
+            "not_recurring": "#/components/schemas/ReviewNotRecurringAction",
+            "subscription": "#/components/schemas/ReviewSubscriptionRecurringAction"
+          }
+        }
       },
       "ReviewRequiredInput": {
         "properties": {
@@ -44979,11 +44636,7 @@
           },
           "confirmed_fields": {
             "items": {
-              "type": "string",
-              "enum": [
-                "recurring_type",
-                "schedule"
-              ]
+              "$ref": "#/components/schemas/SubscriptionRecurringReviewField"
             },
             "type": "array",
             "title": "Confirmed Fields"
@@ -45104,17 +44757,55 @@
         "title": "RunAccountingBarrierResponse",
         "description": "Owner-scoped post-terminal accounting and quiescence projection."
       },
+      "RunwayMetric": {
+        "properties": {
+          "months": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Months",
+            "description": "Finite depletion time; null when assets are not depleting."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RunwayState"
+          },
+          "monthly_net_burn": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Monthly Net Burn"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "months",
+          "state",
+          "monthly_net_burn"
+        ],
+        "title": "RunwayMetric",
+        "description": "Canonical income-stable survival runway from one cash-flow baseline."
+      },
       "RunwayState": {
         "type": "string",
         "enum": [
           "finite",
           "not_depleting",
-          "beyond_horizon",
           "depleted",
           "unavailable"
         ],
         "title": "RunwayState",
-        "description": "Why a runway month value is present or absent.\n\nThe JSON boundary uses these string values. Strict in-process models still\naccept the dumped value so a tool result can be serialized and revalidated\nwithout a second state vocabulary."
+        "description": "Why a survival-runway month value is present or absent."
       },
       "SemanticCheckResult": {
         "properties": {
@@ -45813,71 +45504,6 @@
         "title": "ShadowEvaluationResult",
         "description": "Persistable result, separate from the authoritative attribution graph."
       },
-      "ShockCase": {
-        "properties": {
-          "baseline_income": {
-            "type": "number",
-            "title": "Baseline Income"
-          },
-          "baseline_expense": {
-            "type": "number",
-            "title": "Baseline Expense"
-          },
-          "baseline_net": {
-            "type": "number",
-            "title": "Baseline Net"
-          },
-          "shock_income": {
-            "type": "number",
-            "title": "Shock Income"
-          },
-          "shock_expense": {
-            "type": "number",
-            "title": "Shock Expense"
-          },
-          "shock_net": {
-            "type": "number",
-            "title": "Shock Net"
-          },
-          "shock_burn": {
-            "type": "number",
-            "title": "Shock Burn"
-          },
-          "income_drop_pct": {
-            "type": "number",
-            "title": "Income Drop Pct"
-          },
-          "expense_increase_pct": {
-            "type": "number",
-            "title": "Expense Increase Pct"
-          },
-          "recovery_months": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Recovery Months"
-          }
-        },
-        "type": "object",
-        "required": [
-          "baseline_income",
-          "baseline_expense",
-          "baseline_net",
-          "shock_income",
-          "shock_expense",
-          "shock_net",
-          "shock_burn",
-          "income_drop_pct",
-          "expense_increase_pct"
-        ],
-        "title": "ShockCase",
-        "description": "Stress test simulation results."
-      },
       "SkillCatalogItem": {
         "properties": {
           "id": {
@@ -45917,16 +45543,6 @@
             },
             "type": "array",
             "title": "Allowed Tools"
-          },
-          "enabled_by_default": {
-            "type": "boolean",
-            "title": "Enabled By Default",
-            "default": true
-          },
-          "user_enabled": {
-            "type": "boolean",
-            "title": "User Enabled",
-            "default": true
           }
         },
         "additionalProperties": false,
@@ -46415,14 +46031,12 @@
           "amount": {
             "anyOf": [
               {
-                "type": "string",
-                "pattern": "^\\d+(?:\\.\\d+)?$"
+                "$ref": "#/components/schemas/PositiveDecimalString"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Amount"
+            ]
           },
           "schedule": {
             "anyOf": [
@@ -46438,6 +46052,13 @@
         "additionalProperties": false,
         "type": "object",
         "title": "SubscriptionRecurringReviewDetails"
+      },
+      "SubscriptionRecurringReviewField": {
+        "type": "string",
+        "enum": [
+          "recurring_type",
+          "schedule"
+        ]
       },
       "SubscriptionResponse": {
         "properties": {
@@ -46784,57 +46405,6 @@
         ],
         "title": "SupersedeChainResponse",
         "description": "Response for ``GET /admin/memory/curated/{memory_id}/history``."
-      },
-      "SurvivalRunway": {
-        "properties": {
-          "months": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Months",
-            "description": "Months until liquid assets deplete assuming income continues at the recent average. Null when the typed state is non-finite."
-          },
-          "state": {
-            "$ref": "#/components/schemas/RunwayState",
-            "description": "Typed reason the runway is finite, non-depleting, or unavailable",
-            "default": "finite"
-          },
-          "horizon_months": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Horizon Months",
-            "description": "Proven lower bound when state is beyond_horizon"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "description": "Status: Safe, Warning, Critical"
-          },
-          "recommendation": {
-            "type": "string",
-            "title": "Recommendation",
-            "description": "Actionable recommendation based on status",
-            "default": ""
-          }
-        },
-        "type": "object",
-        "required": [
-          "months",
-          "status"
-        ],
-        "title": "SurvivalRunway",
-        "description": "Income-stable net-burn runway calculation."
       },
       "TargetBalanceReconcileRequest": {
         "properties": {
@@ -47314,7 +46884,7 @@
                 "enum": [
                   "quant",
                   "calc",
-                  "scout",
+                  "market",
                   "ledger",
                   "web",
                   "user"
@@ -47832,7 +47402,7 @@
               "amount_only_fallback",
               "amount_only",
               "category_profile",
-              "llm_rerank"
+              "jev_choice"
             ],
             "title": "Match Basis"
           },
@@ -47925,7 +47495,7 @@
               "amount_only_fallback",
               "amount_only",
               "category_profile",
-              "llm_rerank"
+              "jev_choice"
             ],
             "title": "Match Strategy"
           },
@@ -49306,39 +48876,6 @@
         "type": "object",
         "title": "UserRuntimeCapabilities"
       },
-      "UserSkillPreferencesResponse": {
-        "properties": {
-          "disabled_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Disabled Ids"
-          },
-          "version": {
-            "type": "integer",
-            "title": "Version",
-            "default": 1
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "UserSkillPreferencesResponse"
-      },
-      "UserSkillPreferencesUpdate": {
-        "properties": {
-          "disabled_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array",
-            "title": "Disabled Ids"
-          }
-        },
-        "additionalProperties": false,
-        "type": "object",
-        "title": "UserSkillPreferencesUpdate"
-      },
       "ValidationError": {
         "properties": {
           "loc": {
@@ -49381,8 +48918,9 @@
           },
           "evaluator_version": {
             "type": "string",
-            "minLength": 1,
-            "title": "Evaluator Version"
+            "const": "decimal-expression-v1",
+            "title": "Evaluator Version",
+            "default": "decimal-expression-v1"
           },
           "inputs": {
             "items": {
@@ -49391,13 +48929,24 @@
             "type": "array",
             "minItems": 1,
             "title": "Inputs"
+          },
+          "precision": {
+            "type": "integer",
+            "minimum": 1.0,
+            "title": "Precision",
+            "default": 28
+          },
+          "rounding_mode": {
+            "type": "string",
+            "minLength": 1,
+            "title": "Rounding Mode",
+            "default": "ROUND_HALF_EVEN"
           }
         },
         "additionalProperties": false,
         "type": "object",
         "required": [
           "expression",
-          "evaluator_version",
           "inputs"
         ],
         "title": "VerifiableDerivationObservation",

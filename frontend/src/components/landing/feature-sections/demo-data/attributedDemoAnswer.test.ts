@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { parseAttributedAnswer } from '@/shared/api/attribution'
+import { parseAttributedAnswer } from '@vestry/runtime-contracts'
 
 import { APPLE_AFFORDABILITY_ANSWER } from './affordability'
 import { createAttributedDemoAnswer } from './attributedDemoAnswer'

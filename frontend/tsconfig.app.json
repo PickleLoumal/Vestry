@@ -29,7 +29,9 @@
     /* Path Aliases */
     "baseUrl": ".",
     "paths": {
-      "@/*": ["src/*"]
+      "@/*": ["src/*"],
+      "@vestry/runtime-contracts": ["../packages/runtime-contracts/src/index.ts"],
+      "@vestry/runtime-contracts/*": ["../packages/runtime-contracts/src/*"]
     }
   },
   "include": ["src"],

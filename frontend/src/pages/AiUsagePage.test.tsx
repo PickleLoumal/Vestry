@@ -1,4 +1,4 @@
-import { getAiUsageAiUsageGetResponse } from '@/shared/api/generated/zod'
+import { GetAiUsageAiUsageGetResponse } from '@/shared/api/generated/zod'
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactNode } from 'react'
@@ -154,7 +154,7 @@ describe('AiUsagePage', () => {
   })
 
   it('validates backend-owned KPI comparisons through the generated API contract', () => {
-    expect(getAiUsageAiUsageGetResponse.safeParse(usageResponse).success).toBe(true)
+    expect(GetAiUsageAiUsageGetResponse.safeParse(usageResponse).success).toBe(true)
   })
 
   it('shows paginated requests with effort-aware model labels and period filtering', async () => {

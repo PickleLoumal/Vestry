@@ -1,4 +1,4 @@
-import type { AttributionGraphSnapshot } from '@/shared/api/attribution'
+import type { AttributionGraphSnapshot } from '@vestry/runtime-contracts'
 
 /** Match the backend verifier's definition of numeric evidence presented to users. */
 export const postHocVerifiableNumericEvidenceIds = (

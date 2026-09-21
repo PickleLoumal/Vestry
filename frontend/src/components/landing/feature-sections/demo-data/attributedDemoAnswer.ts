@@ -9,7 +9,7 @@ import type {
   EvidenceItem,
   InlineNode,
   SourceRecord,
-} from '@/shared/api/attribution'
+} from '@vestry/runtime-contracts'
 
 const DEMO_HASH = 'd'.repeat(64)
 const DEMO_CAPTURED_AT = '2026-06-08T09:30:00Z'
@@ -91,6 +91,7 @@ const quantityFrom = (evidence: AttributedDemoEvidence): CanonicalQuantity | nul
     aggregation: null,
     scenario_id: null,
     semantic_role: 'observation',
+    semantic_key: null,
   }
 }
 
@@ -127,6 +128,9 @@ const registerEvidence = (graph: MutableGraph, evidence: AttributedDemoEvidence)
     label: evidence.label,
     display_value: evidence.displayValue,
     quantity: quantityFrom(evidence),
+    literal: null,
+    source_authority: null,
+    presentations: [],
     source_revision: DEMO_SOURCE_REVISION,
     locator: evidence.locator,
     captured_at: DEMO_CAPTURED_AT,
@@ -318,7 +322,7 @@ export const createAttributedDemoAnswer = ({
       digest: DEMO_HASH,
     },
     attribution: {
-      schema_version: 2,
+      schema_version: 3,
       graph_id: `landing_graph_${id}`,
       run_id: 'run_landing_demo',
       session_id: 'session_landing_demo',

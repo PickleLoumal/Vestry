@@ -1,6 +1,6 @@
 import type { Argv } from "yargs";
 
-import type { components } from "../api/schema";
+import type { components } from "@vestry/runtime-contracts/openapi";
 import { confirmOrFail } from "../output";
 import { createApiFromArgv, handleError, output, requireValue, resolveLedgerId } from "./runtime";
 

@@ -1,16 +1,16 @@
 import { customFetch } from '@/shared/api'
 import {
-  countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse,
-  getAutomationAutomationsAutomationIdGetResponse,
-  getAutomationMemoryAutomationsAutomationIdMemoryGetResponse,
-  getAutomationToolsCatalogAutomationsToolsCatalogGetResponse,
-  getSkillsCatalogAgentsSkillsCatalogGetResponse,
-  improveAutomationInstructionAutomationsInstructionsImprovePostResponse,
-  listAutomationRunsAutomationsAutomationIdRunsGetResponse,
-  listAutomationsAutomationsGetResponse,
-  resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse,
-  updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse,
-  updateAutomationAutomationsAutomationIdPatchResponse,
+  CountUnreadAutomationRunsAutomationRunsUnreadCountGetResponse,
+  GetAutomationAutomationsAutomationIdGetResponse,
+  GetAutomationMemoryAutomationsAutomationIdMemoryGetResponse,
+  GetAutomationToolsCatalogAutomationsToolsCatalogGetResponse,
+  GetSkillsCatalogAgentsSkillsCatalogGetResponse,
+  ImproveAutomationInstructionAutomationsInstructionsImprovePostResponse,
+  ListAutomationRunsAutomationsAutomationIdRunsGetResponse,
+  ListAutomationsAutomationsGetResponse,
+  ResetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse,
+  UpdateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse,
+  UpdateAutomationAutomationsAutomationIdPatchResponse,
 } from '@/shared/api/generated/zod'
 import type { z } from 'zod'
 import type {
@@ -24,22 +24,18 @@ import type {
   AutomationRunResult,
   AutomationSkill,
   AutomationToolCapability,
-  AutomationTriggerEvidence,
   AutomationTriggers,
   AutomationUpsertInput,
 } from './types'
 
 const AUTOMATIONS_BASE = '/automations'
 
-type ParsedAutomation = z.infer<typeof getAutomationAutomationsAutomationIdGetResponse>
+type ParsedAutomation = z.infer<typeof GetAutomationAutomationsAutomationIdGetResponse>
 type ParsedAutomationRun = z.infer<
-  typeof listAutomationRunsAutomationsAutomationIdRunsGetResponse
+  typeof ListAutomationRunsAutomationsAutomationIdRunsGetResponse
 >['runs'][number]
 type ParsedAutomationAttempt = NonNullable<ParsedAutomationRun['attempts']>[number]
 type ParsedAutomationRunResult = NonNullable<ParsedAutomationRun['result']>
-type ParsedAutomationTriggerEvidence = NonNullable<
-  ParsedAutomationRun['trigger_evidence_snapshot']
->[number]
 
 export type AutomationInstructionImproveInput = {
   instruction: string
@@ -54,79 +50,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function asRecord(value: unknown): Record<string, unknown> {
   return isRecord(value) ? value : {}
-}
-
-function asString(value: unknown, fallback = ''): string {
-  return typeof value === 'string' ? value : fallback
-}
-
-function asNullableString(value: unknown): string | null {
-  return typeof value === 'string' && value ? value : null
-}
-
-function asStringArray(value: unknown): string[] {
-  return Array.isArray(value)
-    ? value.filter((item): item is string => typeof item === 'string')
-    : []
-}
-
-type AutomationDerivationInput = NonNullable<
-  AutomationTriggerEvidence['derivation']
->['inputs'][number]
-
-const DERIVATION_ALIAS_PATTERN = /^e_[a-f0-9]{20}$/
-
-function normalizeDerivationInput(value: unknown): AutomationDerivationInput {
-  const raw = asRecord(value)
-  if (Object.keys(raw).some((key) => key !== 'locator' && key !== 'alias')) {
-    throw new Error('Automation run contains an invalid evidence derivation')
-  }
-  const locator = asNullableString(raw.locator)?.trim() || null
-  const alias = asNullableString(raw.alias)?.trim() || null
-  if ((locator === null) === (alias === null) || (alias && !DERIVATION_ALIAS_PATTERN.test(alias))) {
-    throw new Error('Automation run contains an invalid evidence derivation')
-  }
-  return locator ? { locator } : { alias }
-}
-
-function normalizeDerivation(
-  value: unknown
-): NonNullable<AutomationTriggerEvidence['derivation']> | null {
-  if (value == null) return null
-  const raw = asRecord(value)
-  const expression = asString(raw.expression)
-  const evaluatorVersion = asString(raw.evaluator_version)
-  if (!expression || !evaluatorVersion || !Array.isArray(raw.inputs) || raw.inputs.length === 0) {
-    throw new Error('Automation run contains an invalid evidence derivation')
-  }
-  return {
-    expression,
-    evaluator_version: evaluatorVersion,
-    inputs: raw.inputs.map(normalizeDerivationInput),
-  }
-}
-
-function normalizeUnresolvedDerivation(
-  value: unknown
-): NonNullable<AutomationTriggerEvidence['unresolved_derivation']> | null {
-  if (value == null) return null
-  const raw = asRecord(value)
-  const expression = asString(raw.expression)
-  const evaluatorVersion = asString(raw.evaluator_version)
-  const unresolvedReason = raw.unresolved_reason
-  if (
-    !expression ||
-    !evaluatorVersion ||
-    (unresolvedReason != null && unresolvedReason !== 'input_evidence_not_materialized')
-  ) {
-    throw new Error('Automation run contains an invalid unresolved evidence derivation')
-  }
-  return {
-    expression,
-    evaluator_version: evaluatorVersion,
-    input_names: asStringArray(raw.input_names),
-    ...(unresolvedReason ? { unresolved_reason: unresolvedReason } : {}),
-  }
 }
 
 function normalizeTriggers(value: unknown): AutomationTriggers {
@@ -212,7 +135,7 @@ function normalizeAutomationRun(raw: ParsedAutomationRun): AutomationRun {
     attempts: (raw.attempts ?? []).map(normalizeAutomationAttempt),
     attempt_count: raw.attempt_count,
     coalesced_count: raw.coalesced_count,
-    trigger_evidence_snapshot: (raw.trigger_evidence_snapshot ?? []).map(normalizeTriggerEvidence),
+    trigger_evidence_snapshot: (raw.trigger_evidence_snapshot ?? []),
     contributing_event_ids: raw.contributing_event_ids ?? [],
     result,
     created_at: raw.created_at,
@@ -242,17 +165,9 @@ function normalizeAutomationRunResult(
   }
 }
 
-function normalizeTriggerEvidence(raw: ParsedAutomationTriggerEvidence): AutomationTriggerEvidence {
-  return {
-    ...raw,
-    derivation: normalizeDerivation(raw.derivation),
-    unresolved_derivation: normalizeUnresolvedDerivation(raw.unresolved_derivation),
-  }
-}
-
 export async function listAutomations(): Promise<Automation[]> {
   const raw = await customFetch<unknown>(AUTOMATIONS_BASE, { method: 'GET' })
-  const response = listAutomationsAutomationsGetResponse.parse(raw)
+  const response = ListAutomationsAutomationsGetResponse.parse(raw)
   return response.automations.map(normalizeAutomation)
 }
 
@@ -261,13 +176,13 @@ export async function getAutomation(automationId: string): Promise<Automation> {
     `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}`,
     { method: 'GET' }
   )
-  return normalizeAutomation(getAutomationAutomationsAutomationIdGetResponse.parse(raw))
+  return normalizeAutomation(GetAutomationAutomationsAutomationIdGetResponse.parse(raw))
 }
 
 export async function improveAutomationInstruction(
   input: AutomationInstructionImproveInput
 ): Promise<string> {
-  const raw = improveAutomationInstructionAutomationsInstructionsImprovePostResponse.parse(
+  const raw = ImproveAutomationInstructionAutomationsInstructionsImprovePostResponse.parse(
     await customFetch<unknown>(`${AUTOMATIONS_BASE}/instructions/improve`, {
       method: 'POST',
       body: input,
@@ -285,12 +200,21 @@ export async function listAutomationRuns(automationId: string): Promise<Automati
     `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/runs`,
     { method: 'GET' }
   )
-  const response = listAutomationRunsAutomationsAutomationIdRunsGetResponse.parse(raw)
+  const response = ListAutomationRunsAutomationsAutomationIdRunsGetResponse.parse(raw)
+  for (const run of response.runs) {
+    for (const evidence of run.trigger_evidence_snapshot ?? []) {
+      for (const input of evidence.derivation?.inputs ?? []) {
+        if ((input.locator == null) === (input.alias == null)) {
+          throw new Error('Derivation input requires exactly one locator or alias')
+        }
+      }
+    }
+  }
   return response.runs.map(normalizeAutomationRun)
 }
 
 export async function getAutomationMemory(automationId: string): Promise<AutomationMemory> {
-  const raw = getAutomationMemoryAutomationsAutomationIdMemoryGetResponse.parse(
+  const raw = GetAutomationMemoryAutomationsAutomationIdMemoryGetResponse.parse(
     await customFetch<unknown>(`${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/memory`, {
       method: 'GET',
     })
@@ -302,7 +226,7 @@ export async function getAutomationMemory(automationId: string): Promise<Automat
 }
 
 export async function resetAutomationMemory(automationId: string): Promise<AutomationMemory> {
-  const raw = resetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse.parse(
+  const raw = ResetAutomationMemoryAutomationsAutomationIdMemoryResetPostResponse.parse(
     await customFetch<unknown>(
       `${AUTOMATIONS_BASE}/${encodeURIComponent(automationId)}/memory/reset`,
       { method: 'POST' }
@@ -316,7 +240,7 @@ export async function resetAutomationMemory(automationId: string): Promise<Autom
 
 export async function createAutomation(input: AutomationUpsertInput): Promise<Automation> {
   const raw = await customFetch<unknown>(AUTOMATIONS_BASE, { method: 'POST', body: input })
-  return normalizeAutomation(getAutomationAutomationsAutomationIdGetResponse.parse(raw))
+  return normalizeAutomation(GetAutomationAutomationsAutomationIdGetResponse.parse(raw))
 }
 
 export async function updateAutomation(
@@ -330,7 +254,7 @@ export async function updateAutomation(
       body: input,
     }
   )
-  return normalizeAutomation(updateAutomationAutomationsAutomationIdPatchResponse.parse(raw))
+  return normalizeAutomation(UpdateAutomationAutomationsAutomationIdPatchResponse.parse(raw))
 }
 
 export async function deleteAutomation(automationId: string): Promise<void> {
@@ -358,7 +282,7 @@ export async function resumeAutomation(automationId: string): Promise<void> {
 }
 
 export async function getUnreadAutomationRunCount() {
-  return countUnreadAutomationRunsAutomationRunsUnreadCountGetResponse.parse(
+  return CountUnreadAutomationRunsAutomationRunsUnreadCountGetResponse.parse(
     await customFetch<unknown>('/automation-runs/unread-count', { method: 'GET' })
   )
 }
@@ -369,7 +293,7 @@ export async function markAutomationRunsRead(runs: AutomationRun[]): Promise<voi
   for (let offset = 0; offset < unread.length; offset += 4) {
     const results = await Promise.allSettled(
       unread.slice(offset, offset + 4).map(async (state) => {
-        const response = updateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse.parse(
+        const response = UpdateSessionReadStateAgentsSessionsSessionIdReadStatePutResponse.parse(
           await customFetch<unknown>(
             `/agents/sessions/${encodeURIComponent(state.session_id)}/read-state`,
             { method: 'PUT', body: { through_global_seq: state.latest_attention_global_seq } }
@@ -390,7 +314,7 @@ export async function markAutomationRunsRead(runs: AutomationRun[]): Promise<voi
 
 export async function listAutomationSkills(): Promise<AutomationSkill[]> {
   const raw = await customFetch<unknown>('/agents/skills/catalog', { method: 'GET' })
-  const response = getSkillsCatalogAgentsSkillsCatalogGetResponse.parse(raw)
+  const response = GetSkillsCatalogAgentsSkillsCatalogGetResponse.parse(raw)
   return response.items.map((item) => ({
     id: item.id,
     display_name: item.display_name,
@@ -401,6 +325,6 @@ export async function listAutomationSkills(): Promise<AutomationSkill[]> {
 
 export async function listAutomationToolCapabilities(): Promise<AutomationToolCapability[]> {
   const raw = await customFetch<unknown>(`${AUTOMATIONS_BASE}/tools/catalog`, { method: 'GET' })
-  const response = getAutomationToolsCatalogAutomationsToolsCatalogGetResponse.parse(raw)
+  const response = GetAutomationToolsCatalogAutomationsToolsCatalogGetResponse.parse(raw)
   return response.items
 }

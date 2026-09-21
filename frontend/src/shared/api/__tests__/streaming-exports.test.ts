@@ -36,7 +36,7 @@ describe('shared runtime schema exports', () => {
     const display = normalizeToolDisplay({
       schema_version: 2,
       user_facing_name: 'Search',
-      group: 'scout',
+      group: 'market',
       capability_kind: 'search',
       interaction_kind: 'none',
       activity_surface: 'work',

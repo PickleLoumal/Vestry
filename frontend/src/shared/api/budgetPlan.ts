@@ -168,8 +168,8 @@ export function getBudgetHistoryQueryKey(
   return ['/budgets/plan/history', startMonth, endMonth, asOfDate, assumeTotal] as const
 }
 
-function localIsoDate(value = new Date(), timeZone?: string): string {
-  return getLocalDateKey(value, timeZone)
+function localIsoDate(value = new Date()): string {
+  return getLocalDateKey(value, Intl.DateTimeFormat().resolvedOptions().timeZone)
 }
 
 export function getBudgetPlan(

@@ -1,0 +1,36 @@
+[
+  {
+    "name": "ecmascript_number_boundaries",
+    "value": {
+      "z": 0.000001,
+      "a": 1e-7,
+      "n": 0,
+      "big": 100000000000000000000,
+      "huge": 1e21,
+      "decimal": 1.5
+    },
+    "canonical": "{\"a\":1e-7,\"big\":100000000000000000000,\"decimal\":1.5,\"huge\":1e+21,\"n\":0,\"z\":0.000001}",
+    "sha256": "b21059c30054692d7f0f9a97da31fd55bf14d3dbb9f2dda4e71fcad9b059bb42"
+  },
+  {
+    "name": "nested_utf8_and_escapes",
+    "value": {
+      "nested": { "b": true, "a": null },
+      "array": ["é", "line\nfeed", 42]
+    },
+    "canonical": "{\"array\":[\"é\",\"line\\nfeed\",42],\"nested\":{\"a\":null,\"b\":true}}",
+    "sha256": "350893cd3659d884225cb9665596e9cf57d6c7cb875a7de208fbbc03122ed682"
+  },
+  {
+    "name": "utf16_property_order",
+    "value": {
+      "1": "digit",
+      "😀": "astral",
+      "€": "euro",
+      "\r": "control",
+      "ö": "latin"
+    },
+    "canonical": "{\"\\r\":\"control\",\"1\":\"digit\",\"ö\":\"latin\",\"€\":\"euro\",\"😀\":\"astral\"}",
+    "sha256": "63a66cf14218a39795acdcc520f9c980fbd58c69aed8d110c1cee68610dd4757"
+  }
+]

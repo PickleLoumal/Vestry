@@ -169,12 +169,10 @@ export interface CategoryMatrixResponse {
   burn_series: number[]
   /** Backend-computed total expense MoM percentage; null when no comparable prior month. */
   expense_mom_pct_series?: (number | null)[]
-  /** Cash / trailing avg expense (months); null = never depletes. */
-  gross_runway_series: (number | null)[]
-  /** Cash / trailing avg net burn (months); null = surplus. */
-  net_runway_series: (number | null)[]
-  /** Cash / average net burn after income offsets expenses; null = surplus. */
-  stable_runway_series?: (number | null)[]
+  /** Cash coverage if income stops, based on trailing average expense. */
+  zero_income_coverage_series: (number | null)[]
+  /** Canonical income-stable runway based on trailing average net flow. */
+  survival_runway_series: (number | null)[]
   rows: CategoryMatrixRow[]
 }
 

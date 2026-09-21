@@ -1,9 +1,10 @@
 import type {
   AutomationRunResultResponse,
   AutomationToolCatalogItem,
-  EvidenceObservation,
   SessionReadStateResponse,
 } from '@/shared/api/generated/model'
+import type { ListAutomationRunsAutomationsAutomationIdRunsGetResponse } from '@/shared/api/generated/zod'
+import type { z } from 'zod'
 
 export type AutomationStatus = 'active' | 'paused' | 'completed'
 
@@ -124,7 +125,13 @@ export type AutomationAttempt = {
   updated_at: string
 }
 
-export type AutomationTriggerEvidence = EvidenceObservation
+type ParsedAutomationRun = z.infer<
+  typeof ListAutomationRunsAutomationsAutomationIdRunsGetResponse
+>['runs'][number]
+
+export type AutomationTriggerEvidence = NonNullable<
+  ParsedAutomationRun['trigger_evidence_snapshot']
+>[number]
 
 export type AutomationRunResult = AutomationRunResultResponse
 
