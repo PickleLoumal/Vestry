@@ -12,6 +12,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from vestry.ledger.repositories.category import LedgerCategoryRepository
 from vestry.ledger.repositories.fx import LedgerFxService
 from vestry.ledger.repositories.installment import LedgerInstallmentRepository
 from vestry.ledger.repositories.ledger import LedgerRepository
+from vestry.market.tools import MarketDataProvider
 
 KNOWN_LIABILITY_ACCOUNTS = {"京东白条", "花呗", "汇财金卡(7486)"}
 KNOWN_ACCOUNT_CURRENCIES = {
@@ -255,12 +257,19 @@ def _load_csv(path: Path) -> list[CookieRow]:
                     cat_1=(record[cat1_i] if cat1_i < len(record) else "").strip(),
                     cat_2=(record[cat2_i] if cat2_i < len(record) else "").strip(),
                     amount_raw=(record[amt_i] if amt_i < len(record) else "").strip(),
-                    currency=_parse_currency(record[ccy_i] if ccy_i < len(record) else ""),
+                    currency=_parse_currency(
+                        record[ccy_i] if ccy_i < len(record) else ""
+                    ),
                     memo=(record[memo_i] if memo_i < len(record) else "").strip(),
                     account=(record[acc_i] if acc_i < len(record) else "").strip(),
-                    ledger_tag=(record[ledger_tag_i] if ledger_tag_i < len(record) else "").strip() or "默认",
+                    ledger_tag=(
+                        record[ledger_tag_i] if ledger_tag_i < len(record) else ""
+                    ).strip()
+                    or "默认",
                     tags=(record[tags_i] if tags_i < len(record) else "").strip(),
-                    other_raw=(record[other_i] if other_i < len(record) else "").strip(),
+                    other_raw=(
+                        record[other_i] if other_i < len(record) else ""
+                    ).strip(),
                 )
             )
     rows.sort(key=_row_sort_key)
@@ -281,7 +290,7 @@ def _merge_tags(raw_tags: str, ledger_tag: str) -> list[str]:
     seen: set[str] = set()
 
     if raw_tags:
-        for part in re.split(r"[;,，、]", raw_tags):
+        for part in re.split(r"[;,，、]", raw_tags):  # noqa: RUF001
             normalized = part.strip()
             if normalized and normalized not in seen:
                 seen.add(normalized)
@@ -307,7 +316,7 @@ def _merge_row_tags(*rows: CookieRow) -> list[str]:
 
 
 def _row_tags(row: CookieRow) -> list[str]:
-    """User-visible tags only; refund linkage stays in row metadata, not transaction.tags."""
+    """Return user-visible tags without exposing refund linkage as transaction tags."""
     return _merge_tags(row.tags, row.ledger_tag)
 
 
@@ -389,7 +398,9 @@ def _build_row_payload(
 
     if account.currency.upper() != row.currency.upper():
         if settled_amount is None or estimated_rate is None:
-            raise ValueError("Cross-currency Cookie rows require settled_amount and estimated_rate")
+            raise ValueError(
+                "Cross-currency Cookie rows require settled_amount and estimated_rate"
+            )
         payload.update(
             {
                 "entry_kind": "foreign_purchase" if tx_type == "expense" else "income",
@@ -436,7 +447,9 @@ def _build_transfer_payload(
         "type": "transfer",
         "amount": source_row.amount,
         "currency": source_account.currency,
-        "description": source_row.description or destination_row.description or "内部转账",
+        "description": source_row.description
+        or destination_row.description
+        or "内部转账",
         "date": source_row.tx_date.isoformat(),
         "transaction_date": source_row.tx_date.isoformat(),
         "source_account_id": source_account.id,
@@ -448,10 +461,12 @@ def _build_transfer_payload(
         "source_occurrence_id": external_ref,
         "idempotency_key": external_ref,
         "exclude_from_budget": (
-            source_row.metadata.not_include_budget or destination_row.metadata.not_include_budget
+            source_row.metadata.not_include_budget
+            or destination_row.metadata.not_include_budget
         ),
         "exclude_from_ei": (
-            source_row.metadata.not_include_ei or destination_row.metadata.not_include_ei
+            source_row.metadata.not_include_ei
+            or destination_row.metadata.not_include_ei
         ),
     }
 
@@ -469,7 +484,9 @@ def _build_transfer_payload(
                 "original_currency": source_row.currency,
                 "settled_amount": destination_row.amount,
                 "settled_currency": destination_row.currency,
-                "executed_fx_rate": _quantize_rate(destination_row.amount / source_row.amount),
+                "executed_fx_rate": _quantize_rate(
+                    destination_row.amount / source_row.amount
+                ),
                 "fx_rate_source": "cookie_pair",
             }
         )
@@ -500,11 +517,15 @@ def _detect_recurring_candidates(rows: list[CookieRow]) -> list[dict[str, Any]]:
             continue
         items.sort(key=_row_sort_key)
         days_between = []
-        for previous, current in zip(items, items[1:], strict=False):
+        for previous, current in pairwise(items):
             if previous.tx_date is not None and current.tx_date is not None:
                 days_between.append((current.tx_date - previous.tx_date).days)
         unique_amounts = {
-            str((item.amount or Decimal("0")).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP))
+            str(
+                (item.amount or Decimal("0")).quantize(
+                    Decimal("0.01"), rounding=ROUND_HALF_UP
+                )
+            )
             for item in items
         }
         has_monthly_gap = any(20 <= delta <= 40 for delta in days_between)
@@ -524,7 +545,9 @@ def _detect_recurring_candidates(rows: list[CookieRow]) -> list[dict[str, Any]]:
                 "name": display_name,
                 "occurrences": len(items),
                 "example_dates": [
-                    item.tx_date.isoformat() for item in items[:3] if item.tx_date is not None
+                    item.tx_date.isoformat()
+                    for item in items[:3]
+                    if item.tx_date is not None
                 ],
                 "accounts": sorted({item.account for item in items if item.account}),
             }
@@ -552,7 +575,9 @@ def _normalize_installment_overrides(
             installments_paid=int(payload.get("installments_paid") or 0),
             start_date=_coerce_date(payload["start_date"]),
             frequency=str(payload.get("frequency") or "monthly"),
-            currency=str(payload["currency"]).upper() if payload.get("currency") else None,
+            currency=str(payload["currency"]).upper()
+            if payload.get("currency")
+            else None,
             regular_payment_amount=(
                 Decimal(str(payload["regular_payment_amount"]))
                 if payload.get("regular_payment_amount") is not None
@@ -572,7 +597,9 @@ def _coerce_date(value: date | str) -> date:
     return date.fromisoformat(str(value))
 
 
-def _pair_counterpart(row: CookieRow, rows_by_id: dict[str, CookieRow]) -> CookieRow | None:
+def _pair_counterpart(
+    row: CookieRow, rows_by_id: dict[str, CookieRow]
+) -> CookieRow | None:
     for transfer_id in row.metadata.transfer_bill_ids:
         counterpart = rows_by_id.get(transfer_id)
         if counterpart is not None:
@@ -580,7 +607,9 @@ def _pair_counterpart(row: CookieRow, rows_by_id: dict[str, CookieRow]) -> Cooki
     return None
 
 
-def _order_transfer_pair(row_a: CookieRow, row_b: CookieRow) -> tuple[CookieRow, CookieRow]:
+def _order_transfer_pair(
+    row_a: CookieRow, row_b: CookieRow
+) -> tuple[CookieRow, CookieRow]:
     if row_a.is_source_like_transfer and not row_b.is_source_like_transfer:
         return row_a, row_b
     if row_b.is_source_like_transfer and not row_a.is_source_like_transfer:
@@ -597,8 +626,12 @@ async def _ensure_accounts(
     *,
     ledger_id: str,
     rows: list[CookieRow],
+    market_data_provider: MarketDataProvider,
 ) -> dict[str, AccountSnapshot]:
-    acc_repo = LedgerAccountRepository(ledger_id=ledger_id)
+    acc_repo = LedgerAccountRepository(
+        ledger_id=ledger_id,
+        market_data_provider=market_data_provider,
+    )
     existing_accounts = await acc_repo.list_accounts()
     by_name = {str(account["name"]): account for account in existing_accounts}
 
@@ -608,9 +641,7 @@ async def _ensure_accounts(
             currencies_by_account[row.account][row.currency.upper()] += 1
 
     account_names = set(currencies_by_account.keys())
-    account_names.update(
-        name for name in KNOWN_LIABILITY_ACCOUNTS if name in by_name
-    )
+    account_names.update(name for name in KNOWN_LIABILITY_ACCOUNTS if name in by_name)
 
     for account_name in sorted(account_names):
         counter = currencies_by_account.get(account_name, Counter())
@@ -635,9 +666,14 @@ async def _ensure_accounts(
             by_name[account_name] = created
             continue
 
-        current_role = str(existing.get("account_role") or existing.get("type") or "asset")
+        current_role = str(
+            existing.get("account_role") or existing.get("type") or "asset"
+        )
         current_currency = str(existing.get("currency_code") or "HKD")
-        if current_role != target_role or current_currency.upper() != target_currency.upper():
+        if (
+            current_role != target_role
+            or current_currency.upper() != target_currency.upper()
+        ):
             updated = await acc_repo.update_account(
                 existing["id"],
                 currency_code=target_currency,
@@ -652,7 +688,9 @@ async def _ensure_accounts(
             id=str(payload["id"]),
             name=name,
             currency=str(payload.get("currency_code") or "HKD").upper(),
-            account_type=str(payload.get("account_role") or payload.get("type") or "asset"),
+            account_type=str(
+                payload.get("account_role") or payload.get("type") or "asset"
+            ),
         )
     return snapshots
 
@@ -665,9 +703,7 @@ async def _ensure_category_ids(
     """Resolve Cookie names at the Adapter boundary to canonical category IDs."""
     repository = LedgerCategoryRepository(ledger_id=ledger_id)
     existing = await repository.list_categories()
-    by_path = {
-        (str(item["type"]), str(item["full_path"])): item for item in existing
-    }
+    by_path = {(str(item["type"]), str(item["full_path"])): item for item in existing}
 
     planned: dict[tuple[str, str], set[str | None]] = defaultdict(set)
     for row in rows:
@@ -725,7 +761,10 @@ async def _apply_transaction_payload(
     status = "existing" if result.get("idempotent_replay") else "created"
 
     if not result.get("success") or not result.get("transaction"):
-        raise ValueError(f"Failed to apply Cookie payload for {external_ref or payload.get('description')}")
+        raise ValueError(
+            "Failed to apply Cookie payload for "
+            f"{external_ref or payload.get('description')}"
+        )
 
     return status, str(result["transaction"]["id"])
 
@@ -736,6 +775,7 @@ async def _apply_installment_overrides(
     overrides: dict[str, InstallmentContractOverride],
     row_lookup: dict[str, list[CookieRow]],
     imported_by_external_ref: dict[str, str],
+    market_data_provider: MarketDataProvider,
 ) -> list[dict[str, Any]]:
     if not overrides:
         return []
@@ -753,7 +793,9 @@ async def _apply_installment_overrides(
             if len(matches) != 1:
                 continue
             first_payment_row = matches[0]
-            transaction_id = imported_by_external_ref.get(first_payment_row.external_ref)
+            transaction_id = imported_by_external_ref.get(
+                first_payment_row.external_ref
+            )
             if transaction_id is None:
                 continue
             tx_row = await session.scalar(
@@ -814,7 +856,11 @@ async def _apply_installment_overrides(
                 }
             )
             installment = await InstallmentLifecycle(
-                LedgerInstallmentRepository(ledger_id=ledger_id)
+                market_data_provider=market_data_provider,
+                repository=LedgerInstallmentRepository(
+                    ledger_id=ledger_id,
+                    market_data_provider=market_data_provider,
+                ),
             ).create(command)
             created.append({**installment, "status": installment["status"]})
     return created
@@ -823,6 +869,7 @@ async def _apply_installment_overrides(
 async def import_cookie_csv(
     csv_path: Path,
     *,
+    market_data_provider: MarketDataProvider,
     installment_overrides: dict[str, dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     rows = _load_csv(csv_path)
@@ -842,10 +889,20 @@ async def import_cookie_csv(
 
     ledger_repo = LedgerRepository()
     ledger_id = await _ensure_primary_ledger(ledger_repo)
-    accounts = await _ensure_accounts(ledger_id=ledger_id, rows=rows)
+    accounts = await _ensure_accounts(
+        ledger_id=ledger_id,
+        rows=rows,
+        market_data_provider=market_data_provider,
+    )
     category_ids = await _ensure_category_ids(ledger_id=ledger_id, rows=rows)
-    transaction_module = LedgerTransactionModule(ledger_id)
-    fx_service = LedgerFxService(ledger_id)
+    transaction_module = LedgerTransactionModule(
+        ledger_id,
+        market_data_provider=market_data_provider,
+    )
+    fx_service = LedgerFxService(
+        market_data_provider=market_data_provider,
+        ledger_id=ledger_id,
+    )
     overrides = _normalize_installment_overrides(installment_overrides)
 
     rows_by_id = {row.cookie_id: row for row in rows}
@@ -878,7 +935,9 @@ async def import_cookie_csv(
                 counterpart = _pair_counterpart(row, rows_by_id)
                 if counterpart is None or counterpart.account not in accounts:
                     if _is_balance_update_row(row):
-                        payload = _build_balance_update_payload(row, accounts[row.account])
+                        payload = _build_balance_update_payload(
+                            row, accounts[row.account]
+                        )
                         status, transaction_id = await _apply_transaction_payload(
                             payload=payload,
                             transaction_module=transaction_module,
@@ -962,6 +1021,7 @@ async def import_cookie_csv(
         overrides=overrides,
         row_lookup=rows_by_name,
         imported_by_external_ref=imported_by_external_ref,
+        market_data_provider=market_data_provider,
     )
 
     candidates = _detect_recurring_candidates(rows)

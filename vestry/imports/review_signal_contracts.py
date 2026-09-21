@@ -8,9 +8,9 @@ silently widened into ``str``; the resolver projects it to the explicit
 
 from __future__ import annotations
 
-from typing import Final, Literal, TypeAlias, get_args
+from typing import Final, Literal, get_args
 
-CsvReviewIssueCode: TypeAlias = Literal[
+type CsvReviewIssueCode = Literal[
     "incomplete_schema_plan",
     "invalid_date",
     "invalid_amount",
@@ -43,7 +43,7 @@ CsvReviewIssueCode: TypeAlias = Literal[
     "ledger_rejected",
 ]
 
-CsvReadinessBlockerCode: TypeAlias = Literal[
+type CsvReadinessBlockerCode = Literal[
     "missing_date",
     "missing_amount",
     "missing_currency",
@@ -57,7 +57,7 @@ CsvReadinessBlockerCode: TypeAlias = Literal[
     "ledger_rejected",
 ]
 
-CsvRecurringReviewSignalCode: TypeAlias = Literal[
+type CsvRecurringReviewSignalCode = Literal[
     "recurring_type",
     "recurring_schedule",
     "recurring_frequency",
@@ -69,7 +69,7 @@ CsvRecurringReviewSignalCode: TypeAlias = Literal[
     "recurring_installments_paid",
 ]
 
-CsvReviewCapabilityValue: TypeAlias = Literal[
+type CsvReviewCapabilityValue = Literal[
     "mapping_parser",
     "source_account_currency",
     "type_semantic",
@@ -83,16 +83,16 @@ CsvReviewCapabilityValue: TypeAlias = Literal[
 ]
 
 CSV_REVIEW_ISSUE_CODES: Final[frozenset[str]] = frozenset(
-    get_args(CsvReviewIssueCode)
+    get_args(CsvReviewIssueCode.__value__)
 )
 CSV_READINESS_BLOCKER_CODES: Final[frozenset[str]] = frozenset(
-    get_args(CsvReadinessBlockerCode)
+    get_args(CsvReadinessBlockerCode.__value__)
 )
 CSV_RECURRING_REVIEW_SIGNAL_CODES: Final[frozenset[str]] = frozenset(
-    get_args(CsvRecurringReviewSignalCode)
+    get_args(CsvRecurringReviewSignalCode.__value__)
 )
 CSV_REVIEW_CAPABILITY_VALUES: Final[frozenset[str]] = frozenset(
-    get_args(CsvReviewCapabilityValue)
+    get_args(CsvReviewCapabilityValue.__value__)
 )
 
 

@@ -23,6 +23,7 @@ from vestry.ledger.models import (
     LedgerModel,
 )
 from vestry.ledger.repositories.fx import LedgerFxService
+from vestry.market.tools import MarketDataProvider
 
 
 async def load_csv_import_analysis_context(
@@ -129,10 +130,15 @@ async def load_csv_import_historical_fx_rates(
     _owner_user_id: str,
     ledger_id: UUID,
     requests: tuple[HistoricalFxRateKey, ...],
+    *,
+    market_data_provider: MarketDataProvider,
 ) -> dict[HistoricalFxRateKey, Decimal]:
     """Resolve/persist only dated FX closes required by CSV preflight."""
 
-    return await LedgerFxService(ledger_id=ledger_id).ensure_historical_rates(
+    return await LedgerFxService(
+        market_data_provider=market_data_provider,
+        ledger_id=ledger_id,
+    ).ensure_historical_rates(
         requests,
         ledger_id=ledger_id,
     )

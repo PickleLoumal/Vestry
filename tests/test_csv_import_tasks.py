@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.config import Settings
 from vestry.imports import dispatch as dispatch_module
 from vestry.imports.dispatch import (
@@ -99,13 +101,22 @@ async def test_local_dispatcher_runs_analysis_without_celery(monkeypatch) -> Non
     received: dict[str, object] = {}
 
     async def run_analysis(**kwargs) -> dict[str, object]:
+        assert (
+            kwargs.pop("market_data_provider") is CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )
+        assert (
+            kwargs.pop("model_preferences_repository")
+            is EMPTY_MODEL_PREFERENCES_REPOSITORY
+        )
         received.update(kwargs)
         completed.set()
         return {"status": "ready"}
 
     monkeypatch.setattr(dispatch_module, "run_csv_import_analysis", run_analysis)
     dispatcher = LocalCsvImportTaskDispatcher(
-        recovery_store=RecordingRecoveryStore()  # type: ignore[arg-type]
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        recovery_store=RecordingRecoveryStore(),  # type: ignore[arg-type]
     )
 
     task_id = await dispatcher.enqueue_analysis(
@@ -125,13 +136,17 @@ async def test_local_dispatcher_runs_analysis_without_celery(monkeypatch) -> Non
 
 async def test_local_dispatcher_recovers_previous_process_jobs_once() -> None:
     store = RecordingRecoveryStore()
-    dispatcher = LocalCsvImportTaskDispatcher(recovery_store=store)  # type: ignore[arg-type]
-    before = datetime.now(timezone.utc)
+    dispatcher = LocalCsvImportTaskDispatcher(
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        recovery_store=store,  # type: ignore[arg-type]
+    )
+    before = datetime.now(UTC)
 
     await dispatcher.prepare()
     await dispatcher.prepare()
 
-    after = datetime.now(timezone.utc)
+    after = datetime.now(UTC)
     assert len(store.stale_before) == 1
     assert before <= store.stale_before[0] <= after
 
@@ -145,6 +160,9 @@ async def test_local_dispatcher_enqueues_commit_without_waiting_for_workflow(
     received: dict[str, object] = {}
 
     async def run_commit(**kwargs) -> dict[str, object]:
+        assert (
+            kwargs.pop("market_data_provider") is CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+        )
         received.update(kwargs)
         started.set()
         await release.wait()
@@ -153,7 +171,9 @@ async def test_local_dispatcher_enqueues_commit_without_waiting_for_workflow(
 
     monkeypatch.setattr(dispatch_module, "run_csv_import_commit", run_commit)
     dispatcher = LocalCsvImportTaskDispatcher(
-        recovery_store=RecordingRecoveryStore()  # type: ignore[arg-type]
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        recovery_store=RecordingRecoveryStore(),  # type: ignore[arg-type]
     )
 
     task_id = await dispatcher.enqueue_commit(
@@ -181,10 +201,14 @@ async def test_local_dispatcher_enqueues_commit_without_waiting_for_workflow(
 
 def test_dispatcher_factory_uses_local_runtime_without_broker() -> None:
     local = create_csv_import_task_dispatcher(
-        Settings(_env_file=[], runtime_mode="local_app")
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        resolved_settings=Settings(_env_file=[], runtime_mode="local_app"),
     )
     server = create_csv_import_task_dispatcher(
-        Settings(_env_file=[], runtime_mode="server")
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
+        resolved_settings=Settings(_env_file=[], runtime_mode="server"),
     )
 
     assert isinstance(local, LocalCsvImportTaskDispatcher)

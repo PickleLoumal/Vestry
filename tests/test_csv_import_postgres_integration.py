@@ -6,6 +6,8 @@ import uuid
 import pytest
 from sqlalchemy import select
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.application.services.transaction_write import LedgerTransactionModule
 from vestry.imports.analysis import CsvImportAnalysisService
 from vestry.imports.commit import CsvImportCommitService
@@ -69,6 +71,8 @@ async def test_postgres_new_user_import_commits_through_the_journal_writer() -> 
             store=store,
             task_dispatcher=ImmediateRecordingDispatcher(),
             ledger_id_resolver=resolve_ledger,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         )
         created = await service.create_import(
             owner_user_id=owner_user_id,
@@ -96,6 +100,7 @@ async def test_postgres_new_user_import_commits_through_the_journal_writer() -> 
             store=store,
             transaction_writer=LedgerTransactionModule(
                 owner_user_id=owner_user_id,
+                market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
             ),
         ).commit_import(
             session_id=created.id,
@@ -172,6 +177,8 @@ async def test_postgres_commit_guard_loads_existing_account_currencies() -> None
             store=store,
             task_dispatcher=ImmediateRecordingDispatcher(),
             ledger_id_resolver=resolve_ledger,
+            market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+            model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
         )
         created = await service.create_import(
             owner_user_id=owner_user_id,
@@ -251,6 +258,4 @@ async def test_postgres_commit_guard_loads_existing_account_currencies() -> None
 
     assert result.status.value == "needs_input"
     assert rows[1].decision == "pending"
-    assert rows[1].issues[0]["code"] == (
-        "cross_currency_transfer_missing_settlement"
-    )
+    assert rows[1].issues[0]["code"] == ("cross_currency_transfer_missing_settlement")

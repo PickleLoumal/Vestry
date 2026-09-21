@@ -8,6 +8,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
 from vestry.application.admin import import_cookie as cookie_import
 
 
@@ -309,7 +310,10 @@ async def test_import_cookie_csv_rejects_duplicate_cookie_ids(monkeypatch):
 
     monkeypatch.setattr(cookie_import, "_load_csv", lambda _path: rows)
 
-    result = await cookie_import.import_cookie_csv(Path("/tmp/ignored.csv"))
+    result = await cookie_import.import_cookie_csv(
+        Path("/tmp/ignored.csv"),
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+    )
 
     assert result["error"] == "Duplicate Cookie ids detected"
     assert result["duplicate_ids"] == [duplicate_id]

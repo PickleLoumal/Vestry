@@ -6,7 +6,7 @@ import asyncio
 import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from pathlib import PurePath
 
@@ -36,9 +36,11 @@ from vestry.imports.review_resolution_agent import (
 )
 from vestry.imports.store import CsvImportStore
 from vestry.imports.workflow import finalize_csv_import_post_commit
+from vestry.market.tools import MarketDataProvider
 from vestry.runtime.model_routing import (
+    ModelPreferencesRepository,
     ModelSlot,
-    load_actor_model_preferences,
+    load_user_model_preferences,
     preferences_scope,
     resolve,
 )
@@ -55,13 +57,17 @@ class CsvImportService:
     def __init__(
         self,
         *,
+        market_data_provider: MarketDataProvider,
         store: CsvImportStore,
         task_dispatcher: CsvImportTaskDispatcher,
         ledger_id_resolver: LedgerIdResolver,
+        model_preferences_repository: ModelPreferencesRepository,
     ) -> None:
+        self._market_data_provider = market_data_provider
         self._store = store
         self._task_dispatcher = task_dispatcher
         self._ledger_id_resolver = ledger_id_resolver
+        self._model_preferences_repository = model_preferences_repository
 
     async def _ensure_dispatcher_ready(self) -> None:
         prepare = getattr(self._task_dispatcher, "prepare", None)
@@ -113,7 +119,7 @@ class CsvImportService:
             raise CsvImportValidationError("CSV file exceeds the 25MB limit")
 
         ledger_id = await self._ledger_id_resolver(owner_user_id)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         session = CsvImportSession(
             id=uuid.uuid4(),
             owner_user_id=owner_user_id,
@@ -276,7 +282,10 @@ class CsvImportService:
         row_ids: tuple[uuid.UUID, ...],
     ) -> CsvReviewResolutionRun:
         await self._ensure_dispatcher_ready()
-        model_preferences = await load_actor_model_preferences(owner_user_id)
+        model_preferences = await load_user_model_preferences(
+            self._model_preferences_repository,
+            actor=owner_user_id,
+        )
         with preferences_scope(model_preferences):
             binding = resolve(ModelSlot.CSV_IMPORT)
         if not binding.enabled:
@@ -461,6 +470,7 @@ class CsvImportService:
             )
             if recovered.status is CsvImportStatus.COMMITTED:
                 recovered, _ = await finalize_csv_import_post_commit(
+                    market_data_provider=self._market_data_provider,
                     store=self._store,
                     session=recovered,
                     session_id=session_id,

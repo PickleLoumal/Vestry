@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import replace
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from uuid import UUID
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.support.analysis_runtime import CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER
+from tests.support.model_preferences import EMPTY_MODEL_PREFERENCES_REPOSITORY
 from vestry.imports.analysis import CsvImportAnalysisContext, CsvImportAnalysisService
 from vestry.imports.contracts import (
     CsvImportRow,
@@ -111,6 +113,8 @@ def _app() -> tuple[
         store=store,
         task_dispatcher=dispatcher,
         ledger_id_resolver=_resolve_ledger_id,
+        market_data_provider=CONSTRUCTION_ONLY_MARKET_DATA_PROVIDER,
+        model_preferences_repository=EMPTY_MODEL_PREFERENCES_REPOSITORY,
     )
     app = FastAPI()
     app.include_router(router)
@@ -1679,7 +1683,7 @@ def test_invalidated_resolution_409_keeps_incomplete_rows_readable() -> None:
     )
     assert started.status_code == 202, started.text
     run_id = UUID(started.json()["id"])
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     item = CsvReviewResolutionItem(
         id=UUID("00000000-0000-0000-0000-000000000919"),
         run_id=run_id,

@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 from uuid import UUID
@@ -369,7 +369,7 @@ def _resolution_accept_became_stale(
 def _stale_resolved_items(
     items: Sequence[CsvReviewResolutionItem],
 ) -> tuple[CsvReviewResolutionItem, ...]:
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     return tuple(
         replace(
             item,
@@ -1170,7 +1170,7 @@ def _confirmed_entity_state(
                 confirmed_accounts = True
 
     next_setup = dict(entity_setup)
-    confirmed_at = datetime.now(timezone.utc).isoformat()
+    confirmed_at = datetime.now(UTC).isoformat()
     if confirmed_accounts:
         next_setup = _confirmed_entity_setup(
             next_setup,
@@ -1504,7 +1504,7 @@ def _apply_review_resolution_items(
     basis_originals = {
         row.id: row for row in (basis_rows if basis_rows is not None else rows)
     }
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     next_items = {item.id: item for item in items}
     eligible: list[CsvReviewResolutionItem] = []
     for item in items:
@@ -2949,7 +2949,7 @@ class InMemoryCsvImportStore:
                 CsvReviewResolutionRunStatus.WORKING,
             } and (
                 candidate.lease_expires_at is not None
-                and candidate.lease_expires_at > datetime.now(timezone.utc)
+                and candidate.lease_expires_at > datetime.now(UTC)
             )
             reusable = rows_are_reusable and (
                 ready_has_usable_outcome or active_lease_is_reusable
@@ -2959,7 +2959,7 @@ class InMemoryCsvImportStore:
                     self._resolution_run_with_items(candidate),
                     should_dispatch=False,
                 )
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             self._review_resolution_runs[candidate.id] = (
                 _terminalize_in_memory_review_resolution_run(
                     candidate,
@@ -2968,7 +2968,7 @@ class InMemoryCsvImportStore:
                     stage="failed",
                 )
             )
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         run_id = uuid.uuid4()
         all_row_ids = tuple(row.id for row in self._rows.get(session_id, ()))
         latest_statuses: dict[UUID, str] = {}
@@ -3040,7 +3040,7 @@ class InMemoryCsvImportStore:
         run = self._review_resolution_runs.get(run_id)
         if run is None or run.owner_user_id != owner_user_id:
             raise CsvImportNotFoundError(run_id)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if _review_resolution_lease_expired(run, now=now):
             self._review_resolution_runs[run_id] = (
                 _terminalize_in_memory_review_resolution_run(
@@ -3086,7 +3086,7 @@ class InMemoryCsvImportStore:
         run = self._review_resolution_runs.get(run_id)
         if run is None or run.owner_user_id != owner_user_id:
             raise CsvImportNotFoundError(run_id)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if _review_resolution_lease_expired(run, now=now):
             self._review_resolution_runs[run_id] = (
                 _terminalize_in_memory_review_resolution_run(
@@ -3181,7 +3181,7 @@ class InMemoryCsvImportStore:
                 current=row_statuses[key],
             )
             next_statuses[key] = row_statuses[key]
-        persisted_at = datetime.now(timezone.utc)
+        persisted_at = datetime.now(UTC)
         run = replace(
             run,
             row_statuses=next_statuses,
@@ -3252,7 +3252,7 @@ class InMemoryCsvImportStore:
             raise CsvImportStateError(
                 "Final resolution statuses differ from persisted row results"
             )
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         run = replace(
             run,
             status=CsvReviewResolutionRunStatus.READY,
@@ -3280,7 +3280,7 @@ class InMemoryCsvImportStore:
         if run is None or run.owner_user_id != owner_user_id:
             raise CsvImportNotFoundError(run_id)
         if run.status is not CsvReviewResolutionRunStatus.READY:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             run = _terminalize_in_memory_review_resolution_run(
                 run,
                 now=now,
@@ -3304,7 +3304,7 @@ class InMemoryCsvImportStore:
             or run.owner_user_id != owner_user_id
         ):
             return None
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         if _review_resolution_lease_expired(run, now=now):
             run = _terminalize_in_memory_review_resolution_run(
                 run,
@@ -3327,7 +3327,7 @@ class InMemoryCsvImportStore:
         )
         if session is None:
             raise CsvImportNotFoundError(session_id)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for candidate_id, candidate in tuple(self._review_resolution_runs.items()):
             if (
                 candidate.session_id == session_id
@@ -3380,7 +3380,7 @@ class InMemoryCsvImportStore:
         )
         if session is None:
             raise CsvImportNotFoundError(session_id)
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
         for candidate_id, candidate in tuple(self._review_resolution_runs.items()):
             if (
                 candidate.session_id == session_id
@@ -3527,7 +3527,7 @@ class InMemoryCsvImportStore:
             before_version=before.version,
             after_version=current.version,
             units=tuple(units),
-            created_at=datetime.now(timezone.utc),
+            created_at=datetime.now(UTC),
         )
         self._review_resolution_batch_receipts[receipt_key] = (
             item_ids,
@@ -3732,7 +3732,7 @@ class InMemoryCsvImportStore:
             for next_item in next_items:
                 working_items[next_item.id] = next_item
             if _resolution_accept_became_stale(selected_items, next_items):
-                now = datetime.now(timezone.utc)
+                now = datetime.now(UTC)
                 row_statuses = dict(run.row_statuses)
                 counts = dict(run.resolution_status_counts)
                 for row_id in affected_row_ids:
@@ -3856,7 +3856,7 @@ class InMemoryCsvImportStore:
                 "Only unresolved review proposals can be rejected"
             )
         if item.status is CsvReviewResolutionItemStatus.RESOLVED:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             rejected_items = tuple(
                 candidate
                 for candidate in self._review_resolution_items.values()
@@ -4158,7 +4158,7 @@ class InMemoryCsvImportStore:
                     CsvReviewResolutionRunStatus.WORKING,
                 }
                 or run.lease_expires_at is None
-                or run.lease_expires_at > datetime.now(timezone.utc)
+                or run.lease_expires_at > datetime.now(UTC)
             ):
                 continue
             now = datetime.now(tz=run.updated_at.tzinfo)
@@ -4606,7 +4606,7 @@ class InMemoryCsvImportStore:
                 account_matches=tuple(account_matches),
                 entity_setup=_confirmed_entity_setup(
                     current.entity_setup,
-                    accounts_confirmed_at=datetime.now(timezone.utc).isoformat(),
+                    accounts_confirmed_at=datetime.now(UTC).isoformat(),
                 ),
             ),
             next_rows,
@@ -4676,7 +4676,7 @@ class InMemoryCsvImportStore:
                 category_matches=tuple(category_matches),
                 entity_setup=_confirmed_entity_setup(
                     current.entity_setup,
-                    categories_confirmed_at=datetime.now(timezone.utc).isoformat(),
+                    categories_confirmed_at=datetime.now(UTC).isoformat(),
                     category_source=source,
                     strategy_id=strategy_id,
                 ),
@@ -5739,7 +5739,7 @@ class PostgresCsvImportStore:
                         CsvReviewResolutionRunStatus.WORKING.value,
                     }
                     and candidate.lease_expires_at is not None
-                    and candidate.lease_expires_at > datetime.now(timezone.utc)
+                    and candidate.lease_expires_at > datetime.now(UTC)
                 )
                 reusable = (
                     candidate_statuses
@@ -5751,7 +5751,7 @@ class PostgresCsvImportStore:
                         await self._loaded_resolution_run(db, candidate),
                         should_dispatch=False,
                     )
-                now = datetime.now(timezone.utc)
+                now = datetime.now(UTC)
                 await _terminalize_database_review_resolution_run(
                     db,
                     run_row=candidate,
@@ -5785,7 +5785,7 @@ class PostgresCsvImportStore:
                         CsvReviewResolutionItemStatus.STALE.value
                     )
             run_id = uuid.uuid4()
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             run_row = CsvReviewResolutionRunModel(
                 id=run_id,
                 session_id=session_id,
@@ -5861,7 +5861,7 @@ class PostgresCsvImportStore:
             )
             if row is None:
                 raise CsvImportNotFoundError(run_id)
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if _review_resolution_lease_expired(row, now=now):
                 await _terminalize_database_review_resolution_run(
                     db,
@@ -5919,7 +5919,7 @@ class PostgresCsvImportStore:
             )
             if row is None:
                 raise CsvImportNotFoundError(run_id)
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if _review_resolution_lease_expired(row, now=now):
                 await _terminalize_database_review_resolution_run(
                     db,
@@ -6087,7 +6087,7 @@ class PostgresCsvImportStore:
                 )
             for import_row in import_rows:
                 import_row.ai_resolution_status = row_statuses[str(import_row.id)]
-            persisted_at = datetime.now(timezone.utc)
+            persisted_at = datetime.now(UTC)
             run_row.heartbeat_at = persisted_at
             run_row.lease_expires_at = persisted_at + _REVIEW_RESOLUTION_LEASE_DURATION
             run_row.updated_at = persisted_at
@@ -6205,7 +6205,7 @@ class PostgresCsvImportStore:
                 raise CsvImportStateError(
                     "Final resolution statuses differ from persisted row results"
                 )
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             row.status = CsvReviewResolutionRunStatus.READY.value
             row.stage = "ready"
             row.token_usage = dict(token_usage)
@@ -6242,7 +6242,7 @@ class PostgresCsvImportStore:
             if row is None:
                 raise CsvImportNotFoundError(run_id)
             if row.status != CsvReviewResolutionRunStatus.READY.value:
-                now = datetime.now(timezone.utc)
+                now = datetime.now(UTC)
                 await _terminalize_database_review_resolution_run(
                     db,
                     run_row=row,
@@ -6272,7 +6272,7 @@ class PostgresCsvImportStore:
             )
             if row is None:
                 return None
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if _review_resolution_lease_expired(row, now=now):
                 await _terminalize_database_review_resolution_run(
                     db,
@@ -6331,7 +6331,7 @@ class PostgresCsvImportStore:
                 .scalars()
                 .all()
             )
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             for row in rows:
                 if _review_resolution_lease_expired(row, now=now):
                     await _terminalize_database_review_resolution_run(
@@ -6388,7 +6388,7 @@ class PostgresCsvImportStore:
                 .scalars()
                 .all()
             )
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             for active_run in active_runs:
                 if _review_resolution_lease_expired(active_run, now=now):
                     await _terminalize_database_review_resolution_run(
@@ -6941,7 +6941,7 @@ class PostgresCsvImportStore:
             )
         )
         if projection.invalid:
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             for item_row in selected_item_rows:
                 item_row.status = CsvReviewResolutionItemStatus.STALE.value
                 item_row.updated_at = now
@@ -7241,7 +7241,7 @@ class PostgresCsvImportStore:
                 before_version=before_version,
                 after_version=session_row.version,
                 units=self._batch_receipt_units_to_json(units),
-                created_at=datetime.now(timezone.utc),
+                created_at=datetime.now(UTC),
             )
             db.add(receipt_row)
             await db.flush()
@@ -7277,7 +7277,7 @@ class PostgresCsvImportStore:
                     "Only unresolved review proposals can be rejected"
                 )
             if item_row.status == CsvReviewResolutionItemStatus.RESOLVED.value:
-                now = datetime.now(timezone.utc)
+                now = datetime.now(UTC)
                 rejected_rows = [item_row]
                 if item_row.atomic_group_id is not None:
                     rejected_rows = list(
@@ -7716,7 +7716,7 @@ class PostgresCsvImportStore:
                 row.progress_stage = CsvImportStatus.FAILED.value
                 row.last_error = _STALE_PROCESSING_ERROR
                 row.allowed_actions = ["retry", "delete_raw_data"]
-                row.updated_at = datetime.now(timezone.utc)
+                row.updated_at = datetime.now(UTC)
             resolution_rows = list(
                 (
                     await db.execute(
@@ -7730,7 +7730,7 @@ class PostgresCsvImportStore:
                             ),
                             CsvReviewResolutionRunModel.lease_expires_at.is_not(None),
                             CsvReviewResolutionRunModel.lease_expires_at
-                            <= datetime.now(timezone.utc),
+                            <= datetime.now(UTC),
                         )
                         .with_for_update()
                     )
@@ -7738,7 +7738,7 @@ class PostgresCsvImportStore:
                 .scalars()
                 .all()
             )
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             for resolution_row in resolution_rows:
                 await _terminalize_database_review_resolution_run(
                     db,
@@ -8507,7 +8507,7 @@ class PostgresCsvImportStore:
                     session_row.mapping = mapping
             session_row.entity_setup = _confirmed_entity_setup(
                 session_row.entity_setup,
-                accounts_confirmed_at=datetime.now(timezone.utc).isoformat(),
+                accounts_confirmed_at=datetime.now(UTC).isoformat(),
             )
             session_row.version += 1
             await db.flush()
@@ -8555,7 +8555,7 @@ class PostgresCsvImportStore:
             )
             session_row.entity_setup = _confirmed_entity_setup(
                 session_row.entity_setup,
-                categories_confirmed_at=datetime.now(timezone.utc).isoformat(),
+                categories_confirmed_at=datetime.now(UTC).isoformat(),
                 category_source=source,
                 strategy_id=strategy_id,
             )
@@ -9146,6 +9146,8 @@ async def _resolve_confirmed_account(
         ledger_id=ledger_id,
         name=name,
         type=account_type,
+        liquidity_class="unclassified" if account_type == "asset" else None,
+        debt_class="unclassified" if account_type == "liability" else None,
         currency=currency,
         opening_balance=0,
         include_in_net_worth=True,
@@ -9622,10 +9624,17 @@ async def _materialize_entity_proposals(
                 )
             )
             if existing is None:
+                account_type = str(match.get("account_type") or "asset")
                 existing = AccountModel(
                     ledger_id=session_row.ledger_id,
                     name=name,
-                    type=str(match.get("account_type") or "asset"),
+                    type=account_type,
+                    liquidity_class=(
+                        "unclassified" if account_type == "asset" else None
+                    ),
+                    debt_class=(
+                        "unclassified" if account_type == "liability" else None
+                    ),
                     currency=currency,
                     opening_balance=0,
                     include_in_net_worth=True,
