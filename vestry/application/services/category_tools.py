@@ -177,8 +177,33 @@ def category_state_revision(state: dict[str, Any], change: dict[str, Any]) -> st
             or row["scope_type"] == "total"
         )
     ]
+    # Another category's deletion can copy unchanged allocations into a new
+    # monthly template. Fence changes in meaning, not new row IDs or redundant
+    # template boundaries; retain real effective dates and monthly overrides.
+    templates: dict[str, list[dict[str, Any]]] = {}
+    other = []
+    for row in budgets:
+        content = {
+            key: value for key, value in row.items() if key not in {"id", "created_at"}
+        }
+        if row["period_type"] == "template":
+            month = content.pop("period_value")
+            templates.setdefault(month, []).append(content)
+        else:
+            other.append(content)
+    timeline = []
+    previous = None
+    for month, allocations in sorted(templates.items()):
+        allocations = sorted(allocations, key=_revision)
+        if allocations != previous:
+            timeline.append({"from_month": month, "allocations": allocations})
+            previous = allocations
     return _revision(
-        {"ledger_id": state["ledger_id"], "categories": categories, "budgets": budgets}
+        {
+            "ledger_id": state["ledger_id"],
+            "categories": categories,
+            "budgets": {"templates": timeline, "other": sorted(other, key=_revision)},
+        }
     )
 
 
