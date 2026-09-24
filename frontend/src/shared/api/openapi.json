@@ -14937,7 +14937,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FinancialMissionResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/FinancialMissionResponse"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "title": "Response Get Financial Mission By Session Financial Missions By Session  Session Id  Get"
                 }
               }
             }

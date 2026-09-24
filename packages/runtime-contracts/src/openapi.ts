@@ -21007,7 +21007,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["FinancialMissionResponse"];
+                    "application/json": components["schemas"]["FinancialMissionResponse"] | null;
                 };
             };
             /** @description Validation Error */

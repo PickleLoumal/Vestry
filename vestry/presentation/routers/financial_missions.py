@@ -90,13 +90,13 @@ async def list_financial_missions(
 
 @router.get(
     "/financial-missions/by-session/{session_id}",
-    response_model=FinancialMissionResponse,
+    response_model=FinancialMissionResponse | None,
 )
 async def get_financial_mission_by_session(
     session_id: str,
     current_user: Annotated[CurrentUser, Depends(get_current_user)],
     service: Annotated[FinancialMissionService, Depends(_require_mission_service)],
-) -> FinancialMissionResponse:
+) -> FinancialMissionResponse | None:
     try:
         with ledger_owner_scope(current_user.actor):
             projection = await service.get_mission_by_origin_session(
@@ -104,7 +104,7 @@ async def get_financial_mission_by_session(
                 origin_session_id=session_id,
             )
         if projection is None:
-            raise HTTPException(status_code=404, detail="Financial Mission not found")
+            return None
         return FinancialMissionResponse.from_projection(projection)
     except HTTPException:
         raise

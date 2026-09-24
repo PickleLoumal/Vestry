@@ -234,8 +234,8 @@ export const getGetFinancialMissionBySessionFinancialMissionsBySessionSessionIdG
 export const getFinancialMissionBySessionFinancialMissionsBySessionSessionIdGet = async (
   sessionId: string,
   options?: RequestInit
-): Promise<FinancialMissionResponse> => {
-  return customFetch<FinancialMissionResponse>(
+): Promise<FinancialMissionResponse | null> => {
+  return customFetch<FinancialMissionResponse | null>(
     getGetFinancialMissionBySessionFinancialMissionsBySessionSessionIdGetUrl(sessionId),
     {
       ...options,
