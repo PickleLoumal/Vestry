@@ -393,8 +393,10 @@ async def test_registered_command_failure_keeps_diagnostics_and_allows_repair(tm
 
 
 def test_analysis_uses_the_main_visible_value_authoring_contract():
+    from vestry.orchestrator.tool_result_store import project_tool_model_output
+
     execute, _ = make_analysis_tool_defs(CONSTRUCTION_ONLY_ANALYSIS_EXECUTOR)
-    projected = execute.results.model_projector({
+    projected = project_tool_model_output({
         "values": [{"value": "42", "label": "Total"}],
         "evidence": [{
             "model_ref": "v1",
@@ -402,5 +404,6 @@ def test_analysis_uses_the_main_visible_value_authoring_contract():
                      "quantity": {"decimal_value": "42", "dimension": "currency",
                                   "canonical_unit": "HKD"}},
         }],
-    })
+    }, execute)
     assert projected["values"][0]["value_marker"] == "[HKD 42.00](value:v1)"
+    assert "evidence" not in projected

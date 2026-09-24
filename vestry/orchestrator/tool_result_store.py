@@ -361,7 +361,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
             if key in output
         }
     if model_view != "evidence_only":
-        return output
+        return _project_model_evidence(output)
     if output.get("error") is True:
         summary = next(
             (
@@ -417,7 +417,7 @@ def project_model_output(output: Any, model_view: str) -> Any:
         projected["claim_constraints"] = claim_constraints
     if isinstance(output.get("evidence"), list):
         projected["evidence"] = output["evidence"]
-    return projected
+    return _project_model_evidence(projected)
 
 
 def project_tool_model_output(output: Any, tool_def: ToolDef | None) -> Any:

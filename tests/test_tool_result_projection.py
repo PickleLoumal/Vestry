@@ -411,6 +411,11 @@ def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(
                     "evidence_id": "ev_run_aaaaaaaaaaaaaaaaaaaa",
                     "label": "Liquid Assets",
                     "display_value": "HKD 163,850",
+                    "quantity": {
+                        "decimal_value": "163850",
+                        "dimension": "currency",
+                        "canonical_unit": "HKD",
+                    },
                 },
             }
         ],
@@ -434,6 +439,15 @@ def test_prepare_tool_result_persist_evidence_only_no_bare_number_leak(
     assert "report" not in prepared.model_output
     assert "evidence" not in prepared.model_output
     assert "163850" not in json.dumps(prepared.reference.to_payload(), default=str)
+    fetched = store.fetch(
+        session_id="s",
+        reference_id=prepared.reference.reference_id,
+        view="full",
+    )["value"]
+    assert fetched["evidence"][0]["ref"] == "v1"
+    assert fetched["evidence"][0]["value_marker"] == "[HKD 163,850](value:v1)"
+    assert "evidence_id" not in json.dumps(fetched)
+    assert "report" not in fetched
 
 
 def test_prepare_tool_result_replay_keeps_the_compact_model_view() -> None:
@@ -1267,20 +1281,17 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
     )
 
     item = projected["merchants"][0]
-    assert item["rank"]["value_marker"].startswith("[value:v")
-    assert item["total_amount"]["value_marker"].startswith("[value:v")
-    assert item["transaction_count"]["value_marker"].startswith("[value:v")
+    for cell in (
+        item["rank"],
+        item["total_amount"],
+        item["transaction_count"],
+        projected["merchant_count"],
+        projected["returned_merchant_count"],
+        projected["excluded_unidentified_count"],
+    ):
+        assert cell["value_marker"] == value_anchor(cell["ref"], cell["value"])
     assert item["first_transaction_date"]["citation_marker"].startswith("[cite:v")
     assert item["last_transaction_date"]["citation_marker"].startswith("[cite:v")
-    assert projected["merchant_count"]["value_marker"].startswith("[value:v")
-    assert projected["returned_merchant_count"]["value_marker"].startswith("[value:v")
-    assert projected["excluded_unidentified_count"]["value_marker"].startswith(
-        "[value:v"
-    )
-    assert projected["excluded_unidentified_count"]["value_marker"] == value_anchor(
-        projected["excluded_unidentified_count"]["ref"],
-        projected["excluded_unidentified_count"]["value"],
-    )
     assert projected["currency_totals"][0]["amount"]["value_marker"] == value_anchor(
         projected["currency_totals"][0]["amount"]["ref"],
         projected["currency_totals"][0]["amount"]["value"],
@@ -1288,5 +1299,5 @@ def test_merchant_spending_projection_uses_canonical_aggregates_and_value_refs()
     assert projected["next_cursor"] == "cursor-next"
     second = projected["merchants"][1]
     assert second["merchant_key"] == "corner tea"
-    assert second["rank"]["value_marker"].startswith("[value:v")
-    assert second["total_amount"]["value_marker"].startswith("[value:v")
+    for cell in (second["rank"], second["total_amount"]):
+        assert cell["value_marker"] == value_anchor(cell["ref"], cell["value"])

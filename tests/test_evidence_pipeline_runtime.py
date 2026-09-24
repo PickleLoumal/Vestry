@@ -215,7 +215,7 @@ class _ScriptedResponsesClient:
                 ]
                 assert matching, f"Tool projection did not expose {value}"
                 draft = draft.replace(value, matching[0]["value_marker"])
-            events[0] = ResponseTextDelta(text=draft)
+            events = [*assistant_message_events(draft), events[-1]]
 
         async def _stream() -> AsyncGenerator[Any, None]:
             for event in events:
