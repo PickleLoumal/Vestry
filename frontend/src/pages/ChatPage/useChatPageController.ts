@@ -29,6 +29,7 @@ import {
   setStorageItem,
 } from './chatStreamUtils'
 import { type ChatMention, chatMentionsEqual, mentionFromPlugin } from './mentions/types'
+import { showApprovedProposalToast } from './proposalOutcomeToast'
 import type { MessageFeedback } from './types'
 import { useAgentAnalyzeStream } from './useAgentAnalyzeStream'
 import { useChatScroll } from './useChatScroll'
@@ -834,6 +835,7 @@ export function useChatPageController({
       if (next) {
         dispatchChatHistory(chatPageActions.upsertProposalGroup(messageId, next))
       }
+      return next ?? null
     },
     [dispatchChatHistory]
   )
@@ -846,10 +848,9 @@ export function useChatPageController({
           `/agents/proposal-groups/${encodeURIComponent(groupId)}`,
           { method: 'GET' }
         )
-        applyProposalGroupFromApi(messageId, response.proposal_group)
-        return true
+        return applyProposalGroupFromApi(messageId, response.proposal_group)
       } catch {
-        return false
+        return null
       }
     },
     [applyProposalGroupFromApi]
@@ -867,10 +868,13 @@ export function useChatPageController({
               body: { expected_version: attemptVersion },
             }
           )
-          applyProposalGroupFromApi(messageId, response.proposal_group)
+          const approved =
+            applyProposalGroupFromApi(messageId, response.proposal_group) ??
+            (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          toast.success('Approved', { description: 'The proposal has been posted to the ledger.' })
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
+          else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
           if (
@@ -915,7 +919,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, queryClient, tryRefreshProposalGroupFromServer]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
   )
 
   const handleApproveProposalGroupItem = useCallback(
@@ -941,10 +945,13 @@ export function useChatPageController({
               },
             }
           )
-          applyProposalGroupFromApi(messageId, response.proposal_group)
+          const approved =
+            applyProposalGroupFromApi(messageId, response.proposal_group) ??
+            (await tryRefreshProposalGroupFromServer(messageId, groupId))
           setSessionRefreshTrigger((prev) => prev + 1)
           void invalidateLedgerDerivedQueries(queryClient)
-          toast.success('Approved', { description: 'The budget plan has been posted.' })
+          if (approved) showApprovedProposalToast(approved, navigate, queryClient)
+          else toast.warning('Approved, but the result could not be loaded. Refresh to view it.')
           return
         } catch (error) {
           if (
@@ -989,7 +996,7 @@ export function useChatPageController({
         }
       }
     },
-    [applyProposalGroupFromApi, queryClient, tryRefreshProposalGroupFromServer]
+    [applyProposalGroupFromApi, navigate, queryClient, tryRefreshProposalGroupFromServer]
   )
 
   const handleRejectProposalGroup = useCallback(
@@ -1006,7 +1013,6 @@ export function useChatPageController({
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
           setSessionRefreshTrigger((prev) => prev + 1)
-          toast.info('Rejected', { description: 'Nothing was posted to the ledger.' })
           return
         } catch (error) {
           if (
@@ -1063,7 +1069,6 @@ export function useChatPageController({
           )
           applyProposalGroupFromApi(messageId, response.proposal_group)
           setSessionRefreshTrigger((prev) => prev + 1)
-          toast.info('Rejected', { description: 'That scenario was not posted to the ledger.' })
           return
         } catch (error) {
           if (

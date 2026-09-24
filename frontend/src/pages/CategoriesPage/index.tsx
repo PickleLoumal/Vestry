@@ -286,7 +286,39 @@ export function CategoriesPage() {
                       setDraft(null)
                       if (created.parent_id) setActiveGroupId(created.parent_id)
                       setFocusNameId(created.id)
-                      toast.success(input.parent_id ? 'Label created' : 'Group created')
+                      let undoing = false
+                      const toastId = toast.success(input.parent_id ? 'Label created' : 'Group created', {
+                        description: created.full_path,
+                        duration: 5_000,
+                        cancel: (
+                          <Button
+                            size="xs"
+                            variant="outline"
+                            className="ml-auto rounded-full"
+                            onClick={() => {
+                              if (undoing) return
+                              undoing = true
+                              void deleteCategory
+                                .mutateAsync(created.id)
+                                .then(() => {
+                                  toast.dismiss(toastId)
+                                  setFocusNameId((current) =>
+                                    current === created.id ? null : current
+                                  )
+                                  toast.success('Category addition undone')
+                                })
+                                .catch((error) => {
+                                  toast.dismiss(toastId)
+                                  toast.error('Could not undo', {
+                                    description: getErrorMessage(error),
+                                  })
+                                })
+                            }}
+                          >
+                            Undo
+                          </Button>
+                        ),
+                      })
                     } catch (error) {
                       toast.error('Could not create category', {
                         description: getErrorMessage(error),

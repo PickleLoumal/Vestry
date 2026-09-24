@@ -60,6 +60,7 @@ import {
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   AnimatePresence,
   LayoutGroup,
@@ -83,11 +84,14 @@ import {
   useRef,
   useState,
 } from 'react'
-import { Link } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 import { toast } from 'sonner'
 import { TRANSACTION_DESCRIPTION_CLASS, TransactionFormLayout } from './TransactionFormLayout'
 
 import {
+  invalidateLedgerDerivedQueries,
+  undoCreatedTransaction,
+  undoUpdatedTransaction,
   useAccountsForType,
   useBookkeepingSuggestions,
   useCreateTransaction,
@@ -1259,6 +1263,8 @@ export function AccountTransactionCreateForm({
   onSubmittingChange,
   presentation = 'dialog',
 }: AccountTransactionCreateFormProps) {
+  const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const timezone = useProfileTimezone()
   const { currency: reportingCurrency } = useReportingCurrency()
   const isPanel = presentation === 'panel'
@@ -1685,19 +1691,20 @@ export function AccountTransactionCreateForm({
             exclude_from_ei: transaction.exclude_from_ei ?? false,
           }
         : {}
-      const result = transaction
-        ? await updateTransaction.mutateAsync(
-            subscriptionAccountingLocked
-              ? {
-                  id: transaction.id,
-                  description: request.description,
-                  category_id: request.category_id,
-                  tags: request.tags,
-                  exclude_from_budget: transaction.exclude_from_budget ?? false,
-                  exclude_from_ei: transaction.exclude_from_ei ?? false,
-                }
-              : { id: transaction.id, ...request, ...editOnlyPatch }
-          )
+      const updateRequest = transaction
+        ? subscriptionAccountingLocked
+          ? {
+              id: transaction.id,
+              description: request.description,
+              category_id: request.category_id,
+              tags: request.tags,
+              exclude_from_budget: transaction.exclude_from_budget ?? false,
+              exclude_from_ei: transaction.exclude_from_ei ?? false,
+            }
+          : { id: transaction.id, ...request, ...editOnlyPatch }
+        : null
+      const result = updateRequest
+        ? await updateTransaction.mutateAsync(updateRequest)
         : createRequest
           ? await createRequest(request)
           : await createTransaction.mutateAsync(request)
@@ -1712,8 +1719,92 @@ export function AccountTransactionCreateForm({
         return
       }
 
-      toast.success(transaction ? 'Transaction updated' : 'Transaction added', {
+      const created = !transaction ? result.transaction : null
+      const createdId = created?.id
+      const createdRevision = created?.journal_entry_id
+      const updatedId = transaction && result.transaction?.id
+      const updatedRevision = transaction && result.transaction?.journal_entry_id
+      const beforeUpdate = transaction
+        ? {
+            ...transaction,
+            amount: initialAmount,
+            currency: initialCurrency,
+          }
+        : null
+      const updateFields =
+        updateRequest && beforeUpdate
+          ? Object.keys(updateRequest).filter(
+              (field) =>
+                field !== 'id' &&
+                field in beforeUpdate &&
+                JSON.stringify(updateRequest[field as keyof typeof updateRequest]) !==
+                  JSON.stringify(beforeUpdate[field as keyof typeof beforeUpdate])
+            )
+          : []
+      const canUndoUpdate = Boolean(
+        updatedId &&
+          updatedRevision &&
+          updateRequest &&
+          beforeUpdate &&
+          updateFields.length > 0 &&
+          Object.keys(updateRequest).every((field) => field === 'id' || field in beforeUpdate)
+      )
+      const viewId = result.transaction?.id ?? transaction?.id
+      const undo =
+        createdId && createdRevision
+          ? () => undoCreatedTransaction(createdId, createdRevision)
+          : canUndoUpdate && updatedId && updatedRevision && beforeUpdate
+            ? () => undoUpdatedTransaction(updatedId, updatedRevision, beforeUpdate, updateFields)
+            : null
+      let undoing = false
+      const toastId = toast.success(transaction ? 'Transaction updated' : 'Transaction added', {
         description: description.trim(),
+        action: (
+          <Button
+            size="xs"
+            className={undo ? undefined : 'ml-auto'}
+            onClick={() => {
+              toast.dismiss(toastId)
+              navigate(
+                viewId
+                  ? `/transactions?transaction_id=${encodeURIComponent(viewId)}`
+                  : '/transactions'
+              )
+            }}
+          >
+            View
+          </Button>
+        ),
+        cancel: undo ? (
+          <Button
+            size="xs"
+            variant="outline"
+            className="ml-auto rounded-full"
+            onClick={() => {
+              if (undoing) return
+              undoing = true
+              void undo()
+                .then(() => {
+                  toast.dismiss(toastId)
+                  void invalidateLedgerDerivedQueries(queryClient).catch(() => {
+                    toast.warning('Undo succeeded; reload to refresh the ledger.')
+                  })
+                  toast.success(
+                    transaction ? 'Transaction update undone' : 'Transaction addition undone'
+                  )
+                })
+                .catch((error) => {
+                  toast.dismiss(toastId)
+                  toast.error('Could not undo', {
+                    description: error instanceof Error ? error.message : 'Please try again.',
+                  })
+                })
+            }}
+          >
+            Undo
+          </Button>
+        ) : undefined,
+        duration: 5_000,
       })
       onCreated()
     } catch (error) {

@@ -16,6 +16,8 @@ vi.mock('@/shared/api/fetcher', () => ({ customFetch: apiMocks.customFetch }))
 import { prefetchOverviewPresetData } from '@/pages/quant/overviewPeriodPrefetch'
 import {
   invalidateLedgerDerivedQueries,
+  undoCreatedTransaction,
+  undoUpdatedTransaction,
   quantKeys,
   useBookkeepingSuggestions,
   useQuantOverviewPeriod,
@@ -30,6 +32,55 @@ function deferred<T>() {
   })
   return { promise, resolve }
 }
+
+describe('undoCreatedTransaction', () => {
+  beforeEach(() => apiMocks.customFetch.mockReset())
+
+  it('requires the original journal revision when voiding a new transaction', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: true })
+    await undoCreatedTransaction('tx 1', 'journal 1')
+    expect(apiMocks.customFetch).toHaveBeenCalledWith(
+      '/transactions/tx%201?expected_journal_entry_id=journal%201',
+      { method: 'DELETE' }
+    )
+  })
+
+  it('reports an unsuccessful void as a failed undo', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: false, message: 'Transaction changed' })
+    await expect(undoCreatedTransaction('tx-1', 'journal-1')).rejects.toThrow(
+      'Transaction changed'
+    )
+  })
+})
+
+describe('undoUpdatedTransaction', () => {
+  beforeEach(() => apiMocks.customFetch.mockReset())
+
+  it('restores only reviewed fields if the approved revision is still current', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: true })
+    await undoUpdatedTransaction(
+      'tx 1',
+      'journal 2',
+      { description: 'Before', amount: '100', category_id: 'old-category' },
+      ['description', 'amount']
+    )
+    expect(apiMocks.customFetch).toHaveBeenCalledWith('/transactions/tx%201', {
+      method: 'PUT',
+      body: {
+        description: 'Before',
+        amount: '100',
+        expected_journal_entry_id: 'journal 2',
+      },
+    })
+  })
+
+  it('does not claim success when the revision has moved', async () => {
+    apiMocks.customFetch.mockResolvedValue({ success: false, message: 'Transaction revision conflict' })
+    await expect(undoUpdatedTransaction('tx', 'revision', { amount: 100 }, ['amount'])).rejects.toThrow(
+      'Transaction revision conflict'
+    )
+  })
+})
 
 function queryWrapper({ children }: { children: ReactNode }) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

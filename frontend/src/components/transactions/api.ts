@@ -611,3 +611,30 @@ export function useDeleteTransaction() {
     },
   })
 }
+
+/** Void only the journal revision produced by the creation being undone. */
+export async function undoCreatedTransaction(
+  transactionId: string,
+  journalEntryId: string
+): Promise<void> {
+  const response = await customFetch<TransactionDeleteResponse>(
+    `/transactions/${encodeURIComponent(transactionId)}?expected_journal_entry_id=${encodeURIComponent(journalEntryId)}`,
+    { method: 'DELETE' }
+  )
+  if (!response.success) throw new Error(response.message || 'Could not undo transaction')
+}
+
+/** Restore a reviewed transaction snapshot only if its approved revision is still current. */
+export async function undoUpdatedTransaction(
+  transactionId: string,
+  journalEntryId: string,
+  before: Record<string, unknown>,
+  changedFields: string[]
+): Promise<void> {
+  const patch = Object.fromEntries(changedFields.map((field) => [field, before[field]]))
+  const response = await customFetch<TransactionCreateResponse>(
+    `/transactions/${encodeURIComponent(transactionId)}`,
+    { method: 'PUT', body: { ...patch, expected_journal_entry_id: journalEntryId } }
+  )
+  if (!response.success) throw new Error(response.message || 'Could not undo transaction update')
+}

@@ -8,9 +8,11 @@
 import { AccountsWorkspaceHeader } from '@/components/accounts/AccountsWorkspaceHeader'
 import type { AppLayoutChatOutletContext } from '@/components/layout/appLayoutChatOutletContext'
 import { useCategories } from '@/features/categories/hooks'
+import { customFetch } from '@/shared/api/fetcher'
 import { useListAccountsAccountsGet } from '@/shared/api/generated/endpoints/accounts/accounts'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext, useSearchParams } from 'react-router'
+import { toast } from 'sonner'
 
 import {
   TAG_FILTER_UNTAGGED,
@@ -89,6 +91,33 @@ export function TransactionsPage() {
     const next = new URLSearchParams(searchParams)
     next.delete('new')
     setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
+
+  useEffect(() => {
+    const id = searchParams.get('transaction_id')?.trim()
+    if (!id) return
+    const abort = new AbortController()
+    const clearTarget = () => {
+      const next = new URLSearchParams(searchParams)
+      next.delete('transaction_id')
+      setSearchParams(next, { replace: true })
+    }
+    void customFetch<TransactionResponse>(
+      `/transactions/${encodeURIComponent(id)}`,
+      { method: 'GET' },
+      abort.signal
+    )
+      .then((transaction) => {
+        if (abort.signal.aborted) return
+        setTransactionDialog({ mode: 'edit', transaction })
+        clearTarget()
+      })
+      .catch(() => {
+        if (abort.signal.aborted) return
+        clearTarget()
+        toast.error('Unable to open transaction.')
+      })
+    return () => abort.abort()
   }, [searchParams, setSearchParams])
   const categoryLabels = useMemo(() => {
     const categories = categoriesQuery.data?.items ?? []

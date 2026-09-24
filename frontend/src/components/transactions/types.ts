@@ -33,6 +33,7 @@ export interface CategoryOption {
 
 export interface TransactionResponse {
   id: string
+  journal_entry_id?: string
   type: string
   amount: number
   currency: string

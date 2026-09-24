@@ -2,12 +2,19 @@
  * AI-powered one-sentence transaction input (Transactions quick-add).
  */
 
+import { Button } from '@/components/ui/Button'
+import { useQueryClient } from '@tanstack/react-query'
 import { ArrowUp } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 
 import { cn } from '../../lib/utils'
-import { useCreateTransaction, useParseTransaction } from './api'
+import {
+  invalidateLedgerDerivedQueries,
+  undoCreatedTransaction,
+  useCreateTransaction,
+  useParseTransaction,
+} from './api'
 import type { TransactionParseResponse } from './types'
 
 const TX_TYPE_LABEL: Record<TransactionParseResponse['type'], string> = {
@@ -40,6 +47,7 @@ export function AiParseInput({
   className,
   inputId,
 }: AiParseInputProps) {
+  const queryClient = useQueryClient()
   const [text, setText] = useState('')
   const [lastParsed, setLastParsed] = useState<TransactionParseResponse | null>(null)
 
@@ -84,8 +92,43 @@ export function AiParseInput({
       if (result.success) {
         const savedDescription = lastParsed.description
         setLastParsed(null)
-        toast.success('记账成功', {
+        const created = result.transaction
+        const createdId = created?.id
+        const createdRevision = created?.journal_entry_id
+        let undoing = false
+        const toastId = toast.success('记账成功', {
           description: savedDescription,
+          duration: 5_000,
+          cancel:
+            createdId && createdRevision
+              ? (
+                  <Button
+                    size="xs"
+                    variant="outline"
+                    className="ml-auto rounded-full"
+                    onClick={() => {
+                      if (undoing) return
+                      undoing = true
+                      void undoCreatedTransaction(createdId, createdRevision)
+                        .then(() => {
+                          toast.dismiss(toastId)
+                          void invalidateLedgerDerivedQueries(queryClient).catch(() => {
+                            toast.warning('撤销成功；请刷新以查看最新账本')
+                          })
+                          toast.success('已撤销这笔新增交易')
+                        })
+                        .catch((error) => {
+                          toast.dismiss(toastId)
+                          toast.error('撤销失败', {
+                            description: error instanceof Error ? error.message : '请重试',
+                          })
+                        })
+                    }}
+                  >
+                    Undo
+                  </Button>
+                )
+              : undefined,
         })
         onSaveSuccess?.()
       }
@@ -104,9 +147,6 @@ export function AiParseInput({
   const dismissParsed = () => {
     if (!lastParsed) return
     setLastParsed(null)
-    toast.info('已取消', {
-      description: '未保存本条记账预览',
-    })
   }
 
   const isPending = parseMutation.isPending || createMutation.isPending

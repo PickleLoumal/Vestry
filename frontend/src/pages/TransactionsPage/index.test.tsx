@@ -3,6 +3,10 @@ import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 
+const fetchMocks = vi.hoisted(() => ({ customFetch: vi.fn() }))
+
+vi.mock('@/shared/api/fetcher', () => ({ customFetch: fetchMocks.customFetch }))
+
 vi.mock('@/shared/api/generated/endpoints/accounts/accounts', () => ({
   useListAccountsAccountsGet: () => ({ data: { data: [{ id: 'acc-visa', name: 'Visa Gold' }] } }),
 }))
@@ -184,6 +188,22 @@ vi.mock('../../components/transactions', async () => {
 import { TransactionsPage } from './index'
 
 describe('TransactionsPage', () => {
+  it('opens the exact transaction supplied by a View link', async () => {
+    fetchMocks.customFetch.mockResolvedValueOnce({ id: 'tx-reviewed', description: 'Reviewed' })
+    render(
+      <MemoryRouter initialEntries={['/transactions?transaction_id=tx-reviewed']}>
+        <TransactionsPage />
+      </MemoryRouter>
+    )
+    await waitFor(() =>
+      expect(screen.getByTestId('transaction-form')).toHaveAttribute('data-mode', 'edit')
+    )
+    expect(fetchMocks.customFetch).toHaveBeenCalledWith(
+      '/transactions/tx-reviewed',
+      { method: 'GET' },
+      expect.any(AbortSignal)
+    )
+  })
   it('restores the account filter from the URL and clears only that filter', () => {
     render(
       <MemoryRouter initialEntries={['/transactions?account_id=acc-visa&tag=Fixed%20Expenses']}>
