@@ -382,6 +382,30 @@ instead of creating a duplicate, preserve or deliberately revise its health
 with evidence, and read it back after mutation to verify body, health, type,
 and URL.
 
+### Standup Summary Content Boundary
+
+For a daily Standup summary, write Chinese natural-language Markdown grounded
+only in the requested time window's verifiable commits, PRs, and represented
+issues. Use this section order: `Summary`, `Highlight`, applicable `New`,
+`Changed`, `Fixed`, or `Docs` classifications, `Validation`, and `关联 Issue`.
+Omit empty classification sections. `Summary` may use prose; every other
+section uses Markdown lists. Do not expose classification guidance, commit
+hashes, unnecessary filenames, or code blocks in the narrative.
+
+`Summary` is exclusively a content summary: state the delivered capabilities,
+observable product behavior, and user journey changes. Do not put readiness
+judgments, unresolved failures, test counts, unrun checks, time-window choices,
+commit or PR counts, local/remote/push state, or self-assessment in `Summary`.
+Do not append a qualification such as "not deployable" or "cannot yet claim"
+after the content summary. Put every such evidence boundary under `Validation`.
+
+Apply the same content-first boundary to `Highlight`: select the most important
+delivered behaviors without attaching validation caveats. `Validation` owns
+the exact Git/PR query scope, test evidence, baseline comparison, unrun checks,
+deployment/release state, and any limits on what the evidence proves. List each
+related Linear issue explicitly under `关联 Issue`; do not replace the list with
+an issue range.
+
 ## Merge And Sync
 
 If the PR is already merged, do not merge it again. Otherwise inspect checks,

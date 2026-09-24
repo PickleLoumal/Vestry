@@ -101,7 +101,7 @@ Checklists are menus of relevant acceptance cases, not universal test suites.
 | Chat rendering, Working rows, Evidence L1/L2, motion | [chat-experience.md](chat-experience.md); frontend modules for affected primitives |
 | TTFT, caching, loading stalls, external enrichment | [performance-resilience.md](performance-resilience.md) |
 | Provider protocol, continuation, model routing, credentials | [provider-adapters.md](provider-adapters.md), relevant provider only |
-| Git, Linear, PR, estimates, release attribution | [release-handoff.md](release-handoff.md) |
+| Standup, Git, Linear, PR, estimates, release attribution | [release-handoff.md](release-handoff.md) |
 | Desktop shipment or recovery | [vestry-desktop-release](../vestry-desktop-release/SKILL.md) |
 
 ## Runtime and validation
