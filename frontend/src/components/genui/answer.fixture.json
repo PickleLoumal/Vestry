@@ -1,0 +1,573 @@
+{
+  "document": {
+    "schema_version": 2,
+    "document_id": "genui-test",
+    "revision": 1,
+    "visibility": "user",
+    "blocks": [
+      {
+        "type": "artifact_ref",
+        "block_id": "genui-test:block:0001",
+        "artifact_id": "ui_837952492cd6fe30e4b59336"
+      }
+    ],
+    "plain_text": "",
+    "digest": "a943cfecff46fae28ecac75256a2c923a95e2bd74297d5c96b1ffbc8359a227a"
+  },
+  "attribution": {
+    "schema_version": 3,
+    "graph_id": "genui-test:attribution:1",
+    "run_id": "genui-test",
+    "session_id": "genui-session",
+    "document_id": "genui-test",
+    "revision": 1,
+    "sources": [
+      {
+        "source_id": "src_genui-test_e95adf07a3ff16ecaa06",
+        "source_kind": "ledger",
+        "title": "budget_read",
+        "source_revision": "v1",
+        "captured_at": null,
+        "uri": null,
+        "content_hash": "61c121725fb98e9fea4d2945da631354b6c15f961f5863be0f455031afc4909f",
+        "metadata": {
+          "tool_name": "budget_read",
+          "origin_run_id": "genui-test",
+          "origin_call_id": "read",
+          "canonicalization_version": null
+        }
+      }
+    ],
+    "evidence": [
+      {
+        "evidence_id": "ev_genui-test_f25c1d25f0b09965ec02",
+        "origin_run_id": "genui-test",
+        "origin_call_id": "read",
+        "tool_name": "budget_read",
+        "source": "ledger",
+        "kind": "observation",
+        "label": "Budget history: Food 2026-01",
+        "display_value": "HKD 100.25",
+        "quantity": {
+          "decimal_value": "100.25",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": null,
+          "measure": "cash_flow_amount",
+          "entity_scope": "category:food",
+          "temporal_scope": "2026-01",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "semantic_key": {
+            "metric_id": "budget_category_monthly_amount",
+            "entity_id": "food",
+            "period_id": "2026-01",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "v1",
+        "locator": "budget_history.categories.0.monthly_amounts.2026-01",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [
+          {
+            "transform_id": "pt_ad57a537599aac7de108",
+            "operation": "identity",
+            "display_decimal": "100.25",
+            "canonical_unit": "HKD",
+            "quantum": "0.01",
+            "rounding_mode": "ROUND_HALF_UP",
+            "notation_scale": "1"
+          }
+        ],
+        "fingerprint": "e460ec64dadc24197545219a7f24e52f3034416c060f10c429e4459f4b89812c",
+        "source_span_ids": [
+          "ev_genui-test_f25c1d25f0b09965ec02:source-span:1"
+        ],
+        "metadata": {
+          "scope_kind": "financial_query",
+          "scope_payload": {},
+          "scope_fingerprint": "",
+          "ledger_id": "",
+          "metric_type": "budget_category_monthly_amount",
+          "category": "Food",
+          "category_id": "food",
+          "start_date": "2026-01-01",
+          "end_date": "2026-03-31",
+          "scope": "user_financial",
+          "api_endpoint": "ledger_sql/get_budget_category_history",
+          "raw_fields": {
+            "category": "Food",
+            "category_id": "food",
+            "monthly_amounts": {
+              "2026-01": "100.25",
+              "2026-02": "200",
+              "2026-03": "150"
+            }
+          },
+          "calculation_method": "Canonical category spending total for one complete month",
+          "group": "budget_category_history"
+        }
+      },
+      {
+        "evidence_id": "ev_genui-test_6c8c21825bbececcd285",
+        "origin_run_id": "genui-test",
+        "origin_call_id": "read",
+        "tool_name": "budget_read",
+        "source": "ledger",
+        "kind": "observation",
+        "label": "Budget history: Food 2026-02",
+        "display_value": "HKD 200.00",
+        "quantity": {
+          "decimal_value": "200",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": null,
+          "measure": "cash_flow_amount",
+          "entity_scope": "category:food",
+          "temporal_scope": "2026-02",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "semantic_key": {
+            "metric_id": "budget_category_monthly_amount",
+            "entity_id": "food",
+            "period_id": "2026-02",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "v1",
+        "locator": "budget_history.categories.0.monthly_amounts.2026-02",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [
+          {
+            "transform_id": "pt_d07c1719caadbeffe27b",
+            "operation": "identity",
+            "display_decimal": "200.00",
+            "canonical_unit": "HKD",
+            "quantum": "0.01",
+            "rounding_mode": "ROUND_HALF_UP",
+            "notation_scale": "1"
+          }
+        ],
+        "fingerprint": "2a5c1dd8ad963e69ad3f7ba63bad8f7ed55174b890e058428c665c593d5158a6",
+        "source_span_ids": [
+          "ev_genui-test_6c8c21825bbececcd285:source-span:1"
+        ],
+        "metadata": {
+          "scope_kind": "financial_query",
+          "scope_payload": {},
+          "scope_fingerprint": "",
+          "ledger_id": "",
+          "metric_type": "budget_category_monthly_amount",
+          "category": "Food",
+          "category_id": "food",
+          "start_date": "2026-01-01",
+          "end_date": "2026-03-31",
+          "scope": "user_financial",
+          "api_endpoint": "ledger_sql/get_budget_category_history",
+          "raw_fields": {
+            "category": "Food",
+            "category_id": "food",
+            "monthly_amounts": {
+              "2026-01": "100.25",
+              "2026-02": "200",
+              "2026-03": "150"
+            }
+          },
+          "calculation_method": "Canonical category spending total for one complete month",
+          "group": "budget_category_history"
+        }
+      },
+      {
+        "evidence_id": "ev_genui-test_0049e75e435807835674",
+        "origin_run_id": "genui-test",
+        "origin_call_id": "read",
+        "tool_name": "budget_read",
+        "source": "ledger",
+        "kind": "observation",
+        "label": "Budget history: Food 2026-03",
+        "display_value": "HKD 150.00",
+        "quantity": {
+          "decimal_value": "150",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": null,
+          "measure": "cash_flow_amount",
+          "entity_scope": "category:food",
+          "temporal_scope": "2026-03",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "semantic_key": {
+            "metric_id": "budget_category_monthly_amount",
+            "entity_id": "food",
+            "period_id": "2026-03",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "v1",
+        "locator": "budget_history.categories.0.monthly_amounts.2026-03",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [
+          {
+            "transform_id": "pt_e52b059c8a5f9c7101a5",
+            "operation": "identity",
+            "display_decimal": "150.00",
+            "canonical_unit": "HKD",
+            "quantum": "0.01",
+            "rounding_mode": "ROUND_HALF_UP",
+            "notation_scale": "1"
+          }
+        ],
+        "fingerprint": "5e5834ac8d46e7519cfaad1aab893b9fac7bc6662c0f8cc8373af015a2c34c73",
+        "source_span_ids": [
+          "ev_genui-test_0049e75e435807835674:source-span:1"
+        ],
+        "metadata": {
+          "scope_kind": "financial_query",
+          "scope_payload": {},
+          "scope_fingerprint": "",
+          "ledger_id": "",
+          "metric_type": "budget_category_monthly_amount",
+          "category": "Food",
+          "category_id": "food",
+          "start_date": "2026-01-01",
+          "end_date": "2026-03-31",
+          "scope": "user_financial",
+          "api_endpoint": "ledger_sql/get_budget_category_history",
+          "raw_fields": {
+            "category": "Food",
+            "category_id": "food",
+            "monthly_amounts": {
+              "2026-01": "100.25",
+              "2026-02": "200",
+              "2026-03": "150"
+            }
+          },
+          "calculation_method": "Canonical category spending total for one complete month",
+          "group": "budget_category_history"
+        }
+      },
+      {
+        "evidence_id": "ev_genui-test_49408349c867e6f28ea9",
+        "origin_run_id": "genui-test",
+        "origin_call_id": "read",
+        "tool_name": "budget_read",
+        "source": "ledger",
+        "kind": "observation",
+        "label": "Budget history: Travel 2026-01",
+        "display_value": "HKD 300.00",
+        "quantity": {
+          "decimal_value": "300",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": null,
+          "measure": "cash_flow_amount",
+          "entity_scope": "category:travel",
+          "temporal_scope": "2026-01",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "semantic_key": {
+            "metric_id": "budget_category_monthly_amount",
+            "entity_id": "travel",
+            "period_id": "2026-01",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "v1",
+        "locator": "budget_history.categories.1.monthly_amounts.2026-01",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [
+          {
+            "transform_id": "pt_bde5d950eb266bfe6396",
+            "operation": "identity",
+            "display_decimal": "300.00",
+            "canonical_unit": "HKD",
+            "quantum": "0.01",
+            "rounding_mode": "ROUND_HALF_UP",
+            "notation_scale": "1"
+          }
+        ],
+        "fingerprint": "d30a60dbb6206bcfdf869911f7e2bd5dfec289b0fe33be875577e646613ff745",
+        "source_span_ids": [
+          "ev_genui-test_49408349c867e6f28ea9:source-span:1"
+        ],
+        "metadata": {
+          "scope_kind": "financial_query",
+          "scope_payload": {},
+          "scope_fingerprint": "",
+          "ledger_id": "",
+          "metric_type": "budget_category_monthly_amount",
+          "category": "Travel",
+          "category_id": "travel",
+          "start_date": "2026-01-01",
+          "end_date": "2026-03-31",
+          "scope": "user_financial",
+          "api_endpoint": "ledger_sql/get_budget_category_history",
+          "raw_fields": {
+            "category": "Travel",
+            "category_id": "travel",
+            "monthly_amounts": {
+              "2026-01": "300",
+              "2026-02": "400.75",
+              "2026-03": "500"
+            }
+          },
+          "calculation_method": "Canonical category spending total for one complete month",
+          "group": "budget_category_history"
+        }
+      },
+      {
+        "evidence_id": "ev_genui-test_33a3305d7ac064a90d6c",
+        "origin_run_id": "genui-test",
+        "origin_call_id": "read",
+        "tool_name": "budget_read",
+        "source": "ledger",
+        "kind": "observation",
+        "label": "Budget history: Travel 2026-02",
+        "display_value": "HKD 400.75",
+        "quantity": {
+          "decimal_value": "400.75",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": null,
+          "measure": "cash_flow_amount",
+          "entity_scope": "category:travel",
+          "temporal_scope": "2026-02",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "semantic_key": {
+            "metric_id": "budget_category_monthly_amount",
+            "entity_id": "travel",
+            "period_id": "2026-02",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "v1",
+        "locator": "budget_history.categories.1.monthly_amounts.2026-02",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [
+          {
+            "transform_id": "pt_7974d391f243440746cf",
+            "operation": "identity",
+            "display_decimal": "400.75",
+            "canonical_unit": "HKD",
+            "quantum": "0.01",
+            "rounding_mode": "ROUND_HALF_UP",
+            "notation_scale": "1"
+          }
+        ],
+        "fingerprint": "8dc50ba3b1a8095576f25515c0efb0b3f094de8ee670b780e104557f1518ea94",
+        "source_span_ids": [
+          "ev_genui-test_33a3305d7ac064a90d6c:source-span:1"
+        ],
+        "metadata": {
+          "scope_kind": "financial_query",
+          "scope_payload": {},
+          "scope_fingerprint": "",
+          "ledger_id": "",
+          "metric_type": "budget_category_monthly_amount",
+          "category": "Travel",
+          "category_id": "travel",
+          "start_date": "2026-01-01",
+          "end_date": "2026-03-31",
+          "scope": "user_financial",
+          "api_endpoint": "ledger_sql/get_budget_category_history",
+          "raw_fields": {
+            "category": "Travel",
+            "category_id": "travel",
+            "monthly_amounts": {
+              "2026-01": "300",
+              "2026-02": "400.75",
+              "2026-03": "500"
+            }
+          },
+          "calculation_method": "Canonical category spending total for one complete month",
+          "group": "budget_category_history"
+        }
+      },
+      {
+        "evidence_id": "ev_genui-test_b57df3f7553b87e95b0a",
+        "origin_run_id": "genui-test",
+        "origin_call_id": "read",
+        "tool_name": "budget_read",
+        "source": "ledger",
+        "kind": "observation",
+        "label": "Budget history: Travel 2026-03",
+        "display_value": "HKD 500.00",
+        "quantity": {
+          "decimal_value": "500",
+          "dimension": "currency",
+          "canonical_unit": "HKD",
+          "currency": "HKD",
+          "per_unit": null,
+          "measure": "cash_flow_amount",
+          "entity_scope": "category:travel",
+          "temporal_scope": "2026-03",
+          "aggregation": "sum",
+          "scenario_id": null,
+          "semantic_key": {
+            "metric_id": "budget_category_monthly_amount",
+            "entity_id": "travel",
+            "period_id": "2026-03",
+            "aggregation": "sum",
+            "scenario_id": null,
+            "canonical_unit": "HKD"
+          },
+          "semantic_role": "observation"
+        },
+        "literal": null,
+        "source_revision": "v1",
+        "locator": "budget_history.categories.1.monthly_amounts.2026-03",
+        "captured_at": null,
+        "confidence": null,
+        "source_authority": "current_run_live",
+        "presentations": [
+          {
+            "transform_id": "pt_7478e992c2bf4a4a337e",
+            "operation": "identity",
+            "display_decimal": "500.00",
+            "canonical_unit": "HKD",
+            "quantum": "0.01",
+            "rounding_mode": "ROUND_HALF_UP",
+            "notation_scale": "1"
+          }
+        ],
+        "fingerprint": "31b46667865ff6907539d33b1b9164d2d789583476a4f0933fe74ab829d322f2",
+        "source_span_ids": [
+          "ev_genui-test_b57df3f7553b87e95b0a:source-span:1"
+        ],
+        "metadata": {
+          "scope_kind": "financial_query",
+          "scope_payload": {},
+          "scope_fingerprint": "",
+          "ledger_id": "",
+          "metric_type": "budget_category_monthly_amount",
+          "category": "Travel",
+          "category_id": "travel",
+          "start_date": "2026-01-01",
+          "end_date": "2026-03-31",
+          "scope": "user_financial",
+          "api_endpoint": "ledger_sql/get_budget_category_history",
+          "raw_fields": {
+            "category": "Travel",
+            "category_id": "travel",
+            "monthly_amounts": {
+              "2026-01": "300",
+              "2026-02": "400.75",
+              "2026-03": "500"
+            }
+          },
+          "calculation_method": "Canonical category spending total for one complete month",
+          "group": "budget_category_history"
+        }
+      }
+    ],
+    "evidence_spans": [
+      {
+        "kind": "structured",
+        "span_id": "ev_genui-test_f25c1d25f0b09965ec02:source-span:1",
+        "source_id": "src_genui-test_e95adf07a3ff16ecaa06",
+        "source_revision": "v1",
+        "locator": "budget_history.categories.0.monthly_amounts.2026-01",
+        "record_key": null,
+        "value_hash": "4c4440ddfbf6790d56a96f0ad36d0e3ee235c5419cb466164496822be8bbcb03"
+      },
+      {
+        "kind": "structured",
+        "span_id": "ev_genui-test_6c8c21825bbececcd285:source-span:1",
+        "source_id": "src_genui-test_e95adf07a3ff16ecaa06",
+        "source_revision": "v1",
+        "locator": "budget_history.categories.0.monthly_amounts.2026-02",
+        "record_key": null,
+        "value_hash": "f0efab18363b568aa8c314aae7eea6da074248cac5457ca7aa980835f0b2a5be"
+      },
+      {
+        "kind": "structured",
+        "span_id": "ev_genui-test_0049e75e435807835674:source-span:1",
+        "source_id": "src_genui-test_e95adf07a3ff16ecaa06",
+        "source_revision": "v1",
+        "locator": "budget_history.categories.0.monthly_amounts.2026-03",
+        "record_key": null,
+        "value_hash": "995d6a97bf23d6ef7567b027197e2bfbffac75cdffd3499443e4547cf644a658"
+      },
+      {
+        "kind": "structured",
+        "span_id": "ev_genui-test_49408349c867e6f28ea9:source-span:1",
+        "source_id": "src_genui-test_e95adf07a3ff16ecaa06",
+        "source_revision": "v1",
+        "locator": "budget_history.categories.1.monthly_amounts.2026-01",
+        "record_key": null,
+        "value_hash": "9643beef496936fb1379e9ccc1c85e19ab4aca7598a006c5b7b3852029cc8901"
+      },
+      {
+        "kind": "structured",
+        "span_id": "ev_genui-test_33a3305d7ac064a90d6c:source-span:1",
+        "source_id": "src_genui-test_e95adf07a3ff16ecaa06",
+        "source_revision": "v1",
+        "locator": "budget_history.categories.1.monthly_amounts.2026-02",
+        "record_key": null,
+        "value_hash": "b4ae4df56f98ae62f009b984f8f7e7bbb23b7a718f836bc4f620b00e27749778"
+      },
+      {
+        "kind": "structured",
+        "span_id": "ev_genui-test_b57df3f7553b87e95b0a:source-span:1",
+        "source_id": "src_genui-test_e95adf07a3ff16ecaa06",
+        "source_revision": "v1",
+        "locator": "budget_history.categories.1.monthly_amounts.2026-03",
+        "record_key": null,
+        "value_hash": "7aa0649bba8f2492310309f8193de2d77f2e75e5963beb8e1ece68d611db72b5"
+      }
+    ],
+    "claims": [],
+    "answer_spans": [],
+    "sentence_spans": [],
+    "citation_groups": [],
+    "edges": [],
+    "assessments": [],
+    "formulas": [],
+    "issues": [],
+    "metrics": [
+      {
+        "name": "claim_coverage",
+        "numerator": 0,
+        "denominator": 0,
+        "value": "1"
+      }
+    ],
+    "graph_hash": "1dd8da0a2ec02017ab1f6fb6ff1e0016adac7f10e814ea81fa98375640e740a2"
+  }
+}

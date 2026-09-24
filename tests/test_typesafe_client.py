@@ -118,7 +118,7 @@ async def test_invalid_native_response_fails_closed(fault, usage):
     )
     with (
         provider_credentials_scope({"typesafe": "test-key"}),
-        pytest.raises(typesafe.TypeSafeError, match="invalid suggestion"),
+        pytest.raises(typesafe.TypeSafeError, match="invalid decision"),
     ):
         await call(client)
     if fault != "wrong_model":

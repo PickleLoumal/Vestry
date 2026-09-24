@@ -32,7 +32,7 @@ from vestry.runtime.chat_run_events import (
     ITEM_KIND_EMITTED_EVENT,
     ITEM_KIND_RESPONSE_ITEM,
 )
-from vestry.runtime.contracts import RunOutput
+from vestry.runtime.contracts import ArtifactPayload, RunOutput
 from vestry.runtime.transcript_items import (
     AttributionFrontierItem,
     ContextCheckpointItem,
@@ -1085,6 +1085,19 @@ class CanonicalChatTranscriptStore:
             records=records,
             replay_policy=replay_policy or TranscriptReplayPolicy(),
         )
+
+    def latest_artifact(self, mime: str) -> ArtifactPayload | None:
+        """Read the latest published view from the existing committed journal."""
+        grouped: dict[str, list[Any]] = defaultdict(list)
+        for record in self.records:
+            grouped[record.run_id].append(record)
+        for run_id, records in reversed(grouped.items()):
+            output = _validated_completed_output(run_id, records)
+            if output is not None:
+                for artifact in reversed(output.artifacts):
+                    if artifact.mime == mime:
+                        return artifact
+        return None
 
     def history_pairs(self) -> list[ConversationTurn]:
         return _items_to_turns(

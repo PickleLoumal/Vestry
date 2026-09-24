@@ -326,6 +326,14 @@ class ArtifactPayload(RuntimeModel):
                 raise ValueError("inline artifact byte_length does not match content")
             if self.sha256 != hashlib.sha256(encoded).hexdigest():
                 raise ValueError("inline artifact sha256 does not match content")
+        if self.mime == "application/vnd.vestry.genui+json":
+            from vestry.genui.contracts import GenUiDocument
+
+            if self.kind != "chart" or self.content.kind != "inline":
+                raise ValueError("GenUI must be an inline chart artifact")
+            ui = GenUiDocument.model_validate(thaw_json_value(self.content.data))
+            if not ui.evidence_ids.issubset(self.evidence_ids):
+                raise ValueError("GenUI datasets must be bound to artifact evidence")
         return self
 
 
@@ -513,6 +521,27 @@ class RunOutput(RuntimeModel):
         if len(artifact_ids) != len(set(artifact_ids)):
             raise ValueError("RunOutput artifact ids must be unique")
         for artifact in self.artifacts:
+            if artifact.mime == "application/vnd.vestry.genui+json":
+                from decimal import Decimal
+
+                from vestry.genui.contracts import GenUiDocument
+
+                ui = GenUiDocument.model_validate(
+                    thaw_json_value(artifact.content.data)
+                )
+                by_id = {item.evidence_id: item for item in self.attribution.evidence}
+                for dataset in ui.datasets.values():
+                    for point in dataset.points:
+                        evidence = by_id.get(point.evidence_id)
+                        quantity = evidence.quantity if evidence else None
+                        if (
+                            quantity is None
+                            or quantity.decimal_value != Decimal(point.value)
+                            or quantity.canonical_unit != dataset.unit
+                        ):
+                            raise ValueError(
+                                "GenUI chart values must match canonical evidence"
+                            )
             unknown_source_ids = set(artifact.source_ids) - available_source_ids
             if unknown_source_ids:
                 unknown = ", ".join(sorted(unknown_source_ids))

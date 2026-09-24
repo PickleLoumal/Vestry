@@ -1,3 +1,4 @@
+import { GenUiArtifact, latestGenUiArtifacts } from '@/components/genui/GenUiArtifact'
 import {
   CalculatorIcon,
   Calendar03Icon,
@@ -18,6 +19,7 @@ import {
   WalletCardsIcon,
 } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
+import { GENUI_MIME } from '@vestry/runtime-contracts'
 import { motion, useReducedMotion } from 'framer-motion'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
@@ -2613,6 +2615,7 @@ const InlineArtifact = ({ artifact }: { artifact: ArtifactPayload }) => {
   if (artifact.content.kind !== 'inline') {
     throw new ProtocolViolation(`Artifact "${artifact.artifact_id}" is not inline`)
   }
+  if (artifact.mime === GENUI_MIME) return <GenUiArtifact artifact={artifact} />
   const data = artifact.content.data
   const table = artifact.kind === 'table' ? artifactTable(data) : null
   if (table) {
@@ -3036,6 +3039,20 @@ const renderBlock = (
     const context = canonicalContext(environment)
     const artifact = context.artifactsById.get(source.block.artifact_id)
     if (!artifact) throw new ProtocolViolation(`Unknown artifact "${source.block.artifact_id}"`)
+    if (artifact.mime === GENUI_MIME) {
+      return (
+        <GenUiArtifact
+          key={artifact.artifact_id}
+          artifact={artifact}
+          renderEvidence={(id, value) => {
+            const evidence = context.evidenceById.get(id)
+            if (!evidence) throw new ProtocolViolation(`Unknown chart evidence "${id}"`)
+            return <EvidencePopover evidence={[evidence]} context={context} sentence={evidence.label}
+              label={`View source: ${evidence.label}`} title={evidence.label}>{value}</EvidencePopover>
+          }}
+        />
+      )
+    }
     return (
       <section key={path} data-answer-artifact={source.block.artifact_id}>
         {context.renderArtifactRef?.(artifact) ?? <Artifact artifact={artifact} />}
@@ -3167,10 +3184,12 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
     verifyingEvidenceIds,
   ])
 
+  const liveCharts = useMemo(() => latestGenUiArtifacts(artifacts), [artifacts])
   const renderCanonical = resolved.parsed !== null
   if (renderCanonical && resolved.parsed?.document.visibility === 'transient') return null
   if (
     !renderCanonical &&
+    liveCharts.length === 0 &&
     visibleTarget.length === 0 &&
     isPendingAnswerItemId(resolved.source.itemId)
   ) {
@@ -3216,6 +3235,13 @@ export const AttributedAnswerRenderer = memo(function AttributedAnswerRenderer({
       aria-busy={reveal.isRevealing || !renderCanonical || postHocVerificationPending || undefined}
     >
       {content}
+      {!renderCanonical &&
+        liveCharts.map((artifact) => (
+          <GenUiArtifact
+            key={artifact.artifact_id}
+            artifact={artifact}
+          />
+        ))}
     </article>
   )
 })

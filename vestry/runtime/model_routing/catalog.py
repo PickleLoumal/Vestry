@@ -32,6 +32,7 @@ class ModelSlot(StrEnum):
     SKILL_DISCOVERY = "skill_discovery"
     TRANSACTION_PARSE = "transaction_parse"
     TRANSACTION_DEFAULTS = "transaction_defaults"
+    GENUI = "genui"
     SESSION_TITLE = "session_title"
     ATTRIBUTION_EVALUATOR = "attribution_evaluator"
     MEMORY_EXTRACTOR = "memory_extractor"
@@ -223,6 +224,17 @@ def _build_slot_definitions() -> tuple[SlotDefinition, ...]:
             default_provider="typesafe",
             default_model="jev-1.13.0",
             allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
+        ),
+        SlotDefinition(
+            slot=ModelSlot.GENUI,
+            group="Chat",
+            title="Generative UI",
+            description="Selects evidence-backed charts, data and layout with Jev.",
+            default_provider="typesafe",
+            default_model="jev-1.13.0",
+            allowed_keys=frozenset({"typesafe:jev-1.13.0"}),
+            has_enable_flag=True,
+            default_enabled=False,
         ),
         SlotDefinition(
             slot=ModelSlot.CSV_IMPORT,

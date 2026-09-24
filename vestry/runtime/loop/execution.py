@@ -3372,14 +3372,57 @@ class AgentTurnExecutor:
             if tool_runtime_state.has_persisted_state
             else None
         )
+        from vestry.attribution.anchors import artifact_anchor
+        from vestry.genui.composer import compose_answer
+        from vestry.genui.contracts import MIME
+        from vestry.infrastructure.clients.typesafe import TypeSafeError
+        from vestry.runtime.contracts import ArtifactEvent
+        from vestry.runtime.transcript_items import model_message_text
+
+        draft_markdown = collected.draft_markdown
+        artifacts = list(collected.artifacts)
+        if collected.answer_visibility == "user":
+            store = admitted.transcript_store
+            previous = (
+                store.latest_artifact(MIME)
+                if isinstance(store, CanonicalChatTranscriptStore)
+                else None
+            )
+            final_chart = None
+            try:
+                async for chart in compose_answer(
+                    request="\n\n".join([
+                        context.request.query,
+                        *(model_message_text(item["content"])
+                          for item in collected.rollout_response_items
+                          if item.get("role") == "user"
+                          and item.get("client_user_message_id")),
+                    ]),
+                    answer=draft_markdown,
+                    as_of=admitted.turn_context.business_date,
+                    snapshot=attribution_run.freeze(),
+                    previous_artifact=previous,
+                ):
+                    if chart.content.data["status"] == "composing":
+                        context.emitter.emit(ArtifactEvent, node="answer", artifact=chart)
+                    else:
+                        final_chart = chart
+            except TypeSafeError as exc:
+                # A provider failure must not discard a completed, verified data
+                # answer. Keep the error explicit; never invent a replacement UI.
+                draft_markdown += f"\n\nCharts could not be composed. {exc}"
+            if final_chart is not None:
+                artifacts.append(final_chart)
+                draft_markdown += "\n\n" + artifact_anchor(final_chart.artifact_id)
+
         return AgentOutcome(
-            draft_markdown=collected.draft_markdown,
+            draft_markdown=draft_markdown,
             draft_visibility=collected.answer_visibility,
             attribution_snapshot=attribution_run.freeze(),
             usage=collected.usage,
             tool_calls=collected.tool_calls,
             tool_results=collected.tool_results,
-            artifacts=collected.artifacts,
+            artifacts=tuple(artifacts),
             tool_runtime_state=persisted_tool_state,
             rollout_response_items=collected.rollout_response_items,
             final_response_identity=collected.final_response_identity,
@@ -3970,6 +4013,7 @@ def _compile_answer_for_delivery(
     internal_tool_names: Iterable[str] = (),
     internal_call_ids: Iterable[str] = (),
     document_id: str | None = None,
+    artifacts: tuple[ArtifactPayload, ...] = (),
 ) -> tuple[AttributedAnswer, tuple[AttributionIssue, ...]]:
     """Compile one answer under the deterministic attribution contract."""
 
@@ -3985,6 +4029,12 @@ def _compile_answer_for_delivery(
             evidence=snapshot,
             visibility=visibility,
             document_id=document_id,
+            artifact_evidence_ids=tuple(sorted({
+                eid for artifact in artifacts for eid in artifact.evidence_ids
+            })),
+            artifact_source_ids=tuple(sorted({
+                sid for artifact in artifacts for sid in artifact.source_ids
+            })),
         ),
         authoring.issues,
     )
@@ -4164,6 +4214,7 @@ class AnswerVerifier:
             draft=draft,
             snapshot=snapshot,
             visibility=agent.draft_visibility,
+            artifacts=agent.artifacts,
             internal_tool_names=internal_tool_names,
             internal_call_ids=internal_call_ids,
         )

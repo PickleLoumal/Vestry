@@ -1,14 +1,10 @@
+import { GoalMetricTooltip } from '@/components/goals/GoalMetricChart'
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { Goal, GoalMetricSeries } from '@/components/goals/api'
-import GoalsPage, {
-  buildMetricSeries,
-  GoalCreatePage,
-  GoalDetailPage,
-  GoalMetricTooltip,
-} from './index'
+import GoalsPage, { buildMetricSeries, GoalCreatePage, GoalDetailPage } from './index'
 
 const apiMocks = vi.hoisted(() => ({
   useGoal: vi.fn(),

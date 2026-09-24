@@ -1,3 +1,4 @@
+import { GENUI_MIME, GenUiDocumentSchema } from './genui'
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
 import { z } from 'zod'
@@ -120,6 +121,18 @@ export const ArtifactPayloadSchema = runtimeObject({
   evidence_ids: z.array(NonBlankStringSchema),
   derivation_ids: z.array(NonBlankStringSchema),
 }).superRefine((artifact, ctx) => {
+  if (artifact.mime === GENUI_MIME) {
+    const result = artifact.content.kind === 'inline'
+      ? GenUiDocumentSchema.safeParse(artifact.content.data)
+      : null
+    if (artifact.kind !== 'chart' || !result?.success) {
+      ctx.addIssue({ code: 'custom', message: 'Invalid GenUI artifact', path: ['content'] })
+    } else if (Object.values(result.data.datasets).some((dataset) =>
+      dataset.points.some((point) => !artifact.evidence_ids.includes(point.evidence_id))
+    )) {
+      ctx.addIssue({ code: 'custom', message: 'GenUI datasets must be bound to artifact evidence', path: ['evidence_ids'] })
+    }
+  }
   for (const field of ['source_ids', 'evidence_ids', 'derivation_ids'] as const) {
     const seen = new Set<string>()
     for (const [index, id] of artifact[field].entries()) {

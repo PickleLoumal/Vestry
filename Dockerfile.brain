@@ -1,4 +1,12 @@
 # Vestry Brain (FastAPI) container
+FROM node:22.22.1-bookworm-slim@sha256:4f77a690f2f8946ab16fe1e791a3ac0667ae1c3575c3e4d0d4589e9ed5bfaf3d AS genui
+WORKDIR /build/frontend
+COPY frontend/package.json frontend/package-lock.json ./
+COPY packages/runtime-contracts/package.json /build/packages/runtime-contracts/package.json
+RUN npm ci --legacy-peer-deps --ignore-scripts
+COPY frontend/scripts/genui-worker.mjs ./scripts/genui-worker.mjs
+RUN ./node_modules/.bin/esbuild scripts/genui-worker.mjs --bundle --platform=node --format=cjs --target=node22 --outfile=/genui-worker.cjs
+
 FROM ghcr.io/astral-sh/uv:0.7.13@sha256:6c1e19020ec221986a210027040044a5df8de762eb36d5240e382bc41d7a9043 AS uv
 
 FROM python:3.13.15-slim-trixie@sha256:7ce4b6dfe35e55397b7cda544f8a13f191b7ae28dc5aad71fe664dbc9bc2623f
@@ -16,7 +24,7 @@ COPY --from=uv /uv /usr/local/bin/uv
 
 RUN apt-get update \
     && apt-get install --no-install-recommends --yes \
-      "bubblewrap=${BUBBLEWRAP_VERSION}" \
+      "bubblewrap=${BUBBLEWRAP_VERSION}" libstdc++6 \
     && test "$(dpkg-query -W -f='${Version}' bubblewrap)" = "${BUBBLEWRAP_VERSION}" \
     && bwrap --version \
     && rm -rf /var/lib/apt/lists/*
@@ -31,6 +39,12 @@ COPY alembic /app/alembic
 COPY supabase/migrations /app/supabase/migrations
 COPY LICENSE THIRD_PARTY_NOTICES.md /app/
 COPY vestry /app/vestry
+COPY --from=genui /usr/local/bin/node /usr/local/bin/node
+COPY --from=genui /genui-worker.cjs /app/vestry/genui/worker.cjs
+COPY --from=genui /usr/local/LICENSE /app/licenses/node.txt
+COPY --from=genui /build/frontend/node_modules/@json-render/core/LICENSE /app/licenses/json-render-core.txt
+COPY --from=genui /build/frontend/node_modules/@json-render/react/LICENSE /app/licenses/json-render-react.txt
+COPY --from=genui /build/frontend/node_modules/zod/LICENSE /app/licenses/zod.txt
 
 VOLUME ["/var/lib/vestry/analysis-workspaces"]
 

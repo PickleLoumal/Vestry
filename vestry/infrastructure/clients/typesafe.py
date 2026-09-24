@@ -66,17 +66,20 @@ class TypeSafeClient:
             await self._http.aclose()
 
     async def evaluate(
-        self, *, model: str, state: dict[str, Any], questions: dict[str, ChoiceQuestion]
+        self,
+        *,
+        model: str,
+        state: dict[str, Any],
+        questions: dict[str, ChoiceQuestion],
+        scenario: str = "transaction_suggestions",
     ) -> Evaluation:
         key = resolve_provider_api_key(
             "typesafe", deployment_fallback=get_settings().typesafe_api_key
         )
         if not key:
-            raise TypeSafeError(
-                "Add a TypeSafe API key in AI providers to use Quick suggestions."
-            )
+            raise TypeSafeError("Add a TypeSafe API key in AI providers to use Jev.")
         if not questions:
-            raise TypeSafeError("Quick suggestions requires at least one question.")
+            raise TypeSafeError("TypeSafe requires at least one question.")
         payload = {
             "model": model,
             "state": state,
@@ -91,9 +94,7 @@ class TypeSafeClient:
             for q in questions.values()
         ]
         if state_size + max(sizes) > 30_000 or state_size + sum(sizes) > 60_000:
-            raise TypeSafeError(
-                "Quick suggestions candidates exceed the model context limit."
-            )
+            raise TypeSafeError("TypeSafe candidates exceed the model context limit.")
         started = time.perf_counter()
         client = self._http or httpx.AsyncClient(
             timeout=httpx.Timeout(self._timeout, connect=min(5.0, self._timeout)),
@@ -107,7 +108,7 @@ class TypeSafeClient:
                 headers={"Authorization": f"Bearer {key}"},
             )
         except httpx.TimeoutException as exc:
-            raise TypeSafeError("Quick suggestions timed out. Please retry.") from exc
+            raise TypeSafeError("TypeSafe timed out. Please retry.") from exc
         except httpx.HTTPError as exc:
             raise TypeSafeError("Could not reach TypeSafe. Please retry.") from exc
         finally:
@@ -121,7 +122,7 @@ class TypeSafeClient:
             raise TypeSafeError("TypeSafe is busy. Please retry shortly.")
         if not response.is_success:
             raise TypeSafeError(
-                "TypeSafe could not load Quick suggestions. Please retry."
+                "TypeSafe could not evaluate this request. Please retry."
             )
         try:
             raw = response.json()
@@ -134,7 +135,7 @@ class TypeSafeClient:
                 provider="typesafe",
                 model=response_model,
                 usage=usage.model_dump(),
-                metadata={"scenario": "transaction_suggestions"},
+                metadata={"scenario": scenario},
                 duration_ms=round((time.perf_counter() - started) * 1000),
             )
             result = Evaluation.model_validate(raw)
@@ -158,5 +159,5 @@ class TypeSafeClient:
             return result
         except (ValueError, KeyError, TypeError, ValidationError) as exc:
             raise TypeSafeError(
-                "TypeSafe returned an invalid suggestion response. Please retry."
+                "TypeSafe returned an invalid decision response. Please retry."
             ) from exc
