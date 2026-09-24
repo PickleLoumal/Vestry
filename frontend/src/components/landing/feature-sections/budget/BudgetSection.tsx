@@ -206,7 +206,6 @@ export function BudgetSection() {
               proposalGroup={DEMO_BUDGET_GROUP}
               messageId={4}
               canAct
-              hideActions
               onApproveProposalGroup={noop}
               onApproveProposalGroupItem={noop}
               onRejectProposalGroup={noop}

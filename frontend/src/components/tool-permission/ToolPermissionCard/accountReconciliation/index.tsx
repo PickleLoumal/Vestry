@@ -1,4 +1,5 @@
 import { BalanceReconciliationPanel } from '@/components/accounts/BalanceReconciliationDialog'
+import { VestryCard } from '@/components/ui/VestryCard'
 import { currencyInputStep } from '@/shared/currencyMoney'
 import type { ProposalItemView } from '../../proposals/types'
 
@@ -31,25 +32,27 @@ export function AccountReconciliationProposal({ item }: { item: ProposalItemView
   }
 
   return (
-    <section
-      aria-label="Account reconciliation details"
-      className="flex w-full flex-col overflow-hidden rounded-[22px] border-0 bg-white tracking-[-0.01em] shadow-[0_24px_80px_rgba(15,23,42,0.2)] [font-family:var(--font-family-sans)]"
-    >
-      <BalanceReconciliationPanel
-        id={`proposal-reconcile-${item.item_id}`}
-        account={account}
-        targetBalanceValue={targetBalance}
-        currentBalanceInputValue={balanceBefore}
-        currency={currency}
-        inputStep={currencyInputStep(currency)}
-        date={text(details.transaction_date)}
-        note={notes}
-        adjustment={adjustment}
-        readOnly
-        onTargetBalanceChange={() => undefined}
-        onDateChange={() => undefined}
-        onNoteChange={() => undefined}
-      />
-    </section>
+    <VestryCard>
+      <section
+        aria-label="Account reconciliation details"
+        className="flex w-full flex-col tracking-[-0.01em] [font-family:var(--font-family-sans)]"
+      >
+        <BalanceReconciliationPanel
+          id={`proposal-reconcile-${item.item_id}`}
+          account={account}
+          targetBalanceValue={targetBalance}
+          currentBalanceInputValue={balanceBefore}
+          currency={currency}
+          inputStep={currencyInputStep(currency)}
+          date={text(details.transaction_date)}
+          note={notes}
+          adjustment={adjustment}
+          readOnly
+          onTargetBalanceChange={() => undefined}
+          onDateChange={() => undefined}
+          onNoteChange={() => undefined}
+        />
+      </section>
+    </VestryCard>
   )
 }

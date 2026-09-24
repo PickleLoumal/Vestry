@@ -1,8 +1,10 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { registerLedgerEditor } from '@/components/ledger-spreadsheet/pendingEdits'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { toast } from 'sonner'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
-import { ToolPermissionCard } from '../ToolPermissionCard'
+import { ToolPermissionCard } from './ProposalCardHarness'
 import {
   buildInterleavedMixedProposalGroup,
   buildMixedProposalGroup,
@@ -14,25 +16,44 @@ import {
 describe('ToolPermissionCard.transaction', () => {
   beforeEach(setupToolPermissionCardMocks)
 
-  it('disables approval when a pending transaction proposal is missing tags', () => {
-    render(
-      <>
+  it('keeps the workbook save error as one notification and blocks approval', async () => {
+    const errorToast = vi.spyOn(toast, 'error')
+    const unregister = registerLedgerEditor('grp_1', async () => {
+      toast.error('Could not save the table.', { id: 'proposal-save:grp_1' })
+      throw new Error('Could not save the table.')
+    })
+    const approve = vi.fn()
+    try {
+      render(
         <ToolPermissionCard
-          proposalGroup={buildProposalGroup()}
+          proposalGroup={buildProposalGroup(['固定支出'])}
           messageId={42}
           canAct
-          hideActions
-          onEditProposalGroupItem={vi.fn()}
-        />
-        <ToolPermissionCard
-          proposalGroup={buildProposalGroup()}
-          messageId={42}
-          canAct
-          decisionOnly
-          onApproveProposalGroup={vi.fn()}
+          onApproveProposalGroup={approve}
           onRejectProposalGroup={vi.fn()}
         />
-      </>
+      )
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
+      await waitFor(() => expect(errorToast).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled())
+      expect(errorToast).toHaveBeenCalledTimes(1)
+      expect(approve).not.toHaveBeenCalled()
+    } finally {
+      unregister()
+      toast.dismiss()
+      errorToast.mockRestore()
+    }
+  })
+
+  it('disables approval when a pending transaction proposal is missing tags', () => {
+    render(
+      <ToolPermissionCard
+        proposalGroup={buildProposalGroup()}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+      />
     )
 
     expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled()
@@ -42,23 +63,13 @@ describe('ToolPermissionCard.transaction', () => {
 
   it('keeps approval enabled when all pending transaction proposals already have tags', () => {
     render(
-      <>
-        <ToolPermissionCard
-          proposalGroup={buildProposalGroup(['固定支出'])}
-          messageId={42}
-          canAct
-          hideActions
-          onEditProposalGroupItem={vi.fn()}
-        />
-        <ToolPermissionCard
-          proposalGroup={buildProposalGroup(['固定支出'])}
-          messageId={42}
-          canAct
-          decisionOnly
-          onApproveProposalGroup={vi.fn()}
-          onRejectProposalGroup={vi.fn()}
-        />
-      </>
+      <ToolPermissionCard
+        proposalGroup={buildProposalGroup(['固定支出'])}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+      />
     )
 
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
@@ -71,64 +82,68 @@ describe('ToolPermissionCard.transaction', () => {
 
   it('does not show an edit button while a transaction proposal is awaiting approval', () => {
     render(
-      <>
-        <ToolPermissionCard
-          proposalGroup={buildProposalGroup(['固定支出'])}
-          messageId={42}
-          canAct
-          hideActions
-          onEditProposalGroupItem={vi.fn()}
-        />
-        <ToolPermissionCard
-          proposalGroup={buildProposalGroup(['固定支出'])}
-          messageId={42}
-          canAct
-          decisionOnly
-          onApproveProposalGroup={vi.fn()}
-          onRejectProposalGroup={vi.fn()}
-        />
-      </>
+      <ToolPermissionCard
+        proposalGroup={buildProposalGroup(['固定支出'])}
+        messageId={42}
+        canAct
+        onApproveProposalGroup={vi.fn()}
+        onRejectProposalGroup={vi.fn()}
+      />
     )
 
     expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Edit line item' })).not.toBeInTheDocument()
   })
 
-  it('morphs transaction decisions into transient approved and rejected pills', async () => {
-    const onApprove = vi.fn()
-    const onReject = vi.fn()
-    const { unmount } = render(
-      <ToolPermissionCard
-        proposalGroup={buildProposalGroup(['固定支出'])}
-        messageId={42}
-        canAct
-        decisionOnly
-        onApproveProposalGroup={onApprove}
-        onRejectProposalGroup={onReject}
-      />
-    )
-
-    expect(screen.getByText('Vestry would like to write 1 transaction.')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Approve' }))
-    expect(await screen.findByText('Approved')).toBeInTheDocument()
-    expect(onApprove).toHaveBeenCalledWith(42, 'grp_1', 3)
-
-    unmount()
-    render(
-      <ToolPermissionCard
-        proposalGroup={buildProposalGroup(['固定支出'])}
-        messageId={42}
-        canAct
-        decisionOnly
-        onApproveProposalGroup={onApprove}
-        onRejectProposalGroup={onReject}
-      />
-    )
-
-    fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
-    expect(await screen.findByText('Rejected')).toBeInTheDocument()
-    expect(onReject).toHaveBeenCalledWith(42, 'grp_1', 3)
-  })
+  it.each(['approved', 'rejected'] as const)(
+    'shows %s only after the server updates the group',
+    async (outcome) => {
+      const onApprove = vi.fn()
+      const onReject = vi.fn()
+      const group = buildProposalGroup(['固定支出'])
+      const props = {
+        proposalGroup: group,
+        messageId: 42,
+        canAct: true,
+        onApproveProposalGroup: onApprove,
+        onRejectProposalGroup: onReject,
+      }
+      const { rerender } = render(<ToolPermissionCard {...props} />)
+      fireEvent.click(
+        screen.getByRole('button', { name: outcome === 'approved' ? 'Approve' : 'Reject' })
+      )
+      await waitFor(() =>
+        expect(outcome === 'approved' ? onApprove : onReject).toHaveBeenCalledWith(42, 'grp_1', 3)
+      )
+      expect(
+        screen.queryByText(outcome === 'approved' ? 'Approved' : 'Rejected')
+      ).not.toBeInTheDocument()
+      rerender(
+        <ToolPermissionCard
+          {...props}
+          proposalGroup={{
+            ...group,
+            status: outcome,
+            items: group.items.map((item) => ({ ...item, status: outcome })),
+          }}
+        />
+      )
+      expect(
+        await within(screen.getByTestId('proposal-composer-actions')).findByRole('status', {
+          name: outcome === 'approved' ? 'Approved' : 'Rejected',
+        })
+      ).toBeInTheDocument()
+      const transcript = within(screen.getByTestId('proposal-transcript'))
+      const badge = transcript.getByRole('status', {
+        name: outcome === 'approved' ? 'Approved' : 'Rejected',
+      })
+      const titleRow = transcript.getByText('Proposal', { exact: true }).parentElement
+        ?.parentElement
+      expect(titleRow).toContainElement(badge)
+      expect(badge).toHaveClass('rounded-full', 'ml-auto')
+      expect(transcript.getAllByRole('status')).toHaveLength(1)
+    }
+  )
 
   it('renders the account card network logo in transaction proposal account pills', () => {
     const proposalGroup = buildProposalGroup(['固定支出'])

@@ -2,6 +2,7 @@ import { WorkspaceIcon } from '@/components/chat-workspace/WorkspaceChrome'
 import type { ChatFileAttachment } from '@/components/chat/chatTurnQueue'
 import { useState } from 'react'
 import type { ChatSourceBrowseEntry } from './chatSources'
+import type { ChatWorkspaceFile } from './chatWorkspaceFiles'
 import { useChatAttachmentImageUrl } from './useChatAttachmentImageUrl'
 
 function PageIcon({ domain }: { domain: string }) {
@@ -38,8 +39,8 @@ export function ChatSourcesBrowsePanel({
   onOpenFile,
 }: {
   entries: ChatSourceBrowseEntry[]
-  files?: ChatFileAttachment[]
-  onOpenFile?: (file: ChatFileAttachment) => void
+  files?: ChatWorkspaceFile[]
+  onOpenFile?: (file: ChatWorkspaceFile) => void
 }) {
   if (!entries.length && !files.length)
     return <p className="cw-sources-empty">No sources in this conversation.</p>
@@ -53,8 +54,8 @@ export function ChatSourcesBrowsePanel({
             aria-label={file.name}
             onClick={() => onOpenFile?.(file)}
           >
-            <span className="cw-source-icon">
-              {file.mediaType.startsWith('image/') ? (
+            <span className="cw-source-icon cw-source-file-icon">
+              {!('proposal' in file) && file.mediaType.startsWith('image/') ? (
                 <AttachmentThumbnail file={file} />
               ) : (
                 <WorkspaceIcon
@@ -69,9 +70,11 @@ export function ChatSourcesBrowsePanel({
             <span className="cw-source-text">
               <span className="cw-source-title">{file.name}</span>
               <span className="cw-source-address">{file.relativePath}</span>
+              <span className="cw-source-description">
+                {'proposal' in file ? 'Generated from proposal' : 'Attached to the conversation'}
+              </span>
             </span>
           </button>
-          <p className="cw-source-description">Attached to the conversation</p>
         </li>
       ))}
       {entries.map((entry) => (

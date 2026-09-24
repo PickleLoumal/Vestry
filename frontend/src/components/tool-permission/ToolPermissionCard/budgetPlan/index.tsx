@@ -16,7 +16,8 @@ import gsap from 'gsap'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import type { ProposalItemView } from '../../proposals/types'
 import { MoneyParts } from '../shared/MoneyParts'
-import { ProposalDecisionButton, ProposalDecisionPills } from '../shared/ProposalDecisionPills'
+import { VestryDecisionRequest } from '@/components/ui/VestryDecisionBar'
+import { TransactionIcon } from '@hugeicons/core-free-icons'
 import { formatCellValue } from '../shared/formatters'
 import {
   type BudgetAllocationPaletteName,
@@ -129,8 +130,7 @@ export const formatBudgetPlanMonthLabel = (month: string): string => {
 }
 
 /** Trailing `— 25,000 HKD` baked into scenario titles; drop when the hero amount already shows it. */
-const BUDGET_PLAN_TITLE_AMOUNT_SUFFIX =
-  /\s*[—–-]\s*([\d,]+(?:\.\d+)?)\s*([A-Za-z]{3})\s*$/u
+const BUDGET_PLAN_TITLE_AMOUNT_SUFFIX = /\s*[—–-]\s*([\d,]+(?:\.\d+)?)\s*([A-Za-z]{3})\s*$/u
 
 export const budgetPlanScenarioDisplayTitle = (
   title: string,
@@ -550,7 +550,9 @@ const BudgetPlanStatsHoverCard = ({
             {groups.map((group) => (
               <section key={group.title} className="py-1.5">
                 <div className="flex items-center gap-2 pb-1">
-                  <p className="shrink-0 font-medium tracking-normal text-zinc-400">{group.title}</p>
+                  <p className="shrink-0 font-medium tracking-normal text-zinc-400">
+                    {group.title}
+                  </p>
                   <div className="h-px min-w-0 flex-1 bg-zinc-100" />
                 </div>
                 <dl className="flex flex-col">
@@ -587,19 +589,27 @@ const BudgetPlanBeforeCell = ({
   return <BudgetPlanMoney amount={row.previousAmount} currency={currency} />
 }
 
-const BudgetPlanApproveScopeDialog = ({
+export const BudgetPlanDecision = ({
   item,
-  title,
-  approving,
-  disabled,
   approveScenario,
+  rejectScenario,
+  pendingItemId,
+  pendingItemAction,
+  canApproveItem,
+  canRejectItem,
 }: {
   item: ProposalItemView
-  title: string
-  approving: boolean
-  disabled: boolean
   approveScenario: (item: ProposalItemView, scope: Exclude<BudgetPlanScope, ''>) => Promise<void>
+  rejectScenario: (item: ProposalItemView) => Promise<void>
+  pendingItemId: string | null
+  pendingItemAction: 'approve' | 'reject' | null
+  canApproveItem: boolean
+  canRejectItem: boolean
 }) => {
+  const title = budgetPlanScenarioTitle(item)
+  const pendingAction = pendingItemId === item.item_id ? pendingItemAction : null
+  const canApprove = canApproveItem && pendingItemId === null
+  const canReject = canRejectItem && pendingItemId === null
   const [open, setOpen] = useState(false)
   const [scope, setScope] = useState<BudgetPlanScope>('')
   const scopeInputName = `${item.item_id}-budget-plan-scope`
@@ -610,6 +620,8 @@ const BudgetPlanApproveScopeDialog = ({
     }
   }, [open])
 
+  if (item.status !== 'pending') return null
+
   const confirmScope = () => {
     if (scope !== 'this_month' && scope !== 'from_month') return
     setOpen(false)
@@ -618,16 +630,21 @@ const BudgetPlanApproveScopeDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <ProposalDecisionButton
-        type="button"
-        intent="approve"
-        disabled={disabled}
-        aria-busy={approving}
-        aria-label={`Approve ${title}`}
-        onClick={() => setOpen(true)}
-      >
-        {approving ? 'Approving…' : 'Approve'}
-      </ProposalDecisionButton>
+      <VestryDecisionRequest
+        icon={TransactionIcon}
+        iconLabel="Budget plan"
+        message="Apply budget plan"
+        secondaryText={title}
+        pendingAction={pendingAction}
+        approveLabel="Approve"
+        rejectLabel="Reject"
+        approveDisabled={!canApprove}
+        rejectDisabled={!canReject}
+        onDecision={(approved) => {
+          if (approved) setOpen(true)
+          else void rejectScenario(item)
+        }}
+      />
       <DialogContent className="w-[min(360px,calc(100vw-32px))] gap-4 rounded-xl p-4" showClose>
         <BudgetPlanScopeDialogIcon />
         <DialogHeader className="space-y-1 text-left">
@@ -1247,47 +1264,6 @@ export const renderBudgetPlanScenarioCard = (
         />
       </div>
     </div>
-  )
-}
-
-export const renderBudgetPlanScenarioActions = (
-  item: ProposalItemView,
-  approveScenario: (item: ProposalItemView, scope: Exclude<BudgetPlanScope, ''>) => Promise<void>,
-  rejectScenario: (item: ProposalItemView) => Promise<void>,
-  pendingItemId: string | null,
-  pendingItemAction: 'approve' | 'reject' | null,
-  canApproveItem: boolean,
-  canRejectItem: boolean
-) => {
-  if (item.status !== 'pending') return null
-
-  const title = budgetPlanScenarioTitle(item)
-  const actionPendingForItem = pendingItemId === item.item_id
-  const approving = actionPendingForItem && pendingItemAction === 'approve'
-  const rejecting = actionPendingForItem && pendingItemAction === 'reject'
-
-  return (
-    <ProposalDecisionPills>
-      <ProposalDecisionButton
-        type="button"
-        intent="reject"
-        disabled={!canRejectItem || actionPendingForItem}
-        aria-busy={rejecting}
-        aria-label={`Reject ${title}`}
-        onClick={() => {
-          void rejectScenario(item)
-        }}
-      >
-        {rejecting ? 'Rejecting…' : 'Reject'}
-      </ProposalDecisionButton>
-      <BudgetPlanApproveScopeDialog
-        item={item}
-        title={title}
-        approving={approving}
-        disabled={!canApproveItem || actionPendingForItem}
-        approveScenario={approveScenario}
-      />
-    </ProposalDecisionPills>
   )
 }
 

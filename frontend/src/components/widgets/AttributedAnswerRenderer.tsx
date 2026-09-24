@@ -3047,6 +3047,8 @@ const renderBlock = (
   }
   const context = canonicalContext(environment)
   const proposal = context.renderProposalRef?.(source.block.group_id)
+  // A known proposal may already be included in an earlier shared card.
+  if (proposal === false) return null
   if (proposal === undefined || proposal === null)
     throw new ProtocolViolation(`Unknown proposal group "${source.block.group_id}"`)
   return (

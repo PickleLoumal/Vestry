@@ -14,8 +14,10 @@ export type ProposalCardProps = {
   canAct: boolean
   budgetAllocationPalette?: BudgetAllocationPaletteName
   compactTransactionTable?: boolean
-  hideActions?: boolean
-  decisionOnly?: boolean
+  /** Category groups share one card in the same answer. */
+  categoryRowsOnly?: boolean
+  /** The single approval surface above the chat composer. */
+  decisionContainer?: HTMLElement | null
   onApproveProposalGroup?: (
     messageId: number,
     groupId: string,

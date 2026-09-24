@@ -1,7 +1,7 @@
 import type { PostHocVerificationRecord } from '@/shared/api/posthocVerification'
 import type { ArtifactPayload } from '@/shared/api/streaming'
 import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import type { AnswerBlock } from '@vestry/runtime-contracts'
 import { type ReactNode, useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -67,11 +67,13 @@ vi.mock('../ToolPermissionCard', () => ({
   ToolPermissionCard: ({
     permission,
     proposalGroup,
+    categoryRowsOnly,
     onDecision,
     onApproveProposalGroup,
   }: {
     permission?: ToolPermissionState
     proposalGroup?: ProposalGroupView
+    categoryRowsOnly?: boolean
     onDecision?: (callId: string, approved: boolean) => Promise<void> | void
     onApproveProposalGroup?: (
       messageId: number,
@@ -80,6 +82,7 @@ vi.mock('../ToolPermissionCard', () => ({
     ) => Promise<void> | void
   }) => (
     <div
+      data-category-rows-only={categoryRowsOnly || undefined}
       data-testid={
         proposalGroup
           ? `proposal-group-${proposalGroup.group_id}`
@@ -791,6 +794,49 @@ describe('StructuredStrategistRow', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'approve proposal' }))
     expect(onApproveProposalGroup).toHaveBeenCalledWith(42, 'group-1', 3)
+  })
+
+  it('combines referenced categories in one card while preserving group identity and latest versions', () => {
+    const first = proposalGroup({ kind: 'category_change', group_id: 'category-1' })
+    const second = proposalGroup({ kind: 'category_change', group_id: 'category-2', version: 8 })
+    const transaction = proposalGroup()
+    const unreferenced = proposalGroup({ kind: 'category_change', group_id: 'unreferenced' })
+    const answer = answerWithBlocks('Review these categories.', [
+      { type: 'proposal_ref', block_id: 'category-first', group_id: first.group_id },
+      { type: 'proposal_ref', block_id: 'category-second', group_id: second.group_id },
+      { type: 'proposal_ref', block_id: 'transaction', group_id: transaction.group_id },
+    ])
+    const approve = vi.fn()
+    renderRow(
+      buildMessage({
+        ...answer,
+        proposalGroups: [second, unreferenced, first, transaction],
+        runTimeline: [{
+          kind: 'proposal',
+          groupId: second.group_id,
+          proposalGroup: { ...second, version: 2 },
+        }],
+      }),
+      { onApproveProposalGroup: approve }
+    )
+
+    const cards = document.querySelectorAll('[data-category-proposal-card]')
+    expect(cards).toHaveLength(1)
+    const firstRow = screen.getByTestId('proposal-group-category-1')
+    const secondRow = screen.getByTestId('proposal-group-category-2')
+    expect(cards[0]).toContainElement(firstRow)
+    expect(cards[0]).toContainElement(secondRow)
+    expect(firstRow).toHaveAttribute('data-category-rows-only', 'true')
+    expect(secondRow).toHaveAttribute('data-category-rows-only', 'true')
+    expect(cards[0]).not.toContainElement(screen.getByTestId('proposal-group-group-1'))
+    expect(screen.queryByTestId('proposal-group-unreferenced')).not.toBeInTheDocument()
+    expect(document.querySelector('[data-proposal-ref="category-2"]')).toBeEmptyDOMElement()
+    fireEvent.click(within(firstRow).getByRole('button', { name: 'approve proposal' }))
+    fireEvent.click(within(secondRow).getByRole('button', { name: 'approve proposal' }))
+    expect(approve.mock.calls).toEqual([
+      [42, 'category-1', 3],
+      [42, 'category-2', 8],
+    ])
   })
 
   it('renders a referenced artifact inside the typed answer body', () => {

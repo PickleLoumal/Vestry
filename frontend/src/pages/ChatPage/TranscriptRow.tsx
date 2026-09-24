@@ -23,7 +23,7 @@ import {
 } from 'react'
 import { toast } from 'sonner'
 import { ImagePreviewDialog } from './ImagePreviewDialog'
-import { ChatAttachmentIcon, CsvPreviewButton } from './ChatCsvPreview'
+import { ChatSourceAttachment } from './ChatCsvPreview'
 import { copyTextToClipboard } from './clipboard'
 import { ChatMentionPill } from './mentions/ChatMentionPill'
 import type { ChatMessage, RunTimelineItem } from './types'
@@ -279,22 +279,7 @@ function UserMessageFiles({ msg }: { msg: ChatMessage }) {
   return (
     <div className="flex max-w-full flex-wrap justify-end gap-2" data-user-message-files>
       {msg.files.map((file) => (
-        <div
-          key={file.sourceId ?? file.id}
-          className="relative flex max-w-72 items-center gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2"
-        >
-          <ChatAttachmentIcon file={file} />
-          <span className="min-w-0">
-            <span className="block truncate text-[13px] font-medium text-zinc-800">
-              {file.name}
-            </span>
-            <span className="block truncate text-[11px] text-zinc-400">
-              {file.mediaType}
-              {file.byteLength ? ` · ${file.byteLength.toLocaleString()} bytes` : ''}
-            </span>
-          </span>
-          <CsvPreviewButton file={file} />
-        </div>
+        <ChatSourceAttachment key={file.sourceId ?? file.id} file={file} />
       ))}
     </div>
   )

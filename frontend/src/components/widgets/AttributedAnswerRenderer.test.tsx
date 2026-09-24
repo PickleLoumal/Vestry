@@ -1303,7 +1303,8 @@ describe('AttributedAnswerRenderer', () => {
       { type: 'math_block', block_id: 'b_math', value: '\\frac{40000}{8000}=5' },
       { type: 'thematic_break', block_id: 'b_rule' },
       { type: 'artifact_ref', block_id: 'b_artifact', artifact_id: 'artifact_1' },
-      { type: 'proposal_ref', block_id: 'b_proposal', group_id: 'group_1' }
+      { type: 'proposal_ref', block_id: 'b_proposal', group_id: 'group_1' },
+      { type: 'proposal_ref', block_id: 'b_grouped_proposal', group_id: 'group_2' }
     )
 
     render(
@@ -1325,7 +1326,11 @@ describe('AttributedAnswerRenderer', () => {
           },
         ]}
         renderProposalRef={(groupId) =>
-          groupId === 'group_1' ? <div>Approve reserve transfer</div> : null
+          groupId === 'group_1' ? (
+            <div>Approve reserve transfer</div>
+          ) : groupId === 'group_2' ? (
+            false
+          ) : null
         }
       />
     )
@@ -1337,6 +1342,7 @@ describe('AttributedAnswerRenderer', () => {
     expect(screen.getByText('Liquidity note')).toBeInTheDocument()
     expect(screen.getByText('Keep the reserve accessible.')).toBeInTheDocument()
     expect(screen.getByText('Approve reserve transfer')).toBeInTheDocument()
+    expect(document.querySelector('[data-answer-proposal="group_2"]')).toBeNull()
     expect(document.querySelector('.katex')).not.toBeNull()
     expect(document.querySelector('hr')).not.toBeNull()
   })

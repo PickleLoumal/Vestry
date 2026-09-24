@@ -1101,6 +1101,8 @@ input[type="number"] {
 [data-chat-message-offscreen] {
   contain-intrinsic-size: auto 240px;
   content-visibility: auto;
+  /* Paint containment must leave room for card rings and soft shadows. */
+  overflow-clip-margin: 24px;
 }
 
 .vcw-turn-expanded-content {

@@ -47,7 +47,7 @@ describe('account reconciliation proposal', () => {
 
     render(
       <QueryClientProvider client={queryClient}>
-        <ProposalGroupCard proposalGroup={proposalGroup} messageId={1} canAct={false} hideActions />
+        <ProposalGroupCard proposalGroup={proposalGroup} messageId={1} canAct={false} />
       </QueryClientProvider>
     )
 

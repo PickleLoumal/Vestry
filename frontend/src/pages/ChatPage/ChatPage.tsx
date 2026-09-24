@@ -67,6 +67,7 @@ import { ASK_USER_QUESTION_TOOL_NAME, AskQuestionCard } from './AskQuestionCard'
 import { ChatInput } from './ChatInput'
 import { ChatScrollLayoutProvider } from './ChatScrollLayoutContext'
 import { collectChatSources } from './chatSources'
+import { proposalSource } from './chatWorkspaceFiles'
 import { ChatCsvPreviewProvider } from './ChatCsvPreview'
 import { isToolTimelineItemTerminal } from './RunActivityTimeline'
 import { StructuredStrategistRow, mergeProposalGroupsForDisplay } from './StructuredStrategistRow'
@@ -468,7 +469,7 @@ export default function ChatPage({
 
   const webSources = useMemo(() => collectChatSources(chatHistory), [chatHistory])
   // Composer state changes do not change the transcript or its attachments.
-  const workspaceFiles = useMemo(
+  const workspaceAttachments = useMemo(
     () =>
       chatHistory.flatMap((message) => [
         ...(message.files ?? []),
@@ -585,40 +586,61 @@ export default function ChatPage({
     }
     return resolved
   }, [chatHistory])
-  const latestComposerProposal = useMemo(() => {
-    for (let messageIndex = chatHistory.length - 1; messageIndex >= 0; messageIndex -= 1) {
-      const message = chatHistory[messageIndex]
-      if (!message || message.role !== 'strategist') continue
-      const groups = mergeProposalGroupsForDisplay(
+  const [proposalDecisionContainer, setProposalDecisionContainer] = useState<HTMLDivElement | null>(
+    null
+  )
+  const proposalDecisionSources = useMemo(() => {
+    const sources = new Map<
+      string,
+      {
+        messageId: number
+        canAct: boolean
+        proposalGroup: ReturnType<typeof mergeProposalGroupsForDisplay>[number]
+      }
+    >()
+    for (const message of chatHistory) {
+      if (message.role !== 'strategist') continue
+      for (const proposalGroup of mergeProposalGroupsForDisplay(
         message.runTimeline ?? [],
         message.proposalGroups ?? []
-      )
-      for (let groupIndex = groups.length - 1; groupIndex >= 0; groupIndex -= 1) {
-        const proposalGroup = groups[groupIndex]
-        if (
-          proposalGroup?.kind === 'transaction_batch' ||
-          proposalGroup?.kind === 'create_installment' ||
-          proposalGroup?.kind === 'credit_card_payment' ||
-          proposalGroup?.kind === 'account_reconciliation' ||
-          proposalGroup?.kind === 'goal_definition' ||
-          proposalGroup?.kind === 'goal_lifecycle' ||
-          proposalGroup?.kind === 'goal_funding_binding' ||
-          proposalGroup?.kind === 'goal_funds' ||
-          proposalGroup?.kind === 'goal_archive'
-        ) {
-          return { message, proposalGroup }
+      )) {
+        const existing = sources.get(proposalGroup.group_id)
+        if (!existing || proposalGroup.version >= existing.proposalGroup.version) {
+          sources.set(proposalGroup.group_id, {
+            messageId: message.id,
+            canAct: message.streamComplete !== false,
+            proposalGroup,
+          })
         }
       }
     }
-    return null
+    return sources
   }, [chatHistory])
+  const workspaceFiles = useMemo(
+    () => [
+      ...workspaceAttachments,
+      ...[...proposalDecisionSources.values()].flatMap((entry) => {
+        const source = proposalSource({
+          ...entry,
+          onEditProposalGroupItem: handleEditProposalGroupItem,
+        })
+        return source ? [source] : []
+      }),
+    ],
+    [workspaceAttachments, proposalDecisionSources, handleEditProposalGroupItem]
+  )
+  const hasPendingProposals = [...proposalDecisionSources.values()].some(
+    ({ proposalGroup }) =>
+      (proposalGroup.status === 'pending' || proposalGroup.status === 'partially_approved') &&
+      proposalGroup.items.some((item) => item.status === 'pending')
+  )
   const hasPendingQuestion = pendingQuestion !== null
   const agentActivityState = useMemo<AgentActivityState | null>(() => {
     if (
       !isProcessing ||
       pendingQuestion ||
       pendingToolPermission ||
-      latestComposerProposal ||
+      hasPendingProposals ||
       toolPermissionOutcome ||
       isAgentActivityResumeDelayed
     ) {
@@ -647,7 +669,7 @@ export default function ChatPage({
   }, [
     chatHistory,
     isProcessing,
-    latestComposerProposal,
+    hasPendingProposals,
     pendingQuestion,
     pendingToolPermission,
     isAgentActivityResumeDelayed,
@@ -783,7 +805,8 @@ export default function ChatPage({
                 dockedToolPermissionCallId={
                   pendingQuestion?.permission.callId ?? pendingToolPermission?.permission.callId
                 }
-                dockedProposalGroupId={latestComposerProposal?.proposalGroup.group_id}
+                proposalDecisionContainer={proposalDecisionContainer}
+                proposalDecisionSources={proposalDecisionSources}
                 onApproveProposalGroup={handleApproveProposalGroup}
                 onApproveProposalGroupItem={handleApproveProposalGroupItem}
                 onRejectProposalGroup={handleRejectProposalGroup}
@@ -806,7 +829,8 @@ export default function ChatPage({
       handleActiveMessageRef,
       pendingQuestion?.permission.callId,
       pendingToolPermission?.permission.callId,
-      latestComposerProposal?.proposalGroup.group_id,
+      proposalDecisionContainer,
+      proposalDecisionSources,
       handleApproveProposalGroup,
       handleApproveProposalGroupItem,
       handleRejectProposalGroup,
@@ -942,42 +966,14 @@ export default function ChatPage({
               </motion.div>
             ) : null}
           </AnimatePresence>
-          <AnimatePresence>
-            {latestComposerProposal ? (
-              <motion.div
-                key={latestComposerProposal.proposalGroup.group_id}
-                initial={{ opacity: 0, scale: prefersReducedMotion ? 1 : 0.98 }}
-                animate={{ opacity: 1, scale: 1 }}
-                exit={{
-                  opacity: 0,
-                  scale: prefersReducedMotion ? 1 : 0.98,
-                  transition: {
-                    duration: prefersReducedMotion ? 0.12 : 0.2,
-                    ease: 'easeInOut',
-                  },
-                }}
-                transition={{
-                  duration: prefersReducedMotion ? 0.12 : 0.2,
-                  delay: prefersReducedMotion ? 0.12 : 0.2,
-                  ease: 'easeInOut',
-                }}
-                data-testid="proposal-decision-dock"
-                className="mx-auto mb-2 w-full max-w-[700px]"
-              >
-                <ToolPermissionCard
-                  proposalGroup={latestComposerProposal.proposalGroup}
-                  messageId={latestComposerProposal.message.id}
-                  canAct={latestComposerProposal.message.streamComplete !== false}
-                  decisionOnly
-                  onApproveProposalGroup={handleApproveProposalGroup}
-                  onApproveProposalGroupItem={handleApproveProposalGroupItem}
-                  onRejectProposalGroup={handleRejectProposalGroup}
-                  onRejectProposalGroupItem={handleRejectProposalGroupItem}
-                  onEditProposalGroupItem={handleEditProposalGroupItem}
-                />
-              </motion.div>
-            ) : null}
-          </AnimatePresence>
+          <div className="mx-auto flow-root w-full max-w-[700px]">
+            {/* Expand the scroll viewport around the unchanged approval width; keep room for shadows. */}
+            <div
+              ref={setProposalDecisionContainer}
+              data-testid="proposal-decision-dock"
+              className="-mx-4 max-h-[40vh] overflow-y-auto px-4 pb-4 empty:hidden [&:not(:empty)]:-mb-2"
+            />
+          </div>
           <ChatInput
             sessionId={sessionId}
             input={input}

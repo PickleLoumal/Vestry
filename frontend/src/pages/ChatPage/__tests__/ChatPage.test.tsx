@@ -22,6 +22,10 @@ import { attributedAnswerFixture } from '@/test/attributedAnswerFixture'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import type { ToolPermissionCardProps } from '../ToolPermissionCard'
+import type { ProposalGroupView } from '../proposals/types'
+import { buildProposalGroup } from '@/components/tool-permission/ToolPermissionCard/fixtures'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const parseJson = <T,>(value: string): T => JSON.parse(value) as T
@@ -220,6 +224,29 @@ vi.mock('../TranscriptRow', () => ({
   ),
 }))
 
+vi.mock('../ToolPermissionCard', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../ToolPermissionCard')>()
+  return {
+    ...actual,
+    ToolPermissionCard: (props: ToolPermissionCardProps) => {
+      if (!props.proposalGroup) return <actual.ToolPermissionCard {...props} />
+      return (
+        <>
+          <div data-testid={`proposal-card-${props.messageId}`}>{props.proposalGroup.title}</div>
+          {props.decisionContainer && props.proposalGroup.status === 'pending'
+            ? createPortal(
+                <button type="button" data-testid={`proposal-action-${props.messageId}`}>
+                  {props.proposalGroup.kind}
+                </button>,
+                props.decisionContainer
+              )
+            : null}
+        </>
+      )
+    },
+  }
+})
+
 vi.mock('../ThinkingBlock', async () => {
   const actual = await vi.importActual<typeof import('../ThinkingBlock')>('../ThinkingBlock')
   return {
@@ -268,12 +295,14 @@ vi.mock('@/components/widgets', () => ({
   isPendingAnswerItemId: (itemId: string) => itemId.startsWith('pending:'),
   AttributedAnswerRenderer: ({
     source,
+    renderProposalRef,
   }: {
+    renderProposalRef?: (id: string) => ReactNode
     source:
       | { kind: 'preview'; markdown: string }
       | {
           kind: 'canonical'
-          document: { plain_text: string }
+          document: { plain_text: string; blocks?: Array<{ type: string; group_id?: string }> }
           attribution: { graph_id: string }
         }
   }) => (
@@ -282,6 +311,13 @@ vi.mock('@/components/widgets', () => ({
       data-graph-id={source.kind === 'canonical' ? source.attribution.graph_id : undefined}
     >
       {source.kind === 'canonical' ? source.document.plain_text : source.markdown}
+      {source.kind === 'canonical'
+        ? source.document.blocks?.map((block, index) =>
+            block.type === 'proposal_ref' && block.group_id ? (
+              <div key={index}>{renderProposalRef?.(block.group_id)}</div>
+            ) : null
+          )
+        : null}
     </div>
   ),
   FormulaAccordion: ({ formulas }: { formulas: Record<string, string> }) => (
@@ -587,6 +623,76 @@ describe('ChatPage (event-sourced)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toBeInTheDocument()
   })
 
+  it('docks every proposal kind once and ignores older copies after history hydration', async () => {
+    const sessionId = 'proposal-dock-session'
+    const { container } = renderChatPage({ fixedSessionId: sessionId })
+    await completeInitialReplay()
+    const message = (
+      id: number,
+      kind: string,
+      groupId: string,
+      version = 3,
+      status = 'pending'
+    ) => {
+      const group: ProposalGroupView = {
+        ...buildProposalGroup(['固定支出']),
+        group_id: groupId,
+        kind,
+        version,
+        status,
+      }
+      const answer = attributedAnswerFixture('Review', { sessionId, runId: `run-${id}` })
+      answer.document.blocks = [
+        { type: 'proposal_ref', block_id: `proposal-${id}`, group_id: groupId },
+      ]
+      return {
+        id,
+        role: 'strategist' as const,
+        timestamp: '10:00:00',
+        content: 'Review',
+        answerItemId: `answer-${id}`,
+        streamComplete: true,
+        ...answer,
+        proposalGroups: [group],
+      }
+    }
+    const history = [
+      message(1, 'category_change', 'category'),
+      message(2, 'subscription_change', 'subscription'),
+      message(3, 'budget_plan', 'budget'),
+      message(4, 'future_proposal_kind', 'future'),
+      message(5, 'category_change', 'category', 4),
+    ]
+    act(() => transcriptStore?.dispatch(sessionId, chatPageActions.replaceHistory(history)))
+    const dock = screen.getByTestId('proposal-decision-dock')
+    expect(dock.querySelectorAll('button')).toHaveLength(4)
+    expect(screen.queryByTestId('proposal-action-1')).not.toBeInTheDocument()
+    for (const id of [2, 3, 4, 5])
+      expect(dock).toContainElement(screen.getByTestId(`proposal-action-${id}`))
+    expect(container.querySelector('[data-chat-message-role="strategist"]')).not.toContainElement(
+      dock
+    )
+    expect(
+      Boolean(
+        dock.compareDocumentPosition(screen.getByLabelText('chat-input')) &
+          Node.DOCUMENT_POSITION_FOLLOWING
+      )
+    ).toBe(true)
+    act(() =>
+      transcriptStore?.dispatch(
+        sessionId,
+        chatPageActions.replaceHistory([
+          ...history,
+          message(6, 'category_change', 'category', 5, 'approved'),
+        ])
+      )
+    )
+    expect(screen.queryByTestId('proposal-action-5')).not.toBeInTheDocument()
+    expect(dock.querySelectorAll('button')).toHaveLength(3)
+    act(() => transcriptStore?.dispatch(sessionId, chatPageActions.replaceHistory([])))
+    expect(screen.getByTestId('proposal-decision-dock')).toBeEmptyDOMElement()
+  })
+
   it('does not revisit unchanged history while typing in a long conversation', async () => {
     const sessionId = 'typing-performance-session'
     const { container } = renderChatPage({ fixedSessionId: sessionId })
@@ -676,7 +782,9 @@ describe('ChatPage (event-sourced)', () => {
     expect(fadeStyle.pointerEvents).toBe('none')
     expect(fadeStyle.backgroundImage).toContain('linear-gradient')
     expect(fade.closest('[data-chat-workspace-toolbar]')).toBeNull()
-    expect(fade.parentElement).toContainElement(container.querySelector('[data-chat-scroll-container]') as HTMLElement)
+    expect(fade.parentElement).toContainElement(
+      container.querySelector('[data-chat-scroll-container]') as HTMLElement
+    )
     const toggle = screen.getByRole('button', { name: 'Open side panel' })
     fireEvent.click(toggle)
     expect(container.querySelector('.cw-chat-top-fade')).toBe(fade)
@@ -715,7 +823,9 @@ describe('ChatPage (event-sourced)', () => {
     expect(
       Boolean(dock.compareDocumentPosition(composerInput) & Node.DOCUMENT_POSITION_FOLLOWING)
     ).toBe(true)
-    expect(dock.nextElementSibling).toContainElement(composerInput)
+    expect(
+      screen.getByTestId('proposal-decision-dock').parentElement?.nextElementSibling
+    ).toContainElement(composerInput)
     expect(screen.getAllByText('How should I classify this account?')).toHaveLength(1)
 
     fireEvent.click(screen.getByText('Checking'))

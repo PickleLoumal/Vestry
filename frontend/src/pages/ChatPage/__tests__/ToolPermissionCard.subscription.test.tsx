@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import './ToolPermissionCard.testSupport'
 import { buildSubscriptionDisplayModel } from '@/components/tool-permission/ToolPermissionCard/subscription/displayModel'
-import { ToolPermissionCard } from '../ToolPermissionCard'
+import { ToolPermissionCard } from './ProposalCardHarness'
 import {
   buildSubscriptionChangeProposalGroup,
   buildSubscriptionRefChangeProposalGroup,
@@ -64,21 +64,13 @@ describe('ToolPermissionCard.subscription', () => {
     }
   })
 
-  it('renders approved as a full-width status pill below the proposal card', () => {
+  it('keeps hydrated approved proposals read-only without a second decision surface', () => {
     const group = buildSubscriptionChangeProposalGroup()
     group.status = 'approved'
     group.items = group.items.map((item) => ({ ...item, status: 'approved' }))
-
     render(<ToolPermissionCard proposalGroup={group} messageId={42} canAct={false} />)
-
-    const statusPill = screen.getByRole('status', { name: 'Approved' })
-    expect(statusPill).toHaveAttribute('data-slot', 'proposal-approved-bar')
-    expect(statusPill).toHaveClass('w-full', 'rounded-full', 'bg-emerald-50')
-    expect(statusPill).not.toHaveClass('border')
-    const actionRegion = statusPill.closest('[data-slot="proposal-decision-pills"]')
-    expect(actionRegion).not.toBeNull()
-    expect(actionRegion?.previousElementSibling).not.toBeNull()
-    expect(actionRegion?.previousElementSibling).not.toContainElement(statusPill)
+    expect(screen.getByTestId('proposal-composer-actions')).toBeEmptyDOMElement()
+    expect(screen.queryByRole('button', { name: /Approve|Reject/ })).not.toBeInTheDocument()
   })
 
   it('offers edit controls only for create and update subscription changes', () => {
