@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date
 from uuid import UUID
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -110,6 +111,86 @@ def test_overview_period_does_not_expose_internal_exception_details(
     assert response.status_code == 500
     assert response.json() == {"detail": "Failed to fetch Overview period"}
     assert secret not in response.text
+
+
+@pytest.mark.parametrize("failure_source", ["position", "cashflow"])
+def test_overview_period_does_not_expose_repository_value_errors(
+    monkeypatch, failure_source: str
+) -> None:
+    secret = "private ledger record in invalid upstream payload"
+
+    class _FailingRepository:
+        def __init__(self, **_kwargs: object) -> None:
+            pass
+
+        async def get_position_series(self, **_kwargs: object) -> dict:
+            if failure_source == "position":
+                raise ValueError(secret)
+            return {}
+
+        async def get_cashflow_period(self, **_kwargs: object) -> dict:
+            if failure_source == "cashflow":
+                raise ValueError(secret)
+            return {}
+
+    monkeypatch.setattr(quant, "LedgerAnalyticsRepository", _FailingRepository)
+
+    response = TestClient(_quant_app(object())).get(
+        "/quant/overview-period",
+        params={"start_date": "2026-07-01", "end_date": "2026-07-30"},
+    )
+
+    assert secret not in response.text
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Failed to fetch Overview period"}
+
+
+@pytest.mark.parametrize(
+    ("start_date", "end_date", "detail"),
+    [
+        ("2026-07-30", "2026-04-30", "end_date must be on or after start_date"),
+        ("2000-01-01", "2026-07-30", "Overview period cannot exceed 3660 days"),
+    ],
+)
+def test_overview_period_preserves_public_range_errors(
+    monkeypatch, start_date: str, end_date: str, detail: str
+) -> None:
+    # Invalid ranges must be rejected by the real reader before repository I/O.
+    monkeypatch.setattr(quant, "LedgerAnalyticsRepository", lambda **_kwargs: object())
+
+    response = TestClient(_quant_app(object())).get(
+        "/quant/overview-period",
+        params={"start_date": start_date, "end_date": end_date},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": detail}
+
+
+def test_overview_period_maps_missing_fx_rates_to_the_canonical_http_error(
+    monkeypatch,
+) -> None:
+    class _MissingFxReader:
+        def __init__(self, _repository: object) -> None:
+            pass
+
+        async def read(self, **_kwargs: object) -> None:
+            raise MissingFxRatesError([{"from": "USD", "to": "HKD"}])
+
+    monkeypatch.setattr(quant, "QuantOverviewPeriodReader", _MissingFxReader)
+
+    response = TestClient(_quant_app(object())).get(
+        "/quant/overview-period",
+        params={"start_date": "2026-07-01", "end_date": "2026-07-30"},
+    )
+
+    assert response.status_code == 424
+    assert response.json() == {
+        "detail": {
+            "code": "missing_fx_rates",
+            "missing_fx_rates": [{"from": "USD", "to": "HKD"}],
+        }
+    }
 
 
 def test_overview_period_serializes_immutable_reader_series(monkeypatch) -> None:

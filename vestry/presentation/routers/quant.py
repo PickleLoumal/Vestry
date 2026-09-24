@@ -18,7 +18,10 @@ from typing import Annotated
 from fastapi import APIRouter, Body, Depends, HTTPException, Query
 
 from vestry.agents.quant.models import CategoryMatrixResponse, QuantReport
-from vestry.agents.quant.overview_period import QuantOverviewPeriodReader
+from vestry.agents.quant.overview_period import (
+    OverviewPeriodRangeError,
+    QuantOverviewPeriodReader,
+)
 from vestry.domain.interfaces import IQuantAgent
 from vestry.ledger.repositories.analytics import LedgerAnalyticsRepository
 from vestry.ledger.repositories.fx import MissingFxRatesError
@@ -106,7 +109,7 @@ async def quant_overview_period(
     )
     try:
         result = await reader.read(start_date=start_date, end_date=end_date)
-    except ValueError as exc:
+    except OverviewPeriodRangeError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     except MissingFxRatesError as exc:
         raise missing_fx_http_exception(exc) from exc

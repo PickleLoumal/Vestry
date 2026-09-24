@@ -24,6 +24,10 @@ PercentageUnavailableReason = Literal[
 ]
 
 
+class OverviewPeriodRangeError(ValueError):
+    """A rejected caller date range with a safe public validation message."""
+
+
 @dataclass(frozen=True, slots=True)
 class OverviewMetricComparison:
     """Availability-aware comparison for one Overview metric."""
@@ -173,10 +177,12 @@ class QuantOverviewPeriodReader:
 
     async def read(self, *, start_date: date, end_date: date) -> OverviewPeriodSeries:
         if end_date < start_date:
-            raise ValueError("end_date must be on or after start_date")
+            raise OverviewPeriodRangeError("end_date must be on or after start_date")
         day_count = (end_date - start_date).days + 1
         if day_count > _MAX_OVERVIEW_DAYS:
-            raise ValueError(f"Overview period cannot exceed {_MAX_OVERVIEW_DAYS} days")
+            raise OverviewPeriodRangeError(
+                f"Overview period cannot exceed {_MAX_OVERVIEW_DAYS} days"
+            )
 
         previous_end = start_date - timedelta(days=1)
         previous_start = previous_end - timedelta(days=day_count - 1)
